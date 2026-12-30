@@ -439,7 +439,7 @@ mod tests {
             root: &dir,
             paths: &[path.to_owned()],
             base: None,
-            since: None,
+            compiled: &Default::default(),
         });
         let Reach::Units { units, .. } = reach else {
             panic!("{reach:?}");
@@ -492,7 +492,6 @@ mod tests {
                     listed: &[],
                     only_tests: &[],
                     rest: &[],
-                    record: false,
                     queued: false,
                     rerun_limit: 0,
                     spawn: &spawn,

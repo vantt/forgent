@@ -13,6 +13,8 @@ pub(super) struct Suite {
     pub cases: Vec<(String, Status)>,
     /// Why the names and the summary do not add up.
     pub broken: Option<&'static str>,
+    /// What the summary says the binary took.
+    pub millis: Option<u64>,
 }
 
 /// The line without the colour codes cargo writes when told to.
@@ -77,7 +79,14 @@ fn count(summary: &str, what: &str) -> usize {
         .unwrap_or(0)
 }
 
-type Block = (Vec<(String, Status)>, Option<&'static str>);
+type Block = (Vec<(String, Status)>, Option<&'static str>, Option<u64>);
+
+/// The time of a summary line, `finished in 1.23s`.
+fn finished_in(summary: &str) -> Option<u64> {
+    let (_, time) = summary.rsplit_once("finished in ")?;
+    let seconds: f64 = time.trim().strip_suffix('s')?.parse().ok()?;
+    Some((seconds * 1000.0).round() as u64)
+}
 
 /// One block per `test result:` line.
 fn blocks(stdout: &str) -> Vec<Block> {
@@ -95,12 +104,12 @@ fn blocks(stdout: &str) -> Vec<Block> {
                 && of(Status::Skipped) == count(summary, " ignored")
                 && names.len() == cases.len();
             let broken = (!adds_up).then_some("the test lines do not add up to the summary");
-            out.push((std::mem::take(&mut cases), broken));
+            out.push((std::mem::take(&mut cases), broken, finished_in(summary)));
             (open, in_failures, running) = (None, false, false);
         } else if !in_failures && starts_a_binary(line) {
             // The one before ended without its summary; its tests are not this one's.
             if running {
-                out.push((std::mem::take(&mut cases), Some(NO_SUMMARY)));
+                out.push((std::mem::take(&mut cases), Some(NO_SUMMARY), None));
                 open = None;
             }
             running = true;
@@ -129,7 +138,7 @@ fn blocks(stdout: &str) -> Vec<Block> {
         }
     }
     if running {
-        out.push((cases, Some(NO_SUMMARY)));
+        out.push((cases, Some(NO_SUMMARY), None));
     }
     out
 }
@@ -152,11 +161,17 @@ pub(super) fn suites(announced: Vec<String>, stdout: &str) -> Vec<Suite> {
     let mut out: Vec<Suite> = announced
         .into_iter()
         .map(|id| match printed.next() {
-            Some((cases, broken)) => Suite { id, cases, broken },
+            Some((cases, broken, millis)) => Suite {
+                id,
+                cases,
+                broken,
+                millis,
+            },
             None => Suite {
                 id,
                 cases: Vec::new(),
                 broken: Some(NO_SUMMARY),
+                millis: None,
             },
         })
         .collect();
@@ -165,6 +180,7 @@ pub(super) fn suites(announced: Vec<String>, stdout: &str) -> Vec<Suite> {
             id: "?".to_owned(),
             cases: Vec::new(),
             broken: Some("there are more summaries than binaries"),
+            millis: None,
         });
     }
     out

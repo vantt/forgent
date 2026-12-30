@@ -1,12 +1,14 @@
 //! Shared test fixtures for `test_run`, `rust_adapter`, and `node_adapter`.
 
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::adapter::{registry, Adapters, AffectedUnits, Unit};
-use fgos_coding::test::plan::PlanOutcome;
+use fgos_coding::test::adapter::{registry, Adapters, Unit};
+use fgos_coding::test::fingerprint::{Stand, WorkTree};
+use fgos_coding::test::plan::{AdapterPlan, PlanOutcome};
 use fgos_coding::test::run::{PressureSnapshot, RunArgs};
+use fgos_coding::test::store::{self, RunRow, UnitRow, UnitStatus};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static DIRS: AtomicUsize = AtomicUsize::new(0);
@@ -50,9 +52,6 @@ pub fn full_plan(tests: usize) -> PlanOutcome {
     PlanOutcome {
         full: true,
         why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
-        units_of: None,
-        more_units: BTreeMap::new(),
-        unknown: vec![],
         listed: BTreeMap::from([(
             "node".to_owned(),
             all.iter()
@@ -63,46 +62,89 @@ pub fn full_plan(tests: usize) -> PlanOutcome {
                 .collect(),
         )]),
         all_tests: all,
-        paths: vec![],
-        map_sha: None,
-        refreshed_entries: 0,
-        selected: vec![],
-        reasons: BTreeMap::new(),
-        unmapped: vec![],
-        untouched: 0,
-        run: vec![],
-        deferred: vec![],
-        crates: None,
-        rust_why: String::new(),
+        ..PlanOutcome::default()
     }
 }
 
+/// A selection of the node files `run` and of one crate.
 pub fn light_plan(run: &[&str]) -> PlanOutcome {
     let mut plan = full_plan(3);
     plan.full = false;
     plan.why = None;
-    plan.selected = strings(run);
-    plan.run = strings(run);
-    plan.reasons = run
-        .iter()
-        .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
-        .collect();
-    plan.units_of = Some("rust".to_owned());
-    plan.crates = Some(AffectedUnits {
-        artifacts: strings(&["one"]),
-        tests: strings(&["one"]),
-    });
+    let chosen = |name: &str, units: &[&str], of: usize| AdapterPlan {
+        name: name.to_owned(),
+        choices: of,
+        units: Some(strings(units)),
+        reasons: units
+            .iter()
+            .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
+            .collect(),
+        ..AdapterPlan::default()
+    };
+    plan.adapters = vec![chosen("rust", &["one"], 2), chosen("node", run, 3)];
     plan
 }
 
-pub fn args(record: bool, rest: &[&str]) -> RunArgs {
+pub fn args(rest: &[&str]) -> RunArgs {
     RunArgs {
         shared: false,
         base: "main".into(),
         only: None,
-        record,
         rest: strings(rest),
         only_tests: Vec::new(),
         report: None,
     }
+}
+
+/// Git in `repo`, apart from the machine's own settings; answers its stdout.
+pub fn git(repo: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+pub fn write(root: &Path, file: &str, text: &str) {
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// Keeps one list of `unit` in the store of the repository `root`, recorded with the checkout as it stands: of a
+/// green test unit, or, with `compile`, of what a group is built from.
+pub fn keep_list(root: &Path, adapter: &str, unit: &str, entries: &[&str], compile: bool) {
+    let stand = Stand::read(root).unwrap();
+    let tree = WorkTree::read(root, &stand, &[]).unwrap();
+    let list = strings(entries);
+    let row = UnitRow {
+        adapter: adapter.to_owned(),
+        unit: unit.to_owned(),
+        status: (!compile).then_some(UnitStatus::Passed),
+        list: Some(list.clone()),
+        inputs: (!compile).then(|| list.clone()),
+        inputs_digest: tree.digest(if compile { &[] } else { &list }),
+        complete: true,
+        compile,
+        ..UnitRow::default()
+    };
+    let run = RunRow {
+        units: vec![row],
+        ..RunRow::default()
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    store::record(root, &run, 30, now).unwrap();
 }

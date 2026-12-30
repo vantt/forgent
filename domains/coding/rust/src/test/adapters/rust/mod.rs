@@ -11,7 +11,7 @@ mod lock;
 pub(crate) mod run;
 mod trace;
 
-pub(crate) use run::{compile_cache, require_artifacts};
+pub(crate) use run::compile_cache;
 pub use run::{compile_cache_with, sccache_version};
 pub use trace::strace_usable;
 
@@ -19,7 +19,7 @@ use crate::settings::TestSettings;
 pub use crate::test::adapter::AffectedUnits as Affected;
 pub use crate::test::adapter::CompileCache;
 use crate::test::adapter::{
-    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit, UnitRecord,
+    Adapter, Choice, Inputs, Reach, ReachRequest, RunOutcome, RunRequest, Unit, UnitRecord,
 };
 use crate::test::changes::text_at_revision;
 use crate::test::outcome::TestResult;
@@ -54,6 +54,8 @@ pub struct Crate {
     pub dev_deps: Vec<String>,
     /// The crate has a library, so it can hold doctests.
     pub lib: bool,
+    /// The ids of the test binaries a build of the crate's tests makes.
+    pub binaries: Vec<String>,
 }
 
 /// The crate directories a change touches: `source` the crates whose artifact changes, `test_only` the crates
@@ -125,7 +127,25 @@ pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>
             // (a short 8.3 name on Windows) while `root` was resolved to its long form.
             let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
             let dir = resolved.strip_prefix(&root).unwrap_or(dir);
+            let name = package["name"].as_str().unwrap_or_default();
             Ok(Crate {
+                binaries: package["targets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|t| t["test"] == true && t["required-features"].is_null())
+                    .filter_map(|t| {
+                        let target = t["name"].as_str()?;
+                        Some(match t["kind"][0].as_str()? {
+                            "test" => format!("{name}::{target}"),
+                            kind @ ("bin" | "example" | "bench") => {
+                                format!("{name}::{kind}/{target}")
+                            }
+                            "custom-build" => return None,
+                            _ => name.to_owned(),
+                        })
+                    })
+                    .collect(),
                 name: package["name"]
                     .as_str()
                     .ok_or("a package without a name")?
@@ -264,7 +284,62 @@ pub fn rust_reach(
     root: &Path,
     graph: &dyn Fn(&Path) -> Result<Vec<Crate>, String>,
 ) -> RustReach {
-    rust_reach_from(paths, root, graph, None)
+    rust_reach_from(paths, root, graph, None, &BTreeMap::new())
+}
+
+/// Whether a source below `dir` holds a documentation example that `cargo test` runs. No run records what such a
+/// test reads.
+fn has_doctests(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            return has_doctests(&path);
+        }
+        path.extension().is_some_and(|x| x == "rs")
+            && std::fs::read_to_string(&path).is_ok_and(|text| runs_an_example(&text))
+    })
+}
+
+/// Whether a documentation comment of `source` opens a fence that is compiled and run.
+fn runs_an_example(source: &str) -> bool {
+    let mut inside = false;
+    for line in source.lines().map(str::trim_start) {
+        let Some(doc) = line
+            .strip_prefix("///")
+            .or_else(|| line.strip_prefix("//!"))
+        else {
+            inside = false;
+            continue;
+        };
+        let Some(tags) = doc.trim_start().strip_prefix("```") else {
+            continue;
+        };
+        inside = !inside;
+        let mut tags = tags.split([',', ' ']).filter(|t| !t.is_empty());
+        if inside && tags.all(|t| matches!(t, "rust" | "should_panic") || t.starts_with("edition"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The crates into which a changed path was compiled or embedded, wherever it lies.
+fn crates_built_from(paths: &[String], compiled: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    compiled
+        .iter()
+        .filter(|(_, files)| {
+            paths.iter().any(|path| {
+                files
+                    .iter()
+                    .any(|file| crate::test::fingerprint::covers(file, path))
+            })
+        })
+        .filter_map(|(unit, _)| unit.strip_prefix("rust:").map(str::to_owned))
+        .collect()
 }
 
 /// [`rust_reach`] of a change from the commit `base`, whose `Cargo.lock` says what a changed lock reaches.
@@ -273,6 +348,7 @@ pub fn rust_reach_from(
     root: &Path,
     graph: &dyn Fn(&Path) -> Result<Vec<Crate>, String>,
     base: Option<&str>,
+    compiled: &BTreeMap<String, Vec<String>>,
 ) -> RustReach {
     let none = |why: &str| RustReach {
         crates: Some(Affected::default()),
@@ -292,8 +368,15 @@ pub fn rust_reach_from(
         }
     };
     let prefixes = source_prefixes(&crates);
-    if !paths.iter().any(|p| is_rust_source(p, &prefixes)) {
+    let built_from = crates_built_from(paths, compiled);
+    if built_from.is_empty() && !paths.iter().any(|p| is_rust_source(p, &prefixes)) {
         return none("no Rust source changed");
+    }
+    if crates
+        .iter()
+        .any(|c| c.dir.is_empty() && built_from.contains(&c.name))
+    {
+        return all("a file built into the root package changed".to_owned());
     }
     let mut paths = paths.to_vec();
     if paths.iter().any(|p| p == LOCK_FILE) {
@@ -326,6 +409,13 @@ pub fn rust_reach_from(
                 .map(|c| format!("{}/Cargo.toml", c.dir)),
         );
     }
+    // A crate a changed file is built into changed, whatever directory the file lies in.
+    paths.extend(
+        crates
+            .iter()
+            .filter(|c| built_from.contains(&c.name))
+            .map(|c| format!("{}/Cargo.toml", c.dir)),
+    );
     let other = |dir: &str| root.join(dir).join(LOCK_FILE).exists();
     match affected_crates(&paths, &crates, &prefixes, &other) {
         None => all("a workspace manifest changed".to_owned()),
@@ -572,21 +662,52 @@ impl Adapter for RustAdapter {
         Some(out.into_iter().collect())
     }
 
+    /// A crate is the unit of choice; its test binaries keep the lists.
+    fn choices(&self, root: &Path, _listed: Option<&[Unit]>) -> Option<Vec<Choice>> {
+        if !has_workspace(root) {
+            return Some(Vec::new());
+        }
+        let crates = self.crates(root).ok()?;
+        Some(
+            crates
+                .iter()
+                .map(|c| Choice {
+                    name: c.name.clone(),
+                    kept: c.binaries.clone(),
+                    unlisted: (c.lib && has_doctests(&root.join(&c.dir).join("src"))).then(|| {
+                        "it has documentation tests, whose inputs no run records".to_owned()
+                    }),
+                })
+                .collect(),
+        )
+    }
+
+    fn package_units(&self, root: &Path, path: &str) -> Option<Vec<String>> {
+        self.crates(root)
+            .ok()?
+            .iter()
+            .filter(|c| !c.dir.is_empty() && path.starts_with(&format!("{}/", c.dir)))
+            .max_by_key(|c| c.dir.len())
+            .map(|c| vec![c.name.clone()])
+    }
+
+    fn skips_are_static(&self) -> bool {
+        true
+    }
+
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
         let graph = |root: &Path| self.crates(root).map(<[Crate]>::to_vec);
-        let reach = rust_reach_from(request.paths, request.root, &graph, request.base);
+        let reach = rust_reach_from(
+            request.paths,
+            request.root,
+            &graph,
+            request.base,
+            request.compiled,
+        );
         Reach::Units {
             units: reach.crates,
             why: reach.why,
         }
-    }
-
-    /// A recording run needs the artifact table.
-    fn ready(&self, request: &ReadyRequest<'_>) -> Result<(), Refusal> {
-        if request.record {
-            require_artifacts(request.settings, request.root)?;
-        }
-        Ok(())
     }
 
     /// A dropped path under a crate prefix, with no `Cargo.toml` of the change in its package (its first two
@@ -674,6 +795,7 @@ mod tests {
             deps: deps.iter().map(|s| s.to_string()).collect(),
             dev_deps: dev.iter().map(|s| s.to_string()).collect(),
             lib: true,
+            binaries: Vec::new(),
         }
     }
 

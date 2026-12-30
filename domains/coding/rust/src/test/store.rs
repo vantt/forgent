@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS units(
     list INTEGER, inputs INTEGER, inputs_digest TEXT, context TEXT, state TEXT, fingerprint TEXT,
     complete INTEGER NOT NULL, compile INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS units_by_name ON units(adapter, unit, context, state);
+CREATE INDEX IF NOT EXISTS units_by_fingerprint ON units(fingerprint);
 CREATE TABLE IF NOT EXISTS tests(
     run INTEGER NOT NULL, adapter TEXT NOT NULL, suite TEXT NOT NULL, classname TEXT NOT NULL, name TEXT NOT NULL,
     status TEXT NOT NULL, millis INTEGER);
@@ -305,6 +306,79 @@ pub fn kept(main: &Path, adapter: Option<&str>) -> Result<Vec<Kept>, String> {
                 clean: row.get(11)?,
             })
         })?;
+        rows.collect()
+    })
+}
+
+/// One list kept of a unit, however many runs recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptList {
+    pub unit: String,
+    /// The list as the unit recorded it, groups by name.
+    pub entries: Vec<String>,
+    /// The entries `digest` was taken over.
+    pub inputs: Option<Vec<String>>,
+    pub digest: Option<String>,
+    pub complete: bool,
+}
+
+/// Every list kept of the test units of `adapter`, of every run and branch.
+pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT DISTINCT u.unit, l.entries, i.entries, u.inputs_digest, u.complete
+             FROM units u JOIN lists l ON l.id = u.list LEFT JOIN lists i ON i.id = u.inputs
+             WHERE u.adapter = ?1 AND NOT u.compile",
+        )?;
+        let entries = |text: String| serde_json::from_str::<Vec<String>>(&text).unwrap_or_default();
+        let rows = query.query_map(params![adapter], |row| {
+            Ok(KeptList {
+                unit: row.get(0)?,
+                entries: entries(row.get(1)?),
+                inputs: row.get::<_, Option<String>>(2)?.map(entries),
+                digest: row.get(3)?,
+                complete: row.get(4)?,
+            })
+        })?;
+        rows.collect()
+    })
+}
+
+/// The `(adapter, suite)` that each test once red or flaky is of, by test name.
+pub fn red_owners(main: &Path) -> Result<BTreeMap<String, BTreeSet<(String, String)>>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT DISTINCT name, adapter, suite FROM tests WHERE status IN ('failed', 'flaky')",
+        )?;
+        let mut rows = query.query([])?;
+        let mut out: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            out.entry(row.get(0)?)
+                .or_default()
+                .insert((row.get(1)?, row.get(2)?));
+        }
+        Ok(out)
+    })
+}
+
+/// Whether a result of this fingerprint was ever kept, and whether one of them had a complete list, so was green.
+pub fn seen(main: &Path, fingerprint: &str) -> Result<(bool, bool), String> {
+    read(main, |db| {
+        db.query_row(
+            "SELECT COUNT(*) > 0, COALESCE(MAX(complete), 0) FROM units WHERE fingerprint = ?1",
+            params![fingerprint],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    })
+}
+
+/// The time of every kept unit run that was timed, shortest first.
+pub fn unit_millis(main: &Path) -> Result<Vec<u64>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT millis FROM units WHERE millis IS NOT NULL AND NOT compile ORDER BY millis",
+        )?;
+        let rows = query.query_map([], |row| row.get(0))?;
         rows.collect()
     })
 }

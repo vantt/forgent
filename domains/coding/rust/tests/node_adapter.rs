@@ -6,22 +6,13 @@ use crate::support::{
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapter::{named, Adapters, Inputs};
 use fgos_coding::test::adapters::node::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
-use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
-use fgos_coding::test::plan::{plan, PlanInput, PlanOutcome};
+use fgos_coding::test::plan::PlanOutcome;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunArgs, RunPorts, Seat};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-fn record(owner: &str, deps: &[&str]) -> depmap::Record {
-    depmap::Record {
-        owner: owner.into(),
-        deps: strings(deps),
-    }
-}
 
 fn env_of<'a>(spec: &'a ChildSpec, key: &str) -> Option<&'a str> {
     spec.env
@@ -31,18 +22,8 @@ fn env_of<'a>(spec: &'a ChildSpec, key: &str) -> Option<&'a str> {
 }
 
 #[test]
-fn records_inputs_a_run_updates_only_passing_entries_and_one_with_runner_args_only_adds() {
+fn records_inputs_every_run_records_and_a_narrowed_run_completes_no_list() {
     let root = temp("record");
-    let stored = depmap::build(
-        &[
-            record("test/t1.test.mjs", &["old"]),
-            record("test/t2.test.mjs", &["old"]),
-        ],
-        Some("s".into()),
-        "T0",
-        &BTreeMap::new(),
-    );
-    depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
     let recorded: RefCell<Vec<Option<String>>> = RefCell::new(Vec::new());
     let spawn = |spec: &ChildSpec| {
         let record_to = env_of(spec, DEP_RECORD_ENV).map(str::to_owned);
@@ -50,24 +31,14 @@ fn records_inputs_a_run_updates_only_passing_entries_and_one_with_runner_args_on
         if let Some(file) = record_to {
             fs::write(
                 &file,
-                "{\"owner\":\"test/t1.test.mjs\",\"deps\":[\"new\"]}\n{\"owner\":\"test/t2.test.mjs\",\"deps\":[\"new\"]}\n",
+                "{\"owner\":\"test/t1.test.mjs\",\"deps\":[\"new\"]}\n",
             )
             .unwrap();
-            let log = env_of(spec, FAILED_FILES_ENV).unwrap();
-            // Runner arguments may leave tests out: the second run is green and records less.
-            if spec.args.iter().any(|a| a == "--x") {
-                return 0;
-            }
-            fs::write(
-                log,
-                format!("{}\n", root.join("test/t2.test.mjs").display()),
-            )
-            .unwrap();
-            return 1;
         }
-        1
+        0
     };
     let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let node = both();
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
@@ -76,32 +47,17 @@ fn records_inputs_a_run_updates_only_passing_entries_and_one_with_runner_args_on
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        adapters: &both(),
+        adapters: &node,
     };
-    let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
-    assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
-    let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-    assert_eq!(map.tests["test/t1.test.mjs"], ["new", "test/t1.test.mjs"]);
-    assert_eq!(map.tests["test/t2.test.mjs"], ["old", "test/t2.test.mjs"]);
-    assert_eq!(map.sha.as_deref(), Some("s"));
-
-    recorded.borrow_mut().clear();
     assert_eq!(
-        run(&full_plan(2), &args(false, &["--x"]), &settings(), &ports),
+        run(&full_plan(2), &args(&["--x"]), &settings(), &ports),
         Ok(0)
     );
     assert!(recorded.borrow()[0].is_some(), "every run records");
-    let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-    assert_eq!(
-        map.tests["test/t1.test.mjs"],
-        ["new", "test/t1.test.mjs"],
-        "a narrowed run takes nothing from a list"
-    );
-    assert_eq!(
-        map.tests["test/t2.test.mjs"],
-        ["new", "old", "test/t2.test.mjs"]
-    );
-    assert!(!map.tests.contains_key("test/t0.test.mjs"));
+    let inputs = named(&node, "node")
+        .unwrap()
+        .inputs(&root, "test/t1.test.mjs", &settings());
+    assert_eq!(inputs, Inputs::Unknown, "a narrowed run completes no list");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -135,7 +91,7 @@ fn a_red_known_only_by_its_file_names_no_test_and_says_so_on_the_report_line() {
         compile_cache: &|| None,
         adapters: &both(),
     };
-    let mut asked = args(false, &[]);
+    let mut asked = args(&[]);
     asked.report = Some(report.clone());
     let plan = light_plan(&["test/t1.test.mjs"]);
     assert_eq!(run(&plan, &asked, &settings(), &ports), Ok(1));
@@ -168,7 +124,7 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
-        &args(false, &[]),
+        &args(&[]),
         &TestSettings::default(),
         &ports,
     )
@@ -306,7 +262,7 @@ fn outcomes_of_a_junit_file_are_named_by_file_and_full_name() {
         &root,
         &adapters(&["node"]),
         &plan,
-        args(false, &[]),
+        args(&[]),
         &[left.clone(), left],
     );
     assert_eq!(status, 1);
@@ -343,13 +299,8 @@ fn outcomes_that_name_only_part_of_the_red_are_never_rerun_nor_called_whole() {
             cut,
             ..Left::default()
         };
-        let (status, line, asked) = run_left(
-            &root,
-            &adapters(&["node"]),
-            &plan,
-            args(false, &[]),
-            &[left],
-        );
+        let (status, line, asked) =
+            run_left(&root, &adapters(&["node"]), &plan, args(&[]), &[left]);
         assert_ne!(status, 0, "{code} {cases:?} {cut}");
         assert_eq!(asked.len(), 1, "no rerun: {code} {cases:?} {cut}");
         assert_eq!(
@@ -378,7 +329,7 @@ fn outcomes_are_flaky_only_when_the_second_run_shows_each_failed_test_passing() 
         &root,
         &node,
         &plan,
-        args(false, &[]),
+        args(&[]),
         &[red.clone(), again(vec![(T1, "a", "passed")])],
     );
     assert_eq!(status, 0, "{line}");
@@ -389,7 +340,7 @@ fn outcomes_are_flaky_only_when_the_second_run_shows_each_failed_test_passing() 
         &root,
         &node,
         &plan,
-        args(false, &[]),
+        args(&[]),
         &[red, again(vec![(T1, "other", "passed")])],
     );
     assert_eq!(status, 1, "{line}");
@@ -405,7 +356,7 @@ fn record_line(owner: &str, deps: &[&str], trees: &[&str]) -> String {
 }
 
 #[test]
-fn records_inputs_every_run_starts_the_map_and_answers_the_lists_of_whole_passing_files() {
+fn records_inputs_every_run_answers_the_lists_of_whole_passing_files() {
     let (root, plan) = two_files("records");
     let records: &'static str = Box::leak(
         (record_line(T1, &["./", "lib/", "**/", "rust:bin:fgos"], &["lib", "."])
@@ -423,15 +374,7 @@ fn records_inputs_every_run_starts_the_map_and_answers_the_lists_of_whole_passin
     settings.rust_artifacts = BTreeMap::from([("fgos".to_owned(), "fgos".to_owned())]);
     let inputs = |unit: &str| named(&node, "node").unwrap().inputs(&root, unit, &settings);
     assert_eq!(inputs(T1), Inputs::Unknown, "nothing ran yet");
-    run_left(&root, &node, &plan, args(false, &[]), &[left.clone(), left]);
-    let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-    assert_eq!(map.tests.keys().collect::<Vec<_>>(), [T1]);
-    // `rust:bin:fgos` reads as its own package where the run's settings name no artifact.
-    assert_eq!(
-        map.tests[T1],
-        ["**/", "./", "lib/", "rust:fgos", T1],
-        "the map keeps the forms an older release reads"
-    );
+    run_left(&root, &node, &plan, args(&[]), &[left.clone(), left]);
     assert_eq!(
         inputs(T1),
         Inputs::Known(strings(&["**", "./", "lib/**", "rust:fgos", T1]))
@@ -445,10 +388,8 @@ fn records_inputs_every_run_starts_the_map_and_answers_the_lists_of_whole_passin
 }
 
 #[test]
-fn records_inputs_a_guarded_run_replaces_no_list_and_starts_none() {
+fn records_inputs_a_guarded_run_completes_no_list() {
     let (root, plan) = two_files("records-guard");
-    let stored = depmap::build(&[record(T1, &["old"])], None, "T0", &BTreeMap::new());
-    depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
     let records: &'static str = Box::leak(
         (record_line(T1, &["new"], &[]) + &record_line(T2, &["new"], &[])).into_boxed_str(),
     );
@@ -459,17 +400,14 @@ fn records_inputs_a_guarded_run_replaces_no_list_and_starts_none() {
         ..Left::default()
     };
     let node = adapters(&["node"]);
-    run_left(&root, &node, &plan, args(false, &[]), &[left]);
-    let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-    assert_eq!(map.tests.keys().collect::<Vec<_>>(), [T1]);
-    assert_eq!(map.tests[T1], ["new", "old", T1]);
+    run_left(&root, &node, &plan, args(&[]), &[left]);
     let inputs = named(&node, "node").unwrap().inputs(&root, T1, &settings());
     assert_eq!(inputs, Inputs::Unknown);
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
-fn records_inputs_a_file_whose_record_is_not_whole_only_adds_and_answers_no_list() {
+fn records_inputs_a_file_whose_record_is_not_whole_answers_no_list() {
     for (label, open) in [
         (
             "never-ended",
@@ -481,8 +419,6 @@ fn records_inputs_a_file_whose_record_is_not_whole_only_adds_and_answers_no_list
         ),
     ] {
         let (root, plan) = two_files(&format!("records-{label}"));
-        let stored = depmap::build(&[record(T1, &["old"])], None, "T0", &BTreeMap::new());
-        depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
         let ended = json!({"owner": T2, "pid": 8, "deps": ["new"]});
         let records: &'static str = Box::leak(
             format!(
@@ -499,7 +435,7 @@ fn records_inputs_a_file_whose_record_is_not_whole_only_adds_and_answers_no_list
             ..Left::default()
         };
         let node = adapters(&["node"]);
-        run_left(&root, &node, &plan, args(false, &[]), &[left]);
+        run_left(&root, &node, &plan, args(&[]), &[left]);
         let inputs = |unit: &str| {
             named(&node, "node")
                 .unwrap()
@@ -507,8 +443,6 @@ fn records_inputs_a_file_whose_record_is_not_whole_only_adds_and_answers_no_list
         };
         assert_eq!(inputs(T1), Inputs::Unknown, "{label}");
         assert!(matches!(inputs(T2), Inputs::Known(_)), "{label}");
-        let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-        assert_eq!(map.tests[T1], ["new", "old", T1], "{label}");
         let _ = fs::remove_dir_all(&root);
     }
 }
@@ -531,83 +465,11 @@ fn records_inputs_a_handed_run_output_directory_is_not_an_input() {
         ..Left::default()
     };
     let node = adapters(&["node"]);
-    run_left(&root, &node, &plan, args(false, &[]), &[left]);
+    run_left(&root, &node, &plan, args(&[]), &[left]);
     assert_eq!(
         named(&node, "node").unwrap().inputs(&root, T1, &settings()),
         Inputs::Known(strings(&["lib/**", T1]))
     );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_content_by_any_change() {
-    let root = temp("root-entries");
-    let git = |args: &[&str]| {
-        let out = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .current_dir(&root)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    };
-    git(&["init", "-q", "-b", "main"]);
-    fs::write(root.join(".gitignore"), ".fgos/\n").unwrap();
-    fs::write(root.join("source.txt"), "1").unwrap();
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "-m", "base"]);
-    let sha = git(&["rev-parse", "HEAD"]);
-    let [names, content, listed, other] = [
-        "test/names.test.mjs",
-        "test/content.test.mjs",
-        "test/listed.test.mjs",
-        "test/other.test.mjs",
-    ];
-    let stored = depmap::build(
-        &[
-            record(names, &["./"]),
-            record(content, &["**/"]),
-            record(listed, &["docs/"]),
-            record(other, &["elsewhere.txt"]),
-        ],
-        Some(sha),
-        "T0",
-        &BTreeMap::new(),
-    );
-    depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
-    let node = adapters(&["node"]);
-    let selected = || {
-        plan(&PlanInput {
-            root: &root,
-            base: "main",
-            defer_over: 0.0,
-            all_tests: strings(&[names, content, listed, other]),
-            weights: &BTreeMap::new(),
-            map_path: root.join(DEP_MAP_PATH),
-            adapters: &node,
-            named_paths: None,
-        })
-        .selected
-    };
-    fs::write(root.join("source.txt"), "2").unwrap();
-    assert_eq!(selected(), [content], "an edit adds no name");
-    fs::create_dir_all(root.join("docs")).unwrap();
-    fs::write(root.join("docs/new.md"), "n").unwrap();
-    assert_eq!(selected(), [names, content, listed]);
-    // A map that names no commit cannot tell an edit from a new name, so both kinds are reached.
-    fs::remove_dir_all(root.join("docs")).unwrap();
-    let unstamped = depmap::build(
-        &[record(names, &["./"]), record(content, &["**/"])],
-        None,
-        "T0",
-        &BTreeMap::new(),
-    );
-    depmap::write_atomic(&root.join(DEP_MAP_PATH), &unstamped).unwrap();
-    assert_eq!(selected(), [names, content, listed, other]);
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -665,7 +527,7 @@ fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
             ..TestSettings::default()
         };
         let plan = light_plan(&[T1]);
-        assert_eq!(run(&plan, &args(false, &[]), &settings, &ports), Ok(0));
+        assert_eq!(run(&plan, &args(&[]), &settings, &ports), Ok(0));
         let kept = fgos_coding::test::store::kept(&root, Some("node")).unwrap();
         kept.last().unwrap().context.clone()
     };

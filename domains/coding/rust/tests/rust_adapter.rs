@@ -5,7 +5,7 @@ use crate::support::{
     adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
 };
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::adapter::{Adapters, AffectedUnits, Inputs, RunOutcome, RunRequest};
+use fgos_coding::test::adapter::{Adapters, Choice, Inputs, Reached, RunOutcome, RunRequest};
 use fgos_coding::test::adapters::rust::{
     compile_cache_with, rust_reach, rust_reach_from, sccache_version, strace_usable,
     workspace_crates, Crate,
@@ -13,7 +13,7 @@ use fgos_coding::test::adapters::rust::{
 use fgos_coding::test::changes::{collect_changed, Change};
 use fgos_coding::test::outcome::Status;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
-use fgos_coding::test::select::select_affected;
+use fgos_coding::test::select::{why_chosen, Changed, Facts};
 use fgos_coding::test::store::{self, STORE_PATH};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
@@ -157,7 +157,7 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         adapters: &both(),
     };
     assert_eq!(
-        run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
+        run(&light_plan(&[]), &args(&[]), &settings(), &ports),
         Ok(101)
     );
     let cargo = specs.borrow()[0].clone();
@@ -236,7 +236,7 @@ fn a_red_cargo_run_writes_the_failing_names_with_their_binary_on_the_report_line
         adapters: &adapters(&["rust"]),
     };
     let report = root.join("report");
-    let mut asked = args(false, &[]);
+    let mut asked = args(&[]);
     asked.report = Some(report.clone());
     assert_eq!(run(&light_plan(&[]), &asked, &settings(), &ports), Ok(101));
     let line: Value = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
@@ -246,33 +246,6 @@ fn a_red_cargo_run_writes_the_failing_names_with_their_binary_on_the_report_line
         serde_json::json!([{"adapter": "rust", "suite": "one::all", "classname": "", "name": "m::red"}])
     );
     assert_eq!(line["namesAreWholeFailure"], true);
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
-    let root = temp("no-artifacts");
-    write(&root, "Cargo.toml", "");
-    let spawn = |_: &ChildSpec| -> i32 { panic!("no child may start") };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        adapters: &both(),
-    };
-    let refusal = run(
-        &light_plan(&["test/t1.test.mjs"]),
-        &args(true, &[]),
-        &settings(),
-        &ports,
-    )
-    .unwrap_err();
-    assert_eq!(refusal.code, "artifacts-undeclared");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -397,7 +370,7 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         adapters: &adapters(&["rust"]),
     };
     assert_eq!(
-        run(&full_plan(0), &args(false, &[]), &settings, &ports),
+        run(&full_plan(0), &args(&[]), &settings, &ports),
         Ok(0),
         "green on the second run is flaky, not red"
     );
@@ -461,7 +434,7 @@ fn outcomes_a_junit_runner_that_contradicts_its_report_is_not_green() {
             compile_cache: &|| None,
             adapters: &adapters(&["rust"]),
         };
-        let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+        let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
         assert_ne!(status, 0, "first exit {first}: {cases_first}");
         let _ = fs::remove_dir_all(&root);
     }
@@ -571,7 +544,7 @@ fn outcomes_a_built_rust_test_that_a_junit_report_does_not_answer_makes_the_run_
         adapters: &adapters(&["rust"]),
     };
     let line_file = root.join("report-line");
-    let mut asked = args(false, &[]);
+    let mut asked = args(&[]);
     asked.report = Some(line_file.clone());
     let status = run(&full_plan(0), &asked, &settings, &ports).unwrap();
     let line: Value = serde_json::from_str(&fs::read_to_string(&line_file).unwrap()).unwrap();
@@ -713,7 +686,7 @@ fn line_of_red(red: Red) -> (i32, Value) {
         adapters: &adapters(&["rust"]),
     };
     let report = root.join("report");
-    let mut asked = args(false, &[]);
+    let mut asked = args(&[]);
     asked.report = Some(report.clone());
     let status = run(&full_plan(0), &asked, &settings, &ports).unwrap();
     let line = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
@@ -886,7 +859,7 @@ fn run_real(root: &Path, settings: &TestSettings, only: &[&str]) -> (i32, Adapte
         compile_cache: &|| None,
         adapters: &recorded,
     };
-    let mut asked = args(false, &[]);
+    let mut asked = args(&[]);
     asked.only_tests = strings(only);
     let status = run(&full_plan(0), &asked, settings, &ports).unwrap();
     (status, recorded)
@@ -996,12 +969,37 @@ fn uses() {
     for name in ["lib", "tool", "user"] {
         assert!(list.contains(&format!("rust:{id}-{name}")), "{list:?}");
     }
-    let tests = vec![unit.clone()];
-    let map = BTreeMap::from([(unit.clone(), list)]);
+    let kept = BTreeMap::from([(
+        unit.clone(),
+        vec![store::KeptList {
+            unit: unit.clone(),
+            entries: list,
+            inputs: None,
+            digest: None,
+            complete: true,
+        }],
+    )]);
+    let choice = Choice {
+        name: unit.clone(),
+        kept: vec![unit.clone()],
+        unlisted: None,
+    };
+    // Whether the list names a changed path.
     let chooses = |changes: &[Change]| {
-        select_affected(&map, changes, &tests, Some(&[]))
-            .selected
-            .contains(&unit)
+        let changed: Vec<Changed> = changes
+            .iter()
+            .map(|c| Changed {
+                path: c.path.clone(),
+                named: c.status != "M",
+            })
+            .collect();
+        let facts = Facts {
+            changed: &changed,
+            reached: &Reached::default(),
+            tree: None,
+            lists: &kept,
+        };
+        why_chosen("rust", &choice, &facts).is_some_and(|why| why.text.starts_with("reads "))
     };
     for changed in [
         "shared/embedded.txt",
@@ -1197,6 +1195,7 @@ fn rust_adapter_a_lock_that_only_relinks_or_a_file_of_no_crate_leaves_the_rest_o
         deps: strings(deps),
         dev_deps: Vec::new(),
         lib: true,
+        binaries: Vec::new(),
     };
     let graph = |_: &Path| {
         Ok(vec![
@@ -1218,7 +1217,9 @@ fn rust_adapter_a_lock_that_only_relinks_or_a_file_of_no_crate_leaves_the_rest_o
     let before = locked(&packages);
     write(&root, "Cargo.lock", &before);
     commit(&root);
-    let reach = |paths: &[&str], base| rust_reach_from(&strings(paths), &root, &graph, base);
+    let reach = |paths: &[&str], base| {
+        rust_reach_from(&strings(paths), &root, &graph, base, &BTreeMap::new())
+    };
     let tests = |paths: &[&str]| reach(paths, Some("main")).crates.map(|c| c.tests);
 
     // `middle` links one more package the lock already had.
@@ -1312,7 +1313,6 @@ fn outcome_of(root: &Path, settings: &TestSettings) -> RunOutcome {
             listed: &[],
             only_tests: &[],
             rest: &[],
-            record: false,
             queued: false,
             rerun_limit: 1,
             spawn: &quiet_child,
@@ -1472,6 +1472,7 @@ fn rust_adapter_a_lock_that_relinks_the_root_package_reaches_it() {
             deps: Vec::new(),
             dev_deps: Vec::new(),
             lib: true,
+            binaries: Vec::new(),
         }])
     };
     let root = temp("rootlock");
@@ -1482,7 +1483,13 @@ fn rust_adapter_a_lock_that_relinks_the_root_package_reaches_it() {
     let mut relinked = packages;
     relinked[1].2 = &["external"];
     write(&root, "Cargo.lock", &locked(&relinked));
-    let reach = rust_reach_from(&strings(&["Cargo.lock"]), &root, &graph, Some("main"));
+    let reach = rust_reach_from(
+        &strings(&["Cargo.lock"]),
+        &root,
+        &graph,
+        Some("main"),
+        &BTreeMap::new(),
+    );
     let reached = reach.crates.map(|c| c.tests);
     assert!(
         reached
@@ -1633,7 +1640,7 @@ fn one_of(root: &Path, id: &str, runner: &[&str]) -> (i32, Vec<String>, Vec<stor
         compile_cache: &|| None,
         adapters: &adapters(&["rust"]),
     };
-    let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+    let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
     let asked = asked.borrow().clone();
     (status, asked, store::kept(root, Some("rust")).unwrap())
 }
@@ -1762,7 +1769,7 @@ fn outcomes_a_green_second_run_clears_no_red_of_a_run_whose_test_list_is_not_kno
             compile_cache: &|| None,
             adapters: &adapters(&["rust"]),
         };
-        let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+        let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
         assert_ne!(status, 0, "{runner:?}");
         let _ = fs::remove_dir_all(&root);
     }
@@ -1821,10 +1828,7 @@ fn result_store_a_narrowed_run_that_dies_unnamed_spoils_only_the_units_it_ran() 
     lock_and_commit(&root);
     assert_eq!(run_real(&root, &TestSettings::default(), &[]).0, 0);
     let mut plan = light_plan(&[]);
-    plan.crates = Some(AffectedUnits {
-        artifacts: vec![a.clone()],
-        tests: vec![a.clone()],
-    });
+    plan.adapters[0].units = Some(vec![a.clone()]);
     let spawn = |_: &ChildSpec| 101;
     let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
@@ -1837,7 +1841,7 @@ fn result_store_a_narrowed_run_that_dies_unnamed_spoils_only_the_units_it_ran() 
         compile_cache: &|| None,
         adapters: &adapters(&["rust"]),
     };
-    let status = run(&plan, &args(false, &[]), &TestSettings::default(), &ports).unwrap();
+    let status = run(&plan, &args(&[]), &TestSettings::default(), &ports).unwrap();
     assert_ne!(status, 0);
     let db = rusqlite::Connection::open(root.join(STORE_PATH)).unwrap();
     let spoiled = |unit: &str| -> i64 {

@@ -1,7 +1,7 @@
-//! `fgos coding test run|refresh|report`: run what a plan selects (the project's Node runner over the chosen files,
-//! `cargo test` over the reached crates), inside the machine-wide `full-suite` queue when the job is as big as a
-//! suite, else with its cargo child in one of the queue's build seats; rebuild the dependency map from a recorded
-//! whole run; summarise the recorded runs.
+//! `fgos coding test run|report`: run what a plan selects (the project's Node runner over the chosen files,
+//! `cargo test` over the chosen crates), inside the machine-wide `full-suite` queue when the job is as big as a
+//! suite, else with its cargo child in one of the queue's build seats; keep what each unit depended on; summarise
+//! the recorded runs.
 //!
 //! The pack's contract with the project's runner is an environment protocol whose names do not change: the runner
 //! gets the chosen files and then the arguments after `--`, names each failing file in `FGOS_TEST_FAILED_FILES_TO`,
@@ -12,17 +12,15 @@
 //! forwarded to the running child's group, the pack waits for it, releases the queue only then, and exits `128+n`.
 
 use super::adapter::{self, Adapter, CompileCache, ReadyRequest, RunOutcome, RunRequest, Unit};
-use super::adapters::node::{
-    read_failed, require_runner, runner_spec, DEP_RECORD_ENV, FAILED_FILES_ENV, ID as NODE_SIDE,
-};
-use super::adapters::rust::{require_artifacts, ID as CARGO_SIDE};
-use super::changes::commit_and_tree;
-use super::depmap::{self, DepMap, DEP_MAP_PATH};
+use super::adapters::node::ID as NODE_SIDE;
+use super::adapters::rust::ID as CARGO_SIDE;
+use super::changes::{commit_and_tree, is_ancestor};
 use super::fingerprint::{Files, Stand};
 use super::keep::{self, Asked};
 use super::outcome;
-use super::plan::{audit, render_audit, render_text, Checkout, PlanOutcome};
+use super::plan::{self, holds_suite, render_text, PlanInput, PlanOutcome, Scope};
 use super::select::{read_json_lines, summarize_runs};
+use super::store;
 use crate::settings::TestSettings;
 use fgos_host_runtime::verify_contract::{
     append_check_report, CheckReport, TestIdentity, TestNames,
@@ -47,9 +45,8 @@ pub const HEAVY_CRATES: usize = 6;
 pub const RERUN_LIMIT: usize = crate::settings::DEFAULT_RERUN_LIMIT as usize;
 pub const QUEUE_HELD_ENV: &str = "FGOS_FULL_SUITE_QUEUE_HELD";
 pub const QUEUE_SWITCH_ENV: &str = "FGOS_FULL_SUITE_QUEUE";
-/// The run metrics and audit files, relative to the main checkout (the Node selector's names, so history stays).
+/// The run metrics file, relative to the main checkout (the Node selector's name, so history stays).
 pub const RUN_METRICS_PATH: &str = ".fgos/runtime/test-affected-runs.jsonl";
-pub const AUDIT_PATH: &str = ".fgos/runtime/test-affected-audit.jsonl";
 /// The most cargo builds the `full-suite` queue lets run at once on the machine: its suite seat (a suite-sized job)
 /// plus `CARGO_SLOTS - 1` build seats (a light run's cargo child). Each build gets [`cargo_build_jobs`] jobs, so the
 /// builds the queue admits together use about the machine's cores, not a multiple of them.
@@ -61,8 +58,6 @@ pub const BUILD_SEAT_WAIT: std::time::Duration = std::time::Duration::from_secs(
 const QUEUE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long a finished child's stderr copy may take to drain.
 const TEE_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
-/// How long a map writer waits for another.
-pub(crate) const MAP_LOCK_WAIT_MS: u64 = 15_000;
 
 /// What `run` was asked.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,7 +65,6 @@ pub struct RunArgs {
     pub base: String,
     /// An adapter's name: run only that one.
     pub only: Option<String>,
-    pub record: bool,
     /// The runner arguments after `--`.
     pub rest: Vec<String>,
     /// Run only the tests of these names (`FGOS_TEST_ONLY_NAMES`); empty: no narrowing.
@@ -166,18 +160,12 @@ pub struct RunPorts<'a> {
     pub agents: &'a dyn Fn() -> Option<u64>,
     /// The checkout the tests run in.
     pub root: PathBuf,
-    /// The main checkout: its `.fgos/runtime` holds the map, the metrics and the scratch files.
+    /// The main checkout: its `.fgos/runtime` holds the result store, the metrics and the scratch files.
     pub main: PathBuf,
     /// The opt-in local compile cache, asked once right before the cargo child starts (`adapters::rust::compile_cache`).
     pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
     /// The project's adapters.
     pub adapters: &'a [Box<dyn Adapter>],
-}
-
-impl RunPorts<'_> {
-    pub(crate) fn runtime(&self) -> PathBuf {
-        self.main.join(".fgos/runtime")
-    }
 }
 
 /// A refusal by code: the CLI prints `fgos: error: <code>: <detail>` with the `precondition` exit.
@@ -551,15 +539,13 @@ impl Job {
 }
 
 /// What a plan runs, read once so the queue rule and the run cannot disagree. An adapter is off when `--only` names
-/// another, or when it has nothing to run: no unit listed, or a selection that reaches none of them. Where nothing
-/// says what a change reaches, everything of the adapter runs.
+/// another, or when it has nothing to run: no unit listed, or a selection that reaches none of them.
 fn jobs(
     plan: &PlanOutcome,
     args: &RunArgs,
     adapters: &[Box<dyn Adapter>],
     listed: &[Option<Vec<Unit>>],
 ) -> Vec<Job> {
-    let own = |units: &[Unit], unit: &String| units.iter().any(|u| u.name == *unit);
     let mut out = Vec::new();
     for (adapter, listed) in adapters.iter().zip(listed) {
         let name = adapter.name();
@@ -568,38 +554,16 @@ fn jobs(
         {
             continue;
         }
-        let everything = plan.full || plan.unknown.iter().any(|n| n == name);
-        // What the adapter itself answered by unit: `Some(None)` is all of them.
-        let answer = if plan.units_of.as_deref() == Some(name) {
-            Some(plan.crates.as_ref())
-        } else {
-            plan.more_units.get(name).map(|(units, _)| units.as_ref())
-        };
-        let units = if everything || matches!(answer, Some(None)) {
-            None
-        } else if let Some(reached) = answer.flatten() {
-            // Exactly the units it answered: the old map adds none of its list.
-            if reached.tests.is_empty() {
-                continue;
-            }
-            Some(reached.tests.clone())
-        } else if let Some(listed) = listed {
-            // With no answer by unit the old map chooses: every chosen unit but those another adapter listed.
-            let others_own = |unit: &String| {
-                !own(listed, unit) && plan.listed.values().any(|units| own(units, unit))
-            };
-            let chosen: Vec<String> = plan
-                .run
-                .iter()
-                .filter(|unit| !others_own(unit))
-                .cloned()
-                .collect();
-            if chosen.is_empty() {
-                continue;
-            }
-            Some(chosen)
-        } else {
-            None
+        let units = match plan.adapter(name).filter(|_| !plan.full) {
+            None if plan.full => None,
+            // The plan found no unit of it to choose from.
+            None => continue,
+            Some(entry) => match &entry.units {
+                None => None,
+                Some(units) if units.len() == entry.choices => None,
+                Some(units) if units.is_empty() => continue,
+                Some(units) => Some(units.clone()),
+            },
         };
         out.push(Job {
             adapter: name.to_owned(),
@@ -689,7 +653,6 @@ pub fn run(
             root: &ports.root,
             settings,
             listed: &names,
-            record: args.record,
             selected: args
                 .only
                 .as_deref()
@@ -833,12 +796,20 @@ fn run_body(
     let pressure_start = (ports.pressure)();
     let ran_from = Instant::now();
     let before = Stand::read(&ports.root);
+    let clean_at_start = before.as_ref().is_some_and(|b| b.dirty.is_empty());
     let build_output: Vec<&str> = ports
         .adapters
         .iter()
         .flat_map(|a| a.build_output().iter().copied())
         .collect();
     let files = Files::read(&ports.root, &build_output);
+    // After a whole run: what would the selection against the last green trunk run have chosen, asked before this
+    // run's lists join the store.
+    let narrowed = args.only.is_some() || !args.rest.is_empty() || !args.only_tests.is_empty();
+    let trunk = (plan.full && !narrowed)
+        .then(|| last_green_trunk_run(ports))
+        .flatten()
+        .map(|sha| (selection_since(&sha, plan, settings, ports), sha));
     // What needs no build runs first, so no build seat is held over it.
     jobs.sort_by_key(|job| job.builds);
     let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
@@ -884,7 +855,6 @@ fn run_body(
                 listed: &names,
                 only_tests: &args.only_tests,
                 rest: &args.rest,
-                record: args.record,
                 queued,
                 rerun_limit: RERUN_LIMIT,
                 spawn: ports.spawn,
@@ -959,10 +929,11 @@ fn run_body(
         Some(count) => println!("coding test: {count} test(s) ran"),
         None => println!("coding test: the number of tests that ran is not known"),
     }
+    let mut answers = Vec::new();
     // Kept once, after the last child. Two results of one name cannot be told apart, and an interrupted run may
     // have left anything out: neither is kept.
     if by.is_some() && !outcomes.is_empty() && interrupted().is_none() {
-        keep::keep(&keep::Ran {
+        answers = keep::keep(&keep::Ran {
             root: &ports.root,
             main: &ports.main,
             settings,
@@ -993,24 +964,24 @@ fn run_body(
     };
     let of = |name: &str| outcomes.iter().find(|(n, _)| n == name).map(|(_, o)| o);
     let (node, cargo) = (of(NODE_SIDE), of(CARGO_SIDE));
-    let node_files = jobs
-        .iter()
-        .find(|j| j.adapter == NODE_SIDE)
-        .and_then(Job::size)
-        .unwrap_or(0);
+    let node_job = jobs.iter().find(|j| j.adapter == NODE_SIDE);
+    let node_files = node_job.and_then(Job::size).unwrap_or(0);
     let cargo_seconds = cargo.map(|o| o.seconds);
     let cargo_cpu_seconds = cargo.and_then(|o| o.cpu_seconds);
     let cargo_status = cargo.map(|o| o.status);
     let cache = cargo.and_then(|o| o.cache.clone());
     let slot_wait = cargo.and(build_wait.or(suite_wait));
-    let rust = match &plan.crates {
-        Some(crates) if !plan.full && crates.tests.is_empty() => json!("none"),
-        Some(crates) if !plan.full => {
-            json!({"artifacts": crates.artifacts.len(), "tests": crates.tests.len()})
+    let rust = listed_side(ports, CARGO_SIDE).then(|| {
+        match jobs.iter().find(|j| j.adapter == CARGO_SIDE) {
+            None => json!("none"),
+            Some(job) => job
+                .units
+                .as_ref()
+                .map_or(json!("all"), |units| json!({"tests": units.len()})),
         }
-        _ => json!("all"),
-    };
+    });
     let all = plan.all_tests.len();
+    let node_plan = plan.adapter(NODE_SIDE).filter(|_| !plan.full);
     let mut line = json!({
         "at": now(),
         "sha": commit_and_tree(&ports.root, "HEAD").ok().map(|(sha, _)| sha),
@@ -1023,12 +994,66 @@ fn run_body(
     let rounded = |s: Option<f64>| s.map(|s| (s * 1000.0).round() / 1000.0);
     line["counts"] = json!({
         "all": all,
-        "selected": if plan.full { all } else { plan.selected.len() },
+        "selected": if plan.full { all } else { node_plan.map_or(0, |a| a.reasons.len()) },
         "run": node_files,
-        "deferred": if plan.full { 0 } else { plan.deferred.len() },
-        "unmapped": if plan.full { 0 } else { plan.unmapped.len() },
+        "deferred": node_plan.map_or(0, |a| a.deferred.len()),
     });
-    line["rust"] = rust;
+    line["rust"] = json!(rust);
+    // Both answers for every unit the plan knows, each reason with the units it was given for.
+    let mut reasons = serde_json::Map::new();
+    for adapter in plan.adapters.iter().filter(|_| !plan.full) {
+        let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (unit, why) in &adapter.reasons {
+            by_reason.entry(why).or_default().push(unit);
+        }
+        for unit in &adapter.left {
+            by_reason.entry(NOT_CHOSEN).or_default().push(unit);
+        }
+        reasons.insert(adapter.name.clone(), json!(by_reason));
+    }
+    line["reasons"] = Value::Object(reasons);
+    let mut skip_answers: BTreeMap<&str, BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
+    for answer in &answers {
+        let of_adapter = skip_answers.entry(&answer.adapter).or_default();
+        of_adapter.entry(answer.why).or_default().push(&answer.unit);
+    }
+    line["skipAnswers"] = json!(skip_answers);
+    line["wouldSkip"] = json!({
+        "units": answers.iter().filter(|a| a.skippable).count(),
+        "millis": answers.iter().filter(|a| a.skippable).map(|a| a.millis).sum::<u64>(),
+        "totalMillis": answers.iter().map(|a| a.millis).sum::<u64>(),
+    });
+    line["sameInputReruns"] = json!(answers.iter().filter(|a| a.rerun).count());
+    line["contradictions"] = json!(answers.iter().filter(|a| a.contradiction).count());
+    line["noList"] = json!(plan.adapters.iter().map(|a| a.want_of_list).sum::<usize>());
+    let of_status = |status| {
+        results
+            .iter()
+            .filter(|r: &&outcome::TestResult| r.status == status)
+            .count()
+    };
+    line["results"] = json!({
+        "passed": of_status(outcome::Status::Passed),
+        "failed": of_status(outcome::Status::Failed),
+        "flaky": of_status(outcome::Status::Flaky),
+        "skipped": of_status(outcome::Status::Skipped),
+        "deferred": plan.adapters.iter().map(|a| a.deferred.len()).sum::<usize>(),
+    });
+    // A green run of everything on a clean tree is what a later whole run's reds are judged against.
+    line["green"] = json!(status == 0 && !narrowed && interrupted().is_none() && clean_at_start);
+    if let Some((chosen, sha)) = &trunk {
+        let missed = left_out_reds(chosen, &results, ports);
+        for (adapter, unit) in &missed {
+            println!(
+                "coding test: the selection against {sha} would have left out a red: {adapter} {unit}"
+            );
+        }
+        line["judgedAgainst"] = json!(sha);
+        line["missedReds"] = json!(missed
+            .iter()
+            .map(|(adapter, unit)| json!({"adapter": adapter, "unit": unit}))
+            .collect::<Vec<_>>());
+    }
     line["nodeSeconds"] = json!(rounded(node.map(|o| o.seconds)));
     line["cargoSeconds"] = json!(rounded(cargo_seconds));
     line["cargoCpuSeconds"] = json!(rounded(cargo_cpu_seconds));
@@ -1076,113 +1101,82 @@ pub(crate) fn report_unnamed_failure(side: &str) {
     println!("{UNNAMED_FAILURE_LINE} {side}");
 }
 
-/// `refresh`: runs the whole suite with every test file recording what it touches, audits the old map against the
-/// new record, then rebuilds the map from it. Heavy by definition, so it queues.
-pub fn refresh(
-    rest: &[String],
-    all_tests: &[String],
+/// The reason recorded for a unit the plan left out.
+const NOT_CHOSEN: &str = "nothing it reads changed";
+
+/// Whether the project has the adapter `name`.
+fn listed_side(ports: &RunPorts<'_>, name: &str) -> bool {
+    adapter::named(ports.adapters, name).is_some()
+}
+
+/// The commit of the last recorded green run of everything that the checkout's history holds.
+fn last_green_trunk_run(ports: &RunPorts<'_>) -> Option<String> {
+    let head = commit_and_tree(&ports.root, "HEAD").ok()?.0;
+    read_json_lines(&ports.main.join(RUN_METRICS_PATH))
+        .iter()
+        .rev()
+        .filter(|line| line["mode"] == "full" && line["green"] == true)
+        .filter_map(|line| line["sha"].as_str())
+        .find(|sha| *sha != head && is_ancestor(&ports.root, sha, &head))
+        .map(str::to_owned)
+}
+
+/// The selection of the change since the commit `sha`.
+fn selection_since(
+    sha: &str,
+    plan: &PlanOutcome,
     settings: &TestSettings,
     ports: &RunPorts<'_>,
-) -> Result<i32, Refusal> {
-    require_runner(settings, all_tests)?;
-    require_artifacts(settings, &ports.root)?;
-    if all_tests.is_empty() {
-        return Err(Refusal {
-            code: "no-tests",
-            detail: "no test file matches verify.tests.node.files: there is nothing to record"
-                .to_owned(),
-        });
+) -> PlanOutcome {
+    plan::plan(&PlanInput {
+        root: &ports.root,
+        main: &ports.main,
+        base: sha,
+        scope: Scope::Affected,
+        defer_over: f64::INFINITY,
+        weights: &BTreeMap::new(),
+        adapters: ports.adapters,
+        settings,
+        listed: &plan.listed,
+        named_paths: None,
+        only_names: &[],
+    })
+}
+
+/// The red units that the selection `chosen` leaves out, as `(adapter, unit)`.
+fn left_out_reds(
+    chosen: &PlanOutcome,
+    results: &[outcome::TestResult],
+    ports: &RunPorts<'_>,
+) -> Vec<(String, String)> {
+    let mut out = std::collections::BTreeSet::new();
+    let red = results
+        .iter()
+        .filter(|r| matches!(r.status, outcome::Status::Failed | outcome::Status::Flaky));
+    for result in red {
+        let Some(entry) = chosen.adapter(&result.test.adapter) else {
+            continue;
+        };
+        let choices = adapter::named(ports.adapters, &result.test.adapter)
+            .and_then(|a| a.choices(&ports.root, chosen.listed.get(a.name()).map(Vec::as_slice)));
+        let left = choices
+            .iter()
+            .flatten()
+            .filter(|c| entry.left.contains(&c.name))
+            .find(|c| holds_suite(c, &result.test.suite));
+        if let Some(choice) = left {
+            out.insert((result.test.adapter.clone(), choice.name.clone()));
+        }
     }
-    let hold = (ports.queue)(Seat::Suite).map_err(|detail| Refusal {
-        code: "queue-unavailable",
-        detail,
-    })?;
-    let scratch = ports.runtime().join("tmp");
-    let _ = std::fs::create_dir_all(&scratch);
-    let pid = std::process::id();
-    let record = scratch.join(format!("test-deps-{pid}.jsonl"));
-    let failed_log = scratch.join(format!("test-failed-{pid}.txt"));
-    let env = vec![
-        (
-            DEP_RECORD_ENV.to_owned(),
-            record.to_string_lossy().into_owned(),
-        ),
-        (
-            FAILED_FILES_ENV.to_owned(),
-            failed_log.to_string_lossy().into_owned(),
-        ),
-        (QUEUE_HELD_ENV.to_owned(), "1".to_owned()),
-    ];
-    let status = (ports.spawn)(&runner_spec(settings, rest.to_vec(), env, &ports.root));
-    let out = (|| {
-        if let Some(code) = interrupted() {
-            return code;
-        }
-        if !record.exists() {
-            eprintln!("coding test refresh: the run recorded nothing, the map is unchanged");
-            return if status == 0 { 1 } else { status };
-        }
-        let sha = commit_and_tree(&ports.root, "HEAD")
-            .ok()
-            .map(|(sha, _)| sha);
-        let records = depmap::read_records(&record).unwrap_or_default();
-        let stored = depmap::build(&records, sha.clone(), &now(), &settings.rust_artifacts);
-        let map_path = ports.main.join(DEP_MAP_PATH);
-        // The old map is read before it is replaced: it is what the audit judges.
-        let old: Option<DepMap> = depmap::read(&map_path).ok();
-        let new = depmap::spelled_out(&stored, "the new map").unwrap_or_default();
-        let failed = read_failed(&failed_log, &ports.root, all_tests);
-        let line = audit(
-            old.as_ref(),
-            &new,
-            sha.as_deref().unwrap_or("HEAD"),
-            &failed,
-            all_tests,
-            &Checkout {
-                root: &ports.root,
-                adapters: ports.adapters,
-            },
-        );
-        append_line(&ports.main.join(AUDIT_PATH), &line);
-        print!("{}", render_audit(&line));
-        let written = depmap::with_lock(&ports.main, MAP_LOCK_WAIT_MS, || {
-            depmap::write_atomic(&map_path, &stored)
-        });
-        match written.and_then(|r| r) {
-            Ok(()) => {
-                println!(
-                    "coding test refresh: wrote {}: {} test files at {}{}",
-                    map_path.display(),
-                    new.tests.len(),
-                    sha.as_deref().unwrap_or("unknown commit"),
-                    if status == 0 {
-                        String::new()
-                    } else {
-                        format!(" (the run exited {status}: a failing file records only what it reached before failing)")
-                    }
-                );
-                status
-            }
-            Err(error) => {
-                eprintln!("coding test refresh: the map was not written: {error}");
-                if status == 0 {
-                    1
-                } else {
-                    status
-                }
-            }
-        }
-    })();
-    let _ = std::fs::remove_file(&record);
-    let _ = std::fs::remove_file(&failed_log);
-    drop(hold);
-    Ok(out)
+    out.into_iter().collect()
 }
 
 /// `report`: what the recorded runs say, as text, and the summary.
 pub fn report(main: &Path) -> (String, Value) {
     let entries = read_json_lines(&main.join(RUN_METRICS_PATH));
-    let summary = summarize_runs(&entries);
+    let mut summary = summarize_runs(&entries);
+    let times = store::or_said(main, store::unit_millis(main));
+    summary["unitMillisP50"] = json!(times.get(times.len().saturating_sub(1) / 2));
     if entries.is_empty() {
         return (
             "coding test report: no recorded runs yet (a `run` writes one line each)\n".to_owned(),
@@ -1201,7 +1195,7 @@ pub fn report(main: &Path) -> (String, Value) {
         .map(|r| format!("{} x{}", r["why"].as_str().unwrap_or_default(), r["count"]))
         .collect();
     let text = format!(
-        "runs: {}; ran the whole suite: {}{}\nwall seconds per run: median {}, p90 {}\nselected share of the suite (selected runs): median {}; heavy files deferred in total: {}\n",
+        "runs: {}; ran the whole suite: {}{}\nwall seconds per run: median {}, p90 {}\nselected share of the suite (selected runs): median {}; heavy files deferred in total: {}\nskipping proven tests would have saved {} of the measured time; p50 of one unit: {} ms; runs over the same inputs: {}; answers that differed: {}\nnot seen by a fingerprint: {}\n",
         summary["runs"],
         percent(&summary["fullShare"]),
         if reasons.is_empty() {
@@ -1213,6 +1207,11 @@ pub fn report(main: &Path) -> (String, Value) {
         summary["wallP90"],
         percent(&summary["selectedShareMedian"]),
         summary["deferredTotal"],
+        percent(&summary["wouldSkipShare"]),
+        summary["unitMillisP50"],
+        summary["sameInputReruns"],
+        summary["contradictions"],
+        super::select::LIMITS.join("; "),
     );
     (text, summary)
 }

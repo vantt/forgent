@@ -1,6 +1,6 @@
 // The dependency recorder (scripts/lib/test-dep-recorder.mjs), preloaded by scripts/run-tests.mjs when a run records:
-// the records it writes for each test file. The dependency map built from them is the coding pack's
-// (`fgos coding test`, domains/coding/rust/src/test/depmap.rs) and has its own proofs there.
+// the records it writes for each test file. The lists kept from them are the coding pack's
+// (`fgos coding test`, domains/coding/rust/src/test/adapters/node/record.rs) and have their own proofs there.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -96,8 +96,8 @@ test('the recorder writes the repository files a test process loads, reads, list
     }
     const records = readRecords(log);
     // Each test file's record as the recorder wrote it, folded over its processes: the raw paths and `rust:bin:`
-    // starts. What a path means for selection (a built artifact, run output) is the pack's dependency map's, owned by
-    // `depmap::tests` of `fgos-coding`.
+    // starts. What a path means for selection (a built artifact, run output) is owned by the tests of
+    // `test/adapters/node/record.rs` of `fgos-coding`.
     const mapped = {};
     for (const { owner, deps } of records) mapped[owner] = [...new Set([...(mapped[owner] ?? []), ...deps])];
     const deps = mapped['x.test.mjs'];

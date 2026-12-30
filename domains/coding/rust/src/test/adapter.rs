@@ -98,14 +98,24 @@ pub enum Reach {
     },
 }
 
+/// What the selector takes or leaves whole, with the units whose lists are kept for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub name: String,
+    /// The units a run keeps lists of; the choice is left out only when each of them has a list that holds.
+    pub kept: Vec<String>,
+    /// Why it always runs: a part of it that no run records a list of.
+    pub unlisted: Option<String>,
+}
+
 /// A change to reach from.
 pub struct ReachRequest<'a> {
     pub root: &'a Path,
     pub paths: &'a [String],
-    /// The commit the recorded dependencies were taken at, when there is one.
-    pub since: Option<&'a str>,
     /// The commit the change is compared with, when there is one.
     pub base: Option<&'a str>,
+    /// What each compile group was built from, by unit, as far as runs have said.
+    pub compiled: &'a std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// A local compile cache a run may build through: the environment its children get and the cache's version.
@@ -129,8 +139,6 @@ pub struct RunRequest<'a> {
     pub only_tests: &'a [String],
     /// The caller's arguments for the runner.
     pub rest: &'a [String],
-    /// Record what each unit reads.
-    pub record: bool,
     /// The run already holds the machine's suite seat.
     pub queued: bool,
     /// The most failing units or tests that are run a second time.
@@ -146,7 +154,6 @@ pub struct ReadyRequest<'a> {
     pub settings: &'a TestSettings,
     /// Every unit the adapter listed.
     pub listed: &'a [String],
-    pub record: bool,
     /// The run includes this adapter.
     pub selected: bool,
 }
@@ -184,6 +191,8 @@ pub struct RunOutcome {
     pub failed_targets: Vec<String>,
     /// What the second run of the failures did.
     pub rerun: Option<Value>,
+    /// What each unit took, where its runner times a unit and not each test.
+    pub unit_millis: std::collections::BTreeMap<String, u64>,
     /// The tests the run's own build holds, where the adapter lists them after it; a test among them with no result
     /// is missing.
     pub listed: Option<Vec<Unit>>,
@@ -244,6 +253,32 @@ pub trait Adapter {
         _compiled: &std::collections::BTreeMap<String, Vec<String>>,
     ) -> Option<Vec<String>> {
         None
+    }
+
+    /// The units of choice, out of what [`Self::list`] answered; `None` when they cannot be named, so everything
+    /// runs.
+    fn choices(&self, _root: &Path, listed: Option<&[Unit]>) -> Option<Vec<Choice>> {
+        listed.map(|units| {
+            units
+                .iter()
+                .map(|unit| Choice {
+                    name: unit.name.clone(),
+                    kept: vec![unit.name.clone()],
+                    unlisted: None,
+                })
+                .collect()
+        })
+    }
+
+    /// The units of choice of the package `path` is in; `None` where no package is known.
+    fn package_units(&self, _root: &Path, _path: &str) -> Option<Vec<String>> {
+        None
+    }
+
+    /// A skipped test of this adapter is left out by its source alone, so a unit with only such tests and green ones
+    /// has a list that holds.
+    fn skips_are_static(&self) -> bool {
+        false
     }
 
     /// What the changed paths reach.
@@ -376,27 +411,6 @@ mod tests {
         assert_eq!(ids(&["node", "rust"]), ["rust", "node"]);
         assert_eq!(ids(&["node"]), ["node"]);
         assert!(ids(&["python"]).is_empty());
-    }
-
-    #[test]
-    fn a_change_to_no_modules_file_reaches_no_unit_and_only_the_whole_checkout_entries() {
-        let adapters = registry(&["node".to_owned()], &TestSettings::default());
-        let reached = reach(
-            &adapters,
-            &ReachRequest {
-                root: Path::new("."),
-                paths: &["README.md".to_owned()],
-                since: None,
-                base: None,
-            },
-        );
-        assert_eq!(
-            reached,
-            Reached {
-                files: vec!["**/".to_owned(), "./".to_owned()],
-                ..Reached::default()
-            }
-        );
     }
 
     #[test]

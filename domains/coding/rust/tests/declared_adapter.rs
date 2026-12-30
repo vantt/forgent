@@ -2,11 +2,10 @@
 //! (`fixtures/declared`): one green, one red and one skipped test.
 #![cfg(unix)]
 
-use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
+use crate::support::keep_list;
 use fgos_host_runtime::verify_contract::REPORT_ENV;
 use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -135,12 +134,20 @@ fn a_change_runs_every_test_without_inputs_and_only_the_reached_ones_with_them()
             "tests=",
             "shell: every unit (what the change reaches is unknown)",
         ),
-        (inputs, "tests=adds_numbers", "1 of 3 tests"),
+        (inputs, "tests=adds_numbers", "1 of 3 to run"),
     ] {
         let project = Project::new(LIST, RUN, more);
-        // A selection needs the dependency map; without one every run is the whole suite.
-        let map = depmap::build(&[], None, "T0", &BTreeMap::new());
-        depmap::write_atomic(&project.root.join(DEP_MAP_PATH), &map).unwrap();
+        // A test is left out only once a list of it is kept.
+        if !more.is_empty() {
+            keep_list(
+                &project.root,
+                "shell",
+                "rejects_empty_input",
+                &["input.txt"],
+                false,
+            );
+            keep_list(&project.root, "shell", "needs_network", &["net/"], false);
+        }
         fs::write(project.root.join("math.txt"), "2\n").unwrap();
         let plan = project.coding(&["test", "plan"]);
         assert!(said(&plan).contains(why), "{why}: {}", said(&plan));
@@ -210,8 +217,6 @@ fn a_declared_input_that_could_never_match_is_refused_by_name() {
 fn an_inputs_key_that_names_no_listed_test_runs_every_test_and_says_which_key() {
     let more = "        inputs: {'*': [notes.txt], adds_number: [math.txt]}\n";
     let project = Project::new(LIST, RUN, more);
-    let map = depmap::build(&[], None, "T0", &BTreeMap::new());
-    depmap::write_atomic(&project.root.join(DEP_MAP_PATH), &map).unwrap();
     fs::write(project.root.join("math.txt"), "2\n").unwrap();
     let plan = project.coding(&["test", "plan"]);
     assert!(said(&plan).contains("\"adds_number\""), "{}", said(&plan));

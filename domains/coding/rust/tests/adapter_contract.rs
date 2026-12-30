@@ -1,21 +1,19 @@
 //! The rules of the adapter contract, each proven through `plan` and `run` as a real run takes them, with a fake
 //! adapter: the built-in adapters never answer "unknown", never name one test twice and never list test names.
 
-use crate::support::{args, full_plan, no_pressure, strings, temp};
+use crate::support::{args, full_plan, git, keep_list, no_pressure, strings, temp, write};
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapter::{
     Adapter, Adapters, AffectedUnits, ListedTest, Reach, ReachRequest, RunOutcome, RunRequest, Unit,
 };
-use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
 use fgos_coding::test::outcome::{Status, TestResult};
-use fgos_coding::test::plan::{plan, render_text, PlanInput, PlanOutcome};
+use fgos_coding::test::plan::{plan, render_text, PlanInput, PlanOutcome, Scope};
 use fgos_coding::test::run::{run, ChildSpec, Hold, Refusal, RunArgs, RunPorts, Seat};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 
 /// The units each run of a fake was given.
@@ -107,7 +105,7 @@ fn run_of(
 
 /// The report line of a run of one fake over everything it lists.
 fn line_of(fake: Fake, expected: i32) -> Value {
-    line_with(fake, args(false, &[]), expected)
+    line_with(fake, args(&[]), expected)
 }
 
 fn line_with(fake: Fake, mut asked: RunArgs, expected: i32) -> Value {
@@ -124,66 +122,51 @@ fn line_with(fake: Fake, mut asked: RunArgs, expected: i32) -> Value {
     line
 }
 
-/// A repository whose one source file differs from `main`, with a map that knows the units `known`, none of which
-/// reads that file.
-fn changed_project(known: &[&str]) -> PathBuf {
+/// A repository whose one source file differs from `main`, each unit of `known` of its adapter kept with a list of
+/// another file.
+fn changed_project(known: &[(&str, &str)]) -> PathBuf {
     let root = temp("contract");
-    let git = |args: &[&str]| {
-        let status = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .current_dir(&root)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?}");
-    };
-    git(&["init", "-q", "-b", "main"]);
-    fs::write(root.join(".gitignore"), ".fgos/runtime/\n").unwrap();
-    fs::write(root.join("source.txt"), "1").unwrap();
-    git(&["add", "-A"]);
-    git(&["commit", "-q", "-m", "base"]);
-    fs::write(root.join("source.txt"), "2").unwrap();
-    let records: Vec<depmap::Record> = known
-        .iter()
-        .map(|owner| depmap::Record {
-            owner: (*owner).into(),
-            deps: strings(&["other/"]),
-        })
-        .collect();
-    let map = depmap::build(&records, None, "T0", &BTreeMap::new());
-    depmap::write_atomic(&root.join(DEP_MAP_PATH), &map).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/runtime/\n");
+    write(&root, "source.txt", "1");
+    write(&root, "other.txt", "1");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    write(&root, "source.txt", "2");
+    for (adapter, unit) in known {
+        keep_list(&root, adapter, unit, &["other.txt"], false);
+    }
     root
 }
 
 /// The plan of `root` the way the CLI builds it: from what each adapter lists.
 fn plan_of(root: &Path, adapters: &Adapters) -> PlanOutcome {
+    let settings = TestSettings::default();
     let listed: BTreeMap<String, Vec<Unit>> = adapters
         .iter()
         .filter_map(|a| {
-            let units = a.list(root, &TestSettings::default()).unwrap()?;
+            let units = a.list(root, &settings).unwrap()?;
             Some((a.name().to_owned(), units))
         })
         .collect();
-    let mut out = plan(&PlanInput {
+    plan(&PlanInput {
         root,
+        main: root,
         base: "main",
+        scope: Scope::Affected,
         defer_over: 20.0,
-        all_tests: listed.values().flatten().map(|u| u.name.clone()).collect(),
         weights: &BTreeMap::new(),
-        map_path: root.join(DEP_MAP_PATH),
         adapters,
+        settings: &settings,
+        listed: &listed,
         named_paths: None,
-    });
-    out.listed = listed;
-    out
+        only_names: &[],
+    })
 }
 
 #[test]
 fn an_adapter_that_does_not_know_what_a_change_reaches_runs_all_its_units_and_the_plan_says_why() {
-    let root = changed_project(&["u1", "u2"]);
+    let root = changed_project(&[("blind", "u1"), ("blind", "u2")]);
     let asked = Asked::default();
     let adapters: Adapters = vec![Box::new(Fake {
         name: "blind",
@@ -192,21 +175,21 @@ fn an_adapter_that_does_not_know_what_a_change_reaches_runs_all_its_units_and_th
         ..Fake::default()
     })];
     let plan = plan_of(&root, &adapters);
-    assert!(!plan.full && plan.selected.is_empty(), "{plan:?}");
+    let entry = plan.adapter("blind").unwrap();
+    assert!(!plan.full && entry.units.is_none(), "{plan:?}");
     let text = render_text(&plan);
     assert!(
         text.contains("blind: every unit (what the change reaches is unknown)"),
         "{text}"
     );
-    assert_eq!(plan.to_json()["unknownReach"], json!(["blind"]));
-    assert_eq!(run_of(&root, &plan, &args(false, &[]), &adapters), Ok(0));
+    assert_eq!(run_of(&root, &plan, &args(&[]), &adapters), Ok(0));
     assert_eq!(*asked.borrow(), [None]);
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
-fn every_adapter_that_answers_by_unit_runs_the_units_it_answered() {
-    let root = changed_project(&["listed-unit"]);
+fn every_adapter_runs_the_units_the_plan_chose_for_it() {
+    let root = changed_project(&[("first", "a-left"), ("second", "b-left")]);
     let answer = |unit: &str| Reach::Units {
         units: Some(AffectedUnits {
             artifacts: Vec::new(),
@@ -214,45 +197,28 @@ fn every_adapter_that_answers_by_unit_runs_the_units_it_answered() {
         }),
         why: "asked".to_owned(),
     };
-    let (first, second, third) = (Asked::default(), Asked::default(), Asked::default());
-    let fourth = Asked::default();
+    let (first, second) = (Asked::default(), Asked::default());
     let adapters: Adapters = vec![
-        // Neither of its units is in the map, so the old map's choice holds both.
-        Box::new(Fake {
-            name: "fourth",
-            units: Some(vec![unit("new-one", None), unit("new-two", None)]),
-            reach: answer("new-one"),
-            asked: fourth.clone(),
-            ..Fake::default()
-        }),
         Box::new(Fake {
             name: "first",
+            units: Some(vec![unit("a", None), unit("a-left", None)]),
             reach: answer("a"),
             asked: first.clone(),
             ..Fake::default()
         }),
         Box::new(Fake {
             name: "second",
+            units: Some(vec![unit("b", None), unit("b-left", None)]),
             reach: answer("b"),
             asked: second.clone(),
             ..Fake::default()
         }),
-        Box::new(Fake {
-            name: "third",
-            units: Some(vec![unit("listed-unit", None)]),
-            reach: answer("listed-unit"),
-            asked: third.clone(),
-            ..Fake::default()
-        }),
     ];
     let plan = plan_of(&root, &adapters);
-    assert_eq!(plan.run, strings(&["new-one", "new-two"]));
-    assert!(render_text(&plan).contains("second: b (asked)"));
-    assert_eq!(run_of(&root, &plan, &args(false, &[]), &adapters), Ok(0));
+    assert!(render_text(&plan).contains("second: 1 of 2 to run (asked)"));
+    assert_eq!(run_of(&root, &plan, &args(&[]), &adapters), Ok(0));
     assert_eq!(*first.borrow(), [Some(strings(&["a"]))]);
     assert_eq!(*second.borrow(), [Some(strings(&["b"]))]);
-    assert_eq!(*third.borrow(), [Some(strings(&["listed-unit"]))]);
-    assert_eq!(*fourth.borrow(), [Some(strings(&["new-one"]))]);
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -265,10 +231,7 @@ fn two_results_with_one_identity_end_the_run_red_with_or_without_a_report() {
     };
     let root = temp("contract-twice");
     let adapters: Adapters = vec![Box::new(twice())];
-    assert_eq!(
-        run_of(&root, &full_plan(0), &args(false, &[]), &adapters),
-        Ok(1)
-    );
+    assert_eq!(run_of(&root, &full_plan(0), &args(&[]), &adapters), Ok(1));
     let _ = fs::remove_dir_all(&root);
     let line = line_of(twice(), 1);
     assert_eq!(line["namesAreWholeFailure"], false);
@@ -337,7 +300,7 @@ fn missing_is_judged_only_against_a_full_list_that_no_runner_argument_narrows() 
     assert_eq!(line["missingJudged"], true, "{line}");
     assert_eq!(line["missing"], json!([]));
     for (units, rest) in [(None, &[][..]), (full(), &["--skip"][..])] {
-        let line = line_with(fake(units), args(false, rest), 0);
+        let line = line_with(fake(units), args(rest), 0);
         assert_eq!(line["missing"], json!([]));
         assert_eq!(line["missingJudged"], false, "{line}");
         assert_eq!(line["namesAreWholeFailure"], true, "{line}");
@@ -348,7 +311,7 @@ fn missing_is_judged_only_against_a_full_list_that_no_runner_argument_narrows() 
 fn a_red_adapter_that_names_no_failing_test_is_not_covered_by_the_names_of_another() {
     let root = temp("contract-two-reds");
     let report = root.join("report");
-    let mut asked = args(false, &[]);
+    let mut asked = args(&[]);
     asked.report = Some(report.clone());
     let red = |name, results| {
         Box::new(Fake {

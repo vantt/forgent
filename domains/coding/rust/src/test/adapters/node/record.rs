@@ -1,37 +1,45 @@
-//! What a Node run records of its tests' inputs: every run keeps the dependency map current, and answers the complete
-//! list of each file that ran whole and passed. Any other run may add to a list and never takes from one.
+//! What a Node run records of its tests' inputs: the complete list of each file that ran whole and passed. Any other
+//! run may add to a list and never takes from one.
+//!
+//! A recorded path that a run produced is no input, except a built artifact the project's artifact table
+//! (`verify.tests.rust.artifacts`) names: under a cargo `target/` directory any artifact of the table, under run
+//! output (`.fgos/runtime/`, `.fgos/logs/`) only a native library (`.node`, `.so`, `.dylib`, `.dll`), which a test
+//! loads; a staged executable counts only when a test starts it (`rust:bin:<binary>`).
 
 use super::report::Said;
-use crate::test::adapter::{ReachRequest, RunRequest};
-use crate::test::changes::{commit_and_tree, text_at_revision};
-use crate::test::depmap::{self, Record, DEP_MAP_PATH};
-use crate::test::run::{now, MAP_LOCK_WAIT_MS};
+use crate::test::adapter::RunRequest;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// The map entry of a test that depends on the names of the whole checkout, and on its whole content. No changed
-/// path is spelled so: [`root_entries`] hands them to the selector when such a change happens.
-const ROOT_NAMES: &str = "./";
+/// The entry of a test that depends on the whole content of the checkout.
 const ROOT_CONTENT: &str = "**/";
 
-/// The entries of the whole checkout a change reaches: its content by any change, its names by a path added, removed
-/// or renamed since the map's commit. Without that commit any change may be either.
-pub(super) fn root_entries(request: &ReachRequest<'_>) -> Vec<String> {
-    if request.paths.is_empty() {
-        return Vec::new();
+/// Paths whose bytes a run produces, never a change.
+const RUN_OUTPUT_PREFIXES: [&str; 2] = [".fgos/runtime/", ".fgos/logs/"];
+const LIBRARY_SUFFIXES: [&str; 4] = [".node", ".so", ".dylib", ".dll"];
+
+/// One recorded path as a list holds it: a stable path, `rust:<package>` for a built artifact, or `None` for run
+/// output no change can touch.
+fn normalize_dep(dep: &str, artifacts: &BTreeMap<String, String>) -> Option<String> {
+    if dep.starts_with("cmd:") {
+        return Some("rust:workspace".to_owned());
     }
-    let renamed = request.since.is_none_or(|since| {
-        let at_commit = text_at_revision(request.root, since);
-        request.paths.iter().any(|path| {
-            !request.root.join(path).exists() || !matches!(at_commit(path), Ok(Some(_)))
-        })
-    });
-    let mut out = vec![ROOT_CONTENT.to_owned()];
-    if renamed {
-        out.push(ROOT_NAMES.to_owned());
+    if let Some(binary) = dep.strip_prefix("rust:bin:") {
+        // A binary the table does not name is taken to be its own package.
+        let package = artifacts.get(binary).map_or(binary, String::as_str);
+        return Some(format!("rust:{package}"));
     }
-    out
+    let is_target = dep.starts_with("target/") || dep.contains("/target/");
+    if is_target || RUN_OUTPUT_PREFIXES.iter().any(|p| dep.starts_with(p)) {
+        let name = dep.rsplit('/').next().unwrap_or(dep);
+        let loadable = LIBRARY_SUFFIXES.iter().any(|s| name.ends_with(s));
+        return artifacts
+            .get(name)
+            .filter(|_| is_target || loadable)
+            .map(|package| format!("rust:{package}"));
+    }
+    Some(dep.to_owned())
 }
 
 /// The input list of each owner of the records in `text`: its paths, a handed directory as `dir/**` and the whole
@@ -63,7 +71,7 @@ fn input_lists(
         list.extend(
             strings("deps")
                 .iter()
-                .filter_map(|d| depmap::normalize_dep(d, artifacts)),
+                .filter_map(|d| normalize_dep(d, artifacts)),
         );
         trees
             .entry(owner.to_owned())
@@ -78,7 +86,7 @@ fn input_lists(
             if dir == "." {
                 list.remove(ROOT_CONTENT);
                 list.insert("**".to_owned());
-            } else if depmap::normalize_dep(&format!("{dir}/"), artifacts).is_some() {
+            } else if normalize_dep(&format!("{dir}/"), artifacts).is_some() {
                 list.remove(&format!("{dir}/"));
                 list.insert(format!("{dir}/**"));
             }
@@ -124,9 +132,8 @@ pub(super) struct Lists {
     pub(super) partial: BTreeMap<String, Vec<String>>,
 }
 
-/// Keeps what the run recorded. A file that ran whole, passed and recorded all of it replaces its entry of the map and
-/// answers its input list; any other (a narrowed run, one a guard ended, a record that is not whole) only adds to the
-/// entries that exist. A project without a map gets one from the first run that has a whole list.
+/// What the run recorded, by whether the list is whole: only a file that ran whole, passed and recorded all of it
+/// has a complete one.
 pub(super) fn keep(
     record_file: &Path,
     said: &Said,
@@ -134,87 +141,78 @@ pub(super) fn keep(
     request: &RunRequest<'_>,
 ) -> Lists {
     let text = std::fs::read_to_string(record_file).unwrap_or_default();
-    let records = depmap::parse_records(&text);
     let narrowed = !request.only_tests.is_empty() || !request.rest.is_empty();
     // A red that names no file says nothing of which lists are whole.
     let unattributed = said.status != 0 && said.failed_files.is_empty();
     let whole = !narrowed && matches!(said.status, 0 | 1) && !unattributed;
     let unfinished = unfinished(&text);
-    let (partial, passed): (Vec<String>, Vec<String>) = ran_files
-        .iter()
-        .filter(|f| !said.failed_files.contains(f))
-        .cloned()
-        .partition(|f| unfinished.contains(f));
     let mut lists = Lists::default();
     for (owner, list) in input_lists(&text, &request.settings.rust_artifacts) {
         if !ran_files.contains(&owner) {
             continue;
         }
-        let into = if whole && passed.contains(&owner) {
+        let passed = !said.failed_files.contains(&owner) && !unfinished.contains(&owner);
+        let into = if whole && passed {
             &mut lists.complete
         } else {
             &mut lists.partial
         };
         into.insert(owner, list.into_iter().collect());
     }
-    if records.is_empty() {
-        return lists;
-    }
-    if unattributed && !narrowed {
-        eprintln!("coding test: the run failed without naming a file, so the map only grows");
-    }
-    let replaced = if whole { &passed[..] } else { &[] };
-    let grown = if whole {
-        partial
-    } else {
-        records.iter().map(|r| r.owner.clone()).collect()
-    };
-    if let Err(error) = write(&records, replaced, &grown, request) {
-        eprintln!("coding test: the map was not updated: {error}");
-    }
     lists
 }
 
-/// Writes `records` into the main checkout's map: replacing the entries of `replaced`, adding to the existing entries
-/// of `grown`. A missing map is built from the records of `replaced`.
-fn write(
-    records: &[Record],
-    replaced: &[String],
-    grown: &[String],
-    request: &RunRequest<'_>,
-) -> Result<(), String> {
-    let map_path = request.main.join(DEP_MAP_PATH);
-    let artifacts = &request.settings.rust_artifacts;
-    depmap::with_lock(request.main, MAP_LOCK_WAIT_MS, || {
-        if !map_path.exists() {
-            let whole: Vec<Record> = records
-                .iter()
-                .filter(|r| replaced.contains(&r.owner))
-                .cloned()
-                .collect();
-            if whole.is_empty() {
-                return Ok(());
-            }
-            let sha = commit_and_tree(request.root, "HEAD")
-                .ok()
-                .map(|(sha, _)| sha);
-            return depmap::write_atomic(&map_path, &depmap::build(&whole, sha, &now(), artifacts));
-        }
-        let map = depmap::read(&map_path)?;
-        let mut records = records.to_vec();
-        let kept: BTreeSet<&String> = grown
-            .iter()
-            .filter(|owner| map.tests.contains_key(*owner))
-            .collect();
-        records.extend(kept.iter().map(|owner| Record {
-            owner: (*owner).clone(),
-            deps: map.tests[*owner].clone(),
-        }));
-        let owners: Vec<String> = replaced.iter().chain(kept).cloned().collect();
-        depmap::write_atomic(
-            &map_path,
-            &depmap::merge(&map, &records, &owners, &now(), artifacts),
-        )
-    })
-    .and_then(|written| written)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_produced_path_is_no_dependency_and_a_built_artifact_maps_to_its_package() {
+        let artifacts: BTreeMap<String, String> = [
+            ("fgos", "fgos"),
+            ("fgctl", "fgctl"),
+            ("fgosd", "fgos-fgosd"),
+            ("fgos.node", "fgos-node-addon"),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        .collect();
+        let a = &artifacts;
+        assert_eq!(normalize_dep(".fgos/runtime/tmp/x.json", a), None);
+        assert_eq!(normalize_dep(".fgos/logs/a.log", a), None);
+        assert_eq!(
+            normalize_dep("target/debug/fgos", a).as_deref(),
+            Some("rust:fgos")
+        );
+        assert_eq!(
+            normalize_dep("x/target/release/fgctl", a).as_deref(),
+            Some("rust:fgctl")
+        );
+        assert_eq!(
+            normalize_dep(".fgos/runtime/addon/fgos.node", a).as_deref(),
+            Some("rust:fgos-node-addon")
+        );
+        // A staged executable under run output counts only when started.
+        assert_eq!(normalize_dep(".fgos/runtime/dev-host/fgos", a), None);
+        assert_eq!(
+            normalize_dep("rust:bin:fgos", a).as_deref(),
+            Some("rust:fgos")
+        );
+        // A binary whose package has another name maps through the table.
+        assert_eq!(
+            normalize_dep("rust:bin:fgosd", a).as_deref(),
+            Some("rust:fgos-fgosd")
+        );
+        assert_eq!(
+            normalize_dep("cmd:cargo", a).as_deref(),
+            Some("rust:workspace")
+        );
+        assert_eq!(normalize_dep("target/debug/unknown", a), None);
+        assert_eq!(
+            normalize_dep("scripts/a.mjs", a).as_deref(),
+            Some("scripts/a.mjs")
+        );
+        // Without the table no artifact is a dependency.
+        assert_eq!(normalize_dep("target/debug/fgos", &BTreeMap::new()), None);
+    }
 }

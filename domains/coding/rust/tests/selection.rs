@@ -1,8 +1,22 @@
 //! Test selection integration tests (added in phase 8), and the guard that keeps the core of test selection and
 //! verify free of any one language.
 
+#[cfg(unix)]
+use crate::declared_adapter::{said, Project};
+#[cfg(unix)]
+use crate::support::{both, git, keep_list, settings, strings, temp, write};
+#[cfg(unix)]
+use fgos_coding::test::adapter::Unit;
+#[cfg(unix)]
+use fgos_coding::test::plan::{plan, PlanInput, PlanOutcome, Scope};
+#[cfg(unix)]
+use serde_json::Value;
+#[cfg(unix)]
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 /// The names of languages and of their tools, as whole words of a source.
 const WORDS: [&str; 18] = [
@@ -27,12 +41,10 @@ const WORDS: [&str; 18] = [
 ];
 
 /// The core files that still name one. Cleaning a file takes it off this list; no file is added to it.
-const STILL_TO_CLEAN: [&str; 7] = [
+const STILL_TO_CLEAN: [&str; 5] = [
     "cli.rs",
     "settings.rs",
     "test/changes.rs",
-    "test/depmap.rs",
-    "test/plan.rs",
     "test/run.rs",
     "test/select.rs",
 ];
@@ -108,4 +120,414 @@ fn core_is_language_neutral() {
         .filter(|f| !named.iter().any(|n| n == f))
         .collect();
     assert!(clean.is_empty(), "take these off STILL_TO_CLEAN: {clean:?}");
+}
+
+/// Three declared tests, each reading one file of its own.
+#[cfg(unix)]
+fn shell_project() -> Project {
+    Project::new(
+        "[sh, list.sh]",
+        "[sh, run.sh, '{report}', '{parallel}', '{tests}']",
+        "        inputs:\n          adds_numbers: [math.txt]\n          rejects_empty_input: [input.txt]\n          needs_network: ['net/**']\n",
+    )
+}
+
+#[cfg(unix)]
+fn plan_of(project: &Project, more: &[&str]) -> Value {
+    let args: Vec<&str> = ["test", "plan", "--json"]
+        .iter()
+        .chain(more)
+        .copied()
+        .collect();
+    let output = project.coding(&args);
+    assert!(output.status.success(), "{}", said(&output));
+    let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
+    envelope["data"].clone()
+}
+
+#[cfg(unix)]
+fn last_line(project: &Project) -> Value {
+    let file = project.root.join(".fgos/runtime/test-affected-runs.jsonl");
+    let text = fs::read_to_string(file).unwrap();
+    serde_json::from_str(text.lines().last().unwrap()).unwrap()
+}
+
+#[cfg(unix)]
+fn change(project: &Project, file: &str) {
+    fs::write(project.root.join(file), "2\n").unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_test_with_no_complete_list_runs_and_a_recorded_one_nothing_reached_is_left_out()
+{
+    let project = shell_project();
+    change(&project, "notes.txt");
+    let cold = plan_of(&project, &[]);
+    assert_eq!(
+        cold["adapters"]["shell"]["units"].as_array().unwrap().len(),
+        3,
+        "{cold}"
+    );
+    project.coding(&["test", "run"]);
+    // The green test now has a complete list; the red and the skipped one never get one.
+    let warm = plan_of(&project, &[]);
+    assert_eq!(
+        warm["adapters"]["shell"]["units"],
+        serde_json::json!(["rejects_empty_input", "needs_network"]),
+        "{warm}"
+    );
+    assert_eq!(
+        warm["adapters"]["shell"]["left"],
+        serde_json::json!(["adds_numbers"]),
+        "{warm}"
+    );
+    assert_eq!(warm["unlisted"], serde_json::json!(["notes.txt"]), "{warm}");
+    change(&project, "math.txt");
+    let edited = plan_of(&project, &[]);
+    let reason = edited["adapters"]["shell"]["reasons"]["adds_numbers"]
+        .as_str()
+        .unwrap();
+    assert!(reason.contains("math.txt"), "{edited}");
+}
+
+#[cfg(unix)]
+#[test]
+fn both_answers_are_in_the_metrics_with_a_reason_for_every_test_and_would_skip_runs_the_test_anyway(
+) {
+    let project = shell_project();
+    change(&project, "math.txt");
+    project.coding(&["test", "run"]);
+    let first = last_line(&project);
+    project.coding(&["test", "run"]);
+    let line = last_line(&project);
+    let reasoned = |line: &Value, key: &str| -> usize {
+        line[key]["shell"]
+            .as_object()
+            .unwrap_or_else(|| panic!("{key}: {line}"))
+            .values()
+            .map(|units| units.as_array().unwrap().len())
+            .sum()
+    };
+    assert_eq!(reasoned(&first, "reasons"), 3, "{first}");
+    assert_eq!(reasoned(&line, "reasons"), 3, "{line}");
+    // math.txt still differs from the base, so the test that reads it is chosen and runs again.
+    let run = fs::read_to_string(project.root.join("runner.log")).unwrap();
+    // Every test is chosen, which the runner is told as no names at all.
+    assert!(run.lines().last().unwrap().ends_with("tests="), "{run}");
+    assert_eq!(first["wouldSkip"]["units"], 0, "{first}");
+    assert_eq!(line["wouldSkip"]["units"], 1, "{line}");
+    assert!(line["sameInputReruns"].as_u64().unwrap() >= 1, "{line}");
+    assert_eq!(line["contradictions"], 0, "{line}");
+    assert!(reasoned(&line, "skipAnswers") >= 1, "{line}");
+    let output = project.coding(&["test", "report", "--json"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for key in [
+        "wouldSkipShare",
+        "unitMillisP50",
+        "sameInputReruns",
+        "contradictions",
+        "limits",
+    ] {
+        assert!(report["data"].get(key).is_some(), "{key}: {report}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_release_checks_and_the_nightly_full_suite_run_everything_with_base_head() {
+    let project = shell_project();
+    project.coding(&["test", "run"]);
+    let plan = plan_of(&project, &["--base", "HEAD"]);
+    assert_eq!(plan["full"], true, "{plan}");
+}
+
+#[cfg(unix)]
+#[test]
+fn scope_all_runs_everything_and_scope_own_chooses_as_affected_where_no_package_is_known() {
+    let project = shell_project();
+    project.coding(&["test", "run"]);
+    change(&project, "math.txt");
+    assert_eq!(plan_of(&project, &["--scope", "all"])["full"], true);
+    assert_eq!(
+        plan_of(&project, &["--scope", "own"])["adapters"]["shell"]["units"],
+        plan_of(&project, &[])["adapters"]["shell"]["units"]
+    );
+}
+
+/// A repository on `main` of a cargo workspace with the crates `a` and `b`, one test each in Node form, and `assets/`
+/// that no crate holds.
+#[cfg(unix)]
+fn workspace() -> PathBuf {
+    let root = temp("selection");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/\n");
+    write(
+        &root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\nresolver = \"2\"\n",
+    );
+    for name in ["a", "b"] {
+        write(
+            &root,
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        );
+        write(&root, &format!("crates/{name}/src/lib.rs"), "\n");
+    }
+    for file in [
+        "assets/page.txt",
+        "data/one.txt",
+        "notes.txt",
+        "test/starts.test.mjs",
+        "test/reads.test.mjs",
+    ] {
+        write(&root, file, "1\n");
+    }
+    commit(&root, "base");
+    git(&root, &["checkout", "-q", "-b", "work"]);
+    root
+}
+
+#[cfg(unix)]
+fn commit(root: &Path, message: &str) {
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", message]);
+}
+
+/// Every unit of the workspace kept: each crate's library, and the two tests.
+#[cfg(unix)]
+fn kept_workspace(root: &Path) {
+    for name in ["a", "b"] {
+        keep_list(root, "rust", name, &[&format!("crates/{name}/src/")], false);
+    }
+    keep_list(root, "node", "test/starts.test.mjs", &["rust:a"], false);
+    keep_list(root, "node", "test/reads.test.mjs", &["data/"], false);
+}
+
+#[cfg(unix)]
+fn planned(root: &Path, base: &str) -> PlanOutcome {
+    scoped(root, base, Scope::Affected)
+}
+
+#[cfg(unix)]
+fn scoped(root: &Path, base: &str, scope: Scope) -> PlanOutcome {
+    let adapters = both();
+    let mut settings = settings();
+    settings.node_files = strings(&["test/*.test.mjs"]);
+    let listed: BTreeMap<String, Vec<Unit>> = adapters
+        .iter()
+        .filter_map(|a| Some((a.name().to_owned(), a.list(root, &settings).unwrap()?)))
+        .collect();
+    plan(&PlanInput {
+        root,
+        main: root,
+        base,
+        scope,
+        defer_over: f64::INFINITY,
+        weights: &BTreeMap::new(),
+        adapters: &adapters,
+        settings: &settings,
+        listed: &listed,
+        named_paths: None,
+        only_names: &[],
+    })
+}
+
+#[cfg(unix)]
+fn chosen(plan: &PlanOutcome, adapter: &str) -> Vec<String> {
+    plan.adapter(adapter).unwrap().units.clone().unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_file_outside_every_crate_built_into_one_reaches_it_and_the_node_test_that_starts_it(
+) {
+    let root = workspace();
+    kept_workspace(&root);
+    keep_list(
+        &root,
+        "rust",
+        "rust:a",
+        &["crates/a/src/lib.rs", "assets/page.txt"],
+        true,
+    );
+    write(&root, "assets/page.txt", "2\n");
+    let plan = planned(&root, "main");
+    assert_eq!(chosen(&plan, "rust"), ["a"], "{plan:?}");
+    assert_eq!(chosen(&plan, "node"), ["test/starts.test.mjs"], "{plan:?}");
+    assert!(plan.unlisted.is_empty(), "{plan:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_file_another_machine_added_to_a_listed_directory_runs_the_test() {
+    let root = workspace();
+    kept_workspace(&root);
+    // It arrives with the trunk, so it is no change of this branch.
+    git(&root, &["checkout", "-q", "main"]);
+    write(&root, "data/two.txt", "2\n");
+    commit(&root, "added elsewhere");
+    git(&root, &["checkout", "-q", "-B", "work"]);
+    write(&root, "notes.txt", "2\n");
+    let plan = planned(&root, "main");
+    assert_eq!(chosen(&plan, "node"), ["test/reads.test.mjs"], "{plan:?}");
+    assert_eq!(
+        plan.adapter("node").unwrap().reasons["test/reads.test.mjs"],
+        "no complete list of test/reads.test.mjs was recorded with these inputs"
+    );
+    assert_eq!(plan.unlisted, ["notes.txt"]);
+    // A list kept later with these inputs holds, and no list recorded since takes that from it.
+    kept_workspace(&root);
+    keep_list(&root, "node", "test/reads.test.mjs", &["notes.txt"], false);
+    write(&root, "notes.txt", "3\n");
+    let after = planned(&root, "main");
+    assert_eq!(chosen(&after, "node"), ["test/reads.test.mjs"], "{after:?}");
+    write(&root, "notes.txt", "1\n");
+    write(&root, "other.txt", "new\n");
+    assert!(chosen(&planned(&root, "main"), "node").is_empty());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_content_by_any_change() {
+    let root = workspace();
+    kept_workspace(&root);
+    keep_list(&root, "node", "test/starts.test.mjs", &["./"], false);
+    keep_list(&root, "node", "test/reads.test.mjs", &["**/"], false);
+    write(&root, "notes.txt", "2\n");
+    assert_eq!(
+        chosen(&planned(&root, "main"), "node"),
+        ["test/reads.test.mjs"]
+    );
+    write(&root, "new.txt", "n\n");
+    assert_eq!(
+        chosen(&planned(&root, "main"), "node"),
+        ["test/reads.test.mjs", "test/starts.test.mjs"]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_crate_with_documentation_tests_or_a_binary_never_recorded_always_runs() {
+    let root = workspace();
+    write(
+        &root,
+        "crates/a/src/lib.rs",
+        "/// ```\n/// assert!(true);\n/// ```\npub fn f() {}\n",
+    );
+    write(&root, "crates/b/tests/extra.rs", "\n");
+    commit(&root, "examples and a test binary");
+    kept_workspace(&root);
+    write(&root, "notes.txt", "2\n");
+    let plan = planned(&root, "HEAD");
+    let reasons = &plan.adapter("rust").unwrap().reasons;
+    assert_eq!(
+        reasons["a"],
+        "it has documentation tests, whose inputs no run records"
+    );
+    assert_eq!(reasons["b"], "no complete list of b::extra is kept");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_comparison_runs_only_the_adapters_that_own_a_red_test_and_there_only_what_holds_it() {
+    let root = workspace();
+    kept_workspace(&root);
+    let red = fgos_coding::test::outcome::TestResult::new(
+        "rust",
+        "b",
+        "",
+        "tests::boom",
+        fgos_coding::test::outcome::Status::Failed,
+    );
+    let run = fgos_coding::test::store::RunRow {
+        tests: vec![red],
+        ..Default::default()
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    fgos_coding::test::store::record(&root, &run, 30, now).unwrap();
+    let adapters = both();
+    let listed = BTreeMap::from([(
+        "node".to_owned(),
+        vec![Unit {
+            name: "test/reads.test.mjs".to_owned(),
+            tests: None,
+        }],
+    )]);
+    let out = plan(&PlanInput {
+        root: &root,
+        main: &root,
+        base: "main",
+        scope: Scope::Affected,
+        defer_over: 20.0,
+        weights: &BTreeMap::new(),
+        adapters: &adapters,
+        settings: &settings(),
+        listed: &listed,
+        named_paths: Some(strings(&["notes.txt"])),
+        only_names: &strings(&["tests::boom"]),
+    });
+    assert_eq!(chosen(&out, "rust"), ["b"], "{out:?}");
+    assert!(chosen(&out, "node").is_empty(), "{out:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_whole_run_names_each_red_the_selection_against_the_last_green_one_would_have_left_out() {
+    let project = shell_project();
+    // The red test turns green for the first whole run.
+    let red = fs::read_to_string(project.root.join("run.sh")).unwrap();
+    fs::write(
+        project.root.join("run.sh"),
+        red.replace("rejects_empty_input)", "none)"),
+    )
+    .unwrap();
+    project.git(&["commit", "-q", "-am", "green"]);
+    project.coding(&["test", "run", "--scope", "all"]);
+    assert_eq!(last_line(&project)["green"], true);
+    fs::write(project.root.join("run.sh"), &red).unwrap();
+    fs::write(project.root.join("math.txt"), "2\n").unwrap();
+    project.git(&[
+        "commit",
+        "-q",
+        "-am",
+        "red again, outside every declared input",
+    ]);
+    keep_list(
+        &project.root,
+        "shell",
+        "rejects_empty_input",
+        &["input.txt"],
+        false,
+    );
+    let output = project.coding(&["test", "run", "--scope", "all"]);
+    let line = last_line(&project);
+    assert_eq!(
+        line["missedReds"],
+        serde_json::json!([{"adapter": "shell", "unit": "rejects_empty_input"}]),
+        "{line}\n{}",
+        said(&output)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn scope_own_runs_the_tests_of_the_changed_package_and_not_those_that_only_use_it() {
+    let root = workspace();
+    kept_workspace(&root);
+    write(&root, "crates/a/src/lib.rs", "pub fn f() {}\n");
+    assert_eq!(
+        chosen(&planned(&root, "main"), "node"),
+        ["test/starts.test.mjs"]
+    );
+    let own = scoped(&root, "main", Scope::Own);
+    assert_eq!(chosen(&own, "rust"), ["a"], "{own:?}");
+    assert!(chosen(&own, "node").is_empty(), "{own:?}");
+    let _ = fs::remove_dir_all(&root);
 }

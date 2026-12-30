@@ -216,6 +216,14 @@ impl Files {
 }
 
 impl Difference {
+    /// A change of `path`; `named` when the name appeared or went.
+    pub(crate) fn of(path: &str, named: bool) -> Difference {
+        Difference {
+            path: path.to_owned(),
+            named,
+        }
+    }
+
     /// Whether it changes what `entry` says. A plain directory is told by the names it holds.
     pub(crate) fn touches(&self, entry: &str) -> bool {
         if entry == "./" {

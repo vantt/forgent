@@ -11,9 +11,7 @@ use crate::test::adapter::{
 use crate::test::fingerprint;
 use crate::test::junit;
 use crate::test::outcome::{Status, TestResult};
-use crate::test::run::{
-    cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, Refusal,
-};
+use crate::test::run::{cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure};
 use crate::test::store;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,17 +170,6 @@ pub fn compile_cache_with(
         env,
         version: version_text,
     })
-}
-
-/// A recording run in a Cargo workspace without the artifact table would drop every binary edge from the map.
-pub(crate) fn require_artifacts(settings: &TestSettings, root: &Path) -> Result<(), Refusal> {
-    if root.join("Cargo.toml").is_file() && settings.rust_artifacts.is_empty() {
-        return Err(Refusal {
-            code: "artifacts-undeclared",
-            detail: "recording needs verify.tests.rust.artifacts in a Cargo workspace: without it the map loses every built-artifact dependency".to_owned(),
-        });
-    }
-    Ok(())
 }
 
 /// Whether the declared runner can start: a `cargo <name>` runner needs `cargo-<name>`; any other is left to the spawn.
@@ -739,6 +726,7 @@ pub(super) fn run_cargo(
         .map(|(before, after)| (after - before).max(0.0));
     let load = json!({"start": load_before, "end": fgos_process::facts::load_average_1m()});
     let mut counts = Vec::new();
+    let mut unit_millis = BTreeMap::new();
     let mut rerun = None;
     let mut results: Vec<TestResult> = Vec::new();
     let mut without_name: Vec<UnnamedFailure> = Vec::new();
@@ -938,6 +926,11 @@ pub(super) fn run_cargo(
             stays.push(unnamed(None, "a failing test line behind a green exit"));
             code = 1;
         }
+        unit_millis.extend(
+            suites
+                .iter()
+                .filter_map(|suite| Some((suite.id.clone(), suite.millis?))),
+        );
         // What passed or was ignored, by name; the failed ones are above.
         for suite in &suites {
             if let Some(why) = suite.broken {
@@ -1073,6 +1066,7 @@ pub(super) fn run_cargo(
         failed_targets: failed,
         rerun,
         identity,
+        unit_millis,
         listed,
         built_nothing,
         run_untraced,
