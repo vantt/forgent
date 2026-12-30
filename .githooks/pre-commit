@@ -566,7 +566,8 @@ function documentationRefusal(committingToplevel) {
   const seen = new Set(messages);
   for (const group of data.commit?.groups ?? []) {
     for (const check of group) {
-      for (const finding of check.passed ? [] : check.findings ?? []) {
+      // A check configured to record (onFail record) never refuses: its finding stays in the host's record, not in this refusal.
+      for (const finding of check.passed || check.onFail === 'record' ? [] : check.findings ?? []) {
         const line = `${check.name}: ${finding}`;
         if (!seen.has(finding) && !seen.has(line)) { seen.add(line); messages.push(line); }
       }
