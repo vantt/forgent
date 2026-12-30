@@ -3,16 +3,20 @@
 //! the recorded map cannot know.
 //!
 //! The recorded map says what a test loaded when it was recorded; the import graph says who imports whom now, so a
-//! module that gained an import since the recording still reaches the tests of its importers.
+//! module that gained an import since the recording still reaches the tests of its importers. Every run records
+//! again (`record`), and reads its results from the runner's JUnit file where the runner writes one (`report`).
 
+pub(crate) mod record;
+pub(crate) mod report;
 pub(crate) mod run;
 
-pub(crate) use run::{read_failed, require_runner, runner_spec};
-pub use run::{DEP_RECORD_ENV, FAILED_FILES_ENV};
+pub(crate) use report::read_failed;
+pub(crate) use run::{require_runner, runner_spec};
+pub use run::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
 
 use crate::settings::TestSettings;
 use crate::test::adapter::{
-    Adapter, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
 };
 use crate::test::changes::{text_at_revision, ReadAt};
 use crate::test::run::Refusal;
@@ -319,7 +323,11 @@ fn files_declaring(root: &Path, all: &[String], names: &[String]) -> Vec<String>
 }
 
 /// The adapter of the project's Node tests: test files by glob, importers of changed JavaScript, the declared runner.
-pub(crate) struct NodeAdapter;
+#[derive(Default)]
+pub(crate) struct NodeAdapter {
+    /// The complete input list of each file of the last run: the ones that ran whole and passed.
+    recorded: RefCell<BTreeMap<String, Vec<String>>>,
+}
 
 /// The name of the Node adapter, its language id.
 pub(crate) const ID: &str = "node";
@@ -356,7 +364,20 @@ impl Adapter for NodeAdapter {
     }
 
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
-        Ok(run::run_node(request, runner_args(request)))
+        let (outcome, recorded) = run::run_node(request, runner_args(request));
+        *self.recorded.borrow_mut() = recorded;
+        Ok(outcome)
+    }
+
+    fn reports_every_unit(&self) -> bool {
+        true
+    }
+
+    fn inputs(&self, _root: &Path, unit: &str, _settings: &TestSettings) -> Inputs {
+        self.recorded
+            .borrow()
+            .get(unit)
+            .map_or(Inputs::Unknown, |list| Inputs::Known(list.clone()))
     }
 
     fn ready(&self, request: &ReadyRequest<'_>) -> Result<(), Refusal> {
@@ -377,6 +398,7 @@ impl Adapter for NodeAdapter {
                 }
             }
         }
+        importers.extend(record::root_entries(request));
         Reach::Files(importers)
     }
 }

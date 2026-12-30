@@ -16,7 +16,7 @@ pub(crate) fn built_in(languages: &[String]) -> Adapters {
         out.push(Box::new(rust::RustAdapter::default()));
     }
     if has(node::ID) {
-        out.push(Box::new(node::NodeAdapter));
+        out.push(Box::new(node::NodeAdapter::default()));
     }
     out
 }
