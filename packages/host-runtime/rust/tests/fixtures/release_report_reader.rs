@@ -1,6 +1,6 @@
 //! The check-report reader of the release that is live while this code lands, copied unchanged from
-//! `git show v0.2.0-rc.54-linux:packages/host-runtime/rust/src/verify_contract.rs` (470f7cedc2). Never edit it: it
-//! stands for a program already installed.
+//! `git show dfc32d018e34279ccbe99b02b9c47b91b0839847:packages/host-runtime/rust/src/verify_contract.rs` (that
+//! release's source revision). Never edit it: it stands for a program already installed.
 
 use std::path::Path;
 

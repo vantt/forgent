@@ -1,0 +1,2 @@
+- Added: `fgos coding test plan|run` takes `--scope affected` (the default; `own` and `all` are refused until they are served) and `run` refuses `--compile-cache` by name; an adapter declared under `verify.tests.adapters` is a name of `--only` and refuses to run as not built yet.
+- Changed: `fgos coding test run --only` takes the name of an adapter the project has and refuses any other by listing them; a run's verify report line also names its failing and flaky Rust tests and says whether those names are the whole failure.

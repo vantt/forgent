@@ -1,92 +1,208 @@
-//! The per-language port of test selection and run (D-ADR0098): one [`Toolchain`] per language a project uses, the
-//! same shape as the authority check's `EdgeReader`. Selection (`plan`), the dependency map and the run (`run`,
-//! `cli`) reach cargo and Node only through it; the Rust adapter lives in `adapters/rust/`, the Node adapter in `adapters/node/`.
-//! `EdgeReader` picks a reader by each file's path and `Toolchain` picks adapters by the project's languages: they
-//! share only the language ids.
+//! The one port of test selection and run (D-ADR0098): an [`Adapter`] per way of testing a project has, each known
+//! by its name. It lists its units of choice, runs some or all of them and, where it can, says what a unit depends
+//! on and what a change reaches. Unknown always means the test runs. The adapters live in `adapters/`; selection
+//! (`plan`), the run (`run`, `cli`) and the old dependency map reach the project's tools only through them.
 
-use super::adapters::node::{NodeToolchain, ID as NODE};
-use super::adapters::rust::{RustToolchain, ID as RUST};
-use super::plan::{Graph, PlanOutcome};
-use super::run::{ChildSpec, RunArgs};
+use super::adapters;
+use super::outcome::TestResult;
+use super::run::{ChildSpec, PressureSnapshot, Refusal};
 use crate::settings::TestSettings;
+use fgos_run_supervisor::machine_capacity::RunPressure;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// The production crate-graph reader (`cargo metadata`), the `Graph` seam's default.
-pub use super::adapters::rust::workspace_crates;
-pub use super::adapters::rust::{Affected, Crate, RustReach};
-
-/// What one adapter says a change reaches.
-#[derive(Debug, Default)]
-pub struct Reached {
-    /// The Rust side's answer (`crates` is `None` for the whole workspace), `None` when no adapter gave one.
-    pub rust: Option<RustReach>,
-    /// Files whose import of a changed file the recorded map may not hold.
-    pub importers: Vec<String>,
+/// One test a unit holds, known before a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedTest {
+    /// The group inside the unit; empty when the runner names none.
+    pub classname: String,
+    pub name: String,
+    /// The test is marked not to run.
+    pub ignored: bool,
 }
 
-/// A change to reach from: the changed `paths` in the checkout at `root`, against a map recorded at `map_sha`.
+/// A unit of choice: what the selector takes or leaves whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unit {
+    pub name: String,
+    /// The unit's tests; `None` when they are not known before a run.
+    pub tests: Option<Vec<ListedTest>>,
+}
+
+/// What a unit's tests depend on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Inputs {
+    #[default]
+    Unknown,
+    /// Project-relative paths and globs.
+    Known(Vec<String>),
+}
+
+/// The units a change reaches: `artifacts` the ones it rebuilds, `tests` the ones whose tests it can affect. Both
+/// sorted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct AffectedUnits {
+    pub artifacts: Vec<String>,
+    pub tests: Vec<String>,
+}
+
+/// What a change reaches in one adapter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Reach {
+    /// Nothing is known: every unit of the adapter runs.
+    #[default]
+    Unknown,
+    /// Files reached through the changed paths that the dependency map may not hold: each counts as changed.
+    Files(Vec<String>),
+    /// The units reached, `None` for all of them, and how that was decided.
+    Units {
+        units: Option<AffectedUnits>,
+        why: String,
+    },
+}
+
+/// A change to reach from.
 pub struct ReachRequest<'a> {
+    pub root: &'a Path,
     pub paths: &'a [String],
-    pub root: &'a Path,
-    pub map_sha: Option<&'a str>,
-    pub graph: Graph<'a>,
+    /// The commit the recorded dependencies were taken at, when there is one.
+    pub since: Option<&'a str>,
 }
 
-/// One child of a run: the settings, the arguments after the adapter's own program, the extra environment, the
-/// checkout and where to copy the child's stderr.
-pub struct ChildRequest<'a> {
-    pub settings: &'a TestSettings,
-    pub args: Vec<String>,
+/// A local compile cache a run may build through: the environment its children get and the cache's version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompileCache {
     pub env: Vec<(String, String)>,
-    pub root: &'a Path,
-    pub stderr_copy: Option<PathBuf>,
+    pub version: String,
 }
 
-/// One language's way to find its tests, reach from a change and run.
-pub trait Toolchain {
-    /// The language id, as `startContext.languages` and `--only` name it.
-    fn id(&self) -> &'static str;
+/// What an adapter is told to run, and the ports it runs it through.
+pub struct RunRequest<'a> {
+    pub root: &'a Path,
+    /// The main checkout: its `.fgos/runtime` holds the map and the scratch files.
+    pub main: &'a Path,
+    pub settings: &'a TestSettings,
+    /// The units to run; `None` is all of them.
+    pub units: Option<&'a [String]>,
+    /// Every unit the adapter listed; empty when it lists none.
+    pub listed: &'a [String],
+    /// Run only the tests of these names; empty: no narrowing.
+    pub only_tests: &'a [String],
+    /// The caller's arguments for the runner.
+    pub rest: &'a [String],
+    /// Record what each unit reads.
+    pub record: bool,
+    /// The run already holds the machine's suite seat.
+    pub queued: bool,
+    /// The most failing units or tests that are run a second time.
+    pub rerun_limit: usize,
+    pub spawn: &'a dyn Fn(&ChildSpec) -> i32,
+    pub pressure: &'a dyn Fn() -> PressureSnapshot,
+    pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
+}
 
-    /// The test files this language owns in the project at `root`.
-    fn discover_tests(&self, root: &Path, settings: &TestSettings) -> Vec<String>;
+/// What an adapter is asked before anything of a run starts.
+pub struct ReadyRequest<'a> {
+    pub root: &'a Path,
+    pub settings: &'a TestSettings,
+    /// Every unit the adapter listed.
+    pub listed: &'a [String],
+    pub record: bool,
+    /// The run includes this adapter.
+    pub selected: bool,
+}
 
-    /// What the changed paths reach in this language.
-    fn reach(&self, request: &ReachRequest<'_>) -> Reached;
+/// A failure that belongs to no test the adapter can name: a red known only by its unit, a killed child, a guard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnnamedFailure {
+    pub unit: Option<String>,
+    pub why: String,
+}
 
-    /// Whether this side runs for `plan` (and `--only`) in the checkout at `root`.
-    fn runs(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> bool;
+/// What one run of an adapter produced.
+#[derive(Debug, Default)]
+pub struct RunOutcome {
+    /// The exit code; 0 is green.
+    pub status: i32,
+    /// The JUnit file the run wrote, where its runner writes one.
+    pub junit: Option<PathBuf>,
+    /// How many tests each child says it ran; `None` for a child that does not say.
+    pub counts: Vec<Option<u64>>,
+    /// The results the run can name.
+    pub results: Vec<TestResult>,
+    /// Every failure that belongs to no test.
+    pub unnamed: Vec<UnnamedFailure>,
+    pub seconds: f64,
+    pub cpu_seconds: Option<f64>,
+    pub pressure: Option<RunPressure>,
+    /// The machine's load when the run started and ended.
+    pub load: Value,
+    pub cache: Option<CompileCache>,
+    /// The targets the runner named as failed.
+    pub failed_targets: Vec<String>,
+    /// What the second run of the failures did.
+    pub rerun: Option<Value>,
+}
 
-    /// The arguments this side's child gets for `plan`.
-    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> Vec<String>;
+/// One way of testing a project.
+pub trait Adapter {
+    /// The name `--only`, the settings and every test identity carry.
+    fn name(&self) -> &str;
 
-    /// The child that runs this side.
-    fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec;
+    /// The units of choice; `None` when they are not known before a run.
+    fn list(&self, root: &Path, settings: &TestSettings) -> Result<Option<Vec<Unit>>, String>;
 
-    /// The variables naming the directories this language builds into, none by default.
+    /// Runs some units or all of them.
+    fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal>;
+
+    /// What the tests of `unit` depend on.
+    fn inputs(&self, _root: &Path, _unit: &str, _settings: &TestSettings) -> Inputs {
+        Inputs::Unknown
+    }
+
+    /// What the changed paths reach.
+    fn reach(&self, _request: &ReachRequest<'_>) -> Reach {
+        Reach::Unknown
+    }
+
+    /// Refuses a run that could prove nothing, before any adapter starts one.
+    fn ready(&self, _request: &ReadyRequest<'_>) -> Result<(), Refusal> {
+        Ok(())
+    }
+
+    /// Why a changed path this tree does not have, out of `named`, could belong to any unit: then the whole suite
+    /// runs. `absent` are the named paths whose package the tree does not have.
+    fn unplaced(&self, _root: &Path, _named: &[String], _absent: &[String]) -> Option<String> {
+        None
+    }
+
+    /// Whether its runs build before they test, so they take a build seat.
+    fn builds(&self) -> bool {
+        false
+    }
+
+    /// The variables naming the directories it builds into.
     fn cache_env(&self) -> &'static [&'static str] {
         &[]
     }
 
-    /// An advisory line when the project at `root` has no lint baseline for this language: none yet.
+    /// An advisory line when the project at `root` has no lint baseline.
     fn lint_proposal(&self, _root: &Path) -> Option<String> {
         None
     }
 }
 
-/// The adapters of `languages`, in a fixed order (Rust, then Node); an id no adapter serves has none.
-pub fn toolchains(languages: &[String]) -> Vec<Box<dyn Toolchain>> {
-    let has = |id: &str| languages.iter().any(|l| l == id);
-    let mut out: Vec<Box<dyn Toolchain>> = Vec::new();
-    if has(RUST) {
-        out.push(Box::new(RustToolchain));
-    }
-    if has(NODE) {
-        out.push(Box::new(NodeToolchain));
-    }
+pub type Adapters = Vec<Box<dyn Adapter>>;
+
+/// The adapters of the project: those of its `languages`, then one per adapter `settings` declares, by name. A
+/// language no adapter serves has none.
+pub fn registry(languages: &[String], settings: &TestSettings) -> Adapters {
+    let mut out = adapters::built_in(languages);
+    out.extend(adapters::declared(settings));
     out
 }
 
-/// The languages of the project at `root`: `startContext.languages`, set by the project or detected from its markers.
+/// The project's languages: `startContext.languages`, set by the project or detected from its markers.
 pub fn project_languages(root: &Path) -> Result<Vec<String>, String> {
     let value = fgos_config::provider::effective_value(root, "startContext.languages")
         .map_err(|r| format!("startContext.languages: {}: {}", r.reason, r.detail))?;
@@ -99,39 +215,50 @@ pub fn project_languages(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// The adapter of language `id`, when the project uses it.
-pub fn side<'a>(toolchains: &'a [Box<dyn Toolchain>], id: &str) -> Option<&'a dyn Toolchain> {
-    toolchains.iter().find(|t| t.id() == id).map(|t| &**t)
+/// The adapter named `name`, when the project has it.
+pub fn named<'a>(adapters: &'a [Box<dyn Adapter>], name: &str) -> Option<&'a dyn Adapter> {
+    adapters.iter().find(|a| a.name() == name).map(|a| &**a)
 }
 
-/// Every test file of the project, each adapter's discovery together.
-pub fn discover_tests(
-    toolchains: &[Box<dyn Toolchain>],
+/// The names of the adapters, in their order.
+pub fn names(adapters: &[Box<dyn Adapter>]) -> Vec<&str> {
+    adapters.iter().map(|a| a.name()).collect()
+}
+
+/// The names of the units `adapter` lists, `None` when it does not say.
+pub fn listed_units(
+    adapter: &dyn Adapter,
     root: &Path,
     settings: &TestSettings,
-) -> Vec<String> {
-    toolchains
-        .iter()
-        .flat_map(|t| t.discover_tests(root, settings))
-        .collect()
+) -> Result<Option<Vec<String>>, String> {
+    let units = adapter
+        .list(root, settings)
+        .map_err(|why| format!("adapter {}: {why}", adapter.name()))?;
+    Ok(units.map(|units| units.into_iter().map(|u| u.name).collect()))
 }
 
-/// What `paths` reach through every adapter. No Rust adapter answering reads as no Rust workspace: no crate reached.
-pub fn reach(
-    toolchains: &[Box<dyn Toolchain>],
-    request: &ReachRequest<'_>,
-) -> (RustReach, Vec<String>) {
-    let mut rust = None;
-    let mut importers = Vec::new();
-    for reached in toolchains.iter().map(|t| t.reach(request)) {
-        rust = rust.or(reached.rust);
-        importers.extend(reached.importers);
+/// What a change reaches through every adapter.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Reached {
+    /// The files reached through the changed ones.
+    pub files: Vec<String>,
+    /// The first adapter that answers by unit, with its units (`None`: all) and why.
+    pub units: Option<(String, Option<AffectedUnits>, String)>,
+}
+
+pub fn reach(adapters: &[Box<dyn Adapter>], request: &ReachRequest<'_>) -> Reached {
+    let mut out = Reached::default();
+    for adapter in adapters {
+        match adapter.reach(request) {
+            Reach::Unknown => {}
+            Reach::Files(files) => out.files.extend(files),
+            Reach::Units { units, why } => {
+                out.units
+                    .get_or_insert((adapter.name().to_owned(), units, why));
+            }
+        }
     }
-    let rust = rust.unwrap_or_else(|| RustReach {
-        crates: Some(Affected::default()),
-        why: "no Rust workspace".to_owned(),
-    });
-    (rust, importers)
+    out
 }
 
 #[cfg(test)]
@@ -139,9 +266,10 @@ mod tests {
     use super::*;
 
     fn ids(list: &[&str]) -> Vec<String> {
-        toolchains(&list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
-            .iter()
-            .map(|t| t.id().to_owned())
+        let languages: Vec<String> = list.iter().map(|s| (*s).to_owned()).collect();
+        names(&registry(&languages, &TestSettings::default()))
+            .into_iter()
+            .map(str::to_owned)
             .collect()
     }
 
@@ -153,20 +281,17 @@ mod tests {
     }
 
     #[test]
-    fn no_rust_adapter_reaches_no_crate_and_never_reads_the_graph() {
-        let tcs = toolchains(&["node".to_owned()]);
-        let (rust, importers) = reach(
-            &tcs,
+    fn a_change_reaches_no_unit_and_no_file_where_no_adapter_answers() {
+        let adapters = registry(&["node".to_owned()], &TestSettings::default());
+        let reached = reach(
+            &adapters,
             &ReachRequest {
-                paths: &["Cargo.toml".to_owned()],
                 root: Path::new("."),
-                map_sha: None,
-                graph: &|_| panic!("the graph was read without a Rust adapter"),
+                paths: &["README.md".to_owned()],
+                since: None,
             },
         );
-        assert_eq!(rust.why, "no Rust workspace");
-        assert_eq!(rust.crates, Some(Affected::default()));
-        assert!(importers.is_empty());
+        assert_eq!(reached, Reached::default());
     }
 
     #[test]

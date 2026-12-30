@@ -65,7 +65,7 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
@@ -81,6 +81,47 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
         None,
         "a full run with runner arguments records nothing"
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_red_known_only_by_its_file_names_no_test_and_says_so_on_the_report_line() {
+    // The rerun test sees the files rerun, not what the verify report is told about them.
+    let root = temp("node-report");
+    let report = root.join("report");
+    let spawn = |spec: &ChildSpec| {
+        let log = env_of(spec, FAILED_FILES_ENV).unwrap_or_default();
+        if !log.is_empty() {
+            fs::write(
+                log,
+                format!("{}\n", root.join("test/t1.test.mjs").display()),
+            )
+            .unwrap();
+        }
+        if let Some(file) = env_of(spec, "FGOS_VERIFY_REPORT") {
+            fs::write(file, "{\"testsRun\":1}\n").unwrap();
+        }
+        1
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &both(),
+    };
+    let mut asked = args(false, &[]);
+    asked.report = Some(report.clone());
+    let plan = light_plan(&["test/t1.test.mjs"]);
+    assert_eq!(run(&plan, &asked, &settings(), &ports), Ok(1));
+    let line: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(line["failing"], serde_json::json!([]));
+    assert_eq!(line["namesAreWholeFailure"], false);
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -101,7 +142,7 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),

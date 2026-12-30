@@ -3,17 +3,13 @@
 //! change is never a smaller run; a run that compares a branch's failing tests in a tree without the change selects by
 //! the paths that change names. Also the audit `refresh` writes: what the old map's selection would have skipped.
 
-use super::adapter::{self, Affected, Crate, ReachRequest, Toolchain};
-use super::adapters::rust::{is_rust_source, source_prefixes};
+use super::adapter::{self, Adapter, AffectedUnits, ReachRequest};
 use super::changes::{collect_changed, collect_range, Change};
 use super::depmap::{self, DepMap};
 use super::select::{audit_selection, defer_heavy, select_affected, DEFER_OVER_SECONDS};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-/// The crate graph reader: `cargo metadata` in production.
-pub type Graph<'a> = &'a dyn Fn(&Path) -> Result<Vec<Crate>, String>;
 
 /// What a plan reads.
 pub struct PlanInput<'a> {
@@ -26,9 +22,8 @@ pub struct PlanInput<'a> {
     pub weights: &'a BTreeMap<String, f64>,
     /// The main checkout's dependency map.
     pub map_path: PathBuf,
-    pub graph: Graph<'a>,
-    /// The adapters of the project's languages.
-    pub toolchains: &'a [Box<dyn Toolchain>],
+    /// The project's adapters.
+    pub adapters: &'a [Box<dyn Adapter>],
     /// The paths of the change whose failing tests this run compares, when the caller names them: they select the
     /// tests where the checkout itself does not differ from the base.
     pub named_paths: Option<Vec<String>>,
@@ -50,8 +45,12 @@ pub struct PlanOutcome {
     pub run: Vec<String>,
     pub deferred: Vec<String>,
     /// `None`: the whole workspace.
-    pub crates: Option<Affected>,
+    pub crates: Option<AffectedUnits>,
+    /// The adapter whose units `crates` are; `None` when no adapter answered by unit.
+    pub units_of: Option<String>,
     pub rust_why: String,
+    /// The units `all_tests` came from, by the adapter that listed them.
+    pub listed: BTreeMap<String, Vec<String>>,
 }
 
 impl PlanOutcome {
@@ -70,7 +69,9 @@ impl PlanOutcome {
             run: Vec::new(),
             deferred: Vec::new(),
             crates: None,
+            units_of: None,
             rust_why: String::new(),
+            listed: BTreeMap::new(),
         }
     }
 
@@ -106,7 +107,8 @@ impl PlanOutcome {
 /// new since the map's commit), then the selection.
 pub struct Reach {
     pub paths: Vec<String>,
-    pub crates: Option<Affected>,
+    pub crates: Option<AffectedUnits>,
+    pub units_of: Option<String>,
     pub rust_why: String,
     pub changes: Vec<Change>,
     pub selection: super::select::Selection,
@@ -117,8 +119,7 @@ pub fn select_for(
     map: &DepMap,
     changes: &[Change],
     all_tests: &[String],
-    graph: Graph<'_>,
-    toolchains: &[Box<dyn Toolchain>],
+    adapters: &[Box<dyn Adapter>],
 ) -> Reach {
     let mut seen = std::collections::HashSet::new();
     let paths: Vec<String> = changes
@@ -126,27 +127,37 @@ pub fn select_for(
         .filter(|c| seen.insert(c.path.clone()))
         .map(|c| c.path.clone())
         .collect();
-    let (reach, importers) = adapter::reach(
-        toolchains,
+    let reached = adapter::reach(
+        adapters,
         &ReachRequest {
-            paths: &paths,
             root,
-            map_sha: map.sha.as_deref(),
-            graph,
+            paths: &paths,
+            since: map.sha.as_deref(),
         },
     );
+    // With no adapter answering by unit there is no workspace: no unit is reached.
+    let (units_of, crates, why) = match reached.units {
+        Some((name, units, why)) => (Some(name), units, why),
+        None => (
+            None,
+            Some(AffectedUnits::default()),
+            "no Rust workspace".to_owned(),
+        ),
+    };
     let mut with_reached = changes.to_vec();
     with_reached.extend(
-        importers
+        reached
+            .files
             .iter()
             .map(|path| Change::new(path, "M", "importer")),
     );
-    let rust_crates = reach.crates.as_ref().map(|c| c.artifacts.clone());
+    let rust_crates = crates.as_ref().map(|c| c.artifacts.clone());
     let selection = select_affected(&map.tests, &with_reached, all_tests, rust_crates.as_deref());
     Reach {
         paths,
-        crates: reach.crates,
-        rust_why: reach.why,
+        crates,
+        units_of,
+        rust_why: why,
         changes: with_reached,
         selection,
     }
@@ -162,32 +173,6 @@ fn in_this_tree(root: &Path, path: &str) -> bool {
     }
 }
 
-/// A dropped path that the change's own side could give to no crate: under a crate prefix, with no `Cargo.toml` of the
-/// change in its package (its first two segments). There it widens to the whole workspace, so dropping it here would
-/// run less than was run there.
-fn widens_where_dropped(input: &PlanInput<'_>, named: &[String]) -> Option<String> {
-    if !input.root.join("Cargo.toml").is_file() {
-        return None;
-    }
-    // An unreadable graph already reads as the whole workspace.
-    let prefixes = source_prefixes(&(input.graph)(input.root).ok()?);
-    let has_manifest = |path: &str| {
-        let package: Vec<&str> = path.split('/').take(2).collect();
-        let package = format!("{}/", package.join("/"));
-        named
-            .iter()
-            .any(|n| n.starts_with(&package) && n.ends_with("/Cargo.toml"))
-    };
-    named
-        .iter()
-        .find(|path| {
-            !in_this_tree(input.root, path)
-                && is_rust_source(path, &prefixes)
-                && !has_manifest(path)
-        })
-        .cloned()
-}
-
 /// The plan of the change in `input.root` against `input.base`.
 pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     let all_tests = input.all_tests.clone();
@@ -197,11 +182,17 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     };
     let named = input.named_paths.as_deref().unwrap_or_default();
     if changes.is_empty() && !named.is_empty() {
-        if let Some(path) = widens_where_dropped(input, named) {
-            return PlanOutcome::full(
-                format!("{path} is in no crate and not in this tree, so the whole suite"),
-                all_tests,
-            );
+        let absent: Vec<String> = named
+            .iter()
+            .filter(|path| !in_this_tree(input.root, path))
+            .cloned()
+            .collect();
+        if let Some(why) = input
+            .adapters
+            .iter()
+            .find_map(|a| a.unplaced(input.root, named, &absent))
+        {
+            return PlanOutcome::full(format!("{why}, so the whole suite"), all_tests);
         }
         changes = named
             .iter()
@@ -221,14 +212,7 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         Ok(map) => map,
         Err(why) => return PlanOutcome::full(why, all_tests),
     };
-    let reach = select_for(
-        input.root,
-        &map,
-        &changes,
-        &all_tests,
-        input.graph,
-        input.toolchains,
-    );
+    let reach = select_for(input.root, &map, &changes, &all_tests, input.adapters);
     let selection = reach.selection;
     let (run, deferred) = defer_heavy(
         &selection.selected,
@@ -250,7 +234,9 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         run,
         deferred,
         crates: reach.crates,
+        units_of: reach.units_of,
         rust_why: reach.rust_why,
+        listed: BTreeMap::new(),
     }
 }
 
@@ -298,11 +284,10 @@ pub fn render_text(plan: &PlanOutcome) -> String {
     out
 }
 
-/// The checkout an audit reads: its root, the crate-graph reader and the adapters of its languages.
+/// The checkout an audit reads: its root and its adapters.
 pub struct Checkout<'a> {
     pub root: &'a Path,
-    pub graph: Graph<'a>,
-    pub toolchains: &'a [Box<dyn Toolchain>],
+    pub adapters: &'a [Box<dyn Adapter>],
 }
 
 /// The audit line of a refresh: how many failures the OLD map's selection (importers and Rust crates included,
@@ -336,14 +321,7 @@ pub fn audit(
         Ok(changes) => changes,
         Err(why) => return skipped(line, why),
     };
-    let reach = select_for(
-        checkout.root,
-        old,
-        &changes,
-        all_tests,
-        checkout.graph,
-        checkout.toolchains,
-    );
+    let reach = select_for(checkout.root, old, &changes, all_tests, checkout.adapters);
     let rust_crates = reach.crates.as_ref().map(|c| c.artifacts.clone());
     let result = audit_selection(
         &old.tests,

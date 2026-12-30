@@ -1,15 +1,14 @@
 //! The Rust half of a test run: the opt-in `sccache` compile cache, cargo/nextest child execution, JUnit and
 //! libtest result reading, and reruns of failed tests or targets.
 
-use super::{cargo_tests_ran, ID as CARGO_SIDE};
+use super::{cargo_tests_ran, child_spec, ID as CARGO_SIDE};
 use crate::settings::{compile_cache_named, TestSettings};
-use crate::test::adapter::{side, ChildRequest};
+use crate::test::adapter::{CompileCache, RunOutcome, RunRequest, UnnamedFailure};
 use crate::test::junit;
+use crate::test::outcome::{Status, TestResult};
 use crate::test::run::{
-    cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, JobShape, Refusal,
-    RunArgs, RunPorts, RERUN_LIMIT,
+    cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, Refusal,
 };
-use fgos_run_supervisor::machine_capacity::RunPressure;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -23,13 +22,6 @@ const SCCACHE_IDLE_SECONDS: &str = "600";
 const SCCACHE_CACHE_SIZE: &str = "10G";
 /// How long each sccache call before the build may take; a server that does not answer in time means no cache.
 const SCCACHE_PROBE: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// A usable local compile cache: the environment the cargo child gets and the sccache version for the run line.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompileCache {
-    pub env: Vec<(String, String)>,
-    pub version: String,
-}
 
 /// The version `sccache --version` printed (`sccache 0.21.0`), as three numbers.
 pub fn sccache_version(text: &str) -> Option<[u64; 3]> {
@@ -233,9 +225,10 @@ fn print_junit(report: Option<&junit::Report>) {
 fn rerun_failed_names(
     failed: &[String],
     cargo_args: &[String],
+    limit: usize,
     spawn: &dyn Fn(Vec<String>) -> i32,
 ) -> Option<Value> {
-    if failed.is_empty() || failed.len() > RERUN_LIMIT {
+    if failed.is_empty() || failed.len() > limit {
         return None;
     }
     eprintln!(
@@ -286,9 +279,10 @@ fn failed_cargo_targets(stderr: &str) -> Vec<String> {
 fn rerun_failed_targets(
     failed: &[String],
     cargo_args: &[String],
+    limit: usize,
     spawn: &dyn Fn(Vec<String>) -> i32,
 ) -> Option<Value> {
-    if failed.is_empty() || failed.len() > RERUN_LIMIT {
+    if failed.is_empty() || failed.len() > limit {
         return None;
     }
     eprintln!(
@@ -330,36 +324,87 @@ fn rerun_failed_targets(
     Some(out)
 }
 
-/// What the Rust side of a test run produced.
-pub(crate) struct CargoOutcome {
-    pub status: i32,
-    pub seconds: f64,
-    pub cpu_seconds: Option<f64>,
-    pub pressure: RunPressure,
-    pub load: Value,
-    pub cache: Option<CompileCache>,
-    pub counts: Vec<Option<u64>>,
-    pub failed: Vec<String>,
-    pub rerun: Option<Value>,
+/// A cargo target (`-p one --test all`) as the binary id the JUnit runner writes (`one::all`).
+fn binary_id(target: &str) -> String {
+    let words: Vec<&str> = target.split_whitespace().collect();
+    let after = |flag: &str| {
+        words
+            .iter()
+            .position(|w| *w == flag)
+            .and_then(|at| words.get(at + 1))
+            .copied()
+    };
+    let package = after("-p").unwrap_or_default();
+    if words.contains(&"--doc") {
+        return format!("{package}::doc");
+    }
+    if let Some(test) = after("--test") {
+        return format!("{package}::{test}");
+    }
+    for kind in ["bin", "example", "bench"] {
+        if let Some(name) = after(&format!("--{kind}")) {
+            return format!("{package}::{kind}/{name}");
+        }
+    }
+    package.to_owned()
+}
+
+/// The failed tests libtest's lines name, each with its binary: the n-th red `test result:` block of stdout belongs
+/// to the n-th failed target cargo names. `None` when the two do not pair, so no name can be trusted to a binary.
+fn libtest_failures(stdout: &str, targets: &[String]) -> Option<Vec<(String, String)>> {
+    let mut red_blocks: Vec<Vec<&str>> = Vec::new();
+    let mut names: Vec<&str> = Vec::new();
+    for line in stdout.lines() {
+        if let Some(name) = line
+            .strip_prefix("test ")
+            .and_then(|rest| rest.strip_suffix(" ... FAILED"))
+        {
+            names.push(name.trim());
+        } else if let Some(result) = line.strip_prefix("test result:") {
+            let block = std::mem::take(&mut names);
+            if result.trim_start().starts_with("FAILED") {
+                red_blocks.push(block);
+            }
+        }
+    }
+    (red_blocks.len() == targets.len() && names.is_empty()).then(|| {
+        targets
+            .iter()
+            .zip(red_blocks)
+            .flat_map(|(target, names)| {
+                let suite = binary_id(target);
+                names
+                    .into_iter()
+                    .map(move |name| (suite.clone(), name.to_owned()))
+            })
+            .collect()
+    })
+}
+
+fn result(suite: &str, name: &str, status: Status) -> TestResult {
+    TestResult::new(CARGO_SIDE, suite, "", name, status)
+}
+
+fn unnamed(unit: Option<&str>, why: &str) -> UnnamedFailure {
+    UnnamedFailure {
+        unit: unit.map(str::to_owned),
+        why: why.to_owned(),
+    }
 }
 
 /// Runs the cargo/JUnit child, reruns any named failures once, runs workspace doctests when using an external
 /// JUnit runner, and reports an unnamed failure when red without names.
-pub(crate) fn run_cargo(
-    args: &RunArgs,
-    settings: &TestSettings,
-    ports: &RunPorts<'_>,
-    shape: &JobShape,
-) -> CargoOutcome {
-    let scratch = ports.runtime().join("tmp");
+pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunOutcome {
+    let settings = request.settings;
+    let scratch = request.main.join(".fgos/runtime/tmp");
     let pid = std::process::id();
     let _ = std::fs::create_dir_all(&scratch);
     let cargo_stderr = scratch.join(format!("cargo-stderr-{pid}.txt"));
-    let cache = (ports.compile_cache)();
+    let cache = (request.compile_cache)();
     let started = Instant::now();
     let cpu_before = fgos_process::facts::children_cpu_seconds();
     let load_before = fgos_process::facts::load_average_1m();
-    let pressure_before = (ports.pressure)();
+    let pressure_before = (request.pressure)();
     let env: Vec<(String, String)> = [(
         "CARGO_BUILD_JOBS".to_owned(),
         cargo_build_jobs().to_string(),
@@ -386,33 +431,27 @@ pub(crate) fn run_cargo(
     let chosen = if junit.is_some() { settings } else { &plain };
     let cargo_spec_of =
         |settings: &TestSettings, args: Vec<String>, stderr_copy: Option<PathBuf>| {
-            side(ports.toolchains, CARGO_SIDE)
-                .expect("a cargo side runs only with a Rust adapter")
-                .child_spec(ChildRequest {
-                    settings,
-                    args,
-                    env: env.clone(),
-                    root: &ports.root,
-                    stderr_copy,
-                })
+            child_spec(settings, args, env.clone(), request.root, stderr_copy)
         };
     let cargo_spec =
         |args: Vec<String>, stderr_copy: Option<PathBuf>| cargo_spec_of(chosen, args, stderr_copy);
-    let report = junit.map(|runner| junit_path(&ports.root, &runner.report));
+    let report = junit.map(|runner| junit_path(request.root, &runner.report));
     if let Some(path) = &report {
         let _ = std::fs::remove_file(path);
     }
-    let mut spec = cargo_spec(shape.cargo_args.clone(), Some(cargo_stderr.clone()));
+    let mut spec = cargo_spec(cargo_args.to_vec(), Some(cargo_stderr.clone()));
     spec.stdout_copy = Some(cargo_stdout.clone());
-    let mut code = (ports.spawn)(&spec);
+    let mut code = (request.spawn)(&spec);
     let seconds = started.elapsed().as_secs_f64();
-    let pressure = mean_pressure(pressure_before, (ports.pressure)());
+    let pressure = mean_pressure(pressure_before, (request.pressure)());
     let cpu_seconds = cpu_before
         .zip(fgos_process::facts::children_cpu_seconds())
         .map(|(before, after)| (after - before).max(0.0));
     let load = json!({"start": load_before, "end": fgos_process::facts::load_average_1m()});
     let mut counts = Vec::new();
     let mut rerun = None;
+    let mut results: Vec<TestResult> = Vec::new();
+    let mut without_name: Vec<UnnamedFailure> = Vec::new();
     let failed = if let Some(path) = &report {
         let _ = std::fs::remove_file(&cargo_stderr);
         let _ = std::fs::remove_file(&cargo_stdout);
@@ -420,6 +459,14 @@ pub(crate) fn run_cargo(
         print_junit(read.as_ref());
         let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
         counts.push(read.as_ref().map(|r| r.ran));
+        results.extend(read.iter().flat_map(|r| &r.cases).map(|case| {
+            let status = match (case.skipped, case.failed) {
+                (true, _) => Status::Skipped,
+                (false, true) => Status::Failed,
+                (false, false) => Status::Passed,
+            };
+            result(&case.suite, &case.name, status)
+        }));
         if read.is_none() && code == 0 {
             eprintln!(
                 "coding test: the runner wrote no report at {} -- this proves nothing.",
@@ -427,19 +474,30 @@ pub(crate) fn run_cargo(
             );
             code = 1;
         }
+        if code != 0 && failed.is_empty() {
+            without_name.push(unnamed(
+                None,
+                "the runner is red and its report names no test",
+            ));
+        }
         if code != 0 && interrupted().is_none() {
-            rerun = rerun_failed_names(&failed, &shape.cargo_args, &|args| {
+            rerun = rerun_failed_names(&failed, cargo_args, request.rerun_limit, &|args| {
                 let _ = std::fs::remove_file(path);
-                let status = (ports.spawn)(&cargo_spec(args, None));
+                let status = (request.spawn)(&cargo_spec(args, None));
                 print_junit(read_junit(path).as_ref());
                 status
             });
             if rerun.as_ref().is_some_and(|r| r["status"] == 0) {
                 code = 0;
+                for result in &mut results {
+                    if result.status == Status::Failed {
+                        result.status = Status::Flaky;
+                    }
+                }
             }
         }
         // The runner builds no doctests: they run beside it, by `cargo test`.
-        if args.only_tests.is_empty() && interrupted().is_none() {
+        if request.only_tests.is_empty() && interrupted().is_none() {
             let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
             let mut spec = cargo_spec_of(
                 &plain,
@@ -447,49 +505,120 @@ pub(crate) fn run_cargo(
                 Some(cargo_stderr.clone()),
             );
             spec.stdout_copy = Some(doc_stdout.clone());
-            let status = (ports.spawn)(&spec);
+            let status = (request.spawn)(&spec);
             let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
-            counts.extend(
-                cargo_tests_ran(&std::fs::read_to_string(&doc_stdout).unwrap_or_default())
-                    .map(Some),
-            );
+            let printed = std::fs::read_to_string(&doc_stdout).unwrap_or_default();
+            counts.extend(cargo_tests_ran(&printed).map(Some));
             let _ = std::fs::remove_file(&doc_stdout);
             let _ = std::fs::remove_file(&cargo_stderr);
             if status != 0 && !said.contains("no library targets") {
                 code = status;
+                match libtest_failures(&printed, &failed_cargo_targets(&said)) {
+                    Some(named) if !named.is_empty() => results.extend(
+                        named
+                            .iter()
+                            .map(|(suite, name)| result(suite, name, Status::Failed)),
+                    ),
+                    _ => without_name.push(unnamed(None, "the doctests are red")),
+                }
             }
         }
         failed
     } else {
-        let failed =
+        let targets =
             failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
         let _ = std::fs::remove_file(&cargo_stderr);
-        counts.push(cargo_tests_ran(
-            &std::fs::read_to_string(&cargo_stdout).unwrap_or_default(),
-        ));
+        let printed = std::fs::read_to_string(&cargo_stdout).unwrap_or_default();
+        counts.push(cargo_tests_ran(&printed));
         let _ = std::fs::remove_file(&cargo_stdout);
-        if code != 0 && interrupted().is_none() {
-            rerun = rerun_failed_targets(&failed, &shape.cargo_args, &|args| {
-                (ports.spawn)(&cargo_spec(args, None))
-            });
-            if rerun.as_ref().is_some_and(|r| r["status"] == 0) {
-                code = 0;
+        if code != 0 {
+            match libtest_failures(&printed, &targets) {
+                Some(named) => {
+                    results.extend(
+                        named
+                            .iter()
+                            .map(|(suite, name)| result(suite, name, Status::Failed)),
+                    );
+                    // A red binary that printed no failing test died or failed on its own.
+                    for target in &targets {
+                        let suite = binary_id(target);
+                        if !named.iter().any(|(s, _)| *s == suite) {
+                            without_name.push(unnamed(Some(&suite), "red without a test name"));
+                        }
+                    }
+                }
+                None => without_name.push(unnamed(
+                    None,
+                    "the failing names do not pair with the failed targets",
+                )),
             }
         }
-        failed
+        if code != 0 && interrupted().is_none() {
+            rerun = rerun_failed_targets(&targets, cargo_args, request.rerun_limit, &|args| {
+                (request.spawn)(&cargo_spec(args, None))
+            });
+            if let Some(again) = &rerun {
+                let passed: Vec<String> = again["flaky"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|t| t.as_str().map(binary_id))
+                    .collect();
+                for result in &mut results {
+                    if passed.contains(&result.test.suite) {
+                        result.status = Status::Flaky;
+                    }
+                }
+                without_name.retain(|f| !f.unit.as_ref().is_some_and(|u| passed.contains(u)));
+                if again["status"] == 0 {
+                    code = 0;
+                    without_name.clear();
+                }
+            }
+        }
+        targets
     };
     if code != 0 && failed.is_empty() {
         report_unnamed_failure(CARGO_SIDE);
+        if without_name.is_empty() {
+            without_name.push(unnamed(None, "red without a test name"));
+        }
     }
-    CargoOutcome {
+    RunOutcome {
         status: code,
+        junit: report,
+        counts,
+        results,
+        unnamed: without_name,
         seconds,
         cpu_seconds,
-        pressure,
+        pressure: Some(pressure),
         load,
         cache,
-        counts,
-        failed,
+        failed_targets: failed,
         rerun,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn libtest_names_pair_with_their_binary_or_name_nothing() {
+        let stdout = "test m::a ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n\
+                      test ok ... ok\ntest result: ok. 1 passed;\n\
+                      test m::a ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n";
+        let targets = ["-p one --lib".to_owned(), "-p one --test all".to_owned()];
+        assert_eq!(
+            libtest_failures(stdout, &targets),
+            Some(vec![
+                ("one".to_owned(), "m::a".to_owned()),
+                ("one::all".to_owned(), "m::a".to_owned()),
+            ])
+        );
+        assert_eq!(libtest_failures(stdout, &targets[..1]), None);
+        assert_eq!(binary_id("-p one --bin x"), "one::bin/x");
+        assert_eq!(binary_id("-p one --doc"), "one::doc");
     }
 }

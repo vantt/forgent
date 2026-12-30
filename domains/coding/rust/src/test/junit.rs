@@ -6,13 +6,25 @@
 pub struct Report {
     pub ran: u64,
     pub failed: Vec<String>,
+    /// Every test case, skipped ones included.
+    pub cases: Vec<Case>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Case {
+    /// The binary or file the case belongs to: its `classname`, else the suite it stands in.
+    pub suite: String,
+    pub name: String,
+    pub failed: bool,
+    pub skipped: bool,
 }
 
 /// `None` when `xml` holds no `<testsuite` at all: not a report.
 pub fn read(xml: &str) -> Option<Report> {
     let mut report = Report::default();
     let mut seen_suite = false;
-    let mut case: Option<String> = None;
+    let mut case: Option<(String, String)> = None;
+    let mut suite = String::new();
     let mut red = false;
     let mut skipped = false;
     let mut rest = xml;
@@ -34,22 +46,36 @@ pub fn read(xml: &str) -> Option<Report> {
             .next()
             .unwrap_or_default();
         match name {
-            "testsuite" | "testsuites" => seen_suite = true,
+            "testsuite" | "testsuites" => {
+                seen_suite = true;
+                if name == "testsuite" && !closing {
+                    suite = attribute(tag, "name").unwrap_or_default();
+                }
+            }
             "failure" | "error" if !closing => red = true,
             "skipped" if !closing => skipped = true,
             "testcase" => {
                 if !closing {
-                    case = Some(attribute(tag, "name").unwrap_or_default());
+                    case = Some((
+                        attribute(tag, "classname").unwrap_or_else(|| suite.clone()),
+                        attribute(tag, "name").unwrap_or_default(),
+                    ));
                     (red, skipped) = (false, false);
                 }
                 if closing || tag.ends_with('/') {
-                    let name = case.take().unwrap_or_default();
+                    let (suite, name) = case.take().unwrap_or_default();
                     if !skipped {
                         report.ran += 1;
                         if red {
-                            report.failed.push(name);
+                            report.failed.push(name.clone());
                         }
                     }
+                    report.cases.push(Case {
+                        suite,
+                        name,
+                        failed: red && !skipped,
+                        skipped,
+                    });
                 }
             }
             _ => {}
@@ -104,12 +130,23 @@ mod tests {
     <system-out><![CDATA[</testcase><testcase name="not_a_test"/>]]></system-out></testcase>
   <testcase name="m::off" classname="a::all"><skipped/></testcase>
 </testsuite></testsuites>"#;
+        let report = read(xml).unwrap();
+        let cases: Vec<(&str, &str, bool, bool)> = report
+            .cases
+            .iter()
+            .map(|c| (c.suite.as_str(), c.name.as_str(), c.failed, c.skipped))
+            .collect();
         assert_eq!(
-            read(xml),
-            Some(Report {
-                ran: 2,
-                failed: vec!["m::red<u8>".to_owned()]
-            })
+            cases,
+            [
+                ("a::all", "m::green", false, false),
+                ("a::all", "m::red<u8>", true, false),
+                ("a::all", "m::off", false, true),
+            ]
+        );
+        assert_eq!(
+            (report.ran, report.failed),
+            (2, vec!["m::red<u8>".to_owned()])
         );
         assert_eq!(read("error: no tests"), None);
     }

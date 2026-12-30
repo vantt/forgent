@@ -1,8 +1,7 @@
 //! Shared test fixtures for `test_run`, `rust_adapter`, and `node_adapter`.
 
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::adapter::{toolchains, Toolchain};
-use fgos_coding::test::adapters::rust::Affected;
+use fgos_coding::test::adapter::{registry, Adapters, AffectedUnits};
 use fgos_coding::test::plan::PlanOutcome;
 use fgos_coding::test::run::{PressureSnapshot, RunArgs};
 use std::collections::BTreeMap;
@@ -27,8 +26,12 @@ pub fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
-pub fn both() -> Vec<Box<dyn Toolchain>> {
-    toolchains(&["rust".to_owned(), "node".to_owned()])
+pub fn adapters(languages: &[&str]) -> Adapters {
+    registry(&strings(languages), &TestSettings::default())
+}
+
+pub fn both() -> Adapters {
+    adapters(&["rust", "node"])
 }
 
 pub fn no_pressure() -> PressureSnapshot {
@@ -47,6 +50,8 @@ pub fn full_plan(tests: usize) -> PlanOutcome {
     PlanOutcome {
         full: true,
         why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
+        units_of: None,
+        listed: BTreeMap::from([("node".to_owned(), all.clone())]),
         all_tests: all,
         paths: vec![],
         map_sha: None,
@@ -72,7 +77,8 @@ pub fn light_plan(run: &[&str]) -> PlanOutcome {
         .iter()
         .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
         .collect();
-    plan.crates = Some(Affected {
+    plan.units_of = Some("rust".to_owned());
+    plan.crates = Some(AffectedUnits {
         artifacts: strings(&["one"]),
         tests: strings(&["one"]),
     });

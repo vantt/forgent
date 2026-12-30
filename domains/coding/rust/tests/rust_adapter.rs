@@ -1,9 +1,10 @@
 //! The Rust adapter: workspace crate graph over `cargo metadata --offline`, red cargo runs, compile cache,
 //! JUnit runner and artifact-table checks.
 
-use crate::support::{args, both, full_plan, light_plan, no_pressure, settings, strings, temp};
+use crate::support::{
+    adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
+};
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::adapter::toolchains;
 use fgos_coding::test::adapters::rust::{
     compile_cache_with, rust_reach, sccache_version, workspace_crates,
 };
@@ -147,7 +148,7 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     assert_eq!(
         run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
@@ -193,6 +194,56 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
 }
 
 #[test]
+fn a_red_cargo_run_writes_the_failing_names_with_their_binary_on_the_report_line() {
+    // The run line names targets only; no other test reads the names the verify report gets.
+    let root = temp("cargo-names");
+    write(&root, "Cargo.toml", "");
+    let spawn = |spec: &ChildSpec| {
+        if spec.program != "cargo" {
+            return 0;
+        }
+        if let Some(copy) = &spec.stderr_copy {
+            fs::write(
+                copy,
+                "error: test failed, to rerun pass `-p one --test all`\n",
+            )
+            .unwrap();
+        }
+        if let Some(copy) = &spec.stdout_copy {
+            fs::write(
+                copy,
+                "test m::red ... FAILED\ntest result: FAILED. 1 passed; 1 failed;\n",
+            )
+            .unwrap();
+        }
+        101
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let report = root.join("report");
+    let mut asked = args(false, &[]);
+    asked.report = Some(report.clone());
+    assert_eq!(run(&light_plan(&[]), &asked, &settings(), &ports), Ok(101));
+    let line: Value = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(line["testsRun"], 2);
+    assert_eq!(
+        line["failing"],
+        serde_json::json!([{"adapter": "rust", "suite": "one::all", "classname": "", "name": "m::red"}])
+    );
+    assert_eq!(line["namesAreWholeFailure"], true);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
     let root = temp("no-artifacts");
     write(&root, "Cargo.toml", "");
@@ -206,7 +257,7 @@ fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
@@ -333,7 +384,7 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
+        adapters: &adapters(&["rust"]),
     };
     assert_eq!(
         run(&full_plan(0), &args(false, &[]), &settings, &ports),
