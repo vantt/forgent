@@ -1266,8 +1266,10 @@ fn told_env() -> Vec<(String, String)> {
 /// What surrounds a cargo run before one: the toolchain, the declared runner and the variables. The lock file and the
 /// toolchain file are in each binary's list.
 pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
-    let said = |program, args: &[&str]| said_by(root, program, args).unwrap_or_default();
-    let mut tools = vec![said("rustc", &["-vV"]), said("cargo", &["-V"])];
+    let mut tools = vec![
+        said_by(root, "rustc", &["-vV"]).unwrap_or_default(),
+        said_by(root, "cargo", &["-V"]).unwrap_or_default(),
+    ];
     let runner = settings.rust_junit.as_ref().map(|r| r.run.clone());
     let runner = runner.unwrap_or_default();
     tools.extend(

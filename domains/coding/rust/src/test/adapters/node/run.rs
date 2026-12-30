@@ -109,9 +109,8 @@ fn identity(request: &RunRequest<'_>, modules: Option<String>) -> Option<RunIden
 /// What surrounds a Node run before one: the runner's words and files, `node`, its variables and the lock.
 pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
     let words = settings.node_run.clone().unwrap_or_default();
-    let version = |program| said_by(root, program, &["--version"]).unwrap_or_default();
     RunIdentity {
-        tools: vec![version("node")],
+        tools: vec![said_by(root, "node", &["--version"]).unwrap_or_default()],
         env: told(),
         // The files among these that the checkout has are read.
         command: words
