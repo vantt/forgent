@@ -83,6 +83,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 13, owner: chưa hiểu phần mảnh 1; shaper giải thích lại bằng ví dụ một plan (sổ chỉ ghi tên plan dưới mảng nó sửa, nội dung vẫn ở thư mục plan). Owner hỏi xác nhận: "vậy tính ra thì mảnh 2 mới là chính?" Shaper: đúng, mảnh 2 là mục chính của sổ và là nơi tìm sự thật; ngoại lệ là phần mà một plan đang chạy đang đổi.
 - 2026-12-30, vòng 14, owner: "Đồng ý A" (lịch sử sang `decisions/`, mảnh 2 chỉ còn điều đang đúng). Nêu: gọi 1, 2, 3 tạo cảm giác 1 là chính, có nên đặt tên dễ hiểu hơn. Shaper: nên; đề xuất Hiện trạng, Thay đổi, Bài đọc ("Thay đổi" thay cho "Đóng góp" đã đề xuất trước đó, vì mỗi plan là một thay đổi lên hiện trạng). Chờ owner.
 - 2026-12-30, vòng 15, owner: "Tên đúng thuật ngữ đi." Shaper tra thuật ngữ sẵn có và đề xuất Spec, Change, View (mục 3). Chờ owner.
+- 2026-12-30, vòng 16, owner: "Spec, Change, View hay Render hay Read". Hai tên đầu không bị phản đối; tên thứ ba còn cân. Shaper khuyến nghị View: "render" trong fgOS đang chỉ file máy tự sinh, không sửa tay, còn mảnh 3 là bài có người hoặc agent viết; "read" là động từ, đứng một mình không rõ là tài liệu gì. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
