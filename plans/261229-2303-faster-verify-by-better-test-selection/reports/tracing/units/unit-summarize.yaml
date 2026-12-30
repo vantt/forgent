@@ -1,0 +1,13 @@
+id: p03-trace-summarize
+objective: "Run `node plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/summarize.mjs` to write plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/result.md and result.json."
+capability: code:test
+pattern: solo
+rigor: low
+writes:
+  - "plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/result.md"
+  - "plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/result.json"
+plan:
+  dir: plans/261229-2303-faster-verify-by-better-test-selection
+  phase: "3"
+timeoutMs: 2100000
+verify: "node plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/summarize.mjs --check"
