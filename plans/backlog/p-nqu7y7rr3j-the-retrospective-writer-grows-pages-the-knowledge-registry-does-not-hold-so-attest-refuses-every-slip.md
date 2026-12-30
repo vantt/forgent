@@ -4,6 +4,8 @@ title: the retrospective writer grows pages the knowledge registry does not hold
 status: proposed
 area: documentation
 workType: task
+source:
+  - discussion:ds-tdrfqhgen4
 created: 2026-12-30
 createdBy: agent:claude-33tl@fg-server
 ---
