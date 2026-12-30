@@ -5,12 +5,13 @@
 //! In a word of `run`, `{report}` is the JUnit path and `{parallel}` the number of tests at once; the word `{tests}`
 //! becomes the chosen tests, one word each, or nothing when every test runs. A command without `{tests}` always runs
 //! everything. The declared `inputs` of a test (its own globs and those of `*`) are the complete list of what it
-//! depends on; a test with none runs on every change.
+//! depends on; a test with none runs on every change. A glob is a path, or one with `*` and `**`; anything else that
+//! could never match, and a key that names no listed test, is refused.
 
 use crate::settings::{machine_settings, AdapterSettings, TestSettings};
 use crate::test::adapter::{
-    Adapter, AffectedUnits, Inputs, Reach, ReachRequest, RunOutcome, RunRequest, Unit,
-    UnnamedFailure,
+    Adapter, AffectedUnits, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest,
+    Unit, UnnamedFailure,
 };
 use crate::test::junit;
 use crate::test::outcome::{Status, TestResult};
@@ -19,11 +20,15 @@ use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const REPORT: &str = "{report}";
 const PARALLEL: &str = "{parallel}";
 const TESTS: &str = "{tests}";
+
+/// Reports this process has named, so no two runs of it share one.
+static REPORTS: AtomicU64 = AtomicU64::new(0);
 
 /// From this exit status up the command did not end by its own verdict: not executable, not found, or a signal.
 const NO_VERDICT: i32 = 126;
@@ -59,6 +64,30 @@ impl DeclaredAdapter {
             .flatten()
             .cloned()
             .collect()
+    }
+
+    /// Refuses declared inputs that would silently leave a test out: a glob this adapter cannot read as written, or
+    /// a key that names no listed test.
+    fn check_inputs(&self, names: &[String]) -> Result<(), String> {
+        for (key, globs) in &self.settings.inputs {
+            if key != "*" && !names.contains(key) {
+                return Err(format!("inputs: \"{key}\" names no listed test"));
+            }
+            if let Some(glob) = globs
+                .iter()
+                .find(|glob| glob.starts_with('!') || glob.contains(['?', '[', ']', '{', '}']))
+            {
+                return Err(format!(
+                    "inputs.{key}: \"{glob}\" is not read: a glob has only * and ** as wildcards"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `run` takes the chosen tests, so it can run fewer than all.
+    fn narrows(&self) -> bool {
+        self.settings.run.iter().flatten().any(|word| word == TESTS)
     }
 
     /// Tests at once: the adapter's own setting, else three quarters of the machine's limit.
@@ -116,22 +145,58 @@ fn list_tests(root: &Path, words: &[String]) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Whether the report was written to its end: a cut file must not pass for the tests it still holds.
+/// Whether `path` is in `globs`. Paths of the store directory count like any other, so its name is set aside for the
+/// shared matcher, which leaves them out. A glob that cannot be judged matches.
+fn matches(path: &str, globs: &[String]) -> bool {
+    let plain = |text: &str| match text.strip_prefix(".fgos") {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("_fgos{rest}"),
+        _ => text.to_owned(),
+    };
+    let globs: Vec<String> = globs.iter().map(|glob| plain(glob)).collect();
+    fgos_write_scope::matches(plain(path).as_bytes(), &globs).unwrap_or(true)
+}
+
+/// Whether the report was written to its end: every suite and case it opens is closed. A cut file must not pass for
+/// the tests it still holds.
 fn is_whole(xml: &str) -> bool {
-    let mut text = xml.trim_end();
-    while text.ends_with("-->") {
-        let Some(at) = text.rfind("<!--") else { break };
-        text = text[..at].trim_end();
+    let mut open: Vec<&str> = Vec::new();
+    let mut suites = false;
+    let mut rest = xml;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at..];
+        let skipped = [("<!--", "-->"), ("<![CDATA[", "]]>")]
+            .iter()
+            .find(|(start, _)| rest.starts_with(start));
+        if let Some((start, end)) = skipped {
+            match junit::skip_past(rest, start, end) {
+                Some(after) if rest[start.len()..].contains(end) => rest = after,
+                _ => return false,
+            }
+            continue;
+        }
+        let Some(end) = junit::tag_end(rest) else {
+            return false;
+        };
+        let tag = &rest[1..end];
+        rest = &rest[end + 1..];
+        let name = tag
+            .trim_start_matches('/')
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or_default();
+        if !matches!(name, "testsuites" | "testsuite" | "testcase") {
+            continue;
+        }
+        suites |= name != "testcase";
+        if tag.starts_with('/') {
+            if open.pop() != Some(name) {
+                return false;
+            }
+        } else if !tag.ends_with('/') {
+            open.push(name);
+        }
     }
-    if text.contains("<testsuites") {
-        text.ends_with("</testsuites>")
-            || (text.ends_with("/>")
-                && text
-                    .rfind('<')
-                    .is_some_and(|at| text[at..].starts_with("<testsuites")))
-    } else {
-        text.ends_with("</testsuite>") || text.ends_with("/>")
-    }
+    suites && open.is_empty()
 }
 
 /// The words of one run: `run` with its placeholders filled, then the caller's own arguments.
@@ -153,8 +218,10 @@ impl Adapter for DeclaredAdapter {
     }
 
     fn list(&self, root: &Path, _settings: &TestSettings) -> Result<Option<Vec<Unit>>, String> {
+        let names = self.names(root)?;
+        self.check_inputs(names)?;
         Ok(Some(
-            self.names(root)?
+            names
                 .iter()
                 .map(|name| Unit {
                     name: name.clone(),
@@ -192,22 +259,48 @@ impl Adapter for DeclaredAdapter {
                 globs.is_empty()
                     || request.paths.iter().any(|path| {
                         // A glob that cannot be judged counts as reached.
-                        fgos_write_scope::matches(path.as_bytes(), &globs).unwrap_or(true)
+                        matches(path, &globs)
                     })
             })
             .cloned()
             .collect();
         reached.sort();
+        let why = format!(
+            "{} of {} tests: a changed path is in their declared inputs, or they declare none",
+            reached.len(),
+            names.len()
+        );
+        if !reached.is_empty() && !self.narrows() {
+            return Reach::Units {
+                why: format!("{why}; the run command takes no {TESTS}, so every test runs"),
+                units: None,
+            };
+        }
         Reach::Units {
-            why: format!(
-                "{} of {} tests: a changed path is in their declared inputs, or they declare none",
-                reached.len(),
-                names.len()
-            ),
+            why,
             units: Some(AffectedUnits {
                 artifacts: Vec::new(),
                 tests: reached,
             }),
+        }
+    }
+
+    fn ready(&self, request: &ReadyRequest<'_>) -> Result<(), Refusal> {
+        let glued = self
+            .settings
+            .run
+            .iter()
+            .flatten()
+            .find(|word| *word != TESTS && word.contains(TESTS));
+        match glued.filter(|_| request.selected) {
+            Some(word) => Err(Refusal {
+                code: "adapter-run-command",
+                detail: format!(
+                    "adapter {}: \"{word}\": {TESTS} must be a word of its own",
+                    self.name
+                ),
+            }),
+            None => Ok(()),
         }
     }
 
@@ -220,8 +313,24 @@ impl Adapter for DeclaredAdapter {
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
             .collect();
-        let report = scratch.join(format!("test-report-{file}-{}.xml", std::process::id()));
-        let _ = std::fs::remove_file(&report);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos());
+        let report = scratch.join(format!(
+            "test-report-{file}-{}-{nanos}-{}.xml",
+            std::process::id(),
+            REPORTS.fetch_add(1, Ordering::Relaxed)
+        ));
+        // An older file there would be read as this run's.
+        match std::fs::remove_file(&report) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(Refusal {
+                    code: "report-not-cleared",
+                    detail: format!("{}: {error}", report.display()),
+                })
+            }
+            _ => {}
+        }
         let parallel = if run.iter().any(|word| word.contains(PARALLEL)) {
             self.parallel(request.root)?.to_string()
         } else {
@@ -271,10 +380,10 @@ impl Adapter for DeclaredAdapter {
                     .filter(|_| is_whole(&xml))
                     .ok_or("the report is cut or is no JUnit file")
             });
+        let _ = std::fs::remove_file(&report);
         let why = match read {
             Ok(read) => {
                 out.counts = vec![Some(read.ran)];
-                out.junit = Some(report);
                 out.results = read
                     .cases
                     .iter()
@@ -324,6 +433,7 @@ impl Adapter for DeclaredAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fgos_process::test_support::Scratch;
 
     #[test]
     fn only_a_report_written_to_its_end_is_whole() {
@@ -341,5 +451,104 @@ mod tests {
         ] {
             assert!(!is_whole(cut), "{cut}");
         }
+    }
+
+    /// An adapter over a list of the tests `a` and `b`, in a scratch checkout.
+    fn declared(run: &[&str], inputs: &[(&str, &str)]) -> (Scratch, DeclaredAdapter) {
+        let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect();
+        let settings = AdapterSettings {
+            list: Some(words(&["sh", "-c", "echo a; echo b"])),
+            run: Some(words(run)),
+            inputs: inputs
+                .iter()
+                .map(|(key, glob)| ((*key).to_owned(), words(&[glob])))
+                .collect(),
+            ..AdapterSettings::default()
+        };
+        (
+            Scratch::new("fgos-coding-declared-unit-"),
+            DeclaredAdapter::new("shell", &settings),
+        )
+    }
+
+    fn reached(run: &[&str], inputs: &[(&str, &str)], path: &str) -> Option<Vec<String>> {
+        let (dir, adapter) = declared(run, inputs);
+        let reach = adapter.reach(&ReachRequest {
+            root: &dir,
+            paths: &[path.to_owned()],
+            since: None,
+        });
+        let Reach::Units { units, .. } = reach else {
+            panic!("{reach:?}");
+        };
+        units.map(|units| units.tests)
+    }
+
+    #[test]
+    fn a_declared_input_under_the_store_directory_reaches_its_test() {
+        for glob in [".fgos/config.yaml", ".fgos/*.yaml", "**"] {
+            let inputs = [("a", glob), ("b", "other.txt")];
+            let got = reached(&["x", "{tests}"], &inputs, ".fgos/config.yaml");
+            assert_eq!(got, Some(vec!["a".to_owned()]), "{glob}");
+        }
+    }
+
+    #[test]
+    fn a_command_that_cannot_narrow_reaches_every_test_once_one_is_reached() {
+        let inputs = [("a", "a.txt"), ("b", "b.txt")];
+        assert_eq!(reached(&["x"], &inputs, "a.txt"), None);
+        assert_eq!(reached(&["x"], &inputs, "c.txt"), Some(Vec::new()));
+    }
+
+    /// Runs `adapter` over everything with a runner that writes a green report, answering each path it was given.
+    fn run_twice(
+        dir: &Path,
+        adapter: &DeclaredAdapter,
+    ) -> Result<Vec<std::path::PathBuf>, &'static str> {
+        let given = std::cell::RefCell::new(Vec::new());
+        let spawn = |spec: &ChildSpec| {
+            let report = std::path::PathBuf::from(&spec.args[0]);
+            std::fs::write(&report, "<testsuite><testcase name=\"a\"/></testsuite>").unwrap();
+            given.borrow_mut().push(report);
+            0
+        };
+        let settings = TestSettings::default();
+        for _ in 0..2 {
+            adapter
+                .run(&RunRequest {
+                    root: dir,
+                    main: dir,
+                    settings: &settings,
+                    units: None,
+                    listed: &[],
+                    only_tests: &[],
+                    rest: &[],
+                    record: false,
+                    queued: false,
+                    rerun_limit: 0,
+                    spawn: &spawn,
+                    pressure: &Default::default,
+                    compile_cache: &|| None,
+                })
+                .map_err(|refusal| refusal.code)?;
+        }
+        Ok(given.into_inner())
+    }
+
+    #[test]
+    fn each_run_has_a_report_of_its_own_and_leaves_none_behind() {
+        let (dir, adapter) = declared(&["x", "{report}"], &[]);
+        let given = run_twice(&dir, &adapter).unwrap();
+        assert_ne!(given[0], given[1]);
+        assert!(!given[0].exists() && !given[1].exists(), "{given:?}");
+    }
+
+    #[test]
+    fn a_report_path_that_cannot_be_cleared_refuses_the_run() {
+        let (dir, adapter) = declared(&["x", "{report}"], &[]);
+        std::fs::create_dir_all(dir.join(".fgos/runtime")).unwrap();
+        std::fs::write(dir.join(".fgos/runtime/tmp"), "not a directory").unwrap();
+        let spawn = run_twice(&dir, &adapter);
+        assert_eq!(spawn, Err("report-not-cleared"));
     }
 }

@@ -84,13 +84,13 @@ pub fn read(xml: &str) -> Option<Report> {
     seen_suite.then_some(report)
 }
 
-fn skip_past<'a>(rest: &'a str, open: &str, close: &str) -> Option<&'a str> {
+pub(crate) fn skip_past<'a>(rest: &'a str, open: &str, close: &str) -> Option<&'a str> {
     let body = rest.strip_prefix(open)?;
     Some(body.find(close).map_or("", |at| &body[at + close.len()..]))
 }
 
 /// The index of the `>` that closes the tag `rest` starts with; one inside a quoted attribute does not.
-fn tag_end(rest: &str) -> Option<usize> {
+pub(crate) fn tag_end(rest: &str) -> Option<usize> {
     let mut quote = None;
     for (at, c) in rest.char_indices() {
         match quote {

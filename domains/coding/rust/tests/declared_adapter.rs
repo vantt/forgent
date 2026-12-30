@@ -193,6 +193,24 @@ fn a_run_whose_report_and_exit_status_cannot_both_be_believed_is_never_green() {
     for (report, exit, whole, why) in [
         (None, 0, false, "wrote no report"),
         (Some(cut), 0, false, "cut or is no JUnit"),
+        (
+            Some("<testsuite name=\"s\"><testcase name=\"a\"/>"),
+            0,
+            false,
+            "cut or is no JUnit",
+        ),
+        (
+            Some("<testsuite><testcase name=\"a\"/></testsuite><testsuite><testcase name=\"b\"/>"),
+            0,
+            false,
+            "cut or is no JUnit",
+        ),
+        (
+            Some("<testsuite><testsuite><testcase name=\"a\"/></testsuite>"),
+            0,
+            false,
+            "cut or is no JUnit",
+        ),
         (Some("no tests here"), 0, false, "cut or is no JUnit"),
         (Some(green), 1, false, "names no failing test"),
         (Some(red), 139, false, "ended with status 139"),
@@ -213,4 +231,37 @@ fn a_run_whose_report_and_exit_status_cannot_both_be_believed_is_never_green() {
             assert_eq!(line["namesAreWholeFailure"], whole, "{why}: {line}");
         }
     }
+}
+
+#[test]
+fn a_declared_input_that_could_never_match_is_refused_by_name() {
+    for (inputs, why) in [
+        ("{adds_numbers: ['math.?xt']}", "\"math.?xt\""),
+        ("{adds_numbers: ['[m]ath.txt']}", "\"[m]ath.txt\""),
+        ("{'*': ['{math,input}.txt']}", "\"{math,input}.txt\""),
+        ("{'*': ['!notes.txt']}", "\"!notes.txt\""),
+        (
+            "{'*': [math.txt], adds_number: [input.txt]}",
+            "\"adds_number\"",
+        ),
+    ] {
+        let project = Project::new(LIST, RUN, &format!("        inputs: {inputs}\n"));
+        let output = project.coding(&["test", "run"]);
+        assert_eq!(output.status.code(), Some(2), "{inputs}: {}", said(&output));
+        assert!(said(&output).contains(why), "{inputs}: {}", said(&output));
+        assert!(project.ran().is_empty());
+    }
+}
+
+#[test]
+fn a_tests_word_inside_a_longer_word_is_refused_before_anything_runs() {
+    let project = Project::new(LIST, "[sh, run.sh, '{report}', '1', '--only={tests}']", "");
+    let output = project.coding(&["test", "run"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("--only={tests}"),
+        "{}",
+        said(&output)
+    );
+    assert!(project.ran().is_empty());
 }
