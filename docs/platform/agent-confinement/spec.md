@@ -927,12 +927,13 @@ chỉ `--writes` (không bao giờ cho phép ghi ngoài footprint của plan):
 - Run không có `--plan`, run chỉ đọc, hoặc khi `planFootprintWrites` là `false` giữ nguyên hành vi cũ (không có
   `selfWidened`, mọi đường dẫn ngoài `--writes` bị từ chối).
 
-### 9.9 Transcript của project cho coach — `project-transcripts`
+### 9.9 Transcript của project cho coach và observer — `project-transcripts`
 
 Grant `{ resource: 'project-transcripts', access: 'read', scope: 'dispatch', drafts: '<tên>' }` cho một head đọc
 transcript Claude Code của chính project này, chỉ đọc, và ghi đúng một thư mục nháp riêng. Quyết định: owner trả lời A
 cho câu hỏi `q-njdhpfyb64` (2026-12-18 10:02, plan `261218-1003-coach-transcript-read-grant`): grant hẹp, chỉ cho
-persona coach, không file login hay credential nào, không project khác.
+persona coach, không file login hay credential nào, không project khác. Grant này cũng phục vụ persona `observer`
+(owner trả lời A cho câu hỏi `q-sateqsc5jb`, 2026-12-29, plan `261229-1144-on-demand-observer`).
 
 - **Bind gì.** Mỗi thư mục transcript của project và của các worktree của nó (`project_transcript_dirs` trong
   `packages/observe/rust/src/sources/claude_transcripts.rs`, cửa khám phá duy nhất: `projects/<project mã hoá>`, của
@@ -956,8 +957,8 @@ persona coach, không file login hay credential nào, không project khác.
 - **Env.** Resource nháp mang `FGOS_TRANSCRIPT_CONFIG_DIRS` = các thư mục config đã cho ít nhất một bind, nối bằng
   `:` (rỗng khi chưa có transcript nào; hằng `TRANSCRIPT_CONFIG_DIRS_ENV`). Project chưa có transcript không phải lỗi.
 - **Ai được.** Chỉ launch kiểu `session` (`assessBwrap` từ chối grant này cho mọi launch khác, như `mailbox-record`),
-  và chỉ persona mà bảng head permission cho (session-host spec). `access` khác `read` bị từ chối.
-- **Giới hạn đã chấp nhận.** Worktree mới xuất hiện sau khi coach khởi động thì thư mục transcript của nó không được
+  và chỉ persona mà bảng head permission cho: `coach` và `observer` (session-host spec). `access` khác `read` bị từ chối.
+- **Giới hạn đã chấp nhận.** Worktree mới xuất hiện sau khi head khởi động thì thư mục transcript của nó không được
   bind trong lần chạy đó; lần chạy sau bind.
 
 ## 11. Proof và Definition of Done
