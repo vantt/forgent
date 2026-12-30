@@ -236,11 +236,23 @@ fn test_verb(
     base: String,
     json: bool,
 ) -> Result<i32, Failure> {
-    use crate::test::{depmap, plan, run, select, toolchain};
+    use crate::test::{adapter, depmap, plan, run, select};
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
-    let languages = toolchain::project_languages(root).map_err(settings_refusal)?;
-    let toolchains = toolchain::toolchains(&languages);
-    let all_tests = toolchain::discover_tests(&toolchains, root, &settings);
+    let languages = adapter::project_languages(root).map_err(settings_refusal)?;
+    let adapters = adapter::registry(&languages, &settings);
+    let mut listed = std::collections::BTreeMap::new();
+    for one in &adapters {
+        let units = adapter::listed_units(one.as_ref(), root, &settings).map_err(|detail| {
+            Failure::Refused(crate::test::run::Refusal {
+                code: "tests-not-listed",
+                detail,
+            })
+        })?;
+        if let Some(units) = units {
+            listed.insert(one.name().to_owned(), units);
+        }
+    }
+    let all_tests: Vec<String> = listed.values().flatten().map(|u| u.name.clone()).collect();
     // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
     let before = call.flags().positional.len().saturating_sub(1);
     if before > 0 {
@@ -249,7 +261,6 @@ fn test_verb(
         )));
     }
     let rest = call.arguments();
-    let graph = |root: &std::path::Path| toolchain::workspace_crates(root);
     // Read before the contract is scrubbed. A unit's verify names the file; a gate under a ticket inherits it.
     let wait_file = [WAIT_FILE_ENV, HEAD_TICKET_PROGRESS_ENV]
         .iter()
@@ -264,13 +275,31 @@ fn test_verb(
         root: root.to_path_buf(),
         main: main.to_path_buf(),
         compile_cache: &|| crate::test::adapters::rust::compile_cache(root, main),
-        toolchains: &toolchains,
+        adapters: &adapters,
     };
     let caught = || fgos_process::interrupt::catch();
     if sub == "refresh" {
         let _caught = caught();
-        return run::refresh(&rest, &all_tests, &settings, &ports, &graph)
-            .map_err(Failure::Refused);
+        return run::refresh(&rest, &all_tests, &settings, &ports).map_err(Failure::Refused);
+    }
+    match call.value("scope").map_err(Failure::Usage)?.as_deref() {
+        None | Some("affected") => {}
+        Some(scope @ ("own" | "all")) => {
+            return Err(Failure::Usage(format!(
+                "--scope {scope} is not served yet: only affected is"
+            )))
+        }
+        Some(other) => {
+            return Err(Failure::Usage(format!(
+                "--scope takes own, affected or all, got \"{other}\""
+            )))
+        }
+    }
+    if sub == "run" && call.switch("compile-cache").map_err(Failure::Usage)? {
+        return Err(Failure::Usage(
+            "--compile-cache is not served yet: the machine's verify.compileCache alone chooses the cache"
+                .to_owned(),
+        ));
     }
     let defer_over = match call.value("defer-over").map_err(Failure::Usage)? {
         None => select::DEFER_OVER_SECONDS,
@@ -295,24 +324,26 @@ fn test_verb(
                 .map(str::to_owned)
                 .collect()
         });
-    let outcome = plan::plan(&plan::PlanInput {
+    let mut outcome = plan::plan(&plan::PlanInput {
         root,
         base: &base,
         defer_over,
         all_tests,
         weights: &weights,
         map_path: main.join(depmap::DEP_MAP_PATH),
-        graph: &graph,
-        toolchains: &toolchains,
+        adapters: &adapters,
         named_paths,
     });
+    outcome.listed = listed;
     if sub == "plan" {
         return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));
     }
     let only = call.value("only").map_err(Failure::Usage)?;
-    if let Some(only) = only.as_deref().filter(|o| *o != "node" && *o != "rust") {
+    let known = adapter::names(&adapters);
+    if let Some(only) = only.as_deref().filter(|o| !known.contains(o)) {
         return Err(Failure::Usage(format!(
-            "--only takes node or rust, got \"{only}\""
+            "--only takes the name of an adapter ({}), got \"{only}\"",
+            known.join(", ")
         )));
     }
     // Read above and removed, so no test this run starts narrows its own nested runs.
@@ -387,10 +418,10 @@ fn branch_point_env(
     root: &std::path::Path,
     main: &std::path::Path,
 ) -> Result<crate::branch_point::BuildEnv, Failure> {
-    let languages = crate::test::toolchain::project_languages(root).map_err(settings_refusal)?;
-    let toolchain: Vec<&str> = crate::test::toolchain::toolchains(&languages)
+    let languages = crate::test::adapter::project_languages(root).map_err(settings_refusal)?;
+    let toolchain: Vec<&str> = crate::test::adapter::registry(&languages, &Default::default())
         .iter()
-        .flat_map(|t| t.cache_env().iter().copied())
+        .flat_map(|a| a.cache_env().iter().copied())
         .collect();
     crate::branch_point::BuildEnv::new(
         crate::settings::branch_point_cache_env(root).map_err(settings_refusal)?,

@@ -581,13 +581,22 @@ const COMPILE_CACHE_KEY: &str = "verify.compileCache";
 /// build, and `fgos coding test run` checks the version itself (0.21.0 or later) and says on every run why it
 /// builds without the cache, so this row reports and warns, never fails.
 fn compile_cache_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
-    let switch = fgos_config::provider::effective_value(root, COMPILE_CACHE_KEY)
-        .ok()
-        .flatten();
-    compile_cache_said(
-        switch.as_ref().and_then(|v| v.as_str()) == Some("sccache"),
-        env,
-    )
+    compile_cache_said(compile_cache_named(root), env)
+}
+
+/// Whether a config file names `sccache` itself. The standard's `sccache` is only the machine's permission: a run
+/// builds without the cache until a config names it (the coding pack's `compile_cache_named`).
+fn compile_cache_named(root: &Path) -> bool {
+    use fgos_config::provider::{answer, ConfigRequest, Verb};
+    let request = ConfigRequest {
+        root: root.to_owned(),
+        verb: Verb::Show {
+            path: Some(COMPILE_CACHE_KEY.to_owned()),
+        },
+    };
+    answer(&request).is_ok_and(|shown| {
+        shown.data["value"] == "sccache" && shown.data["provenance"][0]["layer"] != "standard"
+    })
 }
 
 /// [`compile_cache_row`] once the switch is read.

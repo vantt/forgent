@@ -5,24 +5,25 @@
 //! is a source prefix, plus the workspace files of [`RUST_SOURCE_FILES`]. A top-level directory that holds no crate is
 //! never Rust source.
 
-pub mod run;
+pub(crate) mod run;
 
-pub use run::{
-    compile_cache, compile_cache_dir, compile_cache_with, require_artifacts, run_cargo,
-    sccache_version, CargoOutcome, CompileCache, COMPILE_CACHE_KEY, SCCACHE_MIN_VERSION,
-};
+pub(crate) use run::{compile_cache, require_artifacts};
+pub use run::{compile_cache_with, sccache_version};
 
 use crate::settings::TestSettings;
-use crate::test::plan::PlanOutcome;
-use crate::test::run::{ChildSpec, RunArgs};
-use crate::test::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
+pub use crate::test::adapter::AffectedUnits as Affected;
+pub use crate::test::adapter::CompileCache;
+use crate::test::adapter::{
+    Adapter, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
+};
+use crate::test::run::{ChildSpec, Refusal};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Workspace files whose change reaches every crate.
-pub const RUST_SOURCE_FILES: [&str; 4] = [
+pub(crate) const RUST_SOURCE_FILES: [&str; 4] = [
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
@@ -45,17 +46,9 @@ pub struct Crate {
 /// The crate directories a change touches: `source` the crates whose artifact changes, `test_only` the crates
 /// touched only under their `tests/`, `benches/` or `examples/` directory.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CrateDirs {
+pub(crate) struct CrateDirs {
     pub source: Vec<String>,
     pub test_only: Vec<String>,
-}
-
-/// What a change reaches: `artifacts` the crates rebuilt (and every crate linking one of them), `tests` those plus
-/// every crate whose own tests link one of them, plus the test-only crates. Both sorted.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
-pub struct Affected {
-    pub artifacts: Vec<String>,
-    pub tests: Vec<String>,
 }
 
 /// The Rust reach of a change: `crates` is `None` for the whole workspace; `why` says how it was decided.
@@ -91,7 +84,7 @@ pub fn workspace_crates(root: &Path) -> Result<Vec<Crate>, String> {
 }
 
 /// The crates `cargo metadata` JSON names, with directories relative to `root`.
-pub fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, String> {
+pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, String> {
     let value: Value =
         serde_json::from_str(json).map_err(|e| format!("cargo metadata is not JSON: {e}"))?;
     let packages = value["packages"]
@@ -137,7 +130,7 @@ pub fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, Strin
 }
 
 /// The distinct first path segments of the crate directories, each with a trailing `/`.
-pub fn source_prefixes(crates: &[Crate]) -> Vec<String> {
+pub(crate) fn source_prefixes(crates: &[Crate]) -> Vec<String> {
     let set: BTreeSet<String> = crates
         .iter()
         .filter_map(|c| c.dir.split('/').next().filter(|s| !s.is_empty()))
@@ -147,7 +140,7 @@ pub fn source_prefixes(crates: &[Crate]) -> Vec<String> {
 }
 
 /// Whether `path` is Rust source: a workspace file or a path under a source prefix.
-pub fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
+pub(crate) fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
     RUST_SOURCE_FILES.contains(&path) || prefixes.iter().any(|p| path.starts_with(p.as_str()))
 }
 
@@ -155,7 +148,7 @@ pub fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
 /// first two segments) but outside any crate belongs to every crate of that package; a path under a package root
 /// that `is_other_workspace` names (a Cargo workspace of its own) reaches nothing; any other Rust path no crate owns,
 /// and a workspace file, widen to the whole workspace.
-pub fn changed_crate_dirs(
+pub(crate) fn changed_crate_dirs(
     paths: &[String],
     crate_dirs: &[String],
     prefixes: &[String],
@@ -208,7 +201,7 @@ pub fn changed_crate_dirs(
 }
 
 /// What `paths` reach among `crates`, or `None` for the whole workspace.
-pub fn affected_crates(
+pub(crate) fn affected_crates(
     paths: &[String],
     crates: &[Crate],
     prefixes: &[String],
@@ -295,7 +288,7 @@ pub fn rust_reach(
 
 /// How many tests the `test result:` lines of a `cargo test` run say ran (passed and failed; ignored and filtered
 /// out did not); `None` without such a line.
-pub fn cargo_tests_ran(stdout: &str) -> Option<u64> {
+pub(crate) fn cargo_tests_ran(stdout: &str) -> Option<u64> {
     let mut total = None;
     for line in stdout.lines() {
         let Some(result) = line.strip_prefix("test result:") else {
@@ -315,56 +308,132 @@ pub fn cargo_tests_ran(stdout: &str) -> Option<u64> {
     total
 }
 
-/// The Rust side of the toolchain port: the workspace's crates, the crates a change reaches, `cargo test`.
-pub struct RustToolchain;
+/// The adapter of the project's cargo workspace: the crates a change reaches, `cargo test` or a JUnit runner.
+pub(crate) struct RustAdapter {
+    /// The crate graph reader, `cargo metadata` outside tests.
+    graph: fn(&Path) -> Result<Vec<Crate>, String>,
+}
 
-/// The language id of the Rust adapter.
-pub const ID: &str = "rust";
+impl Default for RustAdapter {
+    fn default() -> Self {
+        RustAdapter {
+            graph: workspace_crates,
+        }
+    }
+}
 
-impl Toolchain for RustToolchain {
-    fn id(&self) -> &'static str {
+/// The name of the Rust adapter, its language id.
+pub(crate) const ID: &str = "rust";
+
+/// Whether there is a workspace to build at `root`.
+fn has_workspace(root: &Path) -> bool {
+    root.join("Cargo.toml").is_file()
+}
+
+/// `-p <crate>` for each crate chosen, else `--workspace`; then the exact test names to narrow to.
+fn cargo_args(units: Option<&[String]>, only_tests: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = match units {
+        Some(units) => units
+            .iter()
+            .flat_map(|name| ["-p".to_owned(), name.clone()])
+            .collect(),
+        None => vec!["--workspace".to_owned()],
+    };
+    if !only_tests.is_empty() {
+        out.extend(["--".to_owned(), "--exact".to_owned()]);
+        out.extend(only_tests.iter().map(|name| libtest_name(name)));
+    }
+    out
+}
+
+/// The child that runs `args` with the declared JUnit runner, else `cargo test` running every selected test binary
+/// even after a red one, so one red run names every red binary.
+fn child_spec(
+    settings: &TestSettings,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+    root: &Path,
+    stderr_copy: Option<std::path::PathBuf>,
+) -> ChildSpec {
+    let base: Vec<String> = match &settings.rust_junit {
+        Some(runner) => runner.run.clone(),
+        None => ["cargo", "test", "--no-fail-fast"]
+            .map(str::to_owned)
+            .to_vec(),
+    };
+    ChildSpec {
+        program: base[0].clone(),
+        args: base.into_iter().skip(1).chain(args).collect(),
+        env,
+        cwd: root.to_path_buf(),
+        scrub: true,
+        stdout_copy: None,
+        stderr_copy,
+        stdout_to_stderr: false,
+    }
+}
+
+impl Adapter for RustAdapter {
+    fn name(&self) -> &str {
         ID
+    }
+
+    /// Without a workspace there is no unit; with one the binaries are not known before a build.
+    fn list(&self, root: &Path, _settings: &TestSettings) -> Result<Option<Vec<Unit>>, String> {
+        Ok((!has_workspace(root)).then(Vec::new))
+    }
+
+    fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
+        Ok(run::run_cargo(
+            request,
+            &cargo_args(request.units, request.only_tests),
+        ))
+    }
+
+    fn reach(&self, request: &ReachRequest<'_>) -> Reach {
+        let reach = rust_reach(request.paths, request.root, &self.graph);
+        Reach::Units {
+            units: reach.crates,
+            why: reach.why,
+        }
+    }
+
+    /// A recording run needs the artifact table.
+    fn ready(&self, request: &ReadyRequest<'_>) -> Result<(), Refusal> {
+        if request.record {
+            require_artifacts(request.settings, request.root)?;
+        }
+        Ok(())
+    }
+
+    /// A dropped path under a crate prefix that the change's own side could give to no crate, with no `Cargo.toml`
+    /// of the change in its package (its first two segments): there it widens to the whole workspace, so dropping it
+    /// here would run less than was run there.
+    fn unplaced(&self, root: &Path, named: &[String], absent: &[String]) -> Option<String> {
+        if !has_workspace(root) {
+            return None;
+        }
+        // An unreadable graph already reads as the whole workspace.
+        let prefixes = source_prefixes(&(self.graph)(root).ok()?);
+        let has_manifest = |path: &str| {
+            let package: Vec<&str> = path.split('/').take(2).collect();
+            let package = format!("{}/", package.join("/"));
+            named
+                .iter()
+                .any(|n| n.starts_with(&package) && n.ends_with("/Cargo.toml"))
+        };
+        absent
+            .iter()
+            .find(|path| is_rust_source(path, &prefixes) && !has_manifest(path))
+            .map(|path| format!("{path} is in no crate and not in this tree"))
+    }
+
+    fn builds(&self) -> bool {
+        true
     }
 
     fn cache_env(&self) -> &'static [&'static str] {
         &[fgos_convention::CARGO_TARGET_DIR_ENV]
-    }
-
-    /// Rust tests are the crates' own; no test file is discovered.
-    fn discover_tests(&self, _root: &Path, _settings: &TestSettings) -> Vec<String> {
-        Vec::new()
-    }
-
-    fn reach(&self, request: &ReachRequest<'_>) -> Reached {
-        Reached {
-            rust: Some(rust_reach(request.paths, request.root, request.graph)),
-            importers: Vec::new(),
-        }
-    }
-
-    /// Off when the project has no workspace, or the plan reached no crate with tests.
-    fn runs(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> bool {
-        let none = !plan.full && plan.crates.as_ref().is_some_and(|c| c.tests.is_empty());
-        args.only.as_deref().is_none_or(|only| only == ID)
-            && root.join("Cargo.toml").is_file()
-            && !none
-    }
-
-    /// `-p <crate>` for each crate with tests the plan reached, else `--workspace`.
-    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, _root: &Path) -> Vec<String> {
-        let mut out: Vec<String> = match (&plan.crates, plan.full || plan.crates.is_none()) {
-            (Some(crates), false) => crates
-                .tests
-                .iter()
-                .flat_map(|name| ["-p".to_owned(), name.clone()])
-                .collect(),
-            _ => vec!["--workspace".to_owned()],
-        };
-        if !args.only_tests.is_empty() {
-            out.extend(["--".to_owned(), "--exact".to_owned()]);
-            out.extend(args.only_tests.iter().map(|name| libtest_name(name)));
-        }
-        out
     }
 
     /// Advisory only: a root with no clippy config and no `[lints]`/`[workspace.lints]` table has no lint baseline.
@@ -381,26 +450,6 @@ impl Toolchain for RustToolchain {
         (!configured).then(|| {
             "this Rust project has no lint baseline; add `[workspace.lints.clippy]` to Cargo.toml or a `clippy.toml` (the default checks run clippy with `-D warnings`)".to_owned()
         })
-    }
-
-    /// Every selected test binary runs even after a red one, so one red run names every red binary.
-    fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec {
-        let base: Vec<String> = match &request.settings.rust_junit {
-            Some(runner) => runner.run.clone(),
-            None => ["cargo", "test", "--no-fail-fast"]
-                .map(str::to_owned)
-                .to_vec(),
-        };
-        ChildSpec {
-            program: base[0].clone(),
-            args: base.into_iter().skip(1).chain(request.args).collect(),
-            env: request.env,
-            cwd: request.root.to_path_buf(),
-            scrub: true,
-            stdout_copy: None,
-            stderr_copy: request.stderr_copy,
-            stdout_to_stderr: false,
-        }
     }
 }
 

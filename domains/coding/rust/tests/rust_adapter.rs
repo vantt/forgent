@@ -1,35 +1,20 @@
 //! The Rust adapter: workspace crate graph over `cargo metadata --offline`, red cargo runs, compile cache,
-//! JUnit runner and artifact-table checks.
+//! JUnit runner, artifact-table checks and the reds no named test explains.
 
+use crate::support::{
+    adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
+};
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapters::rust::{
-    compile_cache_with, rust_reach, sccache_version, workspace_crates, Affected,
+    compile_cache_with, rust_reach, sccache_version, workspace_crates,
 };
-use fgos_coding::test::plan::PlanOutcome;
-use fgos_coding::test::run::{
-    run, ChildSpec, Hold, PressureSnapshot, RunArgs, RunPorts, Seat, RUN_METRICS_PATH,
-};
-use fgos_coding::test::toolchain::{toolchains, Toolchain};
+use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static DIRS: AtomicUsize = AtomicUsize::new(0);
-
-fn temp(label: &str) -> PathBuf {
-    let dir = fgos_process::test_support::temp_dir().join(format!(
-        "fgos-coding-rust-adapter-{label}-{}-{}",
-        std::process::id(),
-        DIRS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
-}
+use std::path::Path;
 
 fn write(root: &Path, path: &str, text: &str) {
     let file = root.join(path);
@@ -46,18 +31,6 @@ fn member(root: &Path, dir: &str, name: &str, deps: &str) {
     write(root, &format!("{dir}/src/lib.rs"), "");
 }
 
-fn strings(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
-}
-
-fn both() -> Vec<Box<dyn Toolchain>> {
-    toolchains(&["rust".to_owned(), "node".to_owned()])
-}
-
-fn no_pressure() -> PressureSnapshot {
-    PressureSnapshot::default()
-}
-
 fn take_inbox(root: &Path) -> Vec<RunRecord> {
     let Ok(entries) = fs::read_dir(inbox_dir(root)) else {
         return Vec::new();
@@ -70,62 +43,6 @@ fn take_inbox(root: &Path) -> Vec<RunRecord> {
             record
         })
         .collect()
-}
-
-fn settings() -> TestSettings {
-    TestSettings {
-        node_run: Some(strings(&["runner", "--flag"])),
-        ..TestSettings::default()
-    }
-}
-
-fn full_plan(tests: usize) -> PlanOutcome {
-    let all: Vec<String> = (0..tests).map(|i| format!("test/t{i}.test.mjs")).collect();
-    PlanOutcome {
-        full: true,
-        why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
-        all_tests: all,
-        paths: vec![],
-        map_sha: None,
-        refreshed_entries: 0,
-        selected: vec![],
-        reasons: BTreeMap::new(),
-        unmapped: vec![],
-        untouched: 0,
-        run: vec![],
-        deferred: vec![],
-        crates: None,
-        rust_why: String::new(),
-    }
-}
-
-fn light_plan(run: &[&str]) -> PlanOutcome {
-    let mut plan = full_plan(3);
-    plan.full = false;
-    plan.why = None;
-    plan.selected = strings(run);
-    plan.run = strings(run);
-    plan.reasons = run
-        .iter()
-        .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
-        .collect();
-    plan.crates = Some(Affected {
-        artifacts: strings(&["one"]),
-        tests: strings(&["one"]),
-    });
-    plan
-}
-
-fn args(record: bool, rest: &[&str]) -> RunArgs {
-    RunArgs {
-        shared: false,
-        base: "main".into(),
-        only: None,
-        record,
-        rest: strings(rest),
-        only_tests: Vec::new(),
-        report: None,
-    }
 }
 
 #[test]
@@ -231,7 +148,7 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     assert_eq!(
         run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
@@ -277,6 +194,56 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
 }
 
 #[test]
+fn a_red_cargo_run_writes_the_failing_names_with_their_binary_on_the_report_line() {
+    // The run line names targets only; no other test reads the names the verify report gets.
+    let root = temp("cargo-names");
+    write(&root, "Cargo.toml", "");
+    let spawn = |spec: &ChildSpec| {
+        if spec.program != "cargo" {
+            return 0;
+        }
+        if let Some(copy) = &spec.stderr_copy {
+            fs::write(
+                copy,
+                "error: test failed, to rerun pass `-p one --test all`\n",
+            )
+            .unwrap();
+        }
+        if let Some(copy) = &spec.stdout_copy {
+            fs::write(
+                copy,
+                "test m::red ... FAILED\ntest result: FAILED. 1 passed; 1 failed;\n",
+            )
+            .unwrap();
+        }
+        101
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let report = root.join("report");
+    let mut asked = args(false, &[]);
+    asked.report = Some(report.clone());
+    assert_eq!(run(&light_plan(&[]), &asked, &settings(), &ports), Ok(101));
+    let line: Value = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(line["testsRun"], 2);
+    assert_eq!(
+        line["failing"],
+        serde_json::json!([{"adapter": "rust", "suite": "one::all", "classname": "", "name": "m::red"}])
+    );
+    assert_eq!(line["namesAreWholeFailure"], true);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
     let root = temp("no-artifacts");
     write(&root, "Cargo.toml", "");
@@ -290,7 +257,7 @@ fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
@@ -417,7 +384,7 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
+        adapters: &adapters(&["rust"]),
     };
     assert_eq!(
         run(&full_plan(0), &args(false, &[]), &settings, &ports),
@@ -433,4 +400,164 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         ]
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+/// What a fake cargo or JUnit runner does on its first call and on the doctests.
+struct Red {
+    junit: bool,
+    /// The declared JUnit runner is `cargo nextest`, not another program.
+    nextest: bool,
+    first: i32,
+    cargo_said: String,
+    doctest: (i32, &'static str),
+}
+
+/// The exit and the report line of one red run through the Rust adapter whose rerun of `m::t` is green.
+fn line_of_red(red: Red) -> (i32, Value) {
+    let root = temp("cargo-unexplained");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let junit = root.join("junit.xml");
+    let settings = TestSettings {
+        rust_junit: red.junit.then(|| fgos_coding::settings::JunitRunner {
+            run: if red.nextest {
+                strings(&["cargo-nextest", "nextest", "run"])
+            } else {
+                strings(&["fake-runner", "run"])
+            },
+            report: junit.display().to_string(),
+        }),
+        ..TestSettings::default()
+    };
+    let calls = RefCell::new(0);
+    let spawn = |spec: &ChildSpec| {
+        if spec.args.iter().any(|a| a == "--doc") {
+            let (status, printed) = red.doctest;
+            fs::write(spec.stdout_copy.as_ref().unwrap(), printed).unwrap();
+            if status != 0 {
+                let said = "error: test failed, to rerun pass `-p one --doc`";
+                fs::write(spec.stderr_copy.as_ref().unwrap(), said).unwrap();
+            }
+            return status;
+        }
+        *calls.borrow_mut() += 1;
+        let again = *calls.borrow() > 1;
+        if red.junit {
+            let failure = if again { "" } else { "<failure/>" };
+            let case = format!("<testcase name=\"m::t\">{failure}</testcase>");
+            fs::write(&junit, format!("<testsuite>{case}</testsuite>")).unwrap();
+        } else if !again {
+            fs::write(spec.stderr_copy.as_ref().unwrap(), &red.cargo_said).unwrap();
+            let printed = "test m::t ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n";
+            fs::write(spec.stdout_copy.as_ref().unwrap(), printed).unwrap();
+        }
+        if again {
+            0
+        } else {
+            red.first
+        }
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let report = root.join("report");
+    let mut asked = args(false, &[]);
+    asked.report = Some(report.clone());
+    let status = run(&full_plan(0), &asked, &settings, &ports).unwrap();
+    let line = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    let _ = fs::remove_dir_all(&root);
+    (status, line)
+}
+
+#[test]
+fn a_killed_child_or_an_unexplained_exit_stays_red_after_a_green_rerun_of_the_named_failures() {
+    let target = "error: test failed, to rerun pass `-p one --lib`\n";
+    let died = format!("{target}  process didn't exit successfully: `x` (signal: 6, SIGABRT)\n");
+    let quiet = (0, "test result: ok. 1 passed;\n");
+    let of = |junit, first, cargo_said: &str| {
+        line_of_red(Red {
+            junit,
+            nextest: false,
+            first,
+            cargo_said: cargo_said.to_owned(),
+            doctest: quiet,
+        })
+    };
+    for (junit, first, said) in [
+        (false, 137, target),
+        (false, 101, died.as_str()),
+        (true, 137, ""),
+    ] {
+        let (status, line) = of(junit, first, said);
+        assert_eq!(status, first, "junit {junit}");
+        assert_eq!(line["namesAreWholeFailure"], false, "{line}");
+    }
+    // The same run with an exit the named test explains is flaky, and green.
+    let (status, line) = of(false, 101, target);
+    assert_eq!(status, 0);
+    // Libtest names no passing test, so what is missing is not known.
+    assert_eq!(line["missingJudged"], false, "{line}");
+}
+
+#[test]
+fn a_named_red_explains_any_exit_up_to_125_of_a_junit_runner_and_only_100_of_nextest() {
+    let of = |nextest, first| {
+        line_of_red(Red {
+            junit: true,
+            nextest,
+            first,
+            cargo_said: String::new(),
+            doctest: (0, "test result: ok. 1 passed;\n"),
+        })
+        .0
+    };
+    assert_eq!(of(false, 1), 0);
+    assert_eq!(of(false, 125), 0);
+    assert_eq!(of(false, 126), 126);
+    assert_eq!(of(false, 137), 137);
+    assert_eq!(of(true, 100), 0);
+    assert_eq!(of(true, 101), 101);
+}
+
+#[test]
+fn red_doctests_do_not_replace_the_exit_code_of_a_runner_that_is_already_red() {
+    let (status, _) = line_of_red(Red {
+        junit: true,
+        nextest: false,
+        first: 137,
+        cargo_said: String::new(),
+        doctest: (
+            101,
+            "test src/lib.rs - a (line 1) ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n",
+        ),
+    });
+    assert_eq!(status, 137);
+}
+
+#[test]
+fn a_flaky_junit_run_still_says_whether_its_red_doctests_are_named() {
+    let of = |printed| {
+        line_of_red(Red {
+            junit: true,
+            nextest: false,
+            first: 100,
+            cargo_said: String::new(),
+            doctest: (101, printed),
+        })
+    };
+    let (status, line) =
+        of("test src/lib.rs - a (line 1) ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\n");
+    assert_eq!(status, 101);
+    assert_eq!(line["namesAreWholeFailure"], true, "{line}");
+    assert_eq!(line["failing"][0]["suite"], "one::doc");
+    let (status, line) = of("test result: FAILED. 0 passed; 1 failed;\n");
+    assert_eq!(status, 101);
+    assert_eq!(line["namesAreWholeFailure"], false, "{line}");
 }

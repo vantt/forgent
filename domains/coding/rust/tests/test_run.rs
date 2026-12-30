@@ -1,7 +1,10 @@
 //! `fgos coding test` plan, audit and run over real repositories, with the run's children and queue as fakes that
 //! record what they were asked (the ports a production run fills with real processes and the `full-suite` lock).
 
-use fgos_coding::settings::TestSettings;
+use crate::support::{
+    adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
+};
+use fgos_coding::test::adapter::Adapter;
 use fgos_coding::test::adapters::node::FAILED_FILES_ENV;
 use fgos_coding::test::adapters::rust::{Affected, CompileCache};
 use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
@@ -11,7 +14,6 @@ use fgos_coding::test::run::{
     RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS, HEAVY_CRATES, HEAVY_NODE_FILES,
     QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
-use fgos_coding::test::toolchain::{toolchains, Toolchain};
 use fgos_host_runtime::verify_contract::{read_report, Report};
 use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
@@ -22,21 +24,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-
-static DIRS: AtomicUsize = AtomicUsize::new(0);
-
-fn temp(label: &str) -> PathBuf {
-    let dir = fgos_process::test_support::temp_dir().join(format!(
-        "fgos-coding-run-{label}-{}-{}",
-        std::process::id(),
-        DIRS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
-}
 
 fn git(repo: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -60,10 +48,6 @@ fn write(root: &Path, file: &str, text: &str) {
     let path = root.join(file);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
-}
-
-fn strings(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
 }
 
 /// A repository on `main` (a module, its importer, two tests), a branch `work` that changed the module, and the
@@ -102,21 +86,8 @@ fn record(owner: &str, deps: &[&str]) -> depmap::Record {
     }
 }
 
-/// The adapters of a project that uses both languages.
-fn both() -> Vec<Box<dyn Toolchain>> {
-    toolchains(&["rust".to_owned(), "node".to_owned()])
-}
-
-fn checkout<'a>(root: &'a Path, toolchains: &'a [Box<dyn Toolchain>]) -> Checkout<'a> {
-    Checkout {
-        root,
-        graph: &no_graph,
-        toolchains,
-    }
-}
-
-fn no_graph(_: &Path) -> Result<Vec<fgos_coding::test::adapters::rust::Crate>, String> {
-    Ok(Vec::new())
+fn checkout<'a>(root: &'a Path, adapters: &'a [Box<dyn Adapter>]) -> Checkout<'a> {
+    Checkout { root, adapters }
 }
 
 fn plan_of(root: &Path, base: &str) -> PlanOutcome {
@@ -128,8 +99,7 @@ fn plan_of(root: &Path, base: &str) -> PlanOutcome {
         all_tests: strings(&["test/a.test.mjs", "test/c.test.mjs"]),
         weights: &weights,
         map_path: root.join(DEP_MAP_PATH),
-        graph: &no_graph,
-        toolchains: &both(),
+        adapters: &both(),
         named_paths: None,
     })
 }
@@ -168,6 +138,19 @@ fn the_plan_runs_everything_with_a_reason_for_a_bad_base_a_missing_map_or_no_cha
     assert_eq!(json["untouched"], 1);
     assert_eq!(json["crates"]["tests"], serde_json::json!([]));
     assert!(render_text(&selected).starts_with("changed paths: 1; map built at "));
+    // With no adapter answering by unit, the answer is the same.
+    let node_only = plan(&PlanInput {
+        root: &root,
+        base: "main",
+        defer_over: 20.0,
+        all_tests: strings(&["test/a.test.mjs", "test/c.test.mjs"]),
+        weights: &BTreeMap::new(),
+        map_path: root.join(DEP_MAP_PATH),
+        adapters: &adapters(&["node"]),
+        named_paths: None,
+    });
+    assert_eq!(node_only.crates, Some(Affected::default()));
+    assert_eq!(node_only.rust_why, "no Rust workspace");
 
     fs::remove_file(root.join(DEP_MAP_PATH)).unwrap();
     let missing = plan_of(&root, "main");
@@ -235,11 +218,6 @@ impl Drop for Release {
     }
 }
 
-/// A machine whose pressure cannot be read.
-fn no_pressure() -> PressureSnapshot {
-    PressureSnapshot::default()
-}
-
 /// The records in the inbox of `root`, taken out of it.
 fn take_inbox(root: &Path) -> Vec<RunRecord> {
     let Ok(entries) = fs::read_dir(inbox_dir(root)) else {
@@ -253,62 +231,6 @@ fn take_inbox(root: &Path) -> Vec<RunRecord> {
             record
         })
         .collect()
-}
-
-fn settings() -> TestSettings {
-    TestSettings {
-        node_run: Some(strings(&["runner", "--flag"])),
-        ..TestSettings::default()
-    }
-}
-
-fn full_plan(tests: usize) -> PlanOutcome {
-    let all: Vec<String> = (0..tests).map(|i| format!("test/t{i}.test.mjs")).collect();
-    PlanOutcome {
-        full: true,
-        why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
-        all_tests: all,
-        paths: vec![],
-        map_sha: None,
-        refreshed_entries: 0,
-        selected: vec![],
-        reasons: BTreeMap::new(),
-        unmapped: vec![],
-        untouched: 0,
-        run: vec![],
-        deferred: vec![],
-        crates: None,
-        rust_why: String::new(),
-    }
-}
-
-fn light_plan(run: &[&str]) -> PlanOutcome {
-    let mut plan = full_plan(3);
-    plan.full = false;
-    plan.why = None;
-    plan.selected = strings(run);
-    plan.run = strings(run);
-    plan.reasons = run
-        .iter()
-        .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
-        .collect();
-    plan.crates = Some(Affected {
-        artifacts: strings(&["one"]),
-        tests: strings(&["one"]),
-    });
-    plan
-}
-
-fn args(record: bool, rest: &[&str]) -> RunArgs {
-    RunArgs {
-        shared: false,
-        base: "main".into(),
-        only: None,
-        record,
-        rest: strings(rest),
-        only_tests: Vec::new(),
-        report: None,
-    }
 }
 
 fn env_of<'a>(spec: &'a ChildSpec, key: &str) -> Option<&'a str> {
@@ -391,7 +313,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         root: root.clone(),
         main: root.clone(),
         compile_cache: &compile_cache,
-        toolchains: &both(),
+        adapters: &both(),
     };
     assert_eq!(
         run(&full_plan(120), &args(false, &[]), &settings(), &ports),
@@ -647,7 +569,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(
@@ -690,7 +612,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            adapters: &both(),
         };
         assert_eq!(run(&plan, &args(false, &[]), &settings(), &ports), Ok(red));
         assert_eq!(*ran.borrow(), 1, "status {red}");
@@ -720,7 +642,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            adapters: &both(),
         };
         let asked = RunArgs {
             shared: false,
@@ -788,7 +710,7 @@ fn a_metrics_write_that_fails_only_warns() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     assert_eq!(
         run(
@@ -828,7 +750,7 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            adapters: &both(),
         };
         let asked = RunArgs {
             shared: false,
@@ -860,7 +782,7 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
             root: empty.clone(),
             main: empty.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            adapters: &both(),
         },
     );
     assert_eq!(refused.unwrap_err().code, "no-tests-declared");
@@ -1120,7 +1042,7 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        adapters: &both(),
     };
     let mut plan = full_plan(2);
     plan.crates = None;

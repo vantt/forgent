@@ -86,6 +86,32 @@ properties:
     type: string
     enum: [off, sccache]
     x-fgos-scope: global-only
+  machine:
+    description: "The limits of test runs on this machine, per user, shared by every project. Read now; they take effect in a later release."
+    type: object
+    additionalProperties: false
+    x-fgos-scope: global-only
+    properties:
+      testsAtOnce:
+        description: "How many tests run at once on this machine, all runs together. Null: the number of cores. Read now; it takes effect in a later release."
+        type: [integer, "null"]
+        minimum: 1
+      compilesAtOnce:
+        description: "How many test runs compile at once on this machine. Read now; it takes effect in a later release."
+        type: integer
+        minimum: 1
+      compileSeatWaitSeconds:
+        description: "How many seconds a test run waits for a compile seat before it goes on without one. Read now; it takes effect in a later release."
+        type: integer
+        minimum: 0
+      resultDays:
+        description: "How many days a recorded test result is kept. Read now; it takes effect in a later release."
+        type: integer
+        minimum: 1
+      compileCacheGb:
+        description: "The size of the local compile cache in gigabytes, above which the least recently used entries go. Read now; it takes effect in a later release."
+        type: integer
+        minimum: 1
   branchPoint:
     description: How the comparison of a red check with the branch point (the merge base) builds.
     type: object
@@ -109,6 +135,53 @@ properties:
     x-fgos-scope: project-only
     x-fgos-sensitivity: command
     properties:
+      adapters:
+        description: "Settings per test adapter, by adapter name. A name that is not built in (rust, node) declares an adapter of the project's own, which needs its list and run commands. Read now; it takes effect in a later release."
+        type: object
+        additionalProperties:
+          description: The settings of one adapter.
+          type: object
+          additionalProperties: false
+          properties:
+            list:
+              description: "The command of a declared adapter that prints its tests, one per line: a list of words run with no shell. Refused for a built-in adapter. Read now; it takes effect in a later release."
+              type: array
+              minItems: 1
+              items:
+                type: string
+                minLength: 1
+            run:
+              description: "The command of a declared adapter that runs its tests and writes a JUnit file, a list of words run with no shell; `{report}` stands for that file, `{parallel}` for the number of tests at once and `{tests}` for the chosen tests. Refused for a built-in adapter. Read now; it takes effect in a later release."
+              type: array
+              minItems: 1
+              items:
+                type: string
+                minLength: 1
+            parallel:
+              description: "How many tests of this adapter one run runs at once, within the machine's limit. Null: three quarters of that limit. Read now; it takes effect in a later release."
+              type: [integer, "null"]
+              minimum: 1
+            suiteSizedFrom:
+              description: "The number of units from which a run of this adapter counts as suite-sized: test files for node, crates for rust. Null: no run of this adapter does. Read now; it takes effect in a later release."
+              type: [integer, "null"]
+              minimum: 1
+            inputs:
+              description: "Files tests depend on that the adapter cannot see: from a unit name, or `*` for every unit, to project-relative globs. Read now; it takes effect in a later release."
+              type: object
+              additionalProperties:
+                description: The globs of one unit.
+                type: array
+                items:
+                  type: string
+                  minLength: 1
+      deferOverSeconds:
+        description: "A test selected only through a dependency and costing at least this many seconds is left to the full run. Read now; it takes effect in a later release."
+        type: integer
+        minimum: 1
+      rerunLimit:
+        description: "The most failing tests of one run that are run again once; above it none is, and 0 runs none again. Read now; it takes effect in a later release."
+        type: integer
+        minimum: 0
       node:
         description: The Node test files and the runner that runs them.
         type: object
@@ -150,6 +223,13 @@ properties:
           report:
             description: The JUnit file the runner writes, relative to the cargo target directory. Null unless results is junit.
             type: [string, "null"]
+          untraced:
+            description: "Test binaries whose runtime file reads are never traced, so they run on every change. Read now; it takes effect in a later release."
+            type: array
+            items:
+              description: The name of one test binary.
+              type: string
+              minLength: 1
           artifacts:
             description: "Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package."
             type: object

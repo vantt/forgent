@@ -11,24 +11,27 @@
 //! Every child runs with no shell, stdin closed, in its own process group; a SIGINT or SIGTERM the pack receives is
 //! forwarded to the running child's group, the pack waits for it, releases the queue only then, and exits `128+n`.
 
+use super::adapter::{self, Adapter, CompileCache, ReadyRequest, RunOutcome, RunRequest, Unit};
 use super::adapters::node::{
-    read_failed, require_runner, run_node, runner_spec, DEP_RECORD_ENV, FAILED_FILES_ENV,
-    ID as NODE_SIDE,
+    read_failed, require_runner, runner_spec, DEP_RECORD_ENV, FAILED_FILES_ENV, ID as NODE_SIDE,
 };
-use super::adapters::rust::{require_artifacts, run_cargo, CompileCache, ID as CARGO_SIDE};
+use super::adapters::rust::{require_artifacts, ID as CARGO_SIDE};
 use super::changes::commit_and_tree;
 use super::depmap::{self, DepMap, DEP_MAP_PATH};
-use super::plan::{audit, render_audit, render_text, Checkout, Graph, PlanOutcome};
+use super::outcome;
+use super::plan::{audit, render_audit, render_text, Checkout, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
-use super::toolchain::{side, Toolchain};
 use crate::settings::TestSettings;
-use fgos_host_runtime::verify_contract::append_tests_run;
+use fgos_host_runtime::verify_contract::{
+    append_check_report, CheckReport, TestIdentity, TestNames,
+};
 use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{
     drop_run, seats_held, RunAgents, RunPressure, RunRecord,
 };
 use fgos_session_host::release::UNNAMED_FAILURE_LINE;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
@@ -39,7 +42,7 @@ pub const HEAVY_NODE_FILES: usize = 100;
 pub const HEAVY_CRATES: usize = 6;
 /// A red Node run naming at most this many failing files, or a red cargo run naming at most this many failing
 /// targets, runs them once more.
-pub const RERUN_LIMIT: usize = 10;
+pub const RERUN_LIMIT: usize = crate::settings::DEFAULT_RERUN_LIMIT as usize;
 pub const QUEUE_HELD_ENV: &str = "FGOS_FULL_SUITE_QUEUE_HELD";
 pub const QUEUE_SWITCH_ENV: &str = "FGOS_FULL_SUITE_QUEUE";
 /// The run metrics and audit files, relative to the main checkout (the Node selector's names, so history stays).
@@ -63,7 +66,7 @@ pub(crate) const MAP_LOCK_WAIT_MS: u64 = 15_000;
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunArgs {
     pub base: String,
-    /// `node` or `rust`: run only that side.
+    /// An adapter's name: run only that one.
     pub only: Option<String>,
     pub record: bool,
     /// The runner arguments after `--`.
@@ -163,14 +166,14 @@ pub struct RunPorts<'a> {
     pub root: PathBuf,
     /// The main checkout: its `.fgos/runtime` holds the map, the metrics and the scratch files.
     pub main: PathBuf,
-    /// The opt-in local compile cache, asked once right before the cargo child starts ([`compile_cache`](super::adapters::rust::compile_cache)).
+    /// The opt-in local compile cache, asked once right before the cargo child starts (`adapters::rust::compile_cache`).
     pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
-    /// The adapters of the project's languages.
-    pub toolchains: &'a [Box<dyn Toolchain>],
+    /// The project's adapters.
+    pub adapters: &'a [Box<dyn Adapter>],
 }
 
 impl RunPorts<'_> {
-    pub fn runtime(&self) -> PathBuf {
+    pub(crate) fn runtime(&self) -> PathBuf {
         self.main.join(".fgos/runtime")
     }
 }
@@ -182,15 +185,13 @@ pub struct Refusal {
     pub detail: String,
 }
 
-/// A project whose languages give nothing to run is told so, and so is one with Node test files and no declared
-/// runner: neither is ever a green run of nothing.
-fn require_tests(
-    all_tests: &[String],
-    root: &Path,
-    toolchains: &[Box<dyn Toolchain>],
-) -> Result<(), Refusal> {
-    let cargo = side(toolchains, CARGO_SIDE).is_some() && root.join("Cargo.toml").is_file();
-    if all_tests.is_empty() && !cargo {
+/// A project whose adapters give nothing to run is told so: it is never a green run of nothing. An adapter that
+/// does not say what it holds is something to run.
+fn require_tests(listed: &[Option<Vec<Unit>>], root: &Path) -> Result<(), Refusal> {
+    if listed
+        .iter()
+        .all(|units| units.as_ref().is_some_and(Vec::is_empty))
+    {
         return Err(Refusal {
             code: "no-tests-declared",
             detail: format!(
@@ -507,64 +508,123 @@ fn build_seat(suite: &Path, wait: std::time::Duration, wait_file: Option<&Path>)
     }
 }
 
-/// What a plan runs, read once so the queue rule and the run cannot disagree.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobShape {
-    pub node_args: Vec<String>,
-    pub ran_files: Vec<String>,
-    pub runs_node: bool,
-    pub runs_cargo: bool,
-    pub cargo_args: Vec<String>,
-    pub node_files: usize,
-    /// `None` no cargo; `Some(None)` the whole workspace; `Some(Some(n))` n crates.
-    pub rust_scope: Option<Option<usize>>,
+/// What one adapter is given to run.
+struct Job {
+    adapter: String,
+    /// The units chosen; `None` is all of them.
+    units: Option<Vec<String>>,
+    /// Every unit the adapter listed.
+    listed: Vec<Unit>,
+    /// The adapter said what it lists.
+    known: bool,
+    builds: bool,
+    reports_every_unit: bool,
 }
 
-impl JobShape {
-    /// A suite-sized job: many Node files, the whole workspace, or many crates.
-    pub fn heavy(&self) -> bool {
-        self.node_files >= HEAVY_NODE_FILES
-            || matches!(self.rust_scope, Some(None))
-            || matches!(self.rust_scope, Some(Some(n)) if n >= HEAVY_CRATES)
+impl Job {
+    /// How many units the job runs; `None` when it is all of a number nobody knows.
+    fn size(&self) -> Option<usize> {
+        match &self.units {
+            Some(units) => Some(units.len()),
+            None => (!self.listed.is_empty()).then_some(self.listed.len()),
+        }
+    }
+
+    /// The units the job was to run, each with the tests it listed, where it did.
+    fn asked(&self) -> Vec<Unit> {
+        match &self.units {
+            None => self.listed.clone(),
+            Some(units) => units
+                .iter()
+                .map(|name| {
+                    let listed = self.listed.iter().find(|u| u.name == *name);
+                    listed.cloned().unwrap_or_else(|| Unit {
+                        name: name.clone(),
+                        tests: None,
+                    })
+                })
+                .collect(),
+        }
     }
 }
 
-/// The job a plan makes. A side is off when its adapter is not among the project's languages or says it has nothing
-/// to run (no test file for Node, no workspace for cargo); a whole run gives the runner no files (it runs its whole
-/// suite) and cargo `--workspace`.
-pub fn job_shape(
+/// What a plan runs, read once so the queue rule and the run cannot disagree. An adapter is off when `--only` names
+/// another, or when it has nothing to run: no unit listed, or a selection that reaches none of them. Where nothing
+/// says what a change reaches, everything of the adapter runs.
+fn jobs(
     plan: &PlanOutcome,
     args: &RunArgs,
-    root: &Path,
-    toolchains: &[Box<dyn Toolchain>],
-) -> JobShape {
-    let ran_files = if plan.full {
-        plan.all_tests.clone()
-    } else {
-        plan.run.clone()
-    };
-    let node = side(toolchains, NODE_SIDE);
-    let cargo = side(toolchains, CARGO_SIDE);
-    let runs_node = node.is_some_and(|t| t.runs(plan, args, root));
-    let runs_cargo = cargo.is_some_and(|t| t.runs(plan, args, root));
-    let whole = plan.full || plan.crates.is_none();
-    JobShape {
-        node_files: if runs_node { ran_files.len() } else { 0 },
-        rust_scope: match (runs_cargo, whole) {
-            (false, _) => None,
-            (true, true) => Some(None),
-            (true, false) => Some(plan.crates.as_ref().map(|c| c.tests.len())),
-        },
-        node_args: node
-            .map(|t| t.job_args(plan, args, root))
-            .unwrap_or_default(),
-        ran_files,
-        runs_node,
-        runs_cargo,
-        cargo_args: cargo
-            .map(|t| t.job_args(plan, args, root))
-            .unwrap_or_default(),
+    adapters: &[Box<dyn Adapter>],
+    listed: &[Option<Vec<Unit>>],
+) -> Vec<Job> {
+    let own = |units: &[Unit], unit: &String| units.iter().any(|u| u.name == *unit);
+    let mut out = Vec::new();
+    for (adapter, listed) in adapters.iter().zip(listed) {
+        let name = adapter.name();
+        if args.only.as_deref().is_some_and(|only| only != name)
+            || listed.as_ref().is_some_and(Vec::is_empty)
+        {
+            continue;
+        }
+        let everything = plan.full || plan.unknown.iter().any(|n| n == name);
+        // What the adapter itself answered by unit: `Some(None)` is all of them.
+        let answer = if plan.units_of.as_deref() == Some(name) {
+            Some(plan.crates.as_ref())
+        } else {
+            plan.more_units.get(name).map(|(units, _)| units.as_ref())
+        };
+        let units = if everything || matches!(answer, Some(None)) {
+            None
+        } else if let Some(reached) = answer.flatten() {
+            // Exactly the units it answered: the old map adds none of its list.
+            if reached.tests.is_empty() {
+                continue;
+            }
+            Some(reached.tests.clone())
+        } else if let Some(listed) = listed {
+            // With no answer by unit the old map chooses: every chosen unit but those another adapter listed.
+            let others_own = |unit: &String| {
+                !own(listed, unit) && plan.listed.values().any(|units| own(units, unit))
+            };
+            let chosen: Vec<String> = plan
+                .run
+                .iter()
+                .filter(|unit| !others_own(unit))
+                .cloned()
+                .collect();
+            if chosen.is_empty() {
+                continue;
+            }
+            Some(chosen)
+        } else {
+            None
+        };
+        out.push(Job {
+            adapter: name.to_owned(),
+            units,
+            listed: listed.clone().unwrap_or_default(),
+            known: listed.is_some(),
+            builds: adapter.builds(),
+            reports_every_unit: adapter.reports_every_unit(),
+        });
     }
+    out
+}
+
+/// A suite-sized run: many Node files, the whole workspace, many crates, or a declared adapter's own size.
+fn heavy(jobs: &[Job], settings: &TestSettings) -> bool {
+    jobs.iter().any(|job| match job.adapter.as_str() {
+        NODE_SIDE => job.size().unwrap_or(0) >= HEAVY_NODE_FILES,
+        CARGO_SIDE => job
+            .units
+            .as_ref()
+            .is_none_or(|units| units.len() >= HEAVY_CRATES),
+        name => {
+            let from = settings.adapters.get(name).and_then(|a| a.suite_sized_from);
+            from.zip(job.size())
+                .is_some_and(|(from, size)| size as u64 >= from)
+        }
+    })
 }
 
 pub(crate) fn now() -> String {
@@ -599,22 +659,43 @@ fn total_tests(counts: &[Option<u64>]) -> Option<u64> {
     (known > 0 || counts.iter().all(Option::is_some)).then_some(known)
 }
 
-/// Runs `plan`: prints it, then (inside the queue when the job is heavy) the runner over the chosen files and cargo
-/// over the reached crates, reruns at most [`RERUN_LIMIT`] failing files once, appends one metrics line and puts one
-/// record in the project's capacity inbox.
+/// Runs `plan`: prints it, then (inside the queue when the job is heavy) each adapter over what was chosen for it,
+/// appends one metrics line and puts one record in the project's capacity inbox.
 pub fn run(
     plan: &PlanOutcome,
     args: &RunArgs,
     settings: &TestSettings,
     ports: &RunPorts<'_>,
 ) -> Result<i32, Refusal> {
-    require_tests(&plan.all_tests, &ports.root, ports.toolchains)?;
-    require_runner(settings, &plan.all_tests)?;
-    if args.record {
-        require_artifacts(settings, &ports.root)?;
+    // What each adapter listed for the plan, else what it says now.
+    let listed = ports
+        .adapters
+        .iter()
+        .map(|adapter| match plan.listed.get(adapter.name()) {
+            Some(units) => Ok(Some(units.clone())),
+            None => adapter::listed_units(adapter.as_ref(), &ports.root, settings),
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map_err(|detail| Refusal {
+            code: "tests-not-listed",
+            detail,
+        })?;
+    require_tests(&listed, &ports.root)?;
+    for (adapter, listed) in ports.adapters.iter().zip(&listed) {
+        let names: Vec<String> = listed.iter().flatten().map(|u| u.name.clone()).collect();
+        adapter.ready(&ReadyRequest {
+            root: &ports.root,
+            settings,
+            listed: &names,
+            record: args.record,
+            selected: args
+                .only
+                .as_deref()
+                .is_none_or(|only| only == adapter.name()),
+        })?;
     }
     print!("{}", render_text(plan));
-    let shape = job_shape(plan, args, &ports.root, ports.toolchains);
+    let jobs = jobs(plan, args, ports.adapters, &listed);
     let waited = Instant::now();
     // A unit's or a branch's proof never holds the machine alone: it shares the build seats, so one plan does not
     // stop behind another's. A release and a run that certifies the trunk keep the suite seat.
@@ -625,7 +706,7 @@ pub fn run(
     } else {
         Seat::Suite
     };
-    let hold = if shape.heavy() {
+    let hold = if heavy(&jobs, settings) {
         Some((ports.queue)(asked).map_err(|detail| Refusal {
             code: "queue-unavailable",
             detail,
@@ -634,9 +715,60 @@ pub fn run(
         None
     };
     let suite_wait = hold.as_ref().map(|_| waited.elapsed().as_secs_f64());
-    let status = run_body(plan, args, settings, ports, &shape, suite_wait);
+    let status = run_body(plan, args, settings, ports, jobs, suite_wait);
     drop(hold);
+    let status = status?;
     Ok(interrupted().unwrap_or(status))
+}
+
+/// The listed tests of one job that its outcome does not answer, and whether that was compared with a full list. A
+/// run that cannot name everything it ran calls nothing missing.
+fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdentity>, bool) {
+    // The caller's runner arguments may leave tests out.
+    if outcome.partial || !args.rest.is_empty() {
+        return (Vec::new(), false);
+    }
+    let Ok(results) = outcome::by_identity(&outcome.results) else {
+        return (Vec::new(), false);
+    };
+    let asked = job.asked();
+    // A unit without test names is judged by its results, and a narrowing by name may leave it none.
+    let by_unit = job.reports_every_unit && args.only_tests.is_empty();
+    let judged = job.known && asked.iter().all(|u| u.tests.is_some() || by_unit);
+    let mut missing = outcome::missing(&job.adapter, &asked, &results);
+    if !args.only_tests.is_empty() {
+        missing.retain(|t| args.only_tests.contains(&t.name));
+    }
+    (missing, judged)
+}
+
+/// The count and names of a run for the verify report. The names are the whole failure when every red adapter named
+/// a failing test and nothing else of it is red; a green run has no red. `by` is `None` when two results share an
+/// identity.
+fn check_report(
+    count: u64,
+    outcomes: &[(String, RunOutcome)],
+    by: Option<&BTreeMap<TestIdentity, outcome::Status>>,
+    missing: Vec<TestIdentity>,
+    judged: bool,
+) -> CheckReport {
+    let mut names = by.map_or_else(TestNames::default, outcome::names);
+    let named = |o: &RunOutcome| {
+        o.unnamed.is_empty()
+            && (o.status == 0
+                || o.results
+                    .iter()
+                    .any(|r| r.status == outcome::Status::Failed))
+    };
+    let whole = by.is_some() && outcomes.iter().all(|(_, o)| named(o)) && interrupted().is_none();
+    names.missing = missing;
+    CheckReport {
+        tests_run: count,
+        names,
+        names_are_whole_failure: whole,
+        // An interrupted run may have left a job out.
+        missing_judged: judged && by.is_some() && interrupted().is_none(),
+    }
 }
 
 fn run_body(
@@ -644,61 +776,90 @@ fn run_body(
     args: &RunArgs,
     settings: &TestSettings,
     ports: &RunPorts<'_>,
-    shape: &JobShape,
+    mut jobs: Vec<Job>,
     suite_wait: Option<f64>,
-) -> i32 {
+) -> Result<i32, Refusal> {
     let queued = suite_wait.is_some();
-    // What each side that ran says it ran; `None` for a side that does not say.
-    let mut counts: Vec<Option<u64>> = Vec::new();
     let mut status = 0;
     // The whole run's facts, from before the first child.
     let agents_start = (ports.agents)();
     let pressure_start = (ports.pressure)();
     let ran_from = Instant::now();
-    let (mut node_seconds, mut node_status, mut rerun) = (None, None, None);
-    if shape.runs_node {
-        let out = run_node(plan, args, settings, ports, shape, queued);
-        counts.push(out.count);
-        node_seconds = Some(out.seconds);
-        node_status = Some(out.status);
-        status = out.status;
-        rerun = out.rerun;
-    }
-    let mut cargo_alone = None;
-    let (mut cargo_seconds, mut cargo_cpu_seconds, mut cargo_status) = (None, None, None);
-    let mut cargo_rerun = None;
-    let (mut cargo_failed, mut slot_wait, mut build_wait, mut load) = (None, None, None, None);
-    let mut cache: Option<CompileCache> = None;
-    // A light run's cargo child takes a build seat; a suite-sized run's already holds the suite seat.
-    let seat = (shape.runs_cargo && !queued && interrupted().is_none()).then(|| {
-        let waited = Instant::now();
-        let seat = (ports.queue)(Seat::Build {
-            wait: BUILD_SEAT_WAIT,
-        })
-        .unwrap_or_else(|detail| {
-            eprintln!("coding test: no build slot ({detail}) -- building without one.");
-            Box::new(())
-        });
-        build_wait = Some(waited.elapsed().as_secs_f64());
-        seat
-    });
-    if shape.runs_cargo && interrupted().is_none() {
-        slot_wait = build_wait.or(suite_wait);
-        let out = run_cargo(args, settings, ports, shape);
-        counts.extend(out.counts);
-        cargo_alone = Some((out.seconds, out.pressure));
-        cargo_seconds = Some(out.seconds);
-        cargo_cpu_seconds = out.cpu_seconds;
-        load = Some(out.load);
-        cache = out.cache;
-        cargo_rerun = out.rerun;
-        cargo_status = Some(out.status);
-        cargo_failed = Some(out.failed);
-        if status == 0 {
-            status = out.status;
+    // What needs no build runs first, so no build seat is held over it.
+    jobs.sort_by_key(|job| job.builds);
+    let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
+    let mut missing: Vec<TestIdentity> = Vec::new();
+    let mut judged = true;
+    let mut seat: Option<Hold> = None;
+    let mut build_wait = None;
+    for job in &jobs {
+        if job.builds && interrupted().is_some() {
+            continue;
         }
+        // A light run's build takes a build seat; a suite-sized run's already holds the suite seat.
+        if job.builds && !queued && seat.is_none() {
+            let waited = Instant::now();
+            seat = Some(
+                (ports.queue)(Seat::Build {
+                    wait: BUILD_SEAT_WAIT,
+                })
+                .unwrap_or_else(|detail| {
+                    eprintln!("coding test: no build slot ({detail}) -- building without one.");
+                    Box::new(())
+                }),
+            );
+            build_wait = Some(waited.elapsed().as_secs_f64());
+            if interrupted().is_some() {
+                continue;
+            }
+        }
+        let names: Vec<String> = job.listed.iter().map(|u| u.name.clone()).collect();
+        let outcome = adapter::named(ports.adapters, &job.adapter)
+            .expect("a job is made from an adapter")
+            .run(&RunRequest {
+                root: &ports.root,
+                main: &ports.main,
+                settings,
+                units: job.units.as_deref(),
+                listed: &names,
+                only_tests: &args.only_tests,
+                rest: &args.rest,
+                record: args.record,
+                queued,
+                rerun_limit: RERUN_LIMIT,
+                spawn: ports.spawn,
+                pressure: ports.pressure,
+                compile_cache: ports.compile_cache,
+            })?;
+        if status == 0 {
+            status = outcome.status;
+        }
+        let (gone, could) = unanswered(job, &outcome, args);
+        missing.extend(gone);
+        judged &= could;
+        outcomes.push((job.adapter.clone(), outcome));
     }
     drop(seat);
+    // Two results with one identity are an error of the run: it ends red, whether or not anybody reads a report.
+    let results: Vec<_> = outcomes
+        .iter()
+        .flat_map(|(_, o)| o.results.iter().cloned())
+        .collect();
+    let by = match outcome::by_identity(&results) {
+        Ok(by) => Some(by),
+        Err(why) => {
+            eprintln!("coding test: {why} -- the run is red and no name is reported.");
+            report_unnamed_failure("results");
+            if status == 0 {
+                status = 1;
+            }
+            None
+        }
+    };
+    let counts: Vec<Option<u64>> = outcomes
+        .iter()
+        .flat_map(|(_, o)| o.counts.iter().copied())
+        .collect();
     let tests_run = total_tests(&counts);
     match tests_run {
         Some(0) => println!("coding test: no test ran -- this proves nothing"),
@@ -706,7 +867,8 @@ fn run_body(
         None => println!("coding test: the number of tests that ran is not known"),
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {
-        if let Err(error) = append_tests_run(report, count) {
+        let line = check_report(count, &outcomes, by.as_ref(), missing, judged);
+        if let Err(error) = append_check_report(report, &line) {
             eprintln!(
                 "coding test: test count not reported: {}: {error}",
                 report.display()
@@ -719,6 +881,18 @@ fn run_body(
         start: agents_start,
         end: (ports.agents)(),
     };
+    let of = |name: &str| outcomes.iter().find(|(n, _)| n == name).map(|(_, o)| o);
+    let (node, cargo) = (of(NODE_SIDE), of(CARGO_SIDE));
+    let node_files = jobs
+        .iter()
+        .find(|j| j.adapter == NODE_SIDE)
+        .and_then(Job::size)
+        .unwrap_or(0);
+    let cargo_seconds = cargo.map(|o| o.seconds);
+    let cargo_cpu_seconds = cargo.and_then(|o| o.cpu_seconds);
+    let cargo_status = cargo.map(|o| o.status);
+    let cache = cargo.and_then(|o| o.cache.clone());
+    let slot_wait = cargo.and(build_wait.or(suite_wait));
     let rust = match &plan.crates {
         Some(crates) if !plan.full && crates.tests.is_empty() => json!("none"),
         Some(crates) if !plan.full => {
@@ -740,37 +914,39 @@ fn run_body(
     line["counts"] = json!({
         "all": all,
         "selected": if plan.full { all } else { plan.selected.len() },
-        "run": if shape.runs_node { shape.ran_files.len() } else { 0 },
+        "run": node_files,
         "deferred": if plan.full { 0 } else { plan.deferred.len() },
         "unmapped": if plan.full { 0 } else { plan.unmapped.len() },
     });
     line["rust"] = rust;
-    line["nodeSeconds"] = json!(rounded(node_seconds));
+    line["nodeSeconds"] = json!(rounded(node.map(|o| o.seconds)));
     line["cargoSeconds"] = json!(rounded(cargo_seconds));
     line["cargoCpuSeconds"] = json!(rounded(cargo_cpu_seconds));
     // How long the run waited for its queue seat (the suite seat of a suite-sized run, else the cargo child's build
     // seat), and the machine's 1-minute load when the cargo child started and ended: a slow build reads against both.
     line["cargoSlotWaitSeconds"] = json!(rounded(slot_wait));
-    line["cargoLoad1m"] = json!(load);
+    line["cargoLoad1m"] = json!(cargo.map(|o| &o.load));
     // The sccache version when the opt-in compile cache served the cargo child, else null. The server is not a child
     // of the run, so `cargoCpuSeconds` leaves out the compiles it ran: compare cached runs with cached runs only.
     line["cargoCompileCache"] = json!(cache.as_ref().map(|c| c.version.clone()));
     line["testsRun"] = json!(tests_run);
-    line["nodeStatus"] = json!(node_status);
+    line["nodeStatus"] = json!(node.map(|o| o.status));
     line["cargoStatus"] = json!(cargo_status);
-    line["cargoFailedTargets"] = json!(cargo_failed);
-    if let Some(rerun) = rerun {
-        line["rerun"] = rerun;
+    line["cargoFailedTargets"] = json!(cargo.map(|o| &o.failed_targets));
+    if let Some(rerun) = node.and_then(|o| o.rerun.as_ref()) {
+        line["rerun"] = rerun.clone();
     }
-    if let Some(rerun) = cargo_rerun {
-        line["cargoRerun"] = rerun;
+    if let Some(rerun) = cargo.and_then(|o| o.rerun.as_ref()) {
+        line["cargoRerun"] = rerun.clone();
     }
     line["pressure"] = json!(pressure);
     line["agents"] = json!(agents);
     append_line(&ports.main.join(RUN_METRICS_PATH), &line);
     // With a cargo child the record is that child's alone: the machine learns by comparing the seconds of runs of
     // like CPU seconds, which Node time or a wait for a seat would skew.
-    let (seconds, pressure) = cargo_alone.unwrap_or((ran_seconds, pressure));
+    let (seconds, pressure) = cargo
+        .and_then(|o| Some((o.seconds, o.pressure?)))
+        .unwrap_or((ran_seconds, pressure));
     let record = RunRecord {
         seconds,
         cpu_seconds: cargo_cpu_seconds,
@@ -781,7 +957,7 @@ fn run_body(
     if let Err(error) = drop_run(&ports.main, &record) {
         eprintln!("coding test: run not put in the capacity inbox: {error}");
     }
-    status
+    Ok(status)
 }
 
 /// Says that a red side named no failing test or target, so the run's other failing names are not the whole of its
@@ -797,7 +973,6 @@ pub fn refresh(
     all_tests: &[String],
     settings: &TestSettings,
     ports: &RunPorts<'_>,
-    graph: Graph<'_>,
 ) -> Result<i32, Refusal> {
     require_runner(settings, all_tests)?;
     require_artifacts(settings, &ports.root)?;
@@ -828,7 +1003,7 @@ pub fn refresh(
         ),
         (QUEUE_HELD_ENV.to_owned(), "1".to_owned()),
     ];
-    let status = (ports.spawn)(&runner_spec(settings, rest.to_vec(), env, ports));
+    let status = (ports.spawn)(&runner_spec(settings, rest.to_vec(), env, &ports.root));
     let out = (|| {
         if let Some(code) = interrupted() {
             return code;
@@ -855,8 +1030,7 @@ pub fn refresh(
             all_tests,
             &Checkout {
                 root: &ports.root,
-                graph,
-                toolchains: ports.toolchains,
+                adapters: ports.adapters,
             },
         );
         append_line(&ports.main.join(AUDIT_PATH), &line);

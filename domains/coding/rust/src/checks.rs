@@ -7,7 +7,7 @@
 //! the whole run, one check after the other, and an empty one is the pack's default order.
 
 use crate::settings::{Moment, VerifyCheck, LAND};
-use crate::test::toolchain::{project_languages, toolchains};
+use crate::test::adapter::{self, project_languages, registry};
 use fgos_config::ladder::{catalogue_with, resolve, Keys, Resolved};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -106,8 +106,9 @@ pub fn ladder(
             "verify.moments.{name}: not a non-empty list of groups (the pack has a default order for {LAND} only)"
         ));
     }
-    let tcs = toolchains(&project_languages(root)?);
-    let (defaults, default_land) = defaults(&tcs.iter().map(|t| t.id()).collect::<Vec<_>>());
+    // The default checks are per language: the adapters a project declares add none.
+    let adapters = registry(&project_languages(root)?, &Default::default());
+    let (defaults, default_land) = defaults(&adapter::names(&adapters));
     let keys = Keys {
         checks: "verify.checks",
         moment: &format!("verify.moments.{name}"),
@@ -141,7 +142,10 @@ pub fn ladder(
         proposals: if own_order {
             Vec::new()
         } else {
-            tcs.iter().filter_map(|t| t.lint_proposal(root)).collect()
+            adapters
+                .iter()
+                .filter_map(|a| a.lint_proposal(root))
+                .collect()
         },
         warnings,
     })

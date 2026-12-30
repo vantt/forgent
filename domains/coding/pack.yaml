@@ -216,7 +216,7 @@ verbs:
   externalEffect: false
   paginated: false
 - name: test
-  invoke: fgos coding test <plan [--base <ref>] [--defer-over <s>]|run [--base <ref>] [--only node|rust] [--defer-over <s>] [--record] [-- <runner args>]|refresh [-- <runner args>]|report>
+  invoke: fgos coding test <plan [--base <ref>] [--scope own|affected|all] [--defer-over <s>]|run [--base <ref>] [--only <adapter>] [--scope own|affected|all] [--compile-cache] [--defer-over <s>] [--record] [-- <runner args>]|refresh [-- <runner args>]|report>
   description: 'Select and run the tests a change can reach. plan answers which test files the dependency map ties to the changed paths (each with its reason), which heavy ones wait for the full run, and which Rust crates the change reaches; a base that does not resolve, no change at all or no map answers the whole suite. run runs the project''s declared Node runner over the chosen files (the runner arguments after -- pass unchanged) and cargo test over the reached crates, inside the machine-wide full-suite queue when the job is suite-sized (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and through a local sccache when the global-only verify.compileCache is sccache), and runs at most ten failing files once more (a pass then is green but flaky). refresh runs the whole suite recording what each test file reads and rebuilds the map; report summarises the recorded runs.'
   parameters:
     type: object
@@ -248,6 +248,13 @@ verbs:
           base:
             type: string
             description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
+          scope:
+            type: string
+            description: 'How widely tests are chosen; only affected (the default) is served yet, own and all are refused.'
+            enum:
+            - own
+            - affected
+            - all
           defer-over:
             type: number
             description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).
@@ -265,10 +272,17 @@ verbs:
             description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
           only:
             type: string
-            description: Run only the node or the rust side.
+            description: 'Run only the adapter of this name: a language of the project, or a name under verify.tests.adapters.'
+          scope:
+            type: string
+            description: 'How widely tests are chosen; only affected (the default) is served yet, own and all are refused.'
             enum:
-            - node
-            - rust
+            - own
+            - affected
+            - all
+          compile-cache:
+            type: boolean
+            description: Ask for the compile cache for this run; not served yet, so it is refused.
           defer-over:
             type: number
             description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).

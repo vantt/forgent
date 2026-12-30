@@ -110,6 +110,23 @@ fn test_run_passes_runner_args_after_double_dash_unchanged() {
     );
 }
 
+#[test]
+fn a_scope_or_compile_cache_that_is_not_served_yet_is_refused_by_name_and_affected_is_served() {
+    // The flag table and the refusals meet only in the binary.
+    let (_scratch, root) = project("[]");
+    for (args, name) in [
+        (&["test", "plan", "--scope", "own"][..], "--scope own"),
+        (&["test", "run", "--scope", "all"][..], "--scope all"),
+        (&["test", "run", "--compile-cache"][..], "--compile-cache"),
+    ] {
+        let refused = coding(&root, args);
+        assert_eq!(refused.status.code(), Some(4), "{}", said(&refused));
+        assert!(said(&refused).contains(name), "{}", said(&refused));
+    }
+    let served = coding(&root, &["test", "run", "--scope", "affected"]);
+    assert!(served.status.success(), "{}", said(&served));
+}
+
 /// The names a checks-only run hands down narrow the run, and the runner's own environment no longer carries them.
 #[test]
 fn test_run_narrows_to_the_names_in_the_environment_and_hands_none_to_its_children() {

@@ -42,6 +42,8 @@ fgos-write-scope = { path = "../../../packages/write-scope" }
 fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
 # The import-specifier pattern of the Node adapter (src/test/adapters/node/mod.rs); already in the workspace lock.
 regex = { version = "=1.13.1", default-features = false, features = ["std"] }
+# The cache of test results (src/test/store.rs), not store data: the store adapter's version and features.
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 serde = { workspace = true }
 sha2 = { workspace = true }
 # The host's features, so the envelope the pack prints keeps the bytes the host printed.
