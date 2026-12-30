@@ -22,3 +22,5 @@ Both tests pass on fg-server because test scratch space no longer depends on the
 # Notes
 
 Owner: release lane (same cause as q-jf42sc5kvo). Source: supervisor event a2a3f3933dba8c10 via mailbox from the supervisor.
+
+2026-12-30: the same error (-122, EDQUOT) failed a third test on fg-server in the daily full run at ee4a14a0b0: "download: a pin tag without the leading v is normalized to the v-prefixed release tag" (test/rust-host/fgctl-init-download.test.mjs:78), while copying a model file into /tmp. It is not among the failures of the rerun later in the same log. Log on fg-server: .fgos/runtime/scheduler/nightly-full-suite.log line 25539.

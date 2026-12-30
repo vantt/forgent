@@ -2,14 +2,13 @@
 contract: plan-v1
 title: "Trunk red at release: test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change gets --workspace instead of -p one"
 lane: fast
-status: ready
+status: done
 blockedBy: []
-base: 4f0fd2a2533f8b7cd04a25f4df7c52270884576a
-host: fg-server2-jdp2bv
 source:
   - p-m3cd73p4cf
 footprint:
   - plans/261230-0253-fast-p-m3cd73p4cf/**
+  - domains/coding/rust/tests/test_verbs.rs
 created: 2026-12-30
 ---
 
@@ -39,7 +38,7 @@ Release run keeper-release-1798568371417 (commit a670147603, fg-server2) ended c
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-m3cd73p4cf](phase-01-fast-lane.md) | - | `plans/261230-0253-fast-p-m3cd73p4cf/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-m3cd73p4cf](phase-01-fast-lane.md) | - | `plans/261230-0253-fast-p-m3cd73p4cf/**`, `domains/coding/rust/tests/test_verbs.rs` | 1 | done |
 
 ## Unattended run
 

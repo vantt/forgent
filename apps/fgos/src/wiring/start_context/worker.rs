@@ -375,12 +375,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The shipped set built into the binary is this tree's core rule units, no more and no less.
+    /// The shipped set built into the binary is this tree's core rule units, no more and no less. A replaced unit
+    /// whose last day has passed is out of force, so it counts on neither side, whenever the set was last built.
     #[test]
     fn the_shipped_set_is_the_core_rule_units_of_this_tree() {
         use fgos_agent_context_engine::rule::RuleFile;
         use fgos_agent_context_engine::set::{EffectiveRule, EffectiveSet};
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let today = fgos_observe::time::now_iso()[..10].to_owned();
+        let mut expired = std::collections::BTreeSet::new();
         let mut units: Vec<EffectiveRule> = std::fs::read_dir(repo.join("core/instructions"))
             .unwrap()
             .flatten()
@@ -395,14 +398,24 @@ mod tests {
                         .unwrap()
                         .to_json()
                         .unwrap();
-                let mut unit =
-                    EffectiveRule::from_file(&RuleFile::read(&frontmatter, body, &source).unwrap());
+                let file = RuleFile::read(&frontmatter, body, &source).unwrap();
+                if file
+                    .unit
+                    .valid_to
+                    .as_ref()
+                    .is_some_and(|last| *last < today)
+                {
+                    expired.insert(file.unit.id.clone());
+                }
+                let mut unit = EffectiveRule::from_file(&file);
                 unit.body = unit.body.trim().to_owned();
                 unit
             })
             .collect();
+        units.retain(|unit| !expired.contains(&unit.id));
         units.sort_by(|a, b| a.id.cmp(&b.id));
         let mut shipped = EffectiveSet::read(SHIPPED_RULES).unwrap().rules;
+        shipped.retain(|rule| !expired.contains(&rule.id));
         shipped.sort_by(|a, b| a.id.cmp(&b.id));
         for rule in &mut shipped {
             rule.body = rule.body.trim().to_owned();

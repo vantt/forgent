@@ -19,3 +19,4 @@ A mail sent to a live lead:SUPERVISOR session is offered to it, or the send answ
 # Notes
 
 The cause is not known: whether the hand-started session lacks the mailbox hook or its hook fails was not checked. Evidence: fgos mailbox status, line 'pending with no drain since: forgent-claude-46'. Related: p-uakc3mczcz (the socket refuses run --resume), p-3lnt76trsr (owner questions that only ask for a shell command).
+2026-12-30 09:05 +07, head:supervisor-forgent: a likely part of the cause. Pane w6:p45Z now belongs to two live sessions, claude-xkmn (the role holder) and claude-o66y (a Claude background session); a line typed at lead:SUPERVISOR was handled by claude-o66y, whose inbox is empty. Row p-dt57cqoozc. Whether claude-xkmn takes turns at all was not checked.

@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Message bus test worlds left by killed or failed runs pile up in /tmp, 15 GiB on one machine"
 lane: fast
-status: ready
+status: done
 blockedBy: []
 source:
   - p-oly34yhexh
@@ -37,7 +37,7 @@ On 2026-12-29 fg-server2 had /tmp (tmpfs, 19 of 23 GB used) mostly filled by mb-
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-oly34yhexh](phase-01-fast-lane.md) | - | `plans/261229-1230-fast-p-oly34yhexh/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-oly34yhexh](phase-01-fast-lane.md) | - | `plans/261229-1230-fast-p-oly34yhexh/**` | 1 | done |
 
 ## Unattended run
 

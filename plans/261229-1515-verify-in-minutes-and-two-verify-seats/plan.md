@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A red pre-land verify reruns only what it must, and two verifies can run at once"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - domains/coding/AGENTS.md
@@ -38,6 +38,7 @@ source:
   - p-bipmnlr7uh
 keepOpen:
   - p-ly3lpnt4xk
+  - p-bipmnlr7uh
 created: 2026-12-29
 ---
 
@@ -180,14 +181,14 @@ impact-analysis: not queried; callers were read with `rg`.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Doctrine: land first, merge only when refused](phase-01-doctrine.md) | - | domains/coding/AGENTS.md, domains/coding/skills/fgos-coding-delivering/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/** | 1 | draft |
-| 2 | [Skip the rerun that cannot change the verdict](phase-02-skip-unnamed-rerun.md) | - | packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/release.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/settings.rs, domains/coding/rust/tests/verify.rs, core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml | 1 | draft |
-| 3 | [Rerun over the branch's selection](phase-03-narrow-the-rerun.md) | - | domains/coding/rust/src/test/plan.rs, domains/coding/rust/src/cli.rs, domains/coding/rust/tests/test_verbs.rs | 1 | draft |
-| 4 | [Declare and trim the new directories](phase-04-declare-directories.md) | - | packages/convention/**, packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 2 | draft |
-| 5 | [Warm branch-point build](phase-05-warm-branch-point.md) | 2, 3, 4 | domains/coding/rust/src/**, domains/coding/rust/tests/verify.rs, core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml | 3 | draft |
-| 6 | [Each gate seat builds in its own directory](phase-06-seat-directories.md) | 4 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/rust/tests/head_ticket_verb.rs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml | 3 | draft |
+| 1 | [Doctrine: land first, merge only when refused](phase-01-doctrine.md) | - | domains/coding/AGENTS.md, domains/coding/skills/fgos-coding-delivering/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/** | 1 | done |
+| 2 | [Skip the rerun that cannot change the verdict](phase-02-skip-unnamed-rerun.md) | - | packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/release.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/settings.rs, domains/coding/rust/tests/verify.rs, core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml | 1 | done |
+| 3 | [Rerun over the branch's selection](phase-03-narrow-the-rerun.md) | - | domains/coding/rust/src/test/plan.rs, domains/coding/rust/src/cli.rs, domains/coding/rust/tests/test_verbs.rs | 1 | done |
+| 4 | [Declare and trim the new directories](phase-04-declare-directories.md) | - | packages/convention/**, packages/distribution/rust/src/targets.rs, packages/distribution/rust/tests/targets.rs, core/config-standard/cleanup.yaml, core/config-schema/cleanup.schema.yaml | 2 | done |
+| 5 | [Warm branch-point build](phase-05-warm-branch-point.md) | 2, 3, 4 | domains/coding/rust/src/**, domains/coding/rust/tests/verify.rs, core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml | 3 | done |
+| 6 | [Each gate seat builds in its own directory](phase-06-seat-directories.md) | 4 | packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs, packages/run-supervisor/rust/tests/head_ticket_verb.rs, core/config-standard/release.yaml, core/config-schema/release.schema.yaml | 3 | done |
 | 7 | [Reuse a green check after the tree moved](phase-07-reuse-after-a-move.md) | 5 | domains/coding/rust/src/**, domains/coding/rust/tests/verify.rs, core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml | 4 | withdrawn |
-| 8 | [Integrate, activate, configure, measure](phase-08-integrate.md) | 1, 6, 7 | .fgos/config.yaml, docs/platform/run-supervisor/spec.md, docs/platform/convention/spec.md, docs/platform/packaging-distribution/spec.md, docs/platform/session-host/spec.md, changelog.d/261229-1515-verify-in-minutes-and-two-verify-seats.md, plans/261229-1515-verify-in-minutes-and-two-verify-seats/** | 5 | draft |
+| 8 | [Integrate, activate, configure, measure](phase-08-integrate.md) | 1, 6, 7 | .fgos/config.yaml, docs/platform/run-supervisor/spec.md, docs/platform/convention/spec.md, docs/platform/packaging-distribution/spec.md, docs/platform/session-host/spec.md, changelog.d/261229-1515-verify-in-minutes-and-two-verify-seats.md, plans/261229-1515-verify-in-minutes-and-two-verify-seats/** | 5 | done |
 
 Today, in parallel: phases 1, 2, 3 (no file shared with 261229-1159). Phase 1 takes effect on land; 2 and 3 on the next
 release. Waits: phases 4 to 6 for plan 261229-1159 to be on main (same files: Convention, `targets.rs`,
@@ -210,8 +211,8 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Reuse of an earlier green check (D1) | not asked yet |
-| fgOS config: gate ceiling 2, memory percent 40, `verify.reuse` in `.fgos/config.yaml`, a protected config file (D2) | not asked yet |
+| Reuse of an earlier green check (D1): not delivered | q-rpt3thd6xx |
+| fgOS config: gate ceiling 2, memory percent 40, `verify.reuse` in `.fgos/config.yaml`, a protected config file (D2): not made | q-rpt3thd6xx |
 
 ### Split
 
@@ -221,13 +222,23 @@ The fgOS config change to `release.gate.ceiling: 2` is not made: the ceiling sta
 
 ## Owner questions
 
-None filed. D1 and D2 are in the planner's report.
+q-rpt3thd6xx (approve-end-state): `Approve`, given by the owner in chat on 2026-12-30 after the code had landed. It approves the plan as delivered: reuse (D1) is not delivered and the fgOS config (D2) is not changed.
 
 ## Reality check
 
-Not done: the planner ran as a subagent and started no fresh reader. Do it before `ready`. Not checked: that a release
-run keeps one seat from checks to stage; that the Node side under a name filter behaves as read; no test or compile was
-run.
+Reader: a fresh agent that did not write the plan, reading main after the code had landed (2026-12-30).
+Worst case: criterion 8 (under 10 minutes at the branch point) is missed on the first red run after activation, because the persistent cache starts empty; a branch that selects the whole suite can miss it on later runs too.
+Not checked: no build or test was run, so the named tests were read only; `authority check --plan` did not finish in time; the verify argv could not be resolved with `can-i` outside a head; whether the active release carries the code.
+
+| finding | disposition |
+|---|---|
+| `p-bipmnlr7uh` asks for two release runs of different commits at once, shown by a test; no test runs two seats at once and the ceiling stays 1 | accepted: the row is listed under `keepOpen` |
+| The Outcome still names reuse of checks, which was withdrawn | deferred: recorded in the closing report; the approved text is not edited |
+| The tools table, footprint and phase rows describe the plan before delivery | deferred: recorded in the closing report |
+| Phase 8 steps 2 and 5 were not done | deferred: row p-bgpcg6i5b7 |
+| Criterion 8 does not exclude a cold cache or a whole-suite run | deferred: row p-bgpcg6i5b7 measures the warm run and says so |
+| Criterion 4 says `[]` gives none; the code gives a cold private directory and no persistent one | deferred: recorded in the closing report; the approved criterion is not edited |
+| Impact analysis was recorded as not queried; it is available now | rejected: the code has landed, so a blast-radius query would change nothing in this close |
 
 ## Risks and rollback
 
