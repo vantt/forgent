@@ -135,10 +135,24 @@
       "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     },
     {
-      "path": "domains/coding/rust/src/test/adapters/node/mod.rs",
-      "siteId": "child_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
+      "path": "domains/coding/rust/src/test/adapters/node/run.rs",
+      "siteId": "runner_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "class": "configured-binary",
       "reason": "the project's Node test runner, verify.tests.node.run of the main checkout's config (for example node scripts/run-tests.mjs), started by fgos coding test with the chosen test files; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
+    },
+    {
+      "path": "domains/coding/rust/src/test/adapters/declared.rs",
+      "siteId": "list_tests:628336543107c76cbbac87e6f5cd226e47585e2a8d02bcc1d4d872bfb634f84f",
+      "class": "configured-binary",
+      "reason": "the list command of a declared test adapter, verify.tests.adapters.<name>.list of the main checkout's config, run with no shell by fgos coding test; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
+    },
+    {
+      "path": "domains/coding/rust/src/test/adapters/declared.rs",
+      "siteId": "run:896aad33fd9227cf743dc7fb11e99a3f741be8ff77891ce0e2afc8e0e1238ea8",
+      "class": "configured-binary",
+      "reason": "the run command of a declared test adapter, verify.tests.adapters.<name>.run of the main checkout's config, started by fgos coding test with the chosen tests; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     },
     {
