@@ -40,9 +40,9 @@ keepOpen:
   - p-ly3lpnt4xk
   - p-bipmnlr7uh
 created: 2026-12-29
-lead: lead
+lead: lead:CLOSE
 host: fg-server2-jdp2bv
-base: 1eb778fae872dfed068e84511af37e084dd26444
+base: a4279ae63976ce8873f02917f0e6d6fa215cd11e
 ---
 
 # A red pre-land verify reruns only what it must, and two verifies can run at once
