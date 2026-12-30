@@ -233,6 +233,12 @@ claim between machines; a query from a confined dispatched worker (it has no req
 The first query is usable and could land after phase 3. Phases 3 to 5 share the wiring directory and stay serial.
 Estimated size about 3000 lines with tests, the figure the approval question gave.
 
+**Where it stands (2026-12-30).** Phases 1 to 3 are on main (`3196cd3a17`), released on both machines and proven both
+ways (`reports/live-proof-running-builds.md`). Phases 4 to 7 are parked on the allocator plan, which the owner paused on
+2026-12-30 (`q-fwnx55fkd3`), so the wait has no end date. The owner was offered building the session-list and ticket
+queries ahead of it and chose to keep the whole of phases 4 to 7 parked. Open items: `p-2mkyikghv7`, `p-oor3otdl4c`,
+`p-5hzzluxivh`.
+
 ## Overlap with other plans
 
 Read from the footprints of the `ready` and `running` plans on main (`fgos supervisor footprint` needs this plan on
