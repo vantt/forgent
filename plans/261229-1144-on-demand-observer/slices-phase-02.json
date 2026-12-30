@@ -1,0 +1,38 @@
+{
+  "request": "Phase 2 of plans/261229-1144-on-demand-observer: the observer's persona, skill and seat preference, and what the supervisor and secretary skills say about it.",
+  "slices": [
+    {
+      "id": "persona-and-skill",
+      "objective": "Do all steps of plans/261229-1144-on-demand-observer/phase-02-persona-and-skill.md. Write the observer persona and the fgos-observer skill with its three references, the seat preference, the supervisor and secretary sentences, the supervision spec, the reading map line and the changelog entry, then run npm run build:skills so the generated trees follow. The skill may call only the fgos commands that the phase file names, because the permission row written beside this phase allows exactly those. Never hand-edit a generated tree. Do not edit files of phase 1.",
+      "writes": [
+        "core/agents/observer.yaml",
+        "core/skills/fgos-observer",
+        "core/skills/fgos-supervisor/SKILL.md",
+        "core/skills/fgos-supervisor/references/answers-and-help.md",
+        "core/skills/fgos-supervisor/references/plans-and-releases.md",
+        "core/skills/fgos-secretary/SKILL.md",
+        ".agents/skills/fgos-observer",
+        ".agents/skills/fgos-supervisor",
+        ".agents/skills/fgos-secretary",
+        ".claude/skills/fgos-observer",
+        ".claude/skills/fgos-supervisor",
+        ".claude/skills/fgos-secretary",
+        "plugins/fgOS/skills/fgos-observer",
+        "plugins/fgOS/skills/fgos-supervisor",
+        "plugins/fgOS/skills/fgos-secretary",
+        "core/config-standard/runner.yaml",
+        "packages/config/contracts/fixtures",
+        "docs/platform/supervision/spec.md",
+        "docs/reading-map.md",
+        "changelog.d/261229-1144-on-demand-observer.md"
+      ],
+      "verify": "node --test test/skills/ && node scripts/check-decision-citation-drift.mjs && cargo test -p fgos-config",
+      "inputs": [
+        "plans/261229-1144-on-demand-observer/phase-02-persona-and-skill.md",
+        "plans/261229-1144-on-demand-observer/phase-01-permission-row.md",
+        "plans/261229-1144-on-demand-observer/plan.md",
+        "plans/discussions/ds-avdi52hegu-on-demand-observer/DISCUSSION.md"
+      ]
+    }
+  ]
+}
