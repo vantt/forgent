@@ -12,6 +12,30 @@ discussion: open
 
 # The retrospective writer attests only registered units, and locate tells it which ones they are
 
+## Hand-off
+
+**Outcome.** Người viết retrospective biết ngay từ câu trả lời của `fgos doc locate` nơi nào là đơn vị có trong sổ đăng ký tri thức (knowledge registry), và biết phải làm gì cho từng trường hợp. Không còn phiếu ghi nào được nộp chỉ để bị `fgos knowledge attest` từ chối vì trang chưa đăng ký.
+
+**Constraints.**
+
+- Dấu "đã đăng ký" dùng đúng luật mà `attest` dùng (`resolve_doc_path`, đường dẫn hiện hành của đúng một tài liệu còn hiệu lực). Không viết luật thứ hai, không đoán theo thư mục.
+- Không đọc được sổ thì dấu là "không biết", và locate vẫn trả lời như thường.
+- Cổng `attest` giữ nguyên độ chặt (knowledge-registry contract, mục 8).
+- Sửa mọi nơi nói quy trình này trong cùng một thay đổi: skill `fgos-coding-knowledge`, fragment `doc-writer-door.md`, task-spec `compound-learn.md`.
+
+**Non-goals.** Không đăng ký thêm trang nào; sổ có mở rộng hay không là việc của ds-xvbzxso6sc. Không thêm verb. Không đổi thứ hạng của locate. Không dọn 10 dòng bằng chứng đã nằm trên main. Không xử lý 20 tài liệu người dùng chưa đăng ký mà doc-checks spec đang chờ owner.
+
+**Acceptance criteria.**
+
+1. `[core]` Mỗi ứng viên và mỗi mention trong câu trả lời `fgos doc locate --json` cho biết nơi đó đã đăng ký, chưa đăng ký hay không biết; bản cho người đọc cũng hiện điều đó với ứng viên. Có test cho: đường dẫn hiện hành, trang ngoài sổ, đường dẫn cũ (alias), sổ không đọc được.
+2. `[core]` Với cùng một sổ, nơi được báo là đã đăng ký thì `attest` không từ chối vì lý do đăng ký, và ngược lại. Có test giữ hai bên khớp nhau.
+3. `[core]` Skill, fragment và task-spec nêu cùng một cách làm cho hai trường hợp (mục 6), không còn chỗ nào đòi phiếu cho mọi claim. Trang ngoài sổ: báo cáo ghi mã plan, `đường dẫn#mục` và lý do theo một dạng cố định do kế hoạch định.
+4. `[core][live-proof: lead]` Trên bản phát hành đã kích hoạt, chạy lại retro cho một plan đã `done`: mỗi claim cho ra một attest được nhận, hoặc một dòng báo cáo nêu trang ngoài sổ; không có phiếu nào bị từ chối.
+
+**Open points.** P1 đến P3 ở mục 4 chờ owner duyệt. Không điểm nào khác chặn việc lập kế hoạch.
+
+**Domain:** coding. **Source:** p-nqu7y7rr3j.
+
 ## 1. Trạng thái hiện tại
 
 2026-12-30: đã tách, owner đồng ý. Thảo luận này giữ bản vá nhỏ: cho người viết biết trang nào đã đăng ký, và trang ngoài sổ thì không nộp phiếu. Mô hình ba mảnh chuyển sang `plans/discussions/ds-xvbzxso6sc-three-kinds-of-project-knowledge/DISCUSSION.md`. Bản trước khi tách: commit `007ae08770`.
