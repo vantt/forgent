@@ -1,7 +1,8 @@
 ---
 id: p-5bxagyhnws
 title: a replaced rule file in core/instructions breaks the shipped-set tests on the first rebuild after its valid_to day
-status: proposed
+status: done
+statusC: done
 area: agent-context-engine
 workType: task
 created: 2026-12-29
