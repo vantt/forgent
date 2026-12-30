@@ -141,6 +141,10 @@ test('a listing is recorded apart from a directory whose content a child is hand
         `spawnSync('git', ['-C', ${JSON.stringify(outside)}, 'add', '.']);`, "spawnSync('git', ['--version']);",
         "spawnSync('git', ['config', '--global', '--get', 'user.name']);"],
       'gitroot.test.mjs': ["import { spawnSync } from 'node:child_process';", "spawnSync('git', ['ls-files']);"],
+      // These verbs read content, at the root and in a shell.
+      ...Object.fromEntries(['show', 'diff', 'grep', 'cat-file', 'status', 'archive'].map((verb) => [`git-${verb}.test.mjs`,
+        ["import { spawnSync } from 'node:child_process';", `spawnSync('git', ['-c', 'core.pager=cat', '${verb}']);`]])),
+      'gitshell.test.mjs': ["import { execSync } from 'node:child_process';", "try { execSync('git diff', { stdio: 'ignore' }); } catch {}"],
     };
     const log = path.join(outside, 'deps.jsonl');
     for (const [name, lines] of Object.entries(files)) {
@@ -161,9 +165,55 @@ test('a listing is recorded apart from a directory whose content a child is hand
       'names.test.mjs': { dirs: ['./', 'listed/'], trees: [] },
       'content.test.mjs': { dirs: ['copied/', 'flagged/', 'handed/'], trees: ['copied', 'flagged', 'handed'] },
       'root.test.mjs': { dirs: ['**/'], trees: ['.'] },
-      'git.test.mjs': { dirs: ['moved/', 'shelled/', 'sub/'], trees: [] },
+      'git.test.mjs': { dirs: ['moved/', 'shelled/', 'sub/'], trees: ['moved', 'shelled'] },
       'gitroot.test.mjs': { dirs: ['./'], trees: [] },
+      ...Object.fromEntries(['show', 'diff', 'grep', 'cat-file', 'status', 'archive'].map((verb) => [`git-${verb}.test.mjs`, { dirs: ['**/'], trees: ['.'] }])),
+      'gitshell.test.mjs': { dirs: ['**/'], trees: ['.'] },
     });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('a record says when a test file\'s input list is not whole: a Node child that never ended or was given an env without the recorder; a relative script argument is an input', { skip: process.platform === 'win32' }, () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'test-dep-recorder-whole-')));
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'test-dep-recorder-log-')));
+  try {
+    fs.mkdirSync(path.join(dir, 'lib'));
+    fs.writeFileSync(path.join(dir, 'lib', 'y.mjs'), '');
+    fs.writeFileSync(path.join(dir, 'z.mjs'), '');
+    const node = JSON.stringify(process.execPath);
+    const spawning = (...calls) => ["import { spawnSync } from 'node:child_process';", ...calls];
+    const files = {
+      'whole.test.mjs': spawning(`spawnSync(${node}, ['lib/y.mjs']);`, `spawnSync(${node}, ['z.mjs']);`,
+        `spawnSync(${node}, ['--version'], { env: {} });`, `spawnSync('true', [], { env: {} });`,
+        `spawnSync(${node}, ['z.mjs'], { env: { ...process.env, EXTRA: '1' } });`),
+      'killed.test.mjs': spawning(`spawnSync(${node}, ['-e', "process.kill(process.pid, 'SIGTERM'); setTimeout(() => {}, 5000)"]);`),
+      'ownenv.test.mjs': spawning(`spawnSync(${node}, ['z.mjs'], { env: { PATH: process.env.PATH } });`),
+      'wrapped.test.mjs': spawning(`spawnSync('env', [${node}, 'z.mjs'], { env: { PATH: process.env.PATH } });`),
+    };
+    const log = path.join(outside, 'deps.jsonl');
+    for (const [name, lines] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), `${lines.join('\n')}\n`);
+      const run = spawnSync(process.execPath, [`--import=${pathToFileURL(RECORDER).href}`, path.join(dir, name)], {
+        cwd: dir, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', FGOS_TEST_DEP_OWNER: '', FGOS_TEST_DEP_LOG: log, FGOS_TEST_DEP_ROOT: dir },
+      });
+      assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+    }
+    const open = new Map();
+    const marked = new Set();
+    const deps = {};
+    for (const record of readRecords(log)) {
+      const key = `${record.owner} ${record.pid}`;
+      open.set(key, (open.get(key) ?? 0) + (record.start ? 1 : -1));
+      if (record.incomplete) marked.add(record.owner);
+      (deps[record.owner] ??= new Set());
+      record.deps.forEach((d) => deps[record.owner].add(d));
+    }
+    for (const [key, n] of open) if (n > 0) marked.add(key.split(' ')[0]);
+    assert.deepEqual([...marked].sort(), ['killed.test.mjs', 'ownenv.test.mjs', 'wrapped.test.mjs']);
+    for (const script of ['lib/y.mjs', 'z.mjs']) assert.ok(deps['whole.test.mjs'].has(script), `${script} in ${JSON.stringify([...deps['whole.test.mjs']])}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });

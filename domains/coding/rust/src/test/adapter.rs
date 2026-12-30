@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_reaches_no_unit_and_no_file_where_no_adapter_answers() {
+    fn a_change_to_no_modules_file_reaches_no_unit_and_only_the_whole_checkout_entries() {
         let adapters = registry(&["node".to_owned()], &TestSettings::default());
         let reached = reach(
             &adapters,
@@ -300,7 +300,8 @@ mod tests {
                 since: None,
             },
         );
-        assert_eq!(reached, Reached::default());
+        assert!(reached.units.is_empty());
+        assert_eq!(reached.files, ["**/", "./"]);
     }
 
     #[test]

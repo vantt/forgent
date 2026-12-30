@@ -462,6 +462,77 @@ fn records_inputs_a_guarded_run_replaces_no_list_and_starts_none() {
 }
 
 #[test]
+fn records_inputs_a_file_whose_record_is_not_whole_only_adds_and_answers_no_list() {
+    for (label, open) in [
+        (
+            "never-ended",
+            json!({"owner": T1, "pid": 7, "start": true, "deps": []}),
+        ),
+        (
+            "marked",
+            json!({"owner": T1, "pid": 7, "deps": [], "incomplete": true}),
+        ),
+    ] {
+        let (root, plan) = two_files(&format!("records-{label}"));
+        let stored = depmap::build(&[record(T1, &["old"])], None, "T0", &BTreeMap::new());
+        depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
+        let ended = json!({"owner": T2, "pid": 8, "deps": ["new"]});
+        let records: &'static str = Box::leak(
+            format!(
+                "{}\n{open}\n{}{ended}\n",
+                json!({"owner": T2, "pid": 8, "start": true, "deps": []}),
+                record_line(T1, &["new"], &[]),
+            )
+            .into_boxed_str(),
+        );
+        let left = Left {
+            status: 0,
+            cases: Some(vec![(T1, "a", "passed"), (T2, "b", "passed")]),
+            records,
+            ..Left::default()
+        };
+        let node = adapters(&["node"]);
+        run_left(&root, &node, &plan, args(false, &[]), &[left]);
+        let inputs = |unit: &str| {
+            named(&node, "node")
+                .unwrap()
+                .inputs(&root, unit, &settings())
+        };
+        assert_eq!(inputs(T1), Inputs::Unknown, "{label}");
+        assert!(matches!(inputs(T2), Inputs::Known(_)), "{label}");
+        let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
+        assert_eq!(map.tests[T1], ["new", "old", T1], "{label}");
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn records_inputs_a_handed_run_output_directory_is_not_an_input() {
+    let (root, plan) = two_files("records-output");
+    let records: &'static str = Box::leak(
+        record_line(
+            T1,
+            &["target/debug/", ".fgos/runtime/x/", "lib/"],
+            &["target/debug", ".fgos/runtime/x", "lib"],
+        )
+        .into_boxed_str(),
+    );
+    let left = Left {
+        status: 0,
+        cases: Some(vec![(T1, "a", "passed"), (T2, "b", "passed")]),
+        records,
+        ..Left::default()
+    };
+    let node = adapters(&["node"]);
+    run_left(&root, &node, &plan, args(false, &[]), &[left]);
+    assert_eq!(
+        named(&node, "node").unwrap().inputs(&root, T1, &settings()),
+        Inputs::Known(strings(&["lib/**", T1]))
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_content_by_any_change() {
     let root = temp("root-entries");
     let git = |args: &[&str]| {
@@ -520,5 +591,15 @@ fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_conten
     fs::create_dir_all(root.join("docs")).unwrap();
     fs::write(root.join("docs/new.md"), "n").unwrap();
     assert_eq!(selected(), [names, content, listed]);
+    // A map that names no commit cannot tell an edit from a new name, so both kinds are reached.
+    fs::remove_dir_all(root.join("docs")).unwrap();
+    let unstamped = depmap::build(
+        &[record(names, &["./"]), record(content, &["**/"])],
+        None,
+        "T0",
+        &BTreeMap::new(),
+    );
+    depmap::write_atomic(&root.join(DEP_MAP_PATH), &unstamped).unwrap();
+    assert_eq!(selected(), [names, content, listed, other]);
     let _ = fs::remove_dir_all(&root);
 }
