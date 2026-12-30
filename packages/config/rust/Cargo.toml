@@ -32,6 +32,8 @@ default = []
 host-provider = ["dep:fgos-git", "fgos-identity/provider"]
 
 [dev-dependencies]
+# The crate's own tests (`tests/store_section.rs`) use `provider`, so they turn `host-provider` on.
+fgos-config = { path = ".", features = ["host-provider"] }
 # `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
 fgos-process = { path = "../../process/rust", features = ["test-support"] }
 # The feature set a product build has (apps/fgos, work-state and distribution turn these on and Cargo
