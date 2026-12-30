@@ -14,6 +14,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
+Vòng 6 (2026-12-30): mô hình ba mảnh đã chốt (KD-D1 đến KD-D3). Đang mở: luật 1 -> 2, luật 1 + 2 -> 3, đồ thị mối nối, và phạm vi của thảo luận này.
+
 Vòng 5 (2026-12-30): owner diễn đạt lại mô hình ba loại, khớp với đề xuất; còn chờ owner xác nhận hai điểm làm rõ ở mục 5.
 
 Vòng 4 (2026-12-30): owner nêu hai dạng spec; shaper đề xuất tách ba loại tài liệu và chưa mở rộng sổ, chờ ý kiến owner.
@@ -40,6 +42,10 @@ Sau khi một plan xong, một agent viết lại điều plan đó cho thấy (
 | How-to có từng sinh từ quy trình retrospective không? (quét vòng 3) | **Có, một phần.** Quy trình cũ tổng hợp capture thành tutorial, how-to, reference, explanation; một số trang trong docs/how-to có commit gốc "retrospective synthesis". Trang `use-fast-test-feedback-commands.md` và ba spec thì viết tay | `knowledge-registry.md`, phần End-user documentation carriage; git log |
 | Spec là render hay mảnh gốc? (vòng 4) | Đề xuất của shaper, chưa chốt: tách ba loại. (1) Mảnh ghép của plan: log, đúng tại lúc viết. (2) Hiện trạng của mảng: state, ngắn, là chủ của sự thật, agent đọc. (3) Tài liệu cho người đọc: có cấu trúc và kể chuyện, viết khi chủ đề đủ chín, dựa trên (2). Spec mảng hiện nay gộp (2), (3) và một phần (1) | L1 trong `docs/platform/platform-foundations.md`; 61 spec, 17 cái trên 60 KB, lớn nhất 491 KB; `docs/platform/supervision/spec.md` 173 KB, 231 commit từ 2026-11-18 |
 | Đã đến lúc mở rộng sổ chưa? (vòng 4) | Đề xuất của shaper, chưa chốt: chưa. Chưa rõ sổ sẽ ghi loại nào trong ba loại; bước xét duyệt chưa có; sổ hiện tại còn lỗi hình dạng (479 chủ đề cho 479 trang, 332 trang còn tạm). Nên mở khi cần biết tài liệu (3) đã lỗi thời so với những mảnh nào | `documentation-system-unification.md` 4.7.1 (sửa lỗi của sổ trước khi mở rộng) |
+| Đã có đồ thị cho ba loại chưa? (vòng 6) | Chưa. `graph.db` của locate có 1.011 trang trong docs/ và 1.109 cạnh, tất cả cùng một loại `link`; plans/ không nằm trong đó. Bộ máy pkm đã có loại cạnh như `source`, `supports`, `superseded_by` nhưng tài liệu chưa dùng. Quan hệ của work item (`source`, `supersedes`...) nằm ở kho khác | đọc `graph.db` ngày 2026-12-30; `packages/work-item/contracts/work-item-vocabulary.v2.json` |
+| Luật 1 -> 2 (vòng 6) | Có luật rời, thiếu bước bắt buộc: L1 (hiện trạng ghi đè), governance (quyết định mới thay cũ, mâu thuẫn là lỗi), DoD câu 6. Các skill lập plan, thực hiện và giao plan không nhắc việc cập nhật spec. Đề xuất, chờ owner: plan xong phải khai câu nào của mảnh 2 được thêm, sửa, bỏ, hoặc không đổi và vì sao; mã quyết định "đang thế nào", quyết định đã duyệt nói "phải thế nào", lệch thì ghi là khoảng cách; ghi đè, không chép lịch sử; mỗi câu truy được mảnh 1; không phân xử được thì hỏi | `docs/platform/governance.md` mục 4; grep 5 skill và plan-contract |
+| Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
+| Phạm vi thảo luận | Đề tài đã rộng hơn row p-nqu7y7rr3j. Có tách bản vá nhỏ khỏi mô hình ba mảnh không: cần owner đồng ý trước khi tách | mục 7 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 | Có verb nào tra một trang không? | Không thấy. `fgos knowledge status` chỉ cho tổng số (479) và danh sách lỗi | đã chạy verb |
 | Đọc sổ làm locate chậm thêm bao nhiêu? | Chưa đo riêng. Một lần đo: cả lệnh `knowledge status` 3,2 giây, cả lệnh locate 1,8 giây | kế hoạch phải đo |
@@ -47,7 +53,13 @@ Sau khi một plan xong, một agent viết lại điều plan đó cho thấy (
 
 ## 4. Quyết định đã chốt
 
-Chưa có D-ID nào. Hướng dưới đây là đề xuất của vòng 1, chưa được duyệt; vòng 2 mở lại câu hỏi rộng hơn:
+| D-ID | Quyết định | Vòng giữ | Nguồn |
+|---|---|---|---|
+| KD-D1 | Tri thức của dự án có ba loại. **Mảnh 1**: phát sinh liên tục theo plan, có thể mâu thuẫn theo thời gian. **Mảnh 2**: hợp nhất các mảnh 1 có liên quan, nói điều đang đúng. **Mảnh 3**: render lại cho một loại người đọc và một mục đích | 4-6 | owner nêu hai dạng vòng 4, tự diễn đạt ba loại vòng 5, đồng ý vòng 6 |
+| KD-D2 | Mảnh 2 phân xử mâu thuẫn và đối chiếu với mã thật, không chỉ gộp. Agent lấy sự thật hiện tại từ mảnh 2, không từ mảnh 1 | 4-6 | shaper đề xuất, owner đồng ý vòng 6 |
+| KD-D3 | Mảnh 3 lấy sự thật từ mảnh 2, lấy câu chuyện và lý do từ mảnh 1. Khi lệch nhau, mảnh 2 đúng | 5-6 | shaper đề xuất, owner đồng ý vòng 6 |
+
+Hướng P1-P3 dưới đây là đề xuất của vòng 1, chưa được duyệt; vòng 2 mở lại câu hỏi rộng hơn:
 
 - **P1.** Sổ giữ nguyên phạm vi: chỉ đơn vị tri thức một claim. Spec và guide ở ngoài.
 - **P2.** `fgos doc locate` cho biết mỗi nơi nó trả về đã đăng ký hay chưa, theo đúng luật của `attest`.
@@ -67,6 +79,7 @@ Bị loại:
 - 2026-12-30, vòng 3, owner (tóm ý): những gì đã nói là trí nhớ, cần quét lại xem vision có đúng không và mã đã làm tới đâu; owner chưa hiểu vì sao locate tìm ra cả hai loại trang rồi có lỗi, và lỗi đó nghĩa là gì. Shaper quét và sửa lại điều mình nói ở vòng 2 (hai dòng "quét vòng 3" ở mục 3). Chưa chốt gì.
 - 2026-12-30, vòng 4, owner (tóm ý): hỏi đã đến lúc mở rộng sổ chưa, và spec là render hay mảnh tri thức gốc. Owner nêu hai dạng spec: spec của plan/item là một mảnh nhỏ, cần chính xác, ngắn gọn cho agent; spec của một mảng cần tích lũy có khi cả tháng, có cấu trúc, cách tiếp cận và xen kể chuyện cho người đọc. Shaper đề xuất ba loại và chưa mở rộng sổ (mục 3).
 - 2026-12-30, vòng 5, owner (tóm ý, dạng câu hỏi xác nhận): mảnh 1 phát sinh liên tục và có thể mâu thuẫn theo thời gian; mảnh 2 hợp nhất mọi mảnh 1 có liên quan; mảnh 3 là render lại có mục đích riêng cho người đọc. Shaper: đúng, kèm hai điểm làm rõ. Mảnh 2 phải phân xử mâu thuẫn và khớp với thực tế (mã), không chỉ gộp. Mảnh 3 lấy sự thật từ 2, lấy câu chuyện và lý do từ 1. Hệ quả đang xét: thứ sổ nên ghi là hai mối nối 1 -> 2 và 2 -> 3; attest bị từ chối ở phase 6 chính là mối nối 1 -> 2. Chưa mint D-ID.
+- 2026-12-30, vòng 6, owner: đồng ý mô hình ba mảnh và hai điểm làm rõ; yêu cầu concept rõ ràng cho ba mảnh; hỏi đã có graph cho loại này chưa, 1 -> 2 theo luật gì, 1 + 2 -> 3 theo luật gì. Shaper tra mã và ghi kết quả cùng luật đề xuất ở mục 3.
 
 ## 6. Thiết kế đã chốt {#design}
 
