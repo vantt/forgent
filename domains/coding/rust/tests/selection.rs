@@ -596,7 +596,7 @@ fn a_heavy_unit_waits_only_when_it_has_a_complete_list_and_was_last_green() {
     assert_eq!(chosen(&weighted(&root, 0.0), "node"), [heavy]);
     ran(&root, "node", heavy, UnitStatus::Failed);
     assert_eq!(chosen(&weighted(&root, 20.0), "node"), [heavy]);
-    ran(&root, "node", heavy, UnitStatus::Passed);
+    keep_list(&root, "node", heavy, &["rust:a"], false);
     assert!(chosen(&weighted(&root, 20.0), "node").is_empty());
     let _ = fs::remove_dir_all(&root);
 
@@ -686,5 +686,24 @@ fn a_comparison_knows_an_escaped_or_leaf_name_and_asks_the_owners_before_it_runs
     let _ = fs::remove_dir_all(root.join(".fgos"));
     let unknown = compared(&["who"], &["notes.txt"]);
     assert_eq!(chosen(&unknown, "rust"), ["a", "b"], "{unknown:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_unit_that_was_red_runs_until_it_is_green_with_the_inputs_it_has_now() {
+    let root = workspace();
+    kept_workspace(&root);
+    let heavy = "test/starts.test.mjs";
+    write(&root, "notes.txt", "2\n");
+    assert!(chosen(&weighted(&root, 20.0), "node").is_empty());
+    ran(&root, "node", heavy, UnitStatus::Failed);
+    // Its list still holds, and nothing reaches it.
+    assert_eq!(chosen(&weighted(&root, 20.0), "node"), [heavy]);
+    // Green elsewhere, with other inputs, says nothing of this checkout.
+    ran(&root, "node", heavy, UnitStatus::Passed);
+    assert_eq!(chosen(&weighted(&root, 20.0), "node"), [heavy]);
+    keep_list(&root, "node", heavy, &["rust:a"], false);
+    assert!(chosen(&weighted(&root, 20.0), "node").is_empty());
     let _ = fs::remove_dir_all(&root);
 }

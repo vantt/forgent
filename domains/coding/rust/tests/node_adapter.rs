@@ -615,3 +615,30 @@ fn a_file_that_fails_as_a_whole_is_among_the_reds_the_selection_would_have_left_
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn records_inputs_the_surroundings_of_a_run_hold_every_script_its_runner_loads() {
+    let root = temp("runner-closure");
+    write(
+        &root,
+        "scripts/run.mjs",
+        "import './lib/a.mjs';\nconst recorder = join(root, 'scripts', 'lib', 'rec.mjs');\n",
+    );
+    write(&root, "scripts/lib/a.mjs", "export * from './b.mjs';\n");
+    write(&root, "scripts/lib/b.mjs", "\n");
+    write(&root, "scripts/lib/rec.mjs", "\n");
+    write(&root, "scripts/lib/unused.mjs", "\n");
+    let mut settings = settings();
+    settings.node_run = Some(strings(&["node", "scripts/run.mjs"]));
+    let node = adapters(&["node"]);
+    let told = named(&node, "node")
+        .unwrap()
+        .surroundings(&root, &settings)
+        .unwrap();
+    for script in ["run.mjs", "lib/a.mjs", "lib/b.mjs", "lib/rec.mjs"] {
+        let script = format!("scripts/{script}");
+        assert!(told.command.contains(&script), "{script}: {told:?}");
+    }
+    assert!(!told.command.contains(&"scripts/lib/unused.mjs".to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}

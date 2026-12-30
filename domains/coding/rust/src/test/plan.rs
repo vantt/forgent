@@ -194,7 +194,7 @@ fn affected(
     read: &Read,
 ) -> BTreeMap<String, Why> {
     let lists = lists_of(input.main, adapter);
-    let red = store::or_said(input.main, store::latest_reds(input.main, adapter));
+    let red = store::or_said(input.main, store::reds(input.main, adapter));
     let surroundings = adapter::named(input.adapters, adapter)
         .and_then(|a| a.surroundings(input.root, input.settings))
         .zip(read.tree.as_ref())

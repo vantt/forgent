@@ -8,7 +8,7 @@ use super::adapter::{Choice, Reached};
 use super::fingerprint::{Difference, WorkTree};
 use super::store::KeptList;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// A test selected only through a dependency whose recorded cost is at least this many CPU seconds is left to the
 /// full run on main.
@@ -50,8 +50,8 @@ pub struct Facts<'a> {
     pub tree: Option<&'a WorkTree>,
     /// The lists kept of the adapter's units, by unit.
     pub lists: &'a BTreeMap<String, Vec<KeptList>>,
-    /// The units whose latest result was red.
-    pub red: &'a BTreeSet<String>,
+    /// The newest run, of any branch, in which each unit was red.
+    pub red: &'a BTreeMap<String, i64>,
     /// What the adapter's runs depend on beside their lists, as it stands now.
     pub surroundings: Option<&'a str>,
 }
@@ -93,14 +93,22 @@ impl Facts<'_> {
         None
     }
 
-    /// Whether every part of `choice` once ran green with all it read known, and none is red now.
+    /// Whether every part of `choice` once ran green with all it read known.
     fn proven(&self, choice: &Choice) -> bool {
         choice.kept.iter().all(|unit| {
-            !self.red.contains(unit)
-                && self
-                    .lists
-                    .get(unit)
-                    .is_some_and(|lists| lists.iter().any(|list| list.complete))
+            self.lists
+                .get(unit)
+                .is_some_and(|lists| lists.iter().any(|list| list.complete))
+        })
+    }
+
+    /// Whether `unit` was red and no later run was green with what it reads now.
+    fn is_red(&self, unit: &str) -> bool {
+        self.red.get(unit).is_some_and(|at| {
+            !self
+                .lists
+                .get(unit)
+                .is_some_and(|lists| lists.iter().any(|list| list.run > *at && self.holds(list)))
         })
     }
 
@@ -122,6 +130,10 @@ impl Facts<'_> {
 pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<Why> {
     if facts.changed.iter().any(|c| c.path == choice.name) {
         return Some(Why::new("the test file itself changed", false, false));
+    }
+    if let Some(unit) = choice.kept.iter().find(|unit| facts.is_red(unit)) {
+        let text = format!("{unit} was red and has not passed with these inputs since");
+        return Some(Why::new(text, false, false));
     }
     if facts.reached.files.contains(&choice.name) {
         return Some(Why::new(

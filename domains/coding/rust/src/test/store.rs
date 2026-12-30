@@ -325,16 +325,19 @@ pub struct KeptList {
     pub complete: bool,
     /// What the run that kept it depended on beside its list.
     pub surroundings: Option<String>,
+    /// The newest run that kept it.
+    pub run: i64,
 }
 
 /// Every list kept of the test units of `adapter`, of every run and branch.
 pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
     read(main, |db| {
         let mut query = db.prepare(
-            "SELECT DISTINCT u.unit, l.entries, i.entries, u.inputs_digest, u.complete, s.digest
+            "SELECT u.unit, l.entries, i.entries, u.inputs_digest, u.complete, s.digest, MAX(u.run)
              FROM units u JOIN lists l ON l.id = u.list LEFT JOIN lists i ON i.id = u.inputs
              LEFT JOIN surroundings s ON s.run = u.run AND s.adapter = u.adapter
-             WHERE u.adapter = ?1 AND NOT u.compile",
+             WHERE u.adapter = ?1 AND NOT u.compile
+             GROUP BY u.unit, u.list, u.inputs, u.inputs_digest, u.complete, s.digest",
         )?;
         let entries = |text: String| serde_json::from_str::<Vec<String>>(&text).unwrap_or_default();
         let rows = query.query_map(params![adapter], |row| {
@@ -345,21 +348,21 @@ pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
                 digest: row.get(3)?,
                 complete: row.get(4)?,
                 surroundings: row.get(5)?,
+                run: row.get(6)?,
             })
         })?;
         rows.collect()
     })
 }
 
-/// The units of `adapter` whose latest result was red.
-pub fn latest_reds(main: &Path, adapter: &str) -> Result<BTreeSet<String>, String> {
+/// The newest run, of any branch, in which each unit of `adapter` was red.
+pub fn reds(main: &Path, adapter: &str) -> Result<BTreeMap<String, i64>, String> {
     read(main, |db| {
         let mut query = db.prepare(
-            "SELECT unit FROM units u WHERE adapter = ?1 AND status IN ('failed', 'flaky', 'missing')
-             AND run = (SELECT MAX(run) FROM units WHERE adapter = u.adapter AND unit = u.unit
-                        AND status IS NOT NULL)",
+            "SELECT unit, MAX(run) FROM units
+             WHERE adapter = ?1 AND status IN ('failed', 'flaky', 'missing') GROUP BY unit",
         )?;
-        let rows = query.query_map(params![adapter], |row| row.get(0))?;
+        let rows = query.query_map(params![adapter], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect()
     })
 }

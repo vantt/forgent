@@ -113,8 +113,9 @@ pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity 
         tools: vec![said_by(root, "node", &["--version"]).unwrap_or_default()],
         env: told(),
         // The files among these that the checkout has are read.
-        command: words
+        command: loaded_by(root, &words)
             .into_iter()
+            .chain(words)
             .chain(
                 [
                     "package.json",
@@ -128,6 +129,33 @@ pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity 
             .collect(),
         group: Vec::new(),
     }
+}
+
+/// The scripts of the checkout that the scripts among `words` import, or name by a file name beside them or in a
+/// `lib` beside them (a preload is named so, not imported), and theirs in turn.
+fn loaded_by(root: &Path, words: &[String]) -> Vec<String> {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut waiting: Vec<String> = words.iter().filter(|w| super::is_js(w)).cloned().collect();
+    while let Some(file) = waiting.pop() {
+        let Ok(source) = std::fs::read_to_string(root.join(&file)) else {
+            continue;
+        };
+        let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let beside = [dir.to_owned(), format!("{dir}/lib")];
+        let named = source
+            .split(['\'', '"', '`'])
+            .filter(|word| super::is_js(word) && !word.contains(char::is_whitespace))
+            .flat_map(|word| beside.iter().map(move |dir| super::joined(dir, word)));
+        let imported = super::import_bases(&file, &source)
+            .flat_map(|base| super::EXTENSIONS.map(|ext| format!("{base}{ext}")));
+        let found: Vec<String> = named.chain(imported).collect();
+        for found in found {
+            if super::is_js(&found) && root.join(&found).is_file() && seen.insert(found.clone()) {
+                waiting.push(found);
+            }
+        }
+    }
+    seen.into_iter().collect()
 }
 
 /// The variables that shape a Node run, unset ones as empty.
