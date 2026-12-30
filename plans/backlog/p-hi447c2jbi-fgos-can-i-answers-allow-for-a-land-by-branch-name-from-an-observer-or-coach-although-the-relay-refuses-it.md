@@ -4,6 +4,7 @@ title: fgos can-i answers allow for a land by branch name from an observer or co
 status: proposed
 area: session-host
 workType: bug
+discoveredFrom: p-xtoff5w3za
 created: 2026-12-30
 createdBy: lead:fgos-a5kw@fg-server
 ---

@@ -4,6 +4,9 @@ title: "Live proof of the on-demand observer on the activated release: one watch
 status: proposed
 area: workflow
 workType: task
+discoveredFrom: p-xtoff5w3za
+notBefore: 2027-01-01T12:00:00Z
+waitingOn: owner:supervisor
 created: 2026-12-30
 createdBy: lead:fgos-a5kw@fg-server
 ---

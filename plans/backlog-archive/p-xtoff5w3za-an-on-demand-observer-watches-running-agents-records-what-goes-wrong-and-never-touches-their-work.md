@@ -1,7 +1,8 @@
 ---
 id: p-xtoff5w3za
 title: An on-demand observer watches running agents, records what goes wrong and never touches their work
-status: proposed
+status: done
+statusC: done
 area: workflow
 workType: task
 source:
