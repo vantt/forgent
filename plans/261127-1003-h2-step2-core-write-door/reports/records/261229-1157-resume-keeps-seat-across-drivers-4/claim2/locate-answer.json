@@ -1,0 +1,627 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T07:03:49.312Z",
+  "data_hash": "04a951c17ab39e3b557318bc47ce2421026f22f3c198a40645db95fe6dfeee2a",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/platform/runner/contracts/unit-run-result.md",
+            "title": "unit-run-result",
+            "section": [
+              "Unit Run Result Contract — Execution to Workflow",
+              "4. Attempt shape fields (RunResult version 3, optional fields)",
+              "Output"
+            ],
+            "excerpt": "...\n\n`output.complete` is **declared**, never detected afterwards, and never null: `true` only when Dispatch settleme",
+            "axes": {
+              "area": "runner",
+              "question": "obligation"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+            "title": "spec",
+            "section": [
+              "Runner Business Rules",
+              "Business Rules"
+            ],
+            "excerpt": "...n unreadable file by size and mtime). When the seat stops on a provider limit and the worktree differs (a write, rename, delete, a further change to a file already dirty, a moved HEAD), it is not ro",
+            "axes": {
+              "area": "runner",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/platform/supervision/spec.md",
+            "title": "spec",
+            "section": [
+              "Supervision Component Specification",
+              "1. Overview and boundaries",
+              "1.2 Admission, the keeper and the periodic review"
+            ],
+            "excerpt": "...cause a closed case cannot be reopened. The record is read again right before each close, so a claim taken while the run",
+            "axes": {
+              "area": "supervision",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+              "9.1 Controller death"
+            ],
+            "excerpt": "...no other selector, and it is refused beside `--terminal` or `--provider-capacity`.\n\n`--resume` goes through",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/platform/git/spec.md",
+            "title": "spec",
+            "section": [
+              "Git Component Specification",
+              "17. Acceptance, remaining uncertainty, prohibited claims"
+            ],
+            "excerpt": "... backend.\n- That `core.fsync`, at any setting, makes objects, refs or the WAL durable on stable media; Git does not fsync directories.\n- That a proces",
+            "axes": {
+              "area": "git",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/platform/agent-coordination/verification/runtime-recovery/p01.md",
+            "title": "p01",
+            "section": [
+              "P01 — Run Admission And Fencing — Cell Trace",
+              "Fix rounds (4 total, across 2 sessions)"
+            ],
+            "excerpt": "... — `aggregateBounds` is fixed at session-open and cannot be extended. A genuine timing race also occurred here: the fixer's real commit (`81471173`) l",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P06.3.md",
+            "title": "P06.3",
+            "section": [
+              "P06.3 — Proof And Promotion (closes Phase 06 / MVP6)",
+              "Fix Round",
+              "Item 4, in detail (the consolidated one)"
+            ],
+            "excerpt": "...ped Assignment satisfying both\n  branches, window open on half the real work), the explicit note that no\n  stamp forgery is invol",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 8,
+            "path": "docs/platform/workflow/spec.md",
+            "title": "spec",
+            "section": [
+              "Spec: Workflow (guide, case, admission)",
+              "6. Business Rules"
+            ],
+            "excerpt": "...not engine code. The unit ends\n`blocked`, which is no retry, no fallback and no failure of the executor. It goes on only with the lead's answer:\n`fgos run --resume <unitRunId> -",
+            "axes": {
+              "area": "workflow",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 9,
+            "path": "docs/platform/runner/architecture/h-69197b459754.md",
+            "title": "h-69197b459754",
+            "section": [
+              "Runner Dispatch operability implementation slice (2026-09-16)",
+              "Custody lease extension (2026-10-18, Git phase 04)"
+            ],
+            "excerpt": "...admission refusal and creates a fresh worktree through its existing creation door, starting from the recorded base commit;",
+            "axes": {
+              "area": "runner",
+              "question": "rationale"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 10,
+            "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P06.2.md",
+            "title": "P06.2",
+            "section": [
+              "P06.2 — Visibility Runtime, Grant Enforcement, And Replay",
+              "Fix Round 3",
+              "Item 2 — every existing test re-verified, and the three adjustments justified"
+            ],
+            "excerpt": "...\nAll 3 rounds' P06.2 tests pass under stamp-only. The paradigm cases — fan-out\ncohort",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "agent-coordination",
+            "home": "docs/platform/agent-coordination/",
+            "candidates": 3
+          },
+          {
+            "axis": "area",
+            "value": "runner",
+            "home": "docs/platform/runner/",
+            "candidates": 3
+          },
+          {
+            "axis": "area",
+            "value": "git",
+            "home": "docs/platform/git/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "supervision",
+            "home": "docs/platform/supervision/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "workflow",
+            "home": "docs/platform/workflow/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 5
+          },
+          {
+            "axis": "question",
+            "value": "proof",
+            "home": null,
+            "candidates": 3
+          },
+          {
+            "axis": "question",
+            "value": "obligation",
+            "home": null,
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "rationale",
+            "home": null,
+            "candidates": 1
+          }
+        ],
+        "mentions": [
+          {
+            "term": "--resume",
+            "total": 24,
+            "truncated": true,
+            "sections": [
+              {
+                "path": "docs/decisions/index.md",
+                "section": [
+                  "Decisions index"
+                ],
+                "line": 52,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/compare-discussion-setups-with-metrics-eval.md",
+                "section": [
+                  "Compare discussion setups with metrics eval",
+                  "2. Blind the judge; distinguish data blindness from isolation"
+                ],
+                "line": 143,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-group-thinking-mvp1-mvp2/thin-launcher-surface-readiness.md",
+                "section": [
+                  "Thin Launcher Surface Readiness (Phase 03 R7)",
+                  "What a launcher would still be missing"
+                ],
+                "line": 72,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+                "section": [
+                  "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+                  "2. Design Decisions"
+                ],
+                "line": 35,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+                "section": [
+                  "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+                  "3. Proof Matrix"
+                ],
+                "line": 102,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+                "section": [
+                  "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+                  "Review (Reviewer)",
+                  "What was checked"
+                ],
+                "line": 248,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+                "section": [
+                  "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+                  "Red-Team (Independent)"
+                ],
+                "line": 382,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-mailbox/spec.md",
+                "section": [
+                  "Agent Mailbox Component Specification",
+                  "5. Core model",
+                  "5.1 Address and envelope"
+                ],
+                "line": 202,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-mailbox/spec.md",
+                "section": [
+                  "Agent Mailbox Component Specification",
+                  "15. Later parts, deliberately not in the first slice",
+                  "15.5 Durable sessions (not done; may be done later)"
+                ],
+                "line": 713,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-start-context/spec.md",
+                "section": [
+                  "Agent Start Context Component Specification",
+                  "1. Purpose and scope"
+                ],
+                "line": 32,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/intent-preservation-ledger.md",
+                "section": [
+                  "Platform Intent Preservation Ledger",
+                  "4. Platform-Level Preserved Intents"
+                ],
+                "line": 92,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+                  "9.1 Controller death"
+                ],
+                "line": 308,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "15. Known limits"
+                ],
+                "line": 413,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "16. Lịch sử quyết định"
+                ],
+                "line": 460,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/runner/architecture/h-69197b459754.md",
+                "section": [
+                  "Runner Dispatch operability implementation slice (2026-09-16)",
+                  "Dispatch operability implementation slice (2026-09-16)"
+                ],
+                "line": 106,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+                "section": [
+                  "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+                  "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+                  "0060 — Runner commit theo `writes` của Unit: một matcher, preflight index, resume chỉ commit, brief ghi file nói rõ phạm vi (thay mục 1-2 của 0052)"
+                ],
+                "line": 1731,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+                "section": [
+                  "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+                  "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+                  "D-ADR0060 — Controller chết: attempt settle, unit chờ `--resume` tường minh; tự resume là việc hoãn có tên"
+                ],
+                "line": 1844,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+                "section": [
+                  "Runner Business Rules",
+                  "Business Rules"
+                ],
+                "line": 185,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/seat-binding/spec.md",
+                "section": [
+                  "Spec: Seat Binding (một authority cho câu hỏi \"ghế này chạy bằng gì\")",
+                  "5. Tier",
+                  "5.4 Hợp tier (project thắng, `maxTier` là cần gạt ngân sách)"
+                ],
+                "line": 157,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "2. Từ vựng",
+                  "2.2 Thuật ngữ mô hình"
+                ],
+                "line": 142,
+                "missedBySearch": false
+              }
+            ]
+          },
+          {
+            "term": "admit",
+            "total": 170,
+            "truncated": true,
+            "sections": [
+              {
+                "path": "docs/decisions/index.md",
+                "section": [
+                  "Decisions index"
+                ],
+                "line": 81,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/mode-gate-tiny-small-skip-load.md",
+                "section": [
+                  "The Mode gate classified tiny items — but never actually made anything lighter for them"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/author-a-plan-loop-track.md",
+                "section": [
+                  "How To: Author A Plan-Loop Track",
+                  "Escalation authority & scope"
+                ],
+                "line": 224,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/operate-dispatch-runtime-inspection-and-reconciliation.md",
+                "section": [
+                  "Operate Dispatch Runtime Inspection And Reconciliation",
+                  "Recovery Boundary"
+                ],
+                "line": 71,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding test plan` and `run`"
+                ],
+                "line": 106,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/walking-a-heavy-fgos-item-through-exploring-a-3-child-split/walking-a-heavy-item-through-a-3-child-split.md",
+                "section": [
+                  "Walking a heavy fgOS item through exploring, a 3-child split, and done",
+                  "8. The parent closes itself once every child is resolved"
+                ],
+                "line": 191,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-checkmergestillresolves-can-false-positive-after-a-root/why-checkmergestillresolves-can-false-positive-after-a-root-branch-prune.md",
+                "section": [
+                  "Why `checkMergeStillResolves` can false-positive after a root branch prune",
+                  "The rebased-not-pruned case (`tsk-2q8`) — content landed, ancestry sha didn't"
+                ],
+                "line": 259,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/executor-health-and-fallback.md",
+                "section": [
+                  "Executor Fallback And Effect Eligibility",
+                  "4. One Attempt History, Explicit Caps"
+                ],
+                "line": 139,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/run-handle.md",
+                "section": [
+                  "RunHandle And Recovery Material",
+                  "1. Identity And Facts"
+                ],
+                "line": 38,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/run-handle.md",
+                "section": [
+                  "RunHandle And Recovery Material",
+                  "5. RecoveryMaterialV1"
+                ],
+                "line": 207,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+                "section": [
+                  "Runtime Recovery And Work Continuity",
+                  "4. Recovery Choice"
+                ],
+                "line": 95,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+                "section": [
+                  "Runtime Recovery And Work Continuity",
+                  "5. Arbitrary Interruption Is Not A Checkpoint"
+                ],
+                "line": 117,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+                "section": [
+                  "Runtime Recovery And Work Continuity",
+                  "10. Proof Matrix"
+                ],
+                "line": 248,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+                "section": [
+                  "Runtime Recovery And Work Continuity",
+                  "11. Review Finding Resolution And Limits"
+                ],
+                "line": 269,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+                "section": [
+                  "Assignment, Run, And RunResult Contract",
+                  "Implementation And Design Status"
+                ],
+                "line": 32,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+                "section": [
+                  "Assignment, Run, And RunResult Contract",
+                  "Run",
+                  "Run Phases And Admission"
+                ],
+                "line": 97,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+                "section": [
+                  "Assignment, Run, And RunResult Contract",
+                  "Run",
+                  "Proposed Runtime Recovery Amendment"
+                ],
+                "line": 186,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+                "section": [
+                  "Assignment, Run, And RunResult Contract",
+                  "RunResult",
+                  "Dispatch Operability Addendum"
+                ],
+                "line": 308,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+                "section": [
+                  "Assignment, Run, And RunResult Contract",
+                  "Required Negative Tests"
+                ],
+                "line": 351,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/P00.1.md",
+                "section": [
+                  "Cell P00.1 — Read-Only Dispatch Readiness",
+                  "Review (Reviewer)"
+                ],
+                "line": 104,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "reservation-not-live",
+            "total": 0,
+            "truncated": false,
+            "sections": []
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 14,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": "none"
+  }
+}
