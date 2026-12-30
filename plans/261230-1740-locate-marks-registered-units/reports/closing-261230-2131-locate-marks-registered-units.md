@@ -36,3 +36,9 @@ When a rule changes from "always" to "it depends", search each text whole for it
 ## Not checked
 
 Whether a caged writer can read the registry. If it cannot, its marks say `unknown` and the lead's check before the land decides.
+
+## The checkpoint after the close
+
+The plan's recorded status is `done`, but `fgos backlog checkpoint` was refused once with `checkpoint-row-invalid` (`drift-done-item-plan-running`): `plan.md` still
+renders `running`, and only the checkpoint changes that. This is the known fault `p-zmt4sl2wmt`. The supervisor was told; until it is cleared, `plan.md` and the row
+`p-nqu7y7rr3j` read as open, and the two new rows are not on main.
