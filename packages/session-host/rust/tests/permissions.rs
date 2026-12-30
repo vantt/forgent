@@ -280,7 +280,7 @@ fn a_persona_the_table_does_not_name_has_no_verdict() {
 
 #[test]
 fn every_persona_queries_observe_records_since_the_query_is_a_read() {
-    for persona in ["lead", "supervisor", "secretary"] {
+    for persona in ["lead", "supervisor", "secretary", "observer"] {
         let verdict = decide(persona, &argv("metrics query --kind fgos.supervisor.wake")).unwrap();
         assert_eq!(verdict.decision, Decision::Allow, "{persona}");
         assert!(verdict.rule.unwrap().read, "{persona}");
@@ -630,6 +630,7 @@ fn the_verbs_each_persona_held_before_are_still_allowed() {
         "lead",
         "supervisor",
         "secretary",
+        "observer",
     ] {
         holds(persona, &["supervisor raise"]);
     }
