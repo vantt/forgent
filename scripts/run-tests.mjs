@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import { buildDirectoryPath, REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { spawn as spawnAsync, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -128,6 +129,13 @@ export const TEST_DEP_RECORDER_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'te
 // Set FGOS_TEST_FAILED_FILES_TO=<file> to have the reporter append the absolute path of every test file with a failing
 // test (one line each, possibly repeated) to it: `fgos coding test` reads which files failed from this, not from text.
 export const FAILED_FILES_ENV = 'FGOS_TEST_FAILED_FILES_TO';
+// Set FGOS_TEST_JUNIT_TO=<file> to have the reporter write the run's results there as JUnit XML, the test file as the
+// suite and as each case's `classname`, a case named by its ancestors and itself joined with spaces (what
+// `--test-name-pattern` matches). A case named as its file is that file failing or stopping as a whole.
+export const JUNIT_ENV = 'FGOS_TEST_JUNIT_TO';
+// How the runner hands the path to its own reporter. It is not a `FGOS_TEST_` name, so a run started by a test never
+// inherits it and writes over the report of the run around it.
+export const RUNNER_JUNIT_ENV = 'FGOS_RUNNER_JUNIT';
 const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
 
 /**
@@ -154,24 +162,160 @@ export function reportTestsRun(countsLog, reportFile) {
 
 export default async function* caseCountReporter(source) {
   const counts = {};
+  const junit = process.env[RUNNER_JUNIT_ENV] ? junitCollector() : null;
+  const stops = stopWatch();
+  let stopped = [];
   const counted = (async function* tee() {
     for await (const event of source) {
       if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
         counts[event.data.file] = (counts[event.data.file] ?? 0) + 1;
         if (event.data.skip !== undefined && event.data.skip !== false) counts[SKIPPED_KEY] = (counts[SKIPPED_KEY] ?? 0) + 1;
       }
-      if (event.type === 'test:fail' && event.data.file && process.env[FAILED_FILES_ENV]) {
-        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
+      // A failing `todo` case fails nothing, so it names no file.
+      if (event.type === 'test:fail' && event.data.file && !isMarked(event.data.todo) && process.env[FAILED_FILES_ENV]) {
+        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.entryFile ?? event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
       }
+      junit?.add(event);
+      stops.add(event);
       yield event;
     }
+    // A file that stopped halfway is red as a whole, whatever its own exit code says.
+    stopped = stops.stopped();
+    for (const file of stopped) {
+      process.exitCode = 1;
+      junit?.fail(file);
+      if (process.env[FAILED_FILES_ENV]) {
+        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
+      }
+    }
+    // Reached only when the events ended: a run cut short leaves no report. A failed write leaves none either, which
+    // the runner judges.
+    if (junit) { try { writeWhole(process.env[RUNNER_JUNIT_ENV], junit.xml()); } catch { /* no report */ } }
   })();
   try {
-    yield* (process.stdout.isTTY ? specReporter : tapReporter)(counted);
+    if (process.stdout.isTTY) {
+      // `spec` makes a stream; the events are piped through it, never handed to it as an argument.
+      const spec = new specReporter();
+      const events = Readable.from(counted);
+      events.on('error', (err) => spec.destroy(err));
+      yield* events.pipe(spec);
+    } else {
+      yield* tapReporter(counted);
+    }
+    // In the log too: a reader of it must not take this red for one of the failing tests it names.
+    if (stopped.length) {
+      const names = stopped.map((file) => path.relative(process.cwd(), file)).sort().join(', ');
+      yield `\nrun-tests: ERROR: test file(s) stopped before finishing: ${names}. A file whose tests are all behind a false condition reads so too: declare them with \`skip\` instead.\n${UNNAMED_FAILURE_LINE} stopped test file\n`;
+    }
   } finally {
     const log = process.env[CASE_COUNT_LOG_ENV];
     if (log) { try { fs.writeFileSync(log, JSON.stringify(counts)); } catch { /* no record: the check skips */ } }
   }
+}
+
+const isMarked = (mark) => mark !== undefined && mark !== false;
+
+const XML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+// Control characters XML cannot hold, and line breaks, are written as their escapes so a name stays one line.
+const xmlText = (text) => String(text)
+  // eslint-disable-next-line no-control-regex
+  .replace(/[\u0000-\u001f\ufffe\uffff]/g, (c) => JSON.stringify(c).slice(1, -1))
+  .replace(/[&<>"]/g, (c) => XML_ESCAPES[c]);
+
+/** Whether the file can declare a case: it binds something from node:test and calls a test with it. */
+function declaresCases(file) {
+  let source;
+  try { source = fs.readFileSync(file, 'utf8'); } catch { return false; }
+  if (!/from\s*['"]node:test['"]|require\(\s*['"]node:test['"]\s*\)/.test(lexSource(source).code)) return false;
+  const { declared, dynamic } = declaredTestCases(source);
+  return declared > 0 || dynamic;
+}
+
+// What says a case exists, result or not. What a file only prints says nothing of one.
+const CASE_EVENTS = new Set(['test:enqueue', 'test:dequeue', 'test:start', 'test:pass', 'test:fail', 'test:complete']);
+
+/**
+ * The test files of a run that stopped halfway. Node sends a file that finished its own `test:summary`; one that
+ * did not is stopped when it had announced a case or declares one (its events can be lost with the process), and so is
+ * one that a signal or an exit code other than 0 and 1 ended. Only a file Node ran in a process of its own is judged.
+ */
+function stopWatch(cwd = process.cwd()) {
+  const run = new Set();
+  const finished = new Set();
+  const reported = new Set();
+  const ended = new Set();
+  return {
+    add({ type, data }) {
+      if (!data?.file) return;
+      const entry = path.resolve(cwd, data.entryFile ?? data.file);
+      const wholeFile = data.nesting === 0 && typeof data.name === 'string' && path.resolve(cwd, data.name) === entry;
+      if (type === 'test:summary') finished.add(entry);
+      else if (wholeFile && type === 'test:enqueue') run.add(entry);
+      else if (wholeFile && type === 'test:complete') {
+        const { signal, exitCode } = data.details?.error ?? {};
+        if (signal || (typeof exitCode === 'number' && exitCode !== 0 && exitCode !== 1)) ended.add(entry);
+      } else if (!wholeFile && CASE_EVENTS.has(type)) reported.add(entry);
+    },
+    stopped: () => [...run].filter((file) => ended.has(file) || (!finished.has(file) && (reported.has(file) || declaresCases(file)))),
+  };
+}
+
+/**
+ * The JUnit report of a run's events. A case is a test, or a suite that failed for a reason of its own (a hook, its
+ * body) or was skipped. A file that failed as a whole is a case named as the file; a file with no case at all is that
+ * case, skipped, so it is never silently absent.
+ */
+function junitCollector(cwd = process.cwd()) {
+  const files = new Map();
+  const names = new Map();
+  const casesOf = (file) => {
+    if (!files.has(file)) files.set(file, []);
+    return files.get(file);
+  };
+  const relative = (file) => path.relative(cwd, file).split(path.sep).join('/');
+  return {
+    fail(entry) {
+      const file = relative(entry);
+      const cases = casesOf(file);
+      if (!cases.some((c) => c.name === file && c.state === 'failed')) cases.push({ name: file, state: 'failed' });
+    },
+    add({ type, data }) {
+      if (!['test:start', 'test:pass', 'test:fail'].includes(type) || !data.file) return;
+      const entry = data.entryFile ?? data.file;
+      const file = relative(entry);
+      const stack = names.get(entry) ?? names.set(entry, []).get(entry);
+      if (type === 'test:start') {
+        casesOf(file);
+        stack[data.nesting] = data.name;
+        return;
+      }
+      const failed = type === 'test:fail';
+      if (data.nesting === 0 && path.resolve(cwd, data.name) === path.resolve(entry)) {
+        if (failed) casesOf(file).push({ name: file, state: 'failed' });
+        return;
+      }
+      const skipped = isMarked(data.skip) || isMarked(data.todo);
+      if (data.details?.type === 'suite' && !skipped && !(failed && data.details.error?.failureType !== 'subtestsFailed')) return;
+      const name = [...stack.slice(0, data.nesting), data.name].join(' ');
+      casesOf(file).push({ name, state: skipped ? 'skipped' : failed ? 'failed' : 'passed' });
+    },
+    xml() {
+      const body = { passed: '/>', failed: '><failure/></testcase>', skipped: '><skipped/></testcase>' };
+      const suites = [...files].map(([file, cases]) => {
+        const rows = (cases.length ? cases : [{ name: file, state: 'skipped' }])
+          .map(({ name, state }) => `<testcase classname="${xmlText(file)}" name="${xmlText(name)}"${body[state]}\n`);
+        return `<testsuite name="${xmlText(file)}">\n${rows.join('')}</testsuite>\n`;
+      });
+      return `<?xml version="1.0" encoding="utf-8"?>\n<testsuites>\n${suites.join('')}</testsuites>\n`;
+    },
+  };
+}
+
+/** Writes `text` to `file` whole or not at all. */
+function writeWhole(file, text) {
+  const temp = `${file}.${uniqueTmpTag()}.tmp`;
+  fs.writeFileSync(temp, text);
+  fs.renameSync(temp, file);
 }
 
 const CASE_CALL = /^(\s*\.\s*(?:skip|only|todo))?\s*\(/;
@@ -942,6 +1086,13 @@ export function runSelectedTests(files, {
     };
   }
   const childEnv = buildTestEnv(env);
+  const junitTo = env[JUNIT_ENV] ? path.resolve(cwd, env[JUNIT_ENV]) : null;
+  delete childEnv[JUNIT_ENV];
+  if (junitTo) {
+    // A report left by an earlier run is never this run's.
+    fs.rmSync(junitTo, { force: true });
+    childEnv[RUNNER_JUNIT_ENV] = junitTo;
+  }
   // No staged addon and host means no test can run its door: refuse by name, never a green "ran nothing".
   if (childEnv[STAGING_FAILURE]) {
     return { status: 1, files: relFiles, message: `run-tests: ERROR: no test was run: the native addon and host binary could not be staged: ${childEnv[STAGING_FAILURE]}` };
@@ -1018,6 +1169,7 @@ export function runSelectedTests(files, {
   let spawnFailed = false;
   let killedBy = null;
   let noCaseCounts = false;
+  let noJunit = false;
   let gitSpawns = [];
   try {
     if (supervisor?.failure()) {
@@ -1069,6 +1221,7 @@ export function runSelectedTests(files, {
     // A forwarded reporter replaces the one that writes the counts.
     noCaseCounts = spawned && !forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) && !fs.existsSync(caseCountLog);
     if (spawned && !spawnFailed) reportTestsRun(caseCountLog, env[VERIFY_REPORT_ENV]);
+    noJunit = Boolean(junitTo) && spawned && !spawnFailed && !forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) && !fs.existsSync(junitTo);
     if (fixtureRoot) {
       try {
         fs.rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3 });
@@ -1103,8 +1256,8 @@ export function runSelectedTests(files, {
     failByGuard(result);
   }
 
-  if (killedBy || noCaseCounts) {
-    log(`run-tests: ERROR: the test runner ${killedBy ? `was killed by ${killedBy}` : 'left no case counts'}, so it did not finish its report`);
+  if (killedBy || noCaseCounts || noJunit) {
+    log(`run-tests: ERROR: the test runner ${killedBy ? `was killed by ${killedBy}` : noCaseCounts ? 'left no case counts' : `wrote no JUnit file at ${junitTo}`}, so it did not finish its report`);
     failByGuard(result);
   }
 
