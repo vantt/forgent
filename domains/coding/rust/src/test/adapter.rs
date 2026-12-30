@@ -38,6 +38,43 @@ pub enum Inputs {
     Known(Vec<String>),
 }
 
+/// The list one unit of the last run recorded, kept with its result. `compile` lists name what a group of units is
+/// built from, whatever its tests did; an entry `<adapter>:<name>` of another list names such a group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitRecord {
+    pub unit: String,
+    pub entries: Vec<String>,
+    /// The adapter saw all the unit depends on. The run still has to be green and unfiltered for the list to count
+    /// as complete.
+    pub complete: bool,
+    pub compile: bool,
+}
+
+/// What a run was made of, beside the files of the project: a result is comparable only with one of the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct RunIdentity {
+    /// The command words that ran the tests.
+    pub command: Vec<String>,
+    /// How the units were chosen at build time.
+    pub group: Vec<String>,
+    /// The tools and runner really used.
+    pub tools: Vec<String>,
+    /// The environment variables that shape the run, unset ones as empty.
+    pub env: Vec<(String, String)>,
+}
+
+/// The first line a tool prints about itself, run in `root`.
+pub(crate) fn said_by(root: &Path, program: &str, args: &[&str]) -> Option<String> {
+    let mut command = std::process::Command::new(program);
+    command
+        .args(args)
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let out = command.output().ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
 /// The units a change reaches: `artifacts` the ones it rebuilds, `tests` the ones whose tests it can affect. Both
 /// sorted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -147,6 +184,11 @@ pub struct RunOutcome {
     pub failed_targets: Vec<String>,
     /// What the second run of the failures did.
     pub rerun: Option<Value>,
+    /// `None` when the adapter cannot name what it ran with: nothing of the run gets a fingerprint.
+    pub identity: Option<RunIdentity>,
+    /// Built test programs, as `(unit, sha256)`, that were red watched and green unwatched: run them unwatched
+    /// until they are built anew.
+    pub run_untraced: Vec<(String, String)>,
 }
 
 /// One way of testing a project.
@@ -163,6 +205,40 @@ pub trait Adapter {
     /// What the tests of `unit` depend on.
     fn inputs(&self, _root: &Path, _unit: &str, _settings: &TestSettings) -> Inputs {
         Inputs::Unknown
+    }
+
+    /// The lists of the last run, complete or not, by unit.
+    fn records(
+        &self,
+        root: &Path,
+        settings: &TestSettings,
+        results: &[TestResult],
+    ) -> Vec<UnitRecord> {
+        let units: std::collections::BTreeSet<&str> =
+            results.iter().map(|r| r.test.suite.as_str()).collect();
+        units
+            .into_iter()
+            .filter_map(|unit| match self.inputs(root, unit, settings) {
+                Inputs::Known(entries) => Some(UnitRecord {
+                    unit: unit.to_owned(),
+                    entries,
+                    complete: true,
+                    compile: false,
+                }),
+                Inputs::Unknown => None,
+            })
+            .collect()
+    }
+
+    /// The entries the group `name` of this adapter stands for, `compiled` holding the compile lists known by unit;
+    /// `None` when they cannot all be named.
+    fn expand(
+        &self,
+        _root: &Path,
+        _name: &str,
+        _compiled: &std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Option<Vec<String>> {
+        None
     }
 
     /// What the changed paths reach.
@@ -194,6 +270,12 @@ pub trait Adapter {
 
     /// The variables naming the directories it builds into.
     fn cache_env(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// What its builds write into the checkout, which is no input of any test: a path from the root, or
+    /// `**/<name>` for a directory of that name anywhere.
+    fn build_output(&self) -> &'static [&'static str] {
         &[]
     }
 

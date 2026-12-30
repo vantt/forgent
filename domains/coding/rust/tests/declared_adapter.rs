@@ -14,15 +14,15 @@ use std::process::{Command, Output};
 const LIST: &str = "[sh, list.sh]";
 const RUN: &str = "[sh, run.sh, '{report}', '{parallel}', '{tests}']";
 
-struct Project {
-    base: Scratch,
-    root: PathBuf,
+pub(crate) struct Project {
+    pub(crate) base: Scratch,
+    pub(crate) root: PathBuf,
 }
 
 impl Project {
     /// The fixture as a repository on `main`, its adapter `shell` declared with `list`, `run` and the further lines
     /// `more`.
-    fn new(list: &str, run: &str, more: &str) -> Project {
+    pub(crate) fn new(list: &str, run: &str, more: &str) -> Project {
         let base = Scratch::new("fgos-coding-declared-");
         let root = base.join("project");
         fs::create_dir_all(root.join(".fgos")).unwrap();
@@ -45,7 +45,7 @@ impl Project {
         project
     }
 
-    fn git(&self, args: &[&str]) {
+    pub(crate) fn git(&self, args: &[&str]) {
         let status = Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
             .args(["-c", "commit.gpgsign=false"])
@@ -58,8 +58,13 @@ impl Project {
         assert!(status.success(), "git {args:?}");
     }
 
-    fn coding(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
+    pub(crate) fn coding(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    pub(crate) fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+        command
             .args(args)
             .env_remove("FGOS_CONFINED")
             .env_remove("FGOS_HEAD_REQUEST_SOCKET")
@@ -68,13 +73,12 @@ impl Project {
             .env("FGOS_FULL_SUITE_QUEUE", "off")
             .env("FGOS_STATE_HOME", self.base.join("state"))
             .env(REPORT_ENV, self.base.join("report"))
-            .current_dir(&self.root)
-            .output()
-            .unwrap()
+            .current_dir(&self.root);
+        command
     }
 
     /// The check report of the runs so far.
-    fn report(&self) -> Value {
+    pub(crate) fn report(&self) -> Value {
         let text = fs::read_to_string(self.base.join("report")).unwrap();
         serde_json::from_str(text.lines().last().unwrap()).unwrap()
     }
@@ -89,7 +93,7 @@ impl Project {
     }
 }
 
-fn said(output: &Output) -> String {
+pub(crate) fn said(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -182,54 +186,6 @@ fn a_list_command_that_fails_prints_nothing_or_names_a_test_twice_is_refused_by_
         assert!(said.contains("tests-not-listed: adapter shell"), "{said}");
         assert!(said.contains(why), "{list}: {said}");
         assert!(project.ran().is_empty());
-    }
-}
-
-#[test]
-fn a_run_whose_report_and_exit_status_cannot_both_be_believed_is_never_green() {
-    let green = "<testsuite><testcase name=\"adds_numbers\"/></testsuite>";
-    let red = "<testsuite><testcase name=\"adds_numbers\"><failure/></testcase></testsuite>";
-    let cut = "<testsuites><testsuite><testcase name=\"adds_numbers\"/>";
-    for (report, exit, whole, why) in [
-        (None, 0, false, "wrote no report"),
-        (Some(cut), 0, false, "cut or is no JUnit"),
-        (
-            Some("<testsuite name=\"s\"><testcase name=\"a\"/>"),
-            0,
-            false,
-            "cut or is no JUnit",
-        ),
-        (
-            Some("<testsuite><testcase name=\"a\"/></testsuite><testsuite><testcase name=\"b\"/>"),
-            0,
-            false,
-            "cut or is no JUnit",
-        ),
-        (
-            Some("<testsuite><testsuite><testcase name=\"a\"/></testsuite>"),
-            0,
-            false,
-            "cut or is no JUnit",
-        ),
-        (Some("no tests here"), 0, false, "cut or is no JUnit"),
-        (Some(green), 1, false, "names no failing test"),
-        (Some(red), 139, false, "ended with status 139"),
-        (Some(red), 0, true, ""),
-    ] {
-        let write = report.map_or(String::new(), |xml| format!("printf %s '{xml}' >\"$1\"; "));
-        let run = format!(
-            "[sh, -c, {}, sh, '{{report}}']",
-            json!(format!("{write}exit {exit}"))
-        );
-        let project = Project::new(LIST, &run, "");
-        let output = project.coding(&["test", "run"]);
-        assert_ne!(output.status.code(), Some(0), "{why}: {}", said(&output));
-        assert!(said(&output).contains(why), "{why}: {}", said(&output));
-        // A run that says no count writes no report line.
-        if report == Some(green) || report == Some(red) {
-            let line = project.report();
-            assert_eq!(line["namesAreWholeFailure"], whole, "{why}: {line}");
-        }
     }
 }
 

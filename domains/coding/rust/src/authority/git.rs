@@ -68,6 +68,12 @@ impl Checkout {
 
     /// The files (blobs) of the tree at `commit`.
     pub fn listed_at(&self, commit: &Oid) -> Result<Vec<String>, String> {
+        let blobs = self.blobs_at(commit)?;
+        Ok(blobs.into_iter().map(|(path, _)| path).collect())
+    }
+
+    /// The files of the tree at `commit`, each with the id of its blob.
+    pub fn blobs_at(&self, commit: &Oid) -> Result<Vec<(String, String)>, String> {
         let mut out = Vec::new();
         let mut cursor: Option<TreeCursor> = None;
         for _ in 0..MAX_PAGES {
@@ -79,7 +85,7 @@ impl Checkout {
                 page.entries
                     .iter()
                     .filter(|e| e.kind == ObjectType::Blob)
-                    .map(|e| text(&e.path)),
+                    .map(|e| (text(&e.path), e.oid.as_str().to_owned())),
             );
             if page.complete {
                 return Ok(out);

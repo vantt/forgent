@@ -18,6 +18,8 @@ use super::adapters::node::{
 use super::adapters::rust::{require_artifacts, ID as CARGO_SIDE};
 use super::changes::commit_and_tree;
 use super::depmap::{self, DepMap, DEP_MAP_PATH};
+use super::fingerprint::Stand;
+use super::keep;
 use super::outcome;
 use super::plan::{audit, render_audit, render_text, Checkout, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
@@ -742,6 +744,32 @@ fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdent
     (missing, judged)
 }
 
+/// No outcome is green over a listed test without a result, a failing result or a failure without a name, whatever
+/// its exit code said. A missing test is named by the report's `missing` list; a reader of the log has no name for
+/// it, so the log says the red is not all named.
+fn hold_red(adapter: &str, outcome: &mut RunOutcome, missing: &[TestIdentity]) {
+    let why = if !missing.is_empty() {
+        format!("{} listed test(s) have no result", missing.len())
+    } else if outcome.status != 0 {
+        return;
+    } else if !outcome.unnamed.is_empty() {
+        "a failure without a name behind a green exit".to_owned()
+    } else if outcome
+        .results
+        .iter()
+        .any(|r| r.status == outcome::Status::Failed)
+    {
+        "a failing test behind a green exit".to_owned()
+    } else {
+        return;
+    };
+    eprintln!("coding test: {adapter}: {why} -- the run is red.");
+    report_unnamed_failure(adapter);
+    if outcome.status == 0 {
+        outcome.status = 1;
+    }
+}
+
 /// The count and names of a run for the verify report. The names are the whole failure when every red adapter named
 /// a failing test and nothing else of it is red; a green run has no red. `by` is `None` when two results share an
 /// identity.
@@ -785,6 +813,7 @@ fn run_body(
     let agents_start = (ports.agents)();
     let pressure_start = (ports.pressure)();
     let ran_from = Instant::now();
+    let before = Stand::read(&ports.root);
     // What needs no build runs first, so no build seat is held over it.
     jobs.sort_by_key(|job| job.builds);
     let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
@@ -814,7 +843,7 @@ fn run_body(
             }
         }
         let names: Vec<String> = job.listed.iter().map(|u| u.name.clone()).collect();
-        let outcome = adapter::named(ports.adapters, &job.adapter)
+        let mut outcome = adapter::named(ports.adapters, &job.adapter)
             .expect("a job is made from an adapter")
             .run(&RunRequest {
                 root: &ports.root,
@@ -831,10 +860,17 @@ fn run_body(
                 pressure: ports.pressure,
                 compile_cache: ports.compile_cache,
             })?;
+        let (gone, could) = unanswered(job, &outcome, args);
+        // A listed test must answer. A unit listed without names must only where the adapter reports every unit.
+        let gone_red: Vec<TestIdentity> = gone
+            .iter()
+            .filter(|t| !t.name.is_empty() || job.reports_every_unit)
+            .cloned()
+            .collect();
+        hold_red(&job.adapter, &mut outcome, &gone_red);
         if status == 0 {
             status = outcome.status;
         }
-        let (gone, could) = unanswered(job, &outcome, args);
         missing.extend(gone);
         judged &= could;
         outcomes.push((job.adapter.clone(), outcome));
@@ -865,6 +901,20 @@ fn run_body(
         Some(0) => println!("coding test: no test ran -- this proves nothing"),
         Some(count) => println!("coding test: {count} test(s) ran"),
         None => println!("coding test: the number of tests that ran is not known"),
+    }
+    // Kept once, after the last child. Two results of one name cannot be told apart, and an interrupted run may
+    // have left anything out: neither is kept.
+    if by.is_some() && !outcomes.is_empty() && interrupted().is_none() {
+        keep::keep(&keep::Ran {
+            root: &ports.root,
+            main: &ports.main,
+            settings,
+            adapters: ports.adapters,
+            outcomes: &outcomes,
+            missing: &missing,
+            filtered: !args.only_tests.is_empty() || !args.rest.is_empty(),
+            before,
+        });
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {
         let line = check_report(count, &outcomes, by.as_ref(), missing, judged);

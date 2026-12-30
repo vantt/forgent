@@ -19,9 +19,10 @@ use crate::settings::TestSettings;
 pub use crate::test::adapter::AffectedUnits as Affected;
 pub use crate::test::adapter::CompileCache;
 use crate::test::adapter::{
-    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit, UnitRecord,
 };
 use crate::test::changes::text_at_revision;
+use crate::test::outcome::TestResult;
 use crate::test::run::{ChildSpec, Refusal};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -367,6 +368,8 @@ pub(crate) struct RustAdapter {
     graph: fn(&Path) -> Result<Vec<Crate>, String>,
     /// What this adapter's runs recorded, by test binary.
     recorded: RefCell<BTreeMap<String, inputs::Recorded>>,
+    /// The lists of binaries whose run proves none: they may add tests only.
+    partial: RefCell<BTreeMap<String, Vec<String>>>,
 }
 
 impl Default for RustAdapter {
@@ -374,6 +377,7 @@ impl Default for RustAdapter {
         RustAdapter {
             graph: workspace_crates,
             recorded: RefCell::default(),
+            partial: RefCell::default(),
         }
     }
 }
@@ -445,8 +449,9 @@ impl Adapter for RustAdapter {
             false => Vec::new(),
         };
         let args = cargo_args(request.units, request.only_tests);
-        let (outcome, recorded) = run::run_cargo(request, &args, &crates);
+        let (outcome, recorded, partial) = run::run_cargo(request, &args, &crates);
         self.recorded.borrow_mut().extend(recorded);
+        self.partial.borrow_mut().extend(partial);
         Ok(outcome)
     }
 
@@ -471,6 +476,80 @@ impl Adapter for RustAdapter {
             _ => {}
         }
         Inputs::Known(known.into_iter().collect())
+    }
+
+    /// Each binary's recorded list with the declared globs, and what each crate was compiled from.
+    fn records(
+        &self,
+        root: &Path,
+        settings: &TestSettings,
+        results: &[TestResult],
+    ) -> Vec<UnitRecord> {
+        let recorded: Vec<String> = self.recorded.borrow().keys().cloned().collect();
+        let units: BTreeSet<&str> = results
+            .iter()
+            .map(|r| r.test.suite.as_str())
+            .chain(recorded.iter().map(String::as_str))
+            .collect();
+        units
+            .into_iter()
+            .filter_map(|unit| {
+                let partial = self.partial.borrow().get(unit).cloned();
+                let known = match self.inputs(root, unit, settings) {
+                    Inputs::Known(list) => Some(list),
+                    Inputs::Unknown => None,
+                };
+                if known.is_none() && partial.is_none() {
+                    return None;
+                }
+                let complete = partial.is_none() && known.is_some();
+                let entries: BTreeSet<String> =
+                    known.into_iter().chain(partial.clone()).flatten().collect();
+                Some(UnitRecord {
+                    unit: unit.to_owned(),
+                    entries: entries.into_iter().collect(),
+                    complete,
+                    compile: unit.starts_with("rust:"),
+                })
+            })
+            .collect()
+    }
+
+    /// The sources, manifest and build script of the crate `name` and of every crate it links, with what each was
+    /// compiled from; `workspace` is all of them.
+    fn expand(
+        &self,
+        root: &Path,
+        name: &str,
+        compiled: &BTreeMap<String, Vec<String>>,
+    ) -> Option<Vec<String>> {
+        let crates = (self.graph)(root).ok()?;
+        let mut names: BTreeSet<&str> = match name {
+            "workspace" => crates.iter().map(|c| c.name.as_str()).collect(),
+            name => BTreeSet::from([name]),
+        };
+        let mut waiting: Vec<&str> = names.iter().copied().collect();
+        let mut out: BTreeSet<String> = RUST_SOURCE_FILES
+            .into_iter()
+            // The build reads these too, and no run records it.
+            .chain([".cargo/config.toml", ".cargo/config"])
+            .map(str::to_owned)
+            .collect();
+        while let Some(name) = waiting.pop() {
+            let found = crates.iter().find(|c| c.name == name)?;
+            let below = |file: &str| match found.dir.as_str() {
+                "" => file.to_owned(),
+                dir => format!("{dir}/{file}"),
+            };
+            out.extend(["Cargo.toml", "build.rs", "src/"].map(below));
+            out.extend(compiled.get(&format!("rust:{name}"))?.iter().cloned());
+            for dep in &found.deps {
+                if names.insert(dep) {
+                    waiting.push(dep);
+                }
+            }
+        }
+        Some(out.into_iter().collect())
     }
 
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
@@ -517,6 +596,10 @@ impl Adapter for RustAdapter {
 
     fn cache_env(&self) -> &'static [&'static str] {
         &[fgos_convention::CARGO_TARGET_DIR_ENV]
+    }
+
+    fn build_output(&self) -> &'static [&'static str] {
+        &["target"]
     }
 
     /// Advisory only: a root with no clippy config and no `[lints]`/`[workspace.lints]` table has no lint baseline.

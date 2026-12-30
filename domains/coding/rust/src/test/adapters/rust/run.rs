@@ -5,7 +5,10 @@ use super::inputs::{Build, Recorded};
 use super::trace::Tracer;
 use super::{cargo_tests_ran, child_spec, libtest, Crate, ID as CARGO_SIDE};
 use crate::settings::{compile_cache_named, TestSettings};
-use crate::test::adapter::{CompileCache, RunOutcome, RunRequest, UnnamedFailure};
+use crate::test::adapter::{
+    said_by, CompileCache, RunIdentity, RunOutcome, RunRequest, UnnamedFailure,
+};
+use crate::test::fingerprint;
 use crate::test::junit;
 use crate::test::outcome::{Status, TestResult};
 use crate::test::run::{
@@ -595,7 +598,11 @@ pub(super) fn run_cargo(
     request: &RunRequest<'_>,
     cargo_args: &[String],
     crates: &[Crate],
-) -> (RunOutcome, BTreeMap<String, Recorded>) {
+) -> (
+    RunOutcome,
+    BTreeMap<String, Recorded>,
+    BTreeMap<String, Vec<String>>,
+) {
     let settings = request.settings;
     let scratch = request.main.join(".fgos/runtime/tmp");
     let pid = std::process::id();
@@ -611,8 +618,17 @@ pub(super) fn run_cargo(
     let cpu_before = fgos_process::facts::children_cpu_seconds();
     let load_before = fgos_process::facts::load_average_1m();
     let pressure_before = (request.pressure)();
+    // A store that cannot be read is told of when the run cannot be kept; every binary is then traced.
+    let untraced_builds = crate::test::store::untraced(request.main).unwrap_or_default();
     let tracer = (!crates.is_empty())
-        .then(|| Tracer::prepare(request.root, &scratch, &settings.rust_untraced))
+        .then(|| {
+            Tracer::prepare(
+                request.root,
+                &scratch,
+                &settings.rust_untraced,
+                &untraced_builds,
+            )
+        })
         .and_then(|prepared| {
             prepared
                 .map_err(|why| eprintln!("coding test: runtime reads are not traced ({why})."))
@@ -684,6 +700,15 @@ pub(super) fn run_cargo(
         true => None,
         false => Build::of_run(request.root, crates, &unit_args, &env),
     };
+    // Asked before the first child: what the run is made of.
+    let identity = identity(
+        request.root,
+        chosen,
+        cargo_args,
+        request.rest,
+        tracer.is_some(),
+        cache.as_ref().map(|c| c.version.as_str()),
+    );
     let mut build: Option<Build> = None;
     let mut written = report.clone();
     if let Some(path) = &report {
@@ -704,6 +729,8 @@ pub(super) fn run_cargo(
     let mut without_name: Vec<UnnamedFailure> = Vec::new();
     // The reds without a name that no green rerun clears: a killed child, an exit no named failure explains.
     let mut stays: Vec<UnnamedFailure> = Vec::new();
+    // The units red under the trace and green on the plain second run.
+    let mut broken_by_trace: BTreeSet<String> = BTreeSet::new();
     let failed = if let Some(path) = &report {
         let _ = std::fs::remove_file(&cargo_stderr);
         let _ = std::fs::remove_file(&cargo_stdout);
@@ -715,13 +742,14 @@ pub(super) fn run_cargo(
         let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
         counts.push(read.as_ref().map(|r| r.ran));
         results.extend(read.iter().flat_map(|r| &r.cases).map(|case| {
-            let status = match (case.skipped, case.failed) {
-                (true, _) => Status::Skipped,
-                (false, true) => Status::Failed,
-                (false, false) => Status::Passed,
-            };
-            result(&case.suite, &case.name, status)
+            let mut out = result(&case.suite, &case.name, case.status());
+            out.millis = case.millis;
+            out
         }));
+        let stray = read.as_ref().is_some_and(|r| r.stray);
+        if stray {
+            stays.push(unnamed(None, "a failure outside every test case"));
+        }
         if read.is_none() && code == 0 {
             eprintln!(
                 "coding test: the runner wrote no report at {} -- this proves nothing.",
@@ -746,7 +774,15 @@ pub(super) fn run_cargo(
             rerun = rerun_failed_names(&failed, cargo_args, rerun_limit, &|args| {
                 let _ = std::fs::remove_file(path);
                 let status = (request.spawn)(&again_spec(args));
-                print_junit(read_junit(path).as_ref());
+                let again = read_junit(path);
+                print_junit(again.as_ref());
+                // Green clears a red only when each test that failed is seen to pass.
+                if status == 0 && !passed_again(&results, again.as_ref()) {
+                    eprintln!(
+                        "coding test: the second run does not show each failed test passing."
+                    );
+                    return 1;
+                }
                 status
             });
             if rerun.as_ref().is_some_and(|r| r["status"] == 0) {
@@ -756,6 +792,7 @@ pub(super) fn run_cargo(
                 for result in &mut results {
                     if result.status == Status::Failed {
                         result.status = Status::Flaky;
+                        broken_by_trace.insert(result.test.suite.clone());
                     }
                 }
             }
@@ -844,6 +881,14 @@ pub(super) fn run_cargo(
                 )),
             }
         }
+        if code == 0
+            && suites
+                .iter()
+                .any(|s| s.cases.iter().any(|(_, status)| *status == Status::Failed))
+        {
+            stays.push(unnamed(None, "a failing test line behind a green exit"));
+            code = 1;
+        }
         // What passed or was ignored, by name; the failed ones are above.
         for suite in &suites {
             if let Some(why) = suite.broken {
@@ -870,6 +915,9 @@ pub(super) fn run_cargo(
                     .flatten()
                     .filter_map(|t| t.as_str().map(|t| binary_id(t, sole)))
                     .collect();
+                if first == CARGO_TEST_RED {
+                    broken_by_trace.extend(passed.iter().cloned());
+                }
                 for result in &mut results {
                     if result.status == Status::Failed && passed.contains(&result.test.suite) {
                         result.status = Status::Flaky;
@@ -907,6 +955,18 @@ pub(super) fn run_cargo(
         }
     }
     let observed = tracer.as_ref().map(Tracer::collect);
+    let run_untraced: Vec<(String, String)> = build
+        .iter()
+        .filter(|_| tracer.is_some() && interrupted().is_none())
+        .flat_map(|build| &build.tests)
+        .filter(|binary| broken_by_trace.contains(&binary.id))
+        .filter_map(|binary| {
+            Some((
+                binary.id.clone(),
+                fingerprint::file_sha(&binary.executable)?,
+            ))
+        })
+        .collect();
     let mut recorded = build
         .as_ref()
         .map(|build| build.record(request.root, crates, observed.as_ref()))
@@ -921,11 +981,17 @@ pub(super) fn run_cargo(
         .collect();
     let nameless = code != 0 && without_name.iter().any(|u| u.unit.is_none());
     let filtered = !request.only_tests.is_empty() || !request.rest.is_empty();
+    let mut partial = BTreeMap::new();
     for (id, record) in &mut recorded {
-        if filtered {
-            *record = Err("the run was filtered".to_owned());
+        let why = if filtered {
+            "the run was filtered"
         } else if nameless || red.contains(id) {
-            *record = Err("its run was not green".to_owned());
+            "its run was not green"
+        } else {
+            continue;
+        };
+        if let Ok(list) = std::mem::replace(record, Err(why.to_owned())) {
+            partial.insert(id.clone(), list);
         }
     }
     if !recorded.is_empty() {
@@ -952,8 +1018,76 @@ pub(super) fn run_cargo(
         cache,
         failed_targets: failed,
         rerun,
+        identity,
+        run_untraced,
     };
-    (outcome, recorded)
+    (outcome, recorded, partial)
+}
+
+/// Whether each failed test of `results` has a passing case in the report of the second run.
+fn passed_again(results: &[TestResult], again: Option<&junit::Report>) -> bool {
+    again.is_some_and(|again| {
+        !again.stray
+            && results
+                .iter()
+                .filter(|r| r.status == Status::Failed)
+                .all(|r| {
+                    again.cases.iter().any(|case| {
+                        case.suite == r.test.suite
+                            && case.name == r.test.name
+                            && !case.failed
+                            && !case.skipped
+                    })
+                })
+    })
+}
+
+/// What a cargo run is made of: the runner's words, how the crates were chosen, the toolchain and the flags that shape
+/// a build. `None` when the toolchain or the runner does not say its version.
+fn identity(
+    root: &Path,
+    settings: &TestSettings,
+    cargo_args: &[String],
+    rest: &[String],
+    traced: bool,
+    cache: Option<&str>,
+) -> Option<RunIdentity> {
+    let command = child_spec(settings, Vec::new(), Vec::new(), root, None);
+    let mut tools = vec![
+        said_by(root, "rustc", &["-vV"])?,
+        said_by(root, "cargo", &["-V"])?,
+        format!("traced: {traced}"),
+        format!("compile cache: {}", cache.unwrap_or("none")),
+    ];
+    if let Some(runner) = &settings.rust_junit {
+        let program = runner.run.first()?;
+        // A cargo subcommand is a program of its own and says its own version.
+        let subcommand = runner.run.get(1).filter(|_| program.ends_with("cargo"));
+        let args: Vec<&str> = subcommand
+            .map(String::as_str)
+            .into_iter()
+            .chain(["--version"])
+            .collect();
+        tools.push(said_by(root, program, &args)?);
+    }
+    let env = [
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTDOCFLAGS",
+        "CARGO_BUILD_TARGET",
+        "RUST_TEST_THREADS",
+    ];
+    Some(RunIdentity {
+        command: std::iter::once(command.program)
+            .chain(command.args)
+            .chain(rest.iter().cloned())
+            .collect(),
+        group: cargo_args.to_vec(),
+        tools,
+        env: env
+            .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
+            .to_vec(),
+    })
 }
 
 #[cfg(test)]

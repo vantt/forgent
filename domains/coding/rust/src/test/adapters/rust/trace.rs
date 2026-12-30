@@ -85,11 +85,13 @@ fn has_own_runner(root: &Path, variable: &str) -> bool {
 }
 
 impl Tracer {
-    /// A tracer writing under `scratch`, the binaries of `untraced` left plain; the reason when there is none.
+    /// A tracer writing under `scratch`, the binaries of `untraced` (by id) and of `untraced_builds` (by the sha256
+    /// of the executable) left plain; the reason when there is none.
     pub(super) fn prepare(
         root: &Path,
         scratch: &Path,
         untraced: &[String],
+        untraced_builds: &BTreeSet<String>,
     ) -> Result<Tracer, String> {
         strace_usable()?;
         let variable = runner_variable(root).ok_or("the host target is not known")?;
@@ -114,6 +116,14 @@ impl Tracer {
                 logs.to_string_lossy().into_owned(),
             ),
             ("FGOS_STRACE_UNTRACED".to_owned(), untraced.join("\n")),
+            (
+                "FGOS_STRACE_UNTRACED_BUILDS".to_owned(),
+                untraced_builds
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
             (PLAIN_ENV.to_owned(), "0".to_owned()),
         ];
         Ok(Tracer {

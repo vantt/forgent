@@ -18,6 +18,8 @@ pub enum Status {
 pub struct TestResult {
     pub test: TestIdentity,
     pub status: Status,
+    /// What the test took, where the runner says.
+    pub millis: Option<u64>,
 }
 
 impl TestResult {
@@ -30,6 +32,7 @@ impl TestResult {
                 name: name.to_owned(),
             },
             status,
+            millis: None,
         }
     }
 }

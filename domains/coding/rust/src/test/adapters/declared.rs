@@ -10,11 +10,12 @@
 
 use crate::settings::{machine_settings, AdapterSettings, TestSettings};
 use crate::test::adapter::{
-    Adapter, AffectedUnits, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest,
-    Unit, UnnamedFailure,
+    Adapter, AffectedUnits, Inputs, Reach, ReachRequest, ReadyRequest, RunIdentity, RunOutcome,
+    RunRequest, Unit, UnnamedFailure,
 };
+use crate::test::fingerprint::matches;
 use crate::test::junit;
-use crate::test::outcome::{Status, TestResult};
+use crate::test::outcome::TestResult;
 use crate::test::run::{ChildSpec, Refusal, QUEUE_HELD_ENV};
 use std::cell::OnceCell;
 use std::collections::HashSet;
@@ -139,58 +140,6 @@ fn list_tests(root: &Path, words: &[String]) -> Result<Vec<String>, String> {
         ));
     }
     Ok(names)
-}
-
-/// Whether `path` is in `globs`. Paths of the store directory count like any other: the shared matcher leaves out
-/// those that start with its name, so the path and every glob get one more first segment. A glob that cannot be judged
-/// matches.
-fn matches(path: &str, globs: &[String]) -> bool {
-    let below = |text: &str| format!("x/{text}");
-    let globs: Vec<String> = globs.iter().map(|glob| below(glob)).collect();
-    fgos_write_scope::matches(below(path).as_bytes(), &globs).unwrap_or(true)
-}
-
-/// Whether the report was written to its end: every suite and case it opens is closed. A cut file must not pass for
-/// the tests it still holds.
-fn is_whole(xml: &str) -> bool {
-    let mut open: Vec<&str> = Vec::new();
-    let mut suites = false;
-    let mut rest = xml;
-    while let Some(at) = rest.find('<') {
-        rest = &rest[at..];
-        let skipped = [("<!--", "-->"), ("<![CDATA[", "]]>")]
-            .iter()
-            .find(|(start, _)| rest.starts_with(start));
-        if let Some((start, end)) = skipped {
-            match junit::skip_past(rest, start, end) {
-                Some(after) if rest[start.len()..].contains(end) => rest = after,
-                _ => return false,
-            }
-            continue;
-        }
-        let Some(end) = junit::tag_end(rest) else {
-            return false;
-        };
-        let tag = &rest[1..end];
-        rest = &rest[end + 1..];
-        let name = tag
-            .trim_start_matches('/')
-            .split(|c: char| c.is_whitespace() || c == '/')
-            .next()
-            .unwrap_or_default();
-        if !matches!(name, "testsuites" | "testsuite" | "testcase") {
-            continue;
-        }
-        suites |= name != "testcase";
-        if tag.starts_with('/') {
-            if open.pop() != Some(name) {
-                return false;
-            }
-        } else if !tag.ends_with('/') {
-            open.push(name);
-        }
-    }
-    suites && open.is_empty()
 }
 
 /// The words of one run: `run` with its placeholders filled, then the caller's own arguments.
@@ -378,15 +327,23 @@ impl Adapter for DeclaredAdapter {
         let mut out = RunOutcome {
             status: code,
             seconds: started.elapsed().as_secs_f64(),
+            // What the run command starts is the project's to declare: the words of both commands are all this
+            // adapter can name.
+            identity: Some(RunIdentity {
+                command: [&self.settings.list, &self.settings.run]
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .chain(request.rest)
+                    .cloned()
+                    .collect(),
+                ..RunIdentity::default()
+            }),
             ..RunOutcome::default()
         };
         let read = std::fs::read_to_string(&report)
             .map_err(|_| "the run wrote no report")
-            .and_then(|xml| {
-                junit::read(&xml)
-                    .filter(|_| is_whole(&xml))
-                    .ok_or("the report is cut or is no JUnit file")
-            });
+            .and_then(|xml| junit::read(&xml).ok_or("the report is cut or is no JUnit file"));
         let _ = std::fs::remove_file(&report);
         let why = match read {
             Ok(read) => {
@@ -395,21 +352,24 @@ impl Adapter for DeclaredAdapter {
                     .cases
                     .iter()
                     .map(|case| {
-                        let status = if case.skipped {
-                            Status::Skipped
-                        } else if case.failed {
-                            Status::Failed
-                        } else {
-                            Status::Passed
-                        };
-                        TestResult::new(&self.name, &case.name, &case.suite, &case.name, status)
+                        let mut result = TestResult::new(
+                            &self.name,
+                            &case.name,
+                            &case.suite,
+                            &case.name,
+                            case.status(),
+                        );
+                        result.millis = case.millis;
+                        result
                     })
                     .collect();
-                let red = !read.failed.is_empty();
+                let red = !read.failed.is_empty() || read.stray;
                 if red && code == 0 {
                     out.status = 1;
                 }
-                if code >= NO_VERDICT {
+                if read.stray {
+                    Some("its report has a failure outside every test case".to_owned())
+                } else if code >= NO_VERDICT {
                     Some(format!("the run ended with status {code}"))
                 } else if code != 0 && !red {
                     Some(format!(
@@ -441,24 +401,6 @@ impl Adapter for DeclaredAdapter {
 mod tests {
     use super::*;
     use fgos_process::test_support::Scratch;
-
-    #[test]
-    fn only_a_report_written_to_its_end_is_whole() {
-        for whole in [
-            "<testsuites><testsuite></testsuite></testsuites>\n",
-            "<testsuite name=\"a\"><testcase name=\"t\"/></testsuite><!-- done -->",
-            "<?xml version=\"1.0\"?><testsuites/>",
-        ] {
-            assert!(is_whole(whole), "{whole}");
-        }
-        for cut in [
-            "<testsuites><testsuite><testcase name=\"t\"/>",
-            "<testsuites><testsuite></testsuite>",
-            "<testsuite><testcase name=\"t\"></testcase>",
-        ] {
-            assert!(!is_whole(cut), "{cut}");
-        }
-    }
 
     /// An adapter over a list of the tests `a` and `b`, in a scratch checkout.
     fn declared(run: &[&str], inputs: &[(&str, &str)]) -> (Scratch, DeclaredAdapter) {

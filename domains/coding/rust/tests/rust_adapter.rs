@@ -14,6 +14,7 @@ use fgos_coding::test::changes::{collect_changed, Change};
 use fgos_coding::test::outcome::Status;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
 use fgos_coding::test::select::select_affected;
+use fgos_coding::test::store::{self, STORE_PATH};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -405,6 +406,101 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         ]
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn outcomes_a_junit_runner_that_contradicts_its_report_is_not_green() {
+    // Exit 0 over a failing case; a red whose second run exits 0 and ran nothing.
+    for first in [0, 100] {
+        let root = temp("junit-contradicts");
+        write(&root, "Cargo.toml", "[workspace]\n");
+        let report = root.join("junit.xml");
+        let settings = TestSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: report.display().to_string(),
+            }),
+            ..TestSettings::default()
+        };
+        let spawn = |spec: &ChildSpec| {
+            if spec.program != "fake-runner" {
+                return 0;
+            }
+            let rerun = spec.args.iter().any(|a| a == "--exact");
+            let cases = if rerun {
+                ""
+            } else {
+                "<testcase name=\"m::t\"><failure/></testcase>"
+            };
+            fs::write(&report, format!("<testsuite>{cases}</testsuite>")).unwrap();
+            if rerun {
+                0
+            } else {
+                first
+            }
+        };
+        let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            adapters: &adapters(&["rust"]),
+        };
+        let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+        assert_ne!(status, 0, "first exit {first}");
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn result_store_a_rust_run_keeps_each_binary_list_and_what_each_crate_was_compiled_from() {
+    if !traces() {
+        return;
+    }
+    let (root, id) = fixture("kept");
+    member(&root, "crates/base", &format!("{id}-base"), "");
+    write(
+        &root,
+        "crates/base/src/lib.rs",
+        "pub fn one() -> u8 { 1 }\n",
+    );
+    member(
+        &root,
+        "crates/top",
+        &id,
+        &format!("[dependencies]\n{id}-base = {{ path = \"../base\" }}\n"),
+    );
+    let lib = format!(
+        "#[test]\nfn one() {{ assert_eq!({}_base::one(), 1); }}\n",
+        id.replace('-', "_")
+    );
+    write(&root, "crates/top/src/lib.rs", &lib);
+    // A lock file the run would write is an input that changed under it.
+    let locked = std::process::Command::new(env!("CARGO"))
+        .args(["generate-lockfile", "--offline", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    assert!(locked.success());
+    commit(&root);
+    assert_eq!(run_real(&root, &TestSettings::default(), &[]).0, 0);
+    let kept = store::kept(&root, Some("rust")).unwrap();
+    let unit = kept.iter().find(|k| k.unit == id).unwrap();
+    assert!(unit.complete && unit.fingerprint.is_some(), "{unit:?}");
+    let inputs = unit.inputs.as_ref().unwrap();
+    assert!(
+        inputs.contains(&"crates/base/src/".to_owned()),
+        "{inputs:?}"
+    );
+    let compiled = store::compiled(&root).unwrap();
+    assert!(
+        compiled[&format!("rust:{id}-base")].contains(&"crates/base/src/lib.rs".to_owned()),
+        "{compiled:?}"
+    );
 }
 
 /// What a fake cargo or JUnit runner does on its first call and on the doctests.
@@ -1020,7 +1116,20 @@ fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_
     let (status, recorded) = run_real(&root, &settings, &[]);
     assert_eq!(status, 0);
     assert_eq!(known(&recorded, &id, &settings), None);
-    // No test is named for the death, yet the binary's green result must not read as proof.
+    // The same compiled binary is remembered and run untraced the next time: green without a second run.
+    let again = outcome_of(&root, &settings);
+    assert_eq!(again.status, 0);
+    assert!(
+        again
+            .results
+            .iter()
+            .any(|r| r.test.suite == id && r.status == Status::Passed),
+        "{:?}",
+        again.results
+    );
+    // No test is named for the death, yet the binary's green result must not read as proof. A first run is one
+    // without that memory.
+    fs::remove_file(root.join(STORE_PATH)).unwrap();
     let outcome = outcome_of(&root, &settings);
     assert_eq!(outcome.status, 0);
     assert!(

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Cargo target `runner` of a fgOS test run: runs a test binary under strace, one log per process.
 # Beside the logs: `<prefix>.meta` (mode, binary, working directory) and `<prefix>.done` (the binary's exit code).
-# Runs the binary plain when FGOS_STRACE_PLAIN=1, when its package or target is in FGOS_STRACE_UNTRACED, for a
+# Runs the binary plain when FGOS_STRACE_PLAIN=1, when its package or target is in FGOS_STRACE_UNTRACED or its
+# sha256 in FGOS_STRACE_UNTRACED_BUILDS, for a
 # doctest program, and when something already traces it (TracerPid != 0; nothing is written then).
 # When the test process ends it detaches from processes left behind instead of waiting for them.
 set -u
@@ -39,10 +40,23 @@ listed_untraced() {
   return 1
 }
 
+# Whether this compiled binary is one that was red traced and green plain: a rebuilt one has another sum.
+built_untraced() {
+  local sum
+  [ -n "${FGOS_STRACE_UNTRACED_BUILDS:-}" ] || return 1
+  sum=$(sha256sum < "$1" 2>/dev/null) || return 1
+  sum=${sum%% *}
+  [ -n "$sum" ] || return 1
+  case "$FGOS_STRACE_UNTRACED_BUILDS" in
+    *"$sum"*) return 0 ;;
+  esac
+  return 1
+}
+
 mode=traced
 if [ "${FGOS_STRACE_PLAIN:-0}" = "1" ]; then
   mode=rerun
-elif listed_untraced; then
+elif listed_untraced || built_untraced "$1"; then
   mode=untraced
 fi
 # A background job starts with SIGINT and SIGQUIT ignored, and the test would inherit that. Where `env` cannot

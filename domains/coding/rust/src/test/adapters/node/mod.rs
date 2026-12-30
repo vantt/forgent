@@ -16,9 +16,10 @@ pub use run::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
 
 use crate::settings::TestSettings;
 use crate::test::adapter::{
-    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit, UnitRecord,
 };
 use crate::test::changes::{text_at_revision, ReadAt};
+use crate::test::outcome::TestResult;
 use crate::test::run::Refusal;
 use regex::Regex;
 use std::cell::RefCell;
@@ -325,8 +326,8 @@ fn files_declaring(root: &Path, all: &[String], names: &[String]) -> Vec<String>
 /// The adapter of the project's Node tests: test files by glob, importers of changed JavaScript, the declared runner.
 #[derive(Default)]
 pub(crate) struct NodeAdapter {
-    /// The complete input list of each file of the last run: the ones that ran whole and passed.
-    recorded: RefCell<BTreeMap<String, Vec<String>>>,
+    /// The input lists of the files of the last run.
+    recorded: RefCell<record::Lists>,
 }
 
 /// The name of the Node adapter, its language id.
@@ -369,6 +370,10 @@ impl Adapter for NodeAdapter {
         Ok(outcome)
     }
 
+    fn build_output(&self) -> &'static [&'static str] {
+        &["**/node_modules"]
+    }
+
     fn reports_every_unit(&self) -> bool {
         true
     }
@@ -376,8 +381,30 @@ impl Adapter for NodeAdapter {
     fn inputs(&self, _root: &Path, unit: &str, _settings: &TestSettings) -> Inputs {
         self.recorded
             .borrow()
+            .complete
             .get(unit)
             .map_or(Inputs::Unknown, |list| Inputs::Known(list.clone()))
+    }
+
+    fn records(
+        &self,
+        _root: &Path,
+        _settings: &TestSettings,
+        _results: &[TestResult],
+    ) -> Vec<UnitRecord> {
+        let lists = self.recorded.borrow();
+        let of = |lists: &BTreeMap<String, Vec<String>>, complete| {
+            lists
+                .iter()
+                .map(|(unit, entries)| UnitRecord {
+                    unit: unit.clone(),
+                    entries: entries.clone(),
+                    complete,
+                    compile: false,
+                })
+                .collect::<Vec<_>>()
+        };
+        [of(&lists.complete, true), of(&lists.partial, false)].concat()
     }
 
     fn ready(&self, request: &ReadyRequest<'_>) -> Result<(), Refusal> {

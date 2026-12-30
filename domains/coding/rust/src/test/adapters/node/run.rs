@@ -4,12 +4,12 @@
 use super::report::{self, Said};
 use super::{name_filters, record, ID as NODE_SIDE};
 use crate::settings::TestSettings;
-use crate::test::adapter::{RunOutcome, RunRequest, UnnamedFailure};
+use crate::test::adapter::{said_by, RunIdentity, RunOutcome, RunRequest, UnnamedFailure};
+use crate::test::fingerprint;
 use crate::test::outcome::Status;
 use crate::test::run::{interrupted, report_unnamed_failure, ChildSpec, Refusal, QUEUE_HELD_ENV};
 use fgos_host_runtime::verify_contract::{read_report, Report, REPORT_ENV};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -81,6 +81,41 @@ impl Drop for Scratch {
     }
 }
 
+/// What a Node run is made of: the runner's words, the runner itself and `node`. `None` when `node` does not say its
+/// version or the runner is nowhere to be found.
+fn identity(request: &RunRequest<'_>) -> Option<RunIdentity> {
+    let command: Vec<String> = request
+        .settings
+        .node_run
+        .iter()
+        .flatten()
+        .chain(request.rest)
+        .cloned()
+        .collect();
+    let program = command.first()?;
+    let found = match program.contains(std::path::is_separator) {
+        true => Some(request.root.join(program)),
+        false => fgos_process::spawn::resolve_program_in(
+            program,
+            &std::env::var("PATH").unwrap_or_default(),
+            &std::env::var("PATHEXT").unwrap_or_default(),
+            cfg!(windows),
+            true,
+        ),
+    };
+    Some(RunIdentity {
+        tools: vec![
+            fingerprint::stamp(&found?)?,
+            said_by(request.root, "node", &["--version"])?,
+        ],
+        env: ["NODE_OPTIONS", "NODE_ENV"]
+            .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
+            .to_vec(),
+        command,
+        group: Vec::new(),
+    })
+}
+
 /// The variables naming where a run of the runner writes what it says of its tests.
 fn report_env(request: &RunRequest<'_>, failed: &Path, junit: &Path) -> Vec<(String, String)> {
     let mut env = vec![
@@ -137,10 +172,7 @@ fn rerun_failed(said: &mut Said, request: &RunRequest<'_>, scratch: &Scratch) ->
 /// What the Node side of a test run produced: the runner child, the dependencies it recorded, up to the limit of
 /// failing files once more on status 1, and what was red without a name. Also the complete input list of each file
 /// that ran whole and passed.
-pub(super) fn run_node(
-    request: &RunRequest<'_>,
-    args: Vec<String>,
-) -> (RunOutcome, BTreeMap<String, Vec<String>>) {
+pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutcome, record::Lists) {
     let ran_files = request.units.unwrap_or(request.listed);
     let scratch = match Scratch::new() {
         Ok(scratch) => scratch,
@@ -155,7 +187,7 @@ pub(super) fn run_node(
                     partial: true,
                     ..RunOutcome::default()
                 },
-                BTreeMap::new(),
+                record::Lists::default(),
             );
         }
     };
@@ -174,7 +206,7 @@ pub(super) fn run_node(
     };
     let seconds = started.elapsed().as_secs_f64();
     let mut said = report::read(&junit, &failed_log, code, request.root, ran_files);
-    let mut recorded = BTreeMap::new();
+    let mut recorded = record::Lists::default();
     if interrupted().is_none() {
         recorded = record::keep(&record_file, &said, ran_files, request);
     }
@@ -199,6 +231,7 @@ pub(super) fn run_node(
             partial: said.partial,
             seconds,
             rerun,
+            identity: identity(request),
             ..RunOutcome::default()
         },
         recorded,
