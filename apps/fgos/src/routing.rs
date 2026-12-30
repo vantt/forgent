@@ -60,7 +60,8 @@ pub struct CommandRouteDescriptor {
     pub store_child: Option<Declaration>,
     /// Which invocations open no store at all, whatever `store` says for the verb (`doc locate`, `check`, `ticket`
     /// resolve the main checkout themselves): they take no store admission, so they run from a linked worktree
-    /// that carries no `.fgos/`.
+    /// that carries no `.fgos/`. `doc locate` reads the knowledge registry without store admission; a store it
+    /// cannot read leaves its marks `unknown`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storeless: Option<Declaration>,
     /// The verb judges or forwards the words after its first positional as an argv of its own (`can-i`): flags

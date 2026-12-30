@@ -4659,7 +4659,7 @@
       ],
       "subcommands": {
         "locate": {
-          "description": "The ten documents most likely to already hold each draft part: path, title, best section with its heading path, axis values (area, question) and whether the document lies outside the guessed region. Write the draft in the corpus language (English for fgOS). The writer reads the candidates and decides; locate gives no verdict. partial: true while the index or the embedding model is not ready; the first call starts the index worker.",
+          "description": "The ten documents most likely to already hold each draft part: path, title, best section with its heading path, axis values (area, question), whether the document lies outside the guessed region and its registration (registered, unregistered or unknown: whether the knowledge registry holds the page, also carried on each mention section). Write the draft in the corpus language (English for fgOS). The writer reads the candidates and decides; locate gives no verdict. partial: true while the index or the embedding model is not ready; the first call starts the index worker.",
           "parameters": {
             "type": "object",
             "properties": {

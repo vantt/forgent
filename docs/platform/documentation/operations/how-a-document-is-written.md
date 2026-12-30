@@ -74,6 +74,7 @@ For each part, locate returns up to ten documents, ranked by their best-matching
 
 - the **section** it points to, as a heading path, and a short excerpt;
 - the **region state**: `match` (inside the guessed region), `unplaced` (the document has no `area` yet) or `outside-region` (another region; kept, never dropped, because writers often guess the region wrong);
+- the **registration**: `registered`, `unregistered` or `unknown`, saying whether the knowledge registry holds the page and so whether an attestation can name it; not a verdict on who carries the claim;
 - **places**: how many candidates sit in each region, with that region's home folder; a count, not a score;
 - for several parts, **group**: whether the parts' best homes are the same or different.
 
