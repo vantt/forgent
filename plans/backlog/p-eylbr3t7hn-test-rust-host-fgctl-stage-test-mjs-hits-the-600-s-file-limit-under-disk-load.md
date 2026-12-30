@@ -20,3 +20,4 @@ The cause of the timeout is measured (wall time, CPU time and bytes written), an
 # Notes
 
 Evidence: plans/reports/supervisor-261222-2210-wake-retained-land-and-case-close.md line 25. The cause is not known yet; copying large real binaries is only a guess from the sibling files. The recorded weight in test/suite-baseline.json is 69.4 s. Do not raise the time limit.
+2026-12-30, release run keeper-release-1798591052892 (fg-server): the sibling file test/rust-host/fgctl-store-conversion.test.mjs was killed at the same 600 s limit (602.5 s, SIGKILL), as it was in keeper-release-1798541189668 (noted in p-o6u7xskhvc). Whether it shares the cause is not measured.
