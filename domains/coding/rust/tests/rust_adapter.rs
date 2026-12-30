@@ -11,7 +11,7 @@ use fgos_coding::test::adapters::rust::{
     workspace_crates, Crate,
 };
 use fgos_coding::test::changes::{collect_changed, Change};
-use fgos_coding::test::run::{run, spawn_child, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
+use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
 use fgos_coding::test::select::select_affected;
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
@@ -596,13 +596,39 @@ fn fixture(label: &str) -> (PathBuf, String) {
     (root, id)
 }
 
+/// A real child whose output reaches only the files the run asked for: the fixtures' own cargo reds, printed into
+/// this suite's output, would read as reds of the run that tests this crate.
+fn quiet_child(spec: &ChildSpec) -> i32 {
+    let ChildSpec {
+        program,
+        args,
+        env: variables,
+        cwd,
+        stdout_copy,
+        stderr_copy,
+        ..
+    } = spec;
+    let mut command = std::process::Command::new(program);
+    command.args(args).current_dir(cwd);
+    for (key, value) in variables {
+        command.env(key, value);
+    }
+    let out = command.output().unwrap();
+    for (copy, bytes) in [(stdout_copy, &out.stdout), (stderr_copy, &out.stderr)] {
+        if let Some(path) = copy {
+            fs::write(path, bytes).unwrap();
+        }
+    }
+    out.status.code().unwrap_or(1)
+}
+
 /// Runs every crate of the fixture through the pack's own run with real children; answers the exit and the adapters
 /// that recorded.
 fn run_real(root: &Path, settings: &TestSettings, only: &[&str]) -> (i32, Adapters) {
     let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let recorded = adapters(&["rust"]);
     let ports = RunPorts {
-        spawn: &spawn_child,
+        spawn: &quiet_child,
         queue: &queue,
         pressure: &no_pressure,
         agents: &|| None,
