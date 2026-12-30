@@ -2,7 +2,7 @@
 //! libtest result reading, and reruns of failed tests or targets.
 
 use super::{cargo_tests_ran, ID as CARGO_SIDE};
-use crate::settings::TestSettings;
+use crate::settings::{compile_cache_named, TestSettings};
 use crate::test::adapter::{side, ChildRequest};
 use crate::test::junit;
 use crate::test::run::{
@@ -14,9 +14,6 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// The switch of the opt-in local compile cache: `sccache` turns it on, anything else (the standard's `off`) leaves
-/// it off. A global-only key, so it is set per machine and per user, never by a project.
-pub(crate) const COMPILE_CACHE_KEY: &str = "verify.compileCache";
 /// The oldest sccache the cache uses: 0.10.0 ignores `SCCACHE_BASEDIRS` and gets no hit in a second checkout
 /// (plans/261218-2353-rust-test-run-faster/phase-07-content-addressed-cache.md). An older one counts as absent.
 pub(crate) const SCCACHE_MIN_VERSION: [u64; 3] = [0, 21, 0];
@@ -58,16 +55,12 @@ pub(crate) fn compile_cache_dir() -> Option<PathBuf> {
         .map(|cache| cache.join("fgos").join("sccache"))
 }
 
-/// The opt-in local compile cache for a cargo child in `root`, or `None` with the reason printed: the switch is
-/// read from the configuration of `main`; sccache must be on the search path and answer `--version` with
-/// [`SCCACHE_MIN_VERSION`] or later. Off by default, and never a shared cache: the cache directory and the server
-/// socket are the user's own.
+/// The opt-in local compile cache for a cargo child in `root`, or `None` with the reason printed: a config of this
+/// machine must name `sccache` itself ([`compile_cache_named`], read for `main`); sccache must be on the search path
+/// and answer `--version` with [`SCCACHE_MIN_VERSION`] or later. Never a shared cache: the cache directory and the
+/// server socket are the user's own.
 pub(crate) fn compile_cache(root: &Path, main: &Path) -> Option<CompileCache> {
-    let on = fgos_config::provider::effective_value(main, COMPILE_CACHE_KEY)
-        .ok()
-        .flatten()
-        .is_some_and(|value| value == "sccache");
-    if !on {
+    if !compile_cache_named(main) {
         return None;
     }
     let found = fgos_process::spawn::resolve_program_in(

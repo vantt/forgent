@@ -39,7 +39,7 @@ pub const HEAVY_NODE_FILES: usize = 100;
 pub const HEAVY_CRATES: usize = 6;
 /// A red Node run naming at most this many failing files, or a red cargo run naming at most this many failing
 /// targets, runs them once more.
-pub const RERUN_LIMIT: usize = 10;
+pub const RERUN_LIMIT: usize = crate::settings::DEFAULT_RERUN_LIMIT as usize;
 pub const QUEUE_HELD_ENV: &str = "FGOS_FULL_SUITE_QUEUE_HELD";
 pub const QUEUE_SWITCH_ENV: &str = "FGOS_FULL_SUITE_QUEUE";
 /// The run metrics and audit files, relative to the main checkout (the Node selector's names, so history stays).
