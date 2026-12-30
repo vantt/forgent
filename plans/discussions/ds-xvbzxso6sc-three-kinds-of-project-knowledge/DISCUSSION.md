@@ -22,7 +22,7 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Đang mở, theo thứ tự nên bàn:
 
-1. Các luật còn lại của 1 -> 2 (đề xuất ở mục 3). Đang hỏi owner: mảnh 1 đăng ký vào sổ khi nào (vòng 11); lịch sử nằm ở đâu khi plan sửa mảnh 2 (vòng 9).
+1. Các luật còn lại của 1 -> 2 (đề xuất ở mục 3). Đang hỏi owner: sổ ghi cả mảnh 1 và 2 hay chỉ mảnh 2 (vòng 12); lịch sử nằm ở đâu khi plan sửa mảnh 2 (vòng 9).
 2. Luật 1 + 2 -> 3 (đề xuất ở mục 3).
 3. Mối nối giữa ba mảnh được ghi ở đâu, và sổ đăng ký có mở rộng để giữ chúng không.
 4. Các spec mảng đang quá dài được tách thế nào. Shaper gợi ý thử tay trên một mảng trước, `docs/platform/supervision/spec.md`; owner chưa trả lời.
@@ -48,7 +48,8 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Viết thêm thì spec trông ra sao? (vòng 9) | `docs/platform/supervision/spec.md` có khoảng 26.000 từ, phần "Lịch sử quyết định" khoảng 7.800 từ (30%). Phần thân cũng lẫn chuyện cũ: câu dạng "moved off the tick by plan ...", "`wait_due` is gone", "removed in ...". Người đọc phải tự lọc điều đang đúng | đọc mục 1, 1.2 và 8 của file đó |
 | Thay câu cũ hay viết thêm, lịch sử ở đâu? (vòng 9, chờ owner) | Đề xuất: thân spec chỉ nói điều đang đúng, plan thay thẳng câu cũ; lịch sử chuyển sang `decisions/` cạnh spec. Không phải đổi luật: DoD câu 6 đã cho phép `decisions/`. Việc dọn các spec cũ thuộc điểm mở 4 | `core/instructions/definition-of-done.md` câu 6 |
 | Mảnh 2 cập nhật theo từng lần land hay một lần? (vòng 10-11) | Owner: một lần, khi plan xong; khi plan chưa xong thì tìm sự thật trong plan. Giữ nguyên KD-D4; đề xuất "mỗi lần land mang phần mảnh 2 của nó" của shaper đã rút. Số đo ủng hộ owner: 21 ngày qua chỉ 5 trong 48 plan land hơn một lần, khoảng cách từ lần đầu tới lần cuối dài nhất 25 giờ | `git log --first-parent`, các commit `land .../plan` |
-| Mảnh 1 được đăng ký vào sổ khi nào? (vòng 11, chờ owner) | Đề xuất: đăng ký cả plan như một mục, không theo từng lần sửa, với hai mốc. Khi plan được duyệt để làm (`ready`): ghi "đang làm" và mảng nó sẽ đổi. Khi plan xong: ghi "đã hợp nhất" hoặc "không đổi". Plan bỏ: ghi "đã bỏ". Nháp thì chưa đăng ký. Mốc đầu cần vì chỉ nhờ nó người đọc mảnh 2 mới biết có plan phải đọc thêm. Sổ nào giữ mục này còn mở (điểm mở 3) | `plan.md` đã khai `footprint`, thường có cả spec sẽ sửa; sổ tri thức hiện chỉ giữ trang tài liệu |
+| Mảnh 1 được đăng ký vào sổ khi nào? (vòng 11; owner chọn A, hai mốc, vòng 12) | Đăng ký cả plan như một mục, không theo từng lần sửa, với hai mốc. Khi plan được duyệt để làm (`ready`): ghi "đang làm" và mảng nó sẽ đổi. Khi plan xong: ghi "đã hợp nhất" hoặc "không đổi". Plan bỏ: ghi "đã bỏ". Nháp thì chưa đăng ký. Mốc đầu cần vì chỉ nhờ nó người đọc mảnh 2 mới biết có plan phải đọc thêm. Sổ nào giữ mục này còn mở (điểm mở 3) | `plan.md` đã khai `footprint`, thường có cả spec sẽ sửa; sổ tri thức hiện chỉ giữ trang tài liệu |
+| Sổ ghi cả mảnh 1 và mảnh 2, hay chỉ mảnh 2? (vòng 12, chờ owner) | Đề xuất: cả hai, nhưng khác vai. Mảnh 2 là mục chính, mỗi mảng một mục lâu dài, là nơi tìm sự thật. Mảnh 1 là dòng nối gắn dưới mục mảnh 2: plan nào đang đổi hoặc đã đổi mảng này. Sổ chỉ giữ mối nối; plan đang làm, xong hay bỏ thì đọc từ trạng thái có sẵn của plan, không chép sang. Khi tìm kiếm, mảnh 1 của plan đã xong không hiện như một nơi chứa sự thật | trang tri thức hiện nay đã có hình dạng này: một điều khẳng định kèm danh sách bằng chứng nối tới work item (`document-identity/spec.md`, đoạn "User knowledge units") |
 | Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 
@@ -75,6 +76,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 9: shaper đo cách các plan gần đây cập nhật spec (ba dòng "vòng 9" ở mục 3) rồi hỏi: A, thân spec chỉ nói điều đang đúng, lịch sử sang `decisions/`; B, cũng thay câu cũ nhưng lịch sử ở lại cuối spec; C, giữ như nay. Shaper khuyến nghị A. Chờ owner trả lời.
 - 2026-12-30, vòng 10, owner: hỏi câu vòng 9 nói về mảnh 1 hay 2 (shaper: mảnh 2; phần lịch sử lẫn trong đó là mảnh 1). Owner hỏi tiếp (tóm ý): tài liệu riêng của plan, sửa đi sửa lại khi đang làm, có phải mảnh 1 không, và mảnh 1, mảnh 2 được cập nhật lúc nào. Shaper: đúng là mảnh 1; thời điểm như dòng "vòng 10" ở mục 3. Câu A/B/C của vòng 9 vẫn chờ owner.
 - 2026-12-30, vòng 11, owner (tóm ý): khi plan chưa xong thì sự thật nên tìm trong plan, cập nhật mảnh 2 liên tục không phù hợp; điều quan trọng là khi nào mảnh 1 được đăng ký vào sổ. Shaper đo lại, đồng ý, rút đề xuất ở vòng 10 và đề xuất hai mốc đăng ký (mục 3). Chờ owner.
+- 2026-12-30, vòng 12, owner: "Chọn A" (đăng ký mảnh 1 ở hai mốc). Hỏi tiếp: cả mảnh 1 và 2 đều ghi sổ hay chỉ mảnh 2. Shaper: cả hai, khác vai (mục 3). Hai mốc chưa mint D-ID, chờ giữ qua thêm một vòng.
 
 ## 6. Thiết kế đã chốt {#design}
 
