@@ -815,4 +815,52 @@ exit 4
             );
         }
     }
+
+    // The stub hosts above print the `fgos.v1` envelope; a verb forwarded through a confined head's request socket
+    // prints the bare data. No other test reads an owner answer or a discussion status in that shape.
+    #[test]
+    fn an_owner_answer_and_a_settled_discussion_read_the_same_from_the_bare_answer_a_confined_head_gets(
+    ) {
+        let scene = Scene::new();
+        host(&scene.caller_host(), &[]);
+        let host_dir = scene.caller_host().parent().unwrap().to_path_buf();
+        for (id, bare) in [
+            ("q-open", r#"{"question":{"state":"open"}}"#),
+            (
+                "q-answered",
+                r#"{"question":{"state":"answered","answer":{"option":"A"}}}"#,
+            ),
+        ] {
+            fs::write(host_dir.join(format!("questions/{id}.json")), bare).unwrap();
+        }
+        fs::create_dir_all(host_dir.join("items")).unwrap();
+        fs::write(
+            host_dir.join("items/discussion:ds-abcdefghij.json"),
+            r#"{"address":"discussion:ds-abcdefghij","status":"settled"}"#,
+        )
+        .unwrap();
+        let dir = scene
+            .project()
+            .join("plans/discussions/ds-abcdefghij-billing");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("DISCUSSION.md"),
+            "## 4. Quyết định đã chốt\n\n| ID | Decision |\n|----|----|\n| D1 | yes |\n",
+        )
+        .unwrap();
+
+        refused_as_not_answered(
+            &scene.declare(ROW, Some("q-open")),
+            "an open question approves nothing in either shape",
+        );
+        for approved in ["q-answered", "discussion:ds-abcdefghij#D1"] {
+            let out = scene.declare(ROW, Some(approved));
+            assert!(
+                out.status.success(),
+                "{approved}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            fs::remove_dir_all(scene.project().join(".fgos/authority")).unwrap();
+        }
+    }
 }

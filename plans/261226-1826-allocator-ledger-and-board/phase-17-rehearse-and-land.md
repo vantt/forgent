@@ -24,3 +24,8 @@ stages 1 to 3 say pass.
 
 ## Rollback
 During stage 3: `release-rehearsal.md`, Switching it off and going back. After the land: `plan.md`, Risks and rollback.
+
+## Rehearsal runs
+- Stage 1, 2026-12-30: the owner answered `q-sir2z37xjr` "Mở phiên chạy thử bước 1"; that answer covers this one run. It ran and did not
+  pass: `reports/rehearsal-261230-1150-stage-1-verdict.md`. Phase 16 round 3 fixes the branch
+  (`reports/rehearsal-261230-1200-round-3-brief.md`), then stage 0 and stage 1 run again, stage 1 with a new question to the owner.

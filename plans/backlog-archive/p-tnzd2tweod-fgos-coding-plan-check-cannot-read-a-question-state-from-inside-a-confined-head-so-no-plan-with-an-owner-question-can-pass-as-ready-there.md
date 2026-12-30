@@ -1,7 +1,8 @@
 ---
 id: p-tnzd2tweod
 title: fgos coding plan check cannot read a question state from inside a confined head, so no plan with an owner question can pass --as ready there
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: agent-confinement
 workType: task

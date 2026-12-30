@@ -1,0 +1,1 @@
+- Fixed: `fgos coding plan check` and `fgos coding authority declare --approved-by` run from inside a confined head read owner questions and discussion statuses as they do outside one; before, every question read as `unknown state null` and a settled discussion as unknown.
