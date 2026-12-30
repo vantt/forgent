@@ -10,6 +10,7 @@ use crate::settings::{machine_settings, MachineSettings, TestSettings};
 use fgos_host_runtime::verify_contract::TestIdentity;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::time::SystemTime;
 
 /// One run to keep.
 pub(crate) struct Ran<'a> {
@@ -22,13 +23,16 @@ pub(crate) struct Ran<'a> {
     pub missing: &'a [TestIdentity],
     /// The caller narrowed the run by name or by runner arguments.
     pub filtered: bool,
-    /// Where the checkout stood before the first child.
+    /// Where the checkout stood before the first child, and when that was.
     pub before: Option<Stand>,
+    pub since: SystemTime,
 }
 
 /// The checkout at the end of the run.
 struct Checked {
     tree: WorkTree,
+    since: SystemTime,
+    dirty: BTreeMap<String, String>,
     state: String,
     /// The paths that changed during the run; `None`: any may have.
     changed: Option<BTreeSet<String>>,
@@ -37,9 +41,10 @@ struct Checked {
 impl Checked {
     fn held(&self, inputs: &[String]) -> bool {
         self.changed.as_ref().is_some_and(|changed| {
-            !inputs
-                .iter()
-                .any(|entry| changed.iter().any(|path| fingerprint::covers(entry, path)))
+            !inputs.iter().any(|entry| {
+                changed.iter().any(|path| fingerprint::covers(entry, path))
+                    || self.tree.written_since(entry, self.since, &self.dirty)
+            })
         })
     }
 }
@@ -82,9 +87,14 @@ fn unit_status(results: &[&TestResult], missing: bool, red: bool) -> Option<Unit
 }
 
 pub(crate) fn keep(ran: &Ran<'_>) {
-    // What earlier runs kept; a store that cannot be read is told of when it cannot be written either.
-    let mut compiled = store::compiled(ran.main).unwrap_or_default();
+    // What earlier runs kept.
+    let mut compiled = store::or_said(ran.main, store::compiled(ran.main));
     let after = Stand::read(ran.root);
+    // Clean: exactly its commit, from the start to the end.
+    let clean = ran
+        .before
+        .as_ref()
+        .is_some_and(|before| before.dirty.is_empty() && after.as_ref() == Some(before));
     let build_output: Vec<&str> = ran
         .adapters
         .iter()
@@ -93,13 +103,15 @@ pub(crate) fn keep(ran: &Ran<'_>) {
     let checked = ran.before.as_ref().zip(after).and_then(|(before, after)| {
         Some(Checked {
             tree: WorkTree::read(ran.root, &after, &build_output)?,
+            since: ran.since,
             state: after.digest(),
             changed: before.changed(&after),
+            dirty: after.dirty,
         })
     });
     let mut row = RunRow {
         commit: ran.before.as_ref().map(|s| s.commit.clone()),
-        clean: ran.before.as_ref().is_some_and(|s| s.dirty.is_empty()),
+        clean,
         ..RunRow::default()
     };
     let records: Vec<(&str, &RunOutcome, Vec<UnitRecord>)> = ran
@@ -194,7 +206,8 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             // A red unit also spoils every list kept of it, as they stand now.
             if matches!(kept.status, Some(UnitStatus::Failed | UnitStatus::Flaky)) {
                 if let (Some(checked), Some(context)) = (&checked, &context) {
-                    let lists = store::proven_inputs(ran.main, name, unit).unwrap_or_default();
+                    let lists =
+                        store::or_said(ran.main, store::proven_inputs(ran.main, name, unit));
                     row.reds.extend(
                         lists
                             .into_iter()
@@ -217,13 +230,13 @@ pub(crate) fn keep(ran: &Ran<'_>) {
     let days = machine_settings(ran.main)
         .unwrap_or_else(|_| MachineSettings::default())
         .result_days;
-    let now = std::time::SystemTime::now()
+    let now = SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     if let Err(why) = store::record(ran.main, &row, days, now) {
-        eprintln!(
-            "coding test: test results not kept: {}: {why}",
+        store::say(&format!(
+            "test results not kept: {}: {why}",
             store::path(ran.main).display()
-        );
+        ));
     }
 }

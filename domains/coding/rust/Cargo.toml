@@ -46,6 +46,8 @@ regex = { version = "=1.13.1", default-features = false, features = ["std"] }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 serde = { workspace = true }
 sha2 = { workspace = true }
+# The ids git gives content the commit does not hold.
+sha1_smol = "1.0.1"
 # The host's features, so the envelope the pack prints keeps the bytes the host printed.
 serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }
 thiserror = { workspace = true }

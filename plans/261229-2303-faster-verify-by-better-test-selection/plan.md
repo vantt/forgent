@@ -213,7 +213,7 @@ that need the activated release.
 | New thing | Model row | Note |
 |---|---|---|
 | Adapter contract and the declared adapter | coding-pack | at: domains/coding/rust/src/test/adapter.rs; survivor: coding-pack; retired: domains/coding/rust/src/test/toolchain.rs |
-| Result store, fingerprint, five outcomes | coding-pack | at: domains/coding/rust/src/test/store.rs; survivor: coding-pack; retired: domains/coding/rust/src/test/depmap.rs |
+| Result store, fingerprint, five outcomes | coding-pack | at: domains/coding/rust/src/test/store.rs (no row in the SQL door, whose scan skips `test/` directories); survivor: coding-pack; retired: domains/coding/rust/src/test/depmap.rs |
 | SQL in the coding pack | sql-on-store-data | one more allowed path with its reason: test results are a cache, not store data |
 | Failing tests in the check report | host-runtime | at: packages/host-runtime/rust/src/verify_contract.rs; survivor: `mark_origins`; retired: the log readers of `release.rs` |
 | Moments and their default orders | coding-pack | at: domains/coding/rust/src/checks.rs; extends the existing reader |

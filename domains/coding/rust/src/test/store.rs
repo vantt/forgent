@@ -4,12 +4,14 @@
 //! whichever branch recorded it.
 //!
 //! It is a cache and nothing else: without it, or with one that cannot be read, more tests run and no answer of a run
-//! changes. A damaged file is set aside at the next write and a new one begun.
+//! changes. A damaged file is set aside by whoever finds it, and a new one begun by the next write. What the store
+//! cannot do is said in one line a run ([`say`]).
 
 use super::outcome::{Status, TestResult};
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub const STORE_PATH: &str = ".fgos/runtime/coding/test-results.db";
@@ -152,27 +154,112 @@ fn newer(version: i64) -> String {
     format!("it was written by a newer fgOS (version {version})")
 }
 
-/// The store to read, `None` when there is none yet.
-fn reader(main: &Path) -> Result<Option<Connection>, String> {
-    let path = path(main);
-    if !path.try_exists().map_err(|e| e.to_string())? {
-        return Ok(None);
+static SAID: AtomicBool = AtomicBool::new(false);
+
+/// Prints the first thing the store could not do in this process; a process is one run.
+pub(crate) fn say(line: &str) {
+    if !SAID.swap(true, Ordering::Relaxed) {
+        eprintln!("coding test: {line}");
     }
-    let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(said)?;
-    db.busy_timeout(BUSY).map_err(said)?;
-    match version(&db).map_err(said)? {
-        0 => Ok(None),
-        VERSION => Ok(Some(db)),
-        other => Err(newer(other)),
+}
+
+/// What a read answered, or nothing and one line.
+pub(crate) fn or_said<T: Default>(main: &Path, read: Result<T, String>) -> T {
+    read.unwrap_or_else(|why| {
+        say(&format!(
+            "the result store was not read: {}: {why}",
+            path(main).display()
+        ));
+        T::default()
+    })
+}
+
+enum Failed {
+    Sql(rusqlite::Error),
+    Other(String),
+}
+
+impl From<rusqlite::Error> for Failed {
+    fn from(error: rusqlite::Error) -> Self {
+        Failed::Sql(error)
+    }
+}
+
+impl Failed {
+    fn said(self) -> String {
+        match self {
+            Failed::Sql(error) => said(error),
+            Failed::Other(why) => why,
+        }
+    }
+}
+
+/// Sets the damaged file at `path` aside, unless `again` now succeeds: another may already have begun a new one.
+/// Answers whether it did.
+fn set_aside(
+    path: &Path,
+    error: &rusqlite::Error,
+    again: impl FnOnce() -> Result<(), Failed>,
+) -> Result<bool, String> {
+    // One finder at a time.
+    let lock = std::fs::File::create(path.with_extension("db.lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    match again() {
+        Ok(()) => return Ok(false),
+        Err(Failed::Sql(error)) if damaged(&error) => {}
+        Err(failed) => return Err(failed.said()),
+    }
+    // What belonged to the damaged file goes first: stopped half way, no new file can meet its log.
+    for suffix in ["-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        let _ = std::fs::remove_file(name);
+    }
+    let aside = path.with_extension("db.damaged");
+    std::fs::rename(path, &aside).map_err(|e| format!("{error}; not set aside: {e}"))?;
+    say(&format!(
+        "the result store was damaged ({error}) -- set aside as {}, a new one begun.",
+        aside.display()
+    ));
+    Ok(true)
+}
+
+/// What `query` answers over the store, the default when there is none. A damaged file is set aside.
+fn read<T: Default>(
+    main: &Path,
+    query: impl Fn(&Connection) -> rusqlite::Result<T>,
+) -> Result<T, String> {
+    let path = path(main);
+    let attempt = || -> Result<T, Failed> {
+        if !path
+            .try_exists()
+            .map_err(|e| Failed::Other(e.to_string()))?
+        {
+            return Ok(T::default());
+        }
+        let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        db.busy_timeout(BUSY)?;
+        match version(&db)? {
+            0 => Ok(T::default()),
+            VERSION => Ok(query(&db)?),
+            other => Err(Failed::Other(newer(other))),
+        }
+    };
+    match attempt() {
+        Err(Failed::Sql(error)) if damaged(&error) => {
+            match set_aside(&path, &error, || attempt().map(drop))? {
+                true => Ok(T::default()),
+                false => attempt().map_err(Failed::said),
+            }
+        }
+        answer => answer.map_err(Failed::said),
     }
 }
 
 /// Every kept list of the units of `adapter`, of every run and branch, oldest first.
 pub fn kept(main: &Path, adapter: Option<&str>) -> Result<Vec<Kept>, String> {
-    let Some(db) = reader(main)? else {
-        return Ok(Vec::new());
-    };
-    let mut query = db
+    read(main, |db| {
+        let mut query = db
         .prepare(
             "SELECT u.unit, u.status, l.entries, i.entries, u.inputs_digest, u.context, u.fingerprint,
                     u.complete, u.compile, u.millis, r.commit_id, r.clean
@@ -180,10 +267,9 @@ pub fn kept(main: &Path, adapter: Option<&str>) -> Result<Vec<Kept>, String> {
              LEFT JOIN lists i ON i.id = u.inputs
              WHERE ?1 IS NULL OR u.adapter = ?1 ORDER BY r.id",
         )
-        .map_err(said)?;
-    let entries = |text: String| serde_json::from_str::<Vec<String>>(&text).unwrap_or_default();
-    let rows = query
-        .query_map(params![adapter], |row| {
+        ?;
+        let entries = |text: String| serde_json::from_str::<Vec<String>>(&text).unwrap_or_default();
+        let rows = query.query_map(params![adapter], |row| {
             Ok(Kept {
                 unit: row.get(0)?,
                 status: row
@@ -200,31 +286,28 @@ pub fn kept(main: &Path, adapter: Option<&str>) -> Result<Vec<Kept>, String> {
                 commit: row.get(10)?,
                 clean: row.get(11)?,
             })
-        })
-        .map_err(said)?;
-    rows.collect::<Result<_, _>>().map_err(said)
+        })?;
+        rows.collect()
+    })
 }
 
 /// The distinct `(unit, entries)` a query of two text columns answers.
 fn lists_of(
     main: &Path,
     sql: &str,
-    with: impl rusqlite::Params,
+    with: impl rusqlite::Params + Copy,
 ) -> Result<Vec<(String, Vec<String>)>, String> {
-    let Some(db) = reader(main)? else {
-        return Ok(Vec::new());
-    };
-    let mut query = db.prepare(sql).map_err(said)?;
-    let rows = query
-        .query_map(with, |row| {
+    read(main, |db| {
+        let mut query = db.prepare(sql)?;
+        let rows = query.query_map(with, |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (unit, text) = row?;
+            Ok((unit, serde_json::from_str(&text).unwrap_or_default()))
         })
-        .map_err(said)?;
-    rows.map(|row| {
-        let (unit, text) = row.map_err(said)?;
-        Ok((unit, serde_json::from_str(&text).unwrap_or_default()))
+        .collect()
     })
-    .collect()
 }
 
 /// What each compile group was built from, by unit: every complete list kept of it, joined.
@@ -258,27 +341,22 @@ pub fn proven_inputs(main: &Path, adapter: &str, unit: &str) -> Result<Vec<Vec<S
 
 /// Whether a result of this fingerprint was ever red or flaky.
 pub fn was_red(main: &Path, fingerprint: &str) -> Result<bool, String> {
-    let Some(db) = reader(main)? else {
-        return Ok(false);
-    };
-    db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM reds WHERE fingerprint = ?1)",
-        params![fingerprint],
-        |row| row.get(0),
-    )
-    .map_err(said)
+    read(main, |db| {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM reds WHERE fingerprint = ?1)",
+            params![fingerprint],
+            |row| row.get(0),
+        )
+    })
 }
 
 /// The built test programs to run unwatched, by sha256.
 pub fn untraced(main: &Path) -> Result<BTreeSet<String>, String> {
-    let Some(db) = reader(main)? else {
-        return Ok(BTreeSet::new());
-    };
-    let mut query = db
-        .prepare("SELECT binary_sha FROM untraced")
-        .map_err(said)?;
-    let rows = query.query_map([], |row| row.get(0)).map_err(said)?;
-    rows.collect::<Result<_, _>>().map_err(said)
+    read(main, |db| {
+        let mut query = db.prepare("SELECT binary_sha FROM untraced")?;
+        let rows = query.query_map([], |row| row.get(0))?;
+        rows.collect()
+    })
 }
 
 /// Sets write-ahead mode, which answers busy without waiting while another connection opens the file.
@@ -297,17 +375,6 @@ fn write_ahead(db: &Connection) -> rusqlite::Result<()> {
     }
 }
 
-enum WriteError {
-    Sql(rusqlite::Error),
-    Other(String),
-}
-
-impl From<rusqlite::Error> for WriteError {
-    fn from(error: rusqlite::Error) -> Self {
-        WriteError::Sql(error)
-    }
-}
-
 fn list_id(db: &Connection, list: &Option<Vec<String>>) -> Result<Option<i64>, rusqlite::Error> {
     let Some(list) = list else { return Ok(None) };
     let text = serde_json::Value::from(list.clone()).to_string();
@@ -323,13 +390,13 @@ fn list_id(db: &Connection, list: &Option<Vec<String>>) -> Result<Option<i64>, r
     .map(Some)
 }
 
-fn write(path: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(), WriteError> {
+fn write(path: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(), Failed> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(BUSY)?;
     write_ahead(&db)?;
     let found = version(&db)?;
     if found != 0 && found != VERSION {
-        return Err(WriteError::Other(newer(found)));
+        return Err(Failed::Other(newer(found)));
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(SCHEMA)?;
@@ -443,37 +510,12 @@ pub fn record(main: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(),
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    match write(&path, run, keep_days, now) {
-        Ok(()) => Ok(()),
-        Err(WriteError::Other(why)) => Err(why),
-        Err(WriteError::Sql(error)) if damaged(&error) => {
-            // One writer at a time sets a file aside: another may already have begun the new one.
-            let lock =
-                std::fs::File::create(path.with_extension("db.lock")).map_err(|e| e.to_string())?;
-            lock.lock().map_err(|e| e.to_string())?;
-            match write(&path, run, keep_days, now) {
-                Ok(()) => return Ok(()),
-                Err(WriteError::Sql(error)) if damaged(&error) => {}
-                Err(WriteError::Sql(error)) => return Err(said(error)),
-                Err(WriteError::Other(why)) => return Err(why),
-            }
-            let aside = path.with_extension("db.damaged");
-            std::fs::rename(&path, &aside).map_err(|e| format!("{error}; not set aside: {e}"))?;
-            // What belonged to the damaged file must not be replayed into the new one.
-            for suffix in ["-wal", "-shm"] {
-                let mut name = path.clone().into_os_string();
-                name.push(suffix);
-                let _ = std::fs::remove_file(name);
-            }
-            eprintln!(
-                "coding test: the result store was damaged ({error}) -- set aside as {}, a new one begun.",
-                aside.display()
-            );
-            write(&path, run, keep_days, now).map_err(|error| match error {
-                WriteError::Sql(error) => said(error),
-                WriteError::Other(why) => why,
-            })
-        }
-        Err(WriteError::Sql(error)) => Err(said(error)),
+    let write = || write(&path, run, keep_days, now);
+    match write() {
+        Err(Failed::Sql(error)) if damaged(&error) => match set_aside(&path, &error, write)? {
+            true => write().map_err(Failed::said),
+            false => Ok(()),
+        },
+        answer => answer.map_err(Failed::said),
     }
 }

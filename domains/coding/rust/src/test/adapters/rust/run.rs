@@ -6,7 +6,7 @@ use super::trace::Tracer;
 use super::{cargo_tests_ran, child_spec, libtest, Crate, ID as CARGO_SIDE};
 use crate::settings::{compile_cache_named, TestSettings};
 use crate::test::adapter::{
-    said_by, CompileCache, RunIdentity, RunOutcome, RunRequest, UnnamedFailure,
+    said_by, CompileCache, ListedTest, RunIdentity, RunOutcome, RunRequest, Unit, UnnamedFailure,
 };
 use crate::test::fingerprint;
 use crate::test::junit;
@@ -14,6 +14,7 @@ use crate::test::outcome::{Status, TestResult};
 use crate::test::run::{
     cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, Refusal,
 };
+use crate::test::store;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -618,8 +619,8 @@ pub(super) fn run_cargo(
     let cpu_before = fgos_process::facts::children_cpu_seconds();
     let load_before = fgos_process::facts::load_average_1m();
     let pressure_before = (request.pressure)();
-    // A store that cannot be read is told of when the run cannot be kept; every binary is then traced.
-    let untraced_builds = crate::test::store::untraced(request.main).unwrap_or_default();
+    // With a store that cannot be read, every binary is traced.
+    let untraced_builds = store::or_said(request.main, store::untraced(request.main));
     let tracer = (!crates.is_empty())
         .then(|| {
             Tracer::prepare(
@@ -710,6 +711,7 @@ pub(super) fn run_cargo(
         cache.as_ref().map(|c| c.version.as_str()),
     );
     let mut build: Option<Build> = None;
+    let mut listed = None;
     let mut written = report.clone();
     if let Some(path) = &report {
         let _ = std::fs::remove_file(path);
@@ -737,6 +739,9 @@ pub(super) fn run_cargo(
         let read = read_junit(path);
         if read.is_some() {
             build = build_of_run();
+        }
+        if let Some(runner) = junit.filter(|_| build.is_some() && request.rest.is_empty()) {
+            listed = nextest_list(request.root, &runner.run, &unit_args, &env);
         }
         print_junit(read.as_ref());
         let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
@@ -1019,9 +1024,64 @@ pub(super) fn run_cargo(
         failed_targets: failed,
         rerun,
         identity,
+        listed,
         run_untraced,
     };
     (outcome, recorded, partial)
+}
+
+/// The tests of the built binaries as `cargo nextest` lists them, with the words that ran them; `None` for another
+/// runner, and, said out loud, when it cannot list them. A test the run's filters leave out counts as ignored.
+fn nextest_list(
+    root: &Path,
+    run: &[String],
+    unit_args: &[String],
+    env: &[(String, String)],
+) -> Option<Vec<Unit>> {
+    let nextest = run.iter().position(|word| word == "nextest")?;
+    let subcommand = nextest + run[nextest..].iter().position(|word| word == "run")?;
+    let mut args = run.to_vec();
+    args[subcommand] = "list".to_owned();
+    let output = std::process::Command::new("cargo")
+        .args(&args[1..])
+        .args(unit_args)
+        .args(["--message-format", "json"])
+        .current_dir(root)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success());
+    let listed = output
+        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
+        .and_then(|list| {
+            let suites = list["rust-suites"].as_object()?;
+            let unit = |(id, suite): (&String, &Value)| {
+                let tests = suite["testcases"].as_object()?;
+                Some(Unit {
+                    name: id.clone(),
+                    tests: Some(
+                        tests
+                            .iter()
+                            .map(|(name, case)| ListedTest {
+                                classname: String::new(),
+                                name: name.clone(),
+                                ignored: case["ignored"] == true
+                                    || case["filter-match"]["status"] != "matches",
+                            })
+                            .collect(),
+                    ),
+                })
+            };
+            suites.iter().map(unit).collect()
+        });
+    if listed.is_none() {
+        eprintln!(
+            "coding test: the built tests could not be listed -- a missing one is not judged."
+        );
+    }
+    listed
 }
 
 /// Whether each failed test of `results` has a passing case in the report of the second run.

@@ -727,20 +727,32 @@ pub fn run(
 /// run that cannot name everything it ran calls nothing missing.
 fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdentity>, bool) {
     // The caller's runner arguments may leave tests out.
-    if outcome.partial || !args.rest.is_empty() {
+    if !args.rest.is_empty() {
         return (Vec::new(), false);
     }
     let Ok(results) = outcome::by_identity(&outcome.results) else {
         return (Vec::new(), false);
     };
+    let asked_names = |missing: &mut Vec<TestIdentity>| {
+        if !args.only_tests.is_empty() {
+            missing.retain(|t| args.only_tests.contains(&t.name));
+        }
+    };
+    // What the adapter could list only once it had built: not all there is to run, so nothing is judged whole by it.
+    if let Some(built) = &outcome.listed {
+        let mut missing = outcome::missing(&job.adapter, built, &results);
+        asked_names(&mut missing);
+        return (missing, false);
+    }
+    if outcome.partial {
+        return (Vec::new(), false);
+    }
     let asked = job.asked();
     // A unit without test names is judged by its results, and a narrowing by name may leave it none.
     let by_unit = job.reports_every_unit && args.only_tests.is_empty();
     let judged = job.known && asked.iter().all(|u| u.tests.is_some() || by_unit);
     let mut missing = outcome::missing(&job.adapter, &asked, &results);
-    if !args.only_tests.is_empty() {
-        missing.retain(|t| args.only_tests.contains(&t.name));
-    }
+    asked_names(&mut missing);
     (missing, judged)
 }
 
@@ -813,6 +825,7 @@ fn run_body(
     let agents_start = (ports.agents)();
     let pressure_start = (ports.pressure)();
     let ran_from = Instant::now();
+    let since = std::time::SystemTime::now();
     let before = Stand::read(&ports.root);
     // What needs no build runs first, so no build seat is held over it.
     jobs.sort_by_key(|job| job.builds);
@@ -914,6 +927,7 @@ fn run_body(
             missing: &missing,
             filtered: !args.only_tests.is_empty() || !args.rest.is_empty(),
             before,
+            since,
         });
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {

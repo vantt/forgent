@@ -4,7 +4,8 @@
 
 use crate::declared_adapter::{said, Project};
 use crate::support::temp;
-use fgos_coding::test::fingerprint::{Stand, WorkTree};
+use fgos_coding::test::adapter::RunIdentity;
+use fgos_coding::test::fingerprint::{self, Stand, WorkTree};
 use fgos_coding::test::junit;
 use fgos_coding::test::outcome::Status;
 use fgos_coding::test::store::{self, Kept, RunRow, UnitRow, UnitStatus, STORE_PATH};
@@ -317,7 +318,11 @@ fn result_store_a_writer_killed_in_the_middle_changes_no_answer() {
             units,
             ..RunRow::default()
         };
-        for at in 1_000_000..=u64::MAX {
+        loop {
+            let at = std::time::SystemTime::UNIX_EPOCH
+                .elapsed()
+                .unwrap()
+                .as_secs();
             store::record(Path::new(&root), &run, 14, at).unwrap();
             println!("written");
         }
@@ -345,15 +350,19 @@ fn result_store_a_writer_killed_in_the_middle_changes_no_answer() {
         std::thread::sleep(Duration::from_millis(wait));
         writer.kill().unwrap();
         writer.wait().unwrap();
+        // Each of the writer's runs is all there or not at all.
+        let written = || {
+            kept(&project.root)
+                .iter()
+                .filter(|k| k.unit.starts_with('u'))
+                .count()
+        };
+        let before = written();
+        assert!(before > 0 && before % 2000 == 0, "{before}");
         let output = project.coding(&["test", "run"]);
         assert!(!said(&output).contains("not kept"), "{}", said(&output));
         assert_eq!((output.status.code(), project.report()), expected);
-        // Each of the writer's runs is all there or not at all.
-        let written = kept(&project.root)
-            .iter()
-            .filter(|k| k.unit.starts_with('u'))
-            .count();
-        assert_eq!(written % 2000, 0, "{written}");
+        assert_eq!(written(), before, "a run drops no run of the writer");
     }
 }
 
@@ -408,7 +417,11 @@ fn result_store_that_cannot_be_written_is_one_line_and_changes_no_answer() {
     let output = project.coding(&["test", "run"]);
     let said = said(&output);
     assert_eq!((output.status.code(), project.report()), expected, "{said}");
-    assert_eq!(said.matches("test results not kept").count(), 1, "{said}");
+    let lines = said
+        .lines()
+        .filter(|line| line.contains(STORE_PATH))
+        .count();
+    assert_eq!(lines, 1, "{said}");
 }
 
 #[test]
@@ -439,4 +452,108 @@ fn two_branches_each_keep_their_list_and_the_later_one_replaces_nothing() {
     assert!(b.complete);
     assert_ne!(b.list, a.list);
     assert_ne!(b.commit, a.commit);
+}
+
+#[test]
+fn result_store_a_run_that_leaves_the_checkout_changed_is_not_clean() {
+    let writes_a_file =
+        "[sh, -c, ': >made.txt; sh run.sh \"$@\"', sh, '{report}', '{parallel}', adds_numbers]";
+    let project = Project::new("[echo, adds_numbers]", writes_a_file, INPUTS);
+    answer(&project);
+    let all = kept(&project.root);
+    assert!(!of(&all, "adds_numbers")[0].clean, "{all:?}");
+}
+
+#[test]
+fn result_store_a_checkout_file_named_by_its_full_path_is_part_of_the_context() {
+    let project = Project::new(LIST, RUN, "");
+    let root = fs::canonicalize(&project.root).unwrap();
+    let context = || {
+        let stand = Stand::read(&root).unwrap();
+        let tree = WorkTree::read(&root, &stand, &[]).unwrap();
+        let identity = RunIdentity {
+            command: vec!["sh".to_owned(), root.join("run.sh").display().to_string()],
+            ..RunIdentity::default()
+        };
+        fingerprint::context(&tree, &identity).unwrap()
+    };
+    let before = context();
+    fs::write(root.join("run.sh"), "exit 0\n").unwrap();
+    assert_ne!(context(), before);
+}
+
+#[test]
+fn result_store_a_declared_program_outside_the_checkout_is_part_of_the_fingerprint() {
+    use std::os::unix::fs::PermissionsExt;
+    let run = "[mytool, run.sh, '{report}', '{parallel}', adds_numbers]";
+    let project = Project::new("[echo, adds_numbers]", run, INPUTS);
+    let tool = project.base.join("mytool");
+    fs::write(&tool, "#!/bin/sh\nexec sh \"$@\"\n").unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        project.base.display(),
+        std::env::var("PATH").unwrap()
+    );
+    let green = || {
+        let mut command = project.command(&["test", "run"]);
+        command.envs([("PATH", &path)]);
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+    };
+    green();
+    // Another version of the tool.
+    fs::write(&tool, "#!/bin/sh\n# 2\nexec sh \"$@\"\n").unwrap();
+    green();
+    let all = kept(&project.root);
+    let [first, second] = of(&all, "adds_numbers")[..] else {
+        panic!("{all:?}")
+    };
+    assert_eq!(first.inputs_digest, second.inputs_digest);
+    assert_ne!(first.fingerprint, second.fingerprint);
+}
+
+#[test]
+fn result_store_content_has_one_state_committed_or_not() {
+    let project = Project::new(LIST, RUN, "");
+    let root = &project.root;
+    let digest = || {
+        let stand = Stand::read(root).unwrap();
+        let tree = WorkTree::read(root, &stand, &[]).unwrap();
+        tree.digest(&["new.txt".to_owned()]).unwrap()
+    };
+    fs::write(root.join("new.txt"), "same\n").unwrap();
+    let untracked = digest();
+    project.git(&["add", "-A"]);
+    project.git(&["commit", "-q", "-m", "new"]);
+    assert_eq!(digest(), untracked);
+}
+
+#[test]
+fn result_store_an_ignored_input_written_during_the_run_leaves_no_complete_list() {
+    let inputs = "        inputs:\n          adds_numbers: [runner.log]\n";
+    // The fixture's runner appends to `runner.log`, which git ignores.
+    let project = Project::new("[echo, adds_numbers]", GREEN_RUN, inputs);
+    answer(&project);
+    let all = kept(&project.root);
+    assert!(!of(&all, "adds_numbers")[0].complete, "{all:?}");
+    // Written before the run and only read by it: the list holds.
+    let reads = "[sh, -c, 'printf \"<testsuite><testcase name=\\\"adds_numbers\\\"/></testsuite>\" >\"$1\"', sh, '{report}']";
+    let project = Project::new("[echo, adds_numbers]", reads, inputs);
+    fs::write(project.root.join("runner.log"), "seen\n").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    answer(&project);
+    let all = kept(&project.root);
+    assert!(of(&all, "adds_numbers")[0].complete, "{all:?}");
+}
+
+#[test]
+fn result_store_a_damaged_file_found_by_a_read_is_set_aside() {
+    let root = temp("damaged-read");
+    let path = root.join(STORE_PATH);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "no database".repeat(200)).unwrap();
+    assert_eq!(store::untraced(&root), Ok(Default::default()));
+    assert!(path.with_extension("db.damaged").exists() && !path.exists());
+    let _ = fs::remove_dir_all(&root);
 }

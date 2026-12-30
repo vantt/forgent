@@ -13,7 +13,7 @@ use crate::test::adapter::{
     Adapter, AffectedUnits, Inputs, Reach, ReachRequest, ReadyRequest, RunIdentity, RunOutcome,
     RunRequest, Unit, UnnamedFailure,
 };
-use crate::test::fingerprint::matches;
+use crate::test::fingerprint::{self, matches};
 use crate::test::junit;
 use crate::test::outcome::TestResult;
 use crate::test::run::{ChildSpec, Refusal, QUEUE_HELD_ENV};
@@ -153,6 +153,30 @@ fn words(run: &[String], report: &str, parallel: &str, tests: &[String]) -> Vec<
         }
     }
     out
+}
+
+impl DeclaredAdapter {
+    /// The words of both commands and the programs they start; `None` when one of those is nowhere to be found. What
+    /// the commands read from the environment or start themselves is not named.
+    fn identity(&self, request: &RunRequest<'_>) -> Option<RunIdentity> {
+        let commands = [&self.settings.list, &self.settings.run];
+        let tools = commands
+            .into_iter()
+            .flatten()
+            .map(|command| fingerprint::program_stamp(request.root, command.first()?))
+            .collect::<Option<Vec<_>>>()?;
+        Some(RunIdentity {
+            command: commands
+                .into_iter()
+                .flatten()
+                .flatten()
+                .chain(request.rest)
+                .cloned()
+                .collect(),
+            tools,
+            ..RunIdentity::default()
+        })
+    }
 }
 
 impl Adapter for DeclaredAdapter {
@@ -327,18 +351,7 @@ impl Adapter for DeclaredAdapter {
         let mut out = RunOutcome {
             status: code,
             seconds: started.elapsed().as_secs_f64(),
-            // What the run command starts is the project's to declare: the words of both commands are all this
-            // adapter can name.
-            identity: Some(RunIdentity {
-                command: [&self.settings.list, &self.settings.run]
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .chain(request.rest)
-                    .cloned()
-                    .collect(),
-                ..RunIdentity::default()
-            }),
+            identity: self.identity(request),
             ..RunOutcome::default()
         };
         let read = std::fs::read_to_string(&report)

@@ -184,6 +184,9 @@ pub struct RunOutcome {
     pub failed_targets: Vec<String>,
     /// What the second run of the failures did.
     pub rerun: Option<Value>,
+    /// The tests the run's own build holds, where the adapter lists them after it; a test among them with no result
+    /// is missing.
+    pub listed: Option<Vec<Unit>>,
     /// `None` when the adapter cannot name what it ran with: nothing of the run gets a fingerprint.
     pub identity: Option<RunIdentity>,
     /// Built test programs, as `(unit, sha256)`, that were red watched and green unwatched: run them unwatched

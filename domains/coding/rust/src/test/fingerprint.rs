@@ -15,6 +15,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::time::{Duration, SystemTime};
 
 /// What holds no input of any project: the history, and what a run fills. Each adapter adds the output of its own
 /// builds ([`super::adapter::Adapter::build_output`]).
@@ -74,6 +75,29 @@ pub(crate) fn covers(entry: &str, path: &str) -> bool {
             .is_some_and(|below| below.starts_with('/'))
 }
 
+/// The id git gives the content of the file at `path`.
+fn blob_id(path: &Path, long: bool) -> Option<String> {
+    let bytes = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .and_then(|_| std::fs::read(path).ok())?;
+    let header = format!("blob {}\0", bytes.len());
+    Some(match long {
+        true => {
+            let mut hasher = Sha256::new();
+            hasher.update(header.as_bytes());
+            hasher.update(&bytes);
+            format!("{:x}", hasher.finalize())
+        }
+        false => {
+            let mut hasher = sha1_smol::Sha1::new();
+            hasher.update(header.as_bytes());
+            hasher.update(&bytes);
+            hasher.digest().to_string()
+        }
+    })
+}
+
 /// Where a checkout stands: its commit and the state of each path that differs from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stand {
@@ -131,6 +155,10 @@ pub struct WorkTree {
     below: RefCell<BTreeMap<String, Below>>,
     canonical: OnceCell<PathBuf>,
     skip: Vec<&'static str>,
+    /// The repository names its objects with sha256.
+    long_ids: bool,
+    /// Whether an entry holds a file written since the run began that git does not answer for.
+    written: RefCell<BTreeMap<String, bool>>,
 }
 
 impl WorkTree {
@@ -152,6 +180,8 @@ impl WorkTree {
             below: RefCell::default(),
             canonical: OnceCell::new(),
             skip: SKIP.iter().chain(build_output).copied().collect(),
+            long_ids: stand.commit.len() == 64,
+            written: RefCell::default(),
         })
     }
 
@@ -168,7 +198,8 @@ impl WorkTree {
             }
             Err(_) => match self.committed.get(path) {
                 Some(blob) => Some(format!("git:{blob}")),
-                None => file_sha(&full).map(|sha| format!("disk:{sha}")),
+                // The same content has the same state, committed or not.
+                None => blob_id(&full, self.long_ids).map(|id| format!("git:{id}")),
             },
         };
         self.files
@@ -225,6 +256,63 @@ impl WorkTree {
         }
         inside.remove(&real);
         Some(())
+    }
+
+    /// Whether `entry` holds a file written since `since` that git does not answer for: one neither committed nor in
+    /// `dirty`, so an ignored one. Where only names count, a file made since then does.
+    pub(crate) fn written_since(
+        &self,
+        entry: &str,
+        since: SystemTime,
+        dirty: &BTreeMap<String, String>,
+    ) -> bool {
+        if let Some(known) = self.written.borrow().get(entry) {
+            return *known;
+        }
+        // File times come from a coarser clock than `since`.
+        let since = since - Duration::from_millis(20);
+        let new = |path: &str, names_only: bool| {
+            if self.committed.contains_key(path) || dirty.contains_key(path) {
+                return false;
+            }
+            let Ok(meta) = std::fs::metadata(self.root.join(path)) else {
+                return false;
+            };
+            let at = match names_only {
+                true => meta.created().or_else(|_| meta.modified()),
+                false => meta.modified(),
+            };
+            meta.is_file() && at.is_ok_and(|at| at >= since)
+        };
+        let any = |dir: &str, names_only: bool, holds: &dyn Fn(&str) -> bool| {
+            self.below(dir).is_some_and(|below| {
+                below
+                    .iter()
+                    .any(|(path, is_dir)| !is_dir && holds(path) && new(path, names_only))
+            })
+        };
+        let path = entry.trim_end_matches('/');
+        let found = if entry == "./" {
+            any("", true, &|_| true)
+        } else if entry.contains('*') {
+            let glob = if entry == "**/" { "**" } else { entry };
+            let start = fgos_write_scope::prefix(glob)
+                .trim_end_matches('/')
+                .to_owned();
+            let globs = [glob.to_owned()];
+            (start.is_empty() || self.root.join(&start).is_dir())
+                && any(&start, false, &|path| matches(path, &globs))
+        } else if self.root.join(path).is_dir() {
+            let direct = |child: &str| !child[path.len() + 1..].contains('/');
+            match entry.ends_with('/') {
+                true => any(path, false, &|_| true),
+                false => any(path, true, &direct),
+            }
+        } else {
+            new(path, false)
+        };
+        self.written.borrow_mut().insert(entry.to_owned(), found);
+        found
     }
 
     /// Whether `path` stays inside the project.
@@ -350,7 +438,8 @@ pub(crate) fn stamp(path: &Path) -> Option<String> {
     Some(format!("{}:{}", meta.len(), at.as_nanos()))
 }
 
-/// The stamp of the program `word` starts, looked for the way a child run in `root` finds it. It is not run.
+/// The stamp of the program `word` starts, looked for the way a child run in `root` finds it. It is not run. A
+/// program of the checkout named by its path is told by its content ([`context`]), not by a stamp.
 pub(crate) fn program_stamp(root: &Path, word: &str) -> Option<String> {
     let found = match word.contains(std::path::is_separator) {
         true => Some(root.join(word)),
@@ -362,7 +451,15 @@ pub(crate) fn program_stamp(root: &Path, word: &str) -> Option<String> {
             true,
         ),
     };
-    stamp(&found?)
+    let found = found?;
+    if word.contains(std::path::is_separator) {
+        let inside = |path: &Path| std::fs::canonicalize(path).ok();
+        let (program, root) = (inside(&found)?, inside(root)?);
+        if program.starts_with(root) {
+            return Some("checkout".to_owned());
+        }
+    }
+    stamp(&found)
 }
 
 /// The fgOS build that runs, by the size and time of its executable.
@@ -382,26 +479,28 @@ fn system() -> [String; 3] {
 /// The digest of everything a result depends on beside its input list: `identity`, the files its command words name,
 /// the fgOS build and the system.
 pub fn context(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
-    let files: Vec<String> = identity
-        .command
-        .iter()
-        .filter(|word| tree.names_inside(word) && tree.root.join(word).is_file())
-        .cloned()
-        .collect();
-    // A command word may name a file of the checkout by its full path.
+    // A command word may name a file of the checkout, by a relative path or a full one.
     let canonical = tree
         .canonical
         .get_or_init(|| std::fs::canonicalize(&tree.root).unwrap_or_else(|_| tree.root.clone()));
-    let absolute: Vec<Option<String>> = identity
-        .command
-        .iter()
-        .filter(|word| Path::new(word).is_absolute() && !Path::new(word).starts_with(canonical))
-        .map(|word| stamp(Path::new(word)))
-        .collect();
+    let mut files = Vec::new();
+    let mut programs: Vec<Option<String>> = Vec::new();
+    for word in &identity.command {
+        let path = Path::new(word);
+        let below = path
+            .strip_prefix(canonical)
+            .or_else(|_| path.strip_prefix(&tree.root));
+        match below {
+            Ok(below) => files.extend(below.to_str().map(str::to_owned)),
+            Err(_) if path.is_absolute() => programs.push(stamp(path)),
+            Err(_) => files.push(word.clone()),
+        }
+    }
+    files.retain(|file| tree.names_inside(file) && tree.root.join(file).is_file());
     let text = json!({
         "identity": identity,
         "files": tree.digest(&files)?,
-        "programs": absolute,
+        "programs": programs,
         "release": release()?,
         "system": system(),
     });

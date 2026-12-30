@@ -410,8 +410,10 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
 
 #[test]
 fn outcomes_a_junit_runner_that_contradicts_its_report_is_not_green() {
-    // Exit 0 over a failing case; a red whose second run exits 0 and ran nothing.
-    for first in [0, 100] {
+    // Exit 0 over a failing case; a red whose second run exits 0 and ran nothing; a failure outside every case.
+    let red = "<testcase name=\"m::t\"><failure/></testcase>";
+    let hook = "<testcase name=\"m::t\"/><error message=\"after all\"/>";
+    for (first, cases_first) in [(0, red), (100, red), (0, hook)] {
         let root = temp("junit-contradicts");
         write(&root, "Cargo.toml", "[workspace]\n");
         let report = root.join("junit.xml");
@@ -427,11 +429,7 @@ fn outcomes_a_junit_runner_that_contradicts_its_report_is_not_green() {
                 return 0;
             }
             let rerun = spec.args.iter().any(|a| a == "--exact");
-            let cases = if rerun {
-                ""
-            } else {
-                "<testcase name=\"m::t\"><failure/></testcase>"
-            };
+            let cases = if rerun { "" } else { cases_first };
             fs::write(&report, format!("<testsuite>{cases}</testsuite>")).unwrap();
             if rerun {
                 0
@@ -451,7 +449,7 @@ fn outcomes_a_junit_runner_that_contradicts_its_report_is_not_green() {
             adapters: &adapters(&["rust"]),
         };
         let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
-        assert_ne!(status, 0, "first exit {first}");
+        assert_ne!(status, 0, "first exit {first}: {cases_first}");
         let _ = fs::remove_dir_all(&root);
     }
 }
@@ -501,6 +499,114 @@ fn result_store_a_rust_run_keeps_each_binary_list_and_what_each_crate_was_compil
         compiled[&format!("rust:{id}-base")].contains(&"crates/base/src/lib.rs".to_owned()),
         "{compiled:?}"
     );
+}
+
+/// Whether the machine has `cargo nextest`; says so when it does not.
+fn lists_with_nextest() -> bool {
+    let there = std::process::Command::new("cargo")
+        .args(["nextest", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !there {
+        eprintln!("this test needs cargo nextest; it proves nothing here");
+    }
+    there
+}
+
+#[test]
+fn outcomes_a_built_rust_test_that_a_junit_report_does_not_answer_makes_the_run_red() {
+    if !lists_with_nextest() {
+        return;
+    }
+    let (root, id) = fixture("unanswered");
+    member(&root, "crates/m", &id, "");
+    write(
+        &root,
+        "crates/m/src/lib.rs",
+        "#[test]\nfn one() {}\n#[test]\nfn two() {}\n#[test]\n#[ignore]\nfn off() {}\n",
+    );
+    commit(&root);
+    let report = root.join("junit.xml");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["cargo", "nextest", "run"]),
+            report: report.display().to_string(),
+        }),
+        ..TestSettings::default()
+    };
+    // The report answers for `one` only, and the runner is green.
+    let spawn = |spec: &ChildSpec| {
+        if spec.args.iter().any(|a| a == "nextest") {
+            let case = format!("<testcase name=\"one\" classname=\"{id}\"/>");
+            fs::write(
+                &report,
+                format!("<testsuite name=\"{id}\">{case}</testsuite>"),
+            )
+            .unwrap();
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let line_file = root.join("report-line");
+    let mut asked = args(false, &[]);
+    asked.report = Some(line_file.clone());
+    let status = run(&full_plan(0), &asked, &settings, &ports).unwrap();
+    let line: Value = serde_json::from_str(&fs::read_to_string(&line_file).unwrap()).unwrap();
+    assert_ne!(status, 0, "{line}");
+    assert_eq!(
+        line["missing"],
+        serde_json::json!([{"adapter": "rust", "suite": id, "classname": "", "name": "two"}]),
+        "{line}"
+    );
+}
+
+#[test]
+fn result_store_the_trace_runner_hashes_a_binary_once_a_run() {
+    use std::os::unix::fs::PermissionsExt;
+    if !traces() {
+        return;
+    }
+    let dir = temp("runner-sums");
+    fs::create_dir_all(dir.join("bin")).unwrap();
+    fs::create_dir_all(dir.join("logs")).unwrap();
+    let asked = dir.join("asked");
+    // A `sha256sum` that counts its calls.
+    let stub = format!("#!/bin/sh\necho x >>'{}'\necho 'abc  -'\n", asked.display());
+    fs::write(dir.join("bin/sha256sum"), stub).unwrap();
+    fs::set_permissions(dir.join("bin/sha256sum"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let script =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/test/adapters/rust/strace-runner.sh");
+    // nextest starts a binary once for every test in it.
+    for _ in 0..3 {
+        let status = std::process::Command::new("bash")
+            .arg(&script)
+            .arg("/bin/true")
+            .envs([
+                ("PATH", path.as_str()),
+                ("FGOS_STRACE_UNTRACED_BUILDS", "abc"),
+                ("FGOS_STRACE_LOG_DIR", dir.join("logs").to_str().unwrap()),
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    assert_eq!(fs::read_to_string(&asked).unwrap(), "x\n");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// What a fake cargo or JUnit runner does on its first call and on the doctests.

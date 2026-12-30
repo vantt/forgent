@@ -42,11 +42,17 @@ listed_untraced() {
 
 # Whether this compiled binary is one that was red traced and green plain: a rebuilt one has another sum.
 built_untraced() {
-  local sum
+  local sum="" kept
   [ -n "${FGOS_STRACE_UNTRACED_BUILDS:-}" ] || return 1
-  sum=$(sha256sum < "$1" 2>/dev/null) || return 1
-  sum=${sum%% *}
-  [ -n "$sum" ] || return 1
+  # nextest starts a binary once for every test in it: one sum a run.
+  kept="$log_dir/$bin_base.sum"
+  [ -r "$kept" ] && IFS= read -r sum < "$kept"
+  if [ -z "$sum" ]; then
+    sum=$(sha256sum < "$1" 2>/dev/null) || return 1
+    sum=${sum%% *}
+    [ -n "$sum" ] || return 1
+    printf '%s\n' "$sum" > "$kept.$$" && mv -f "$kept.$$" "$kept"
+  fi
   case "$FGOS_STRACE_UNTRACED_BUILDS" in
     *"$sum"*) return 0 ;;
   esac

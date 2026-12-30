@@ -192,6 +192,11 @@ struct Left {
 fn junit(cases: &[(&str, &str, &str)]) -> String {
     let mut out = String::from("<testsuites>\n<testsuite name=\"s\">\n");
     for (file, name, state) in cases {
+        // A suite hook that failed: an error outside every case.
+        if *state == "hook" {
+            out.push_str("<error message=\"after all\"/>\n");
+            continue;
+        }
         let body = match *state {
             "failed" => "><failure/></testcase>",
             "skipped" => "><skipped/></testcase>",
@@ -328,6 +333,8 @@ fn outcomes_that_name_only_part_of_the_red_are_never_rerun_nor_called_whole() {
         (1, green.to_vec(), false),
         // A green exit over a failing case contradicts the file.
         (0, vec![(T1, "a", "failed")], false),
+        // A failure outside every case, behind a green exit over cases that all passed.
+        (0, [green, &[("", "", "hook")]].concat(), false),
     ];
     for (code, cases, cut) in cases {
         let left = Left {
