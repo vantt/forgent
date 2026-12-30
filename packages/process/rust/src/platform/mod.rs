@@ -31,6 +31,15 @@ pub trait ProcessPlatform: Send + Sync {
     fn observe(&self, pid: ProcId) -> Observed;
     /// Every process holding a kernel lock on the file `(dev, ino)`.
     fn lock_holders(&self, dev: u64, ino: u64) -> Holders;
+    /// [`ProcessPlatform::lock_holders`] of every `(dev, ino)` of `files`,
+    /// one answer per file in order. A platform that scans the process table
+    /// reads it once for all of them.
+    fn lock_holders_many(&self, files: &[(u64, u64)]) -> Vec<Holders> {
+        files
+            .iter()
+            .map(|&(dev, ino)| self.lock_holders(dev, ino))
+            .collect()
+    }
     /// The holders of a kernel lock on `(dev, ino)` among `pids` only, read
     /// the same way as [`ProcessPlatform::lock_holders`]. `Unlistable` where
     /// the OS cannot list holders.
