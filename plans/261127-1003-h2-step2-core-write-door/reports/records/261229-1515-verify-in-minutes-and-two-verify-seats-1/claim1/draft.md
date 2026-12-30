@@ -1,0 +1,1 @@
+When `fgos coding verify` finds a red check, it is run again at the branch point only if its failing test names are the whole of its failure; a red check that names no failing test, or has one unnamed part such as a compile error, is `incomplete` and fails the branch.

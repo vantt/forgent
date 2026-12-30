@@ -1,0 +1,10 @@
+{
+ "captureId": "261229-1515-verify-in-minutes-and-two-verify-seats",
+ "claim": "The branch-point run of `fgos coding verify` reuses a persistent build directory (`verify.branchPoint.cacheEnv`, `CARGO_TARGET_DIR`) only under an exclusive lock, with a freshly made checkout at the fixed path `verify-base`; otherwise it builds cold in a private directory, never the branch build directory.",
+ "decision": "grow",
+ "docPath": "docs/how-to/use-fast-test-feedback-commands.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "corrections": []
+}

@@ -50,6 +50,9 @@ main checkout. Build or rebuild it with `fgos coding test refresh`,
 which runs the whole suite once. Without a map, with a base that does not
 resolve, or with no change against the base (a clean checkout of the trunk
 tip), `plan` and `run` choose the whole suite and the whole workspace.
+One exception: the branch-point run of `fgos coding verify` has no change there,
+so when it gets the failing names (`FGOS_TEST_ONLY_NAMES`) and the branch's
+changed paths (`FGOS_VERIFY_CHANGED_FILES`), it plans from those paths.
 A change inside a package root that is a Cargo workspace of its own (it holds
 its own `Cargo.lock`, like `apps/fgos-gateway`) reaches no crate of the root
 workspace. A test chosen because it imports a changed module is listed as
@@ -166,14 +169,16 @@ verify:
 ```
 
 Every check of a group runs and all its reds are reported together. A red check
-runs again in a clean checkout of the merge base (only red checks do; its build
-output is its own, so expect a cold build):
+whose failing names are the whole of its failure runs again in a clean checkout
+of the merge base, never in the branch's build directories. One verify at a time
+keeps a warm cache for that run (`verify.branchPoint.cacheEnv`; dependencies are
+kept); otherwise it is a cold build:
 
 | At the merge base | Verdict | Effect |
 |---|---|---|
 | red, every failing test name of the branch run among its own | trunk red | does not fail the branch |
 | green, or a failing name it does not have | new red | fails |
-| red, and the check names no failing test; or the checkout could not be made | not compared | fails |
+| red, and all or part of the failure names no failing test (such as a compile error), so it is not run there; or the checkout could not be made | not compared | fails |
 
 The next group starts only when the group has no red that fails; the answer names each check
 that did not start (`<name>: not started`, `notStarted` with `--json`).
