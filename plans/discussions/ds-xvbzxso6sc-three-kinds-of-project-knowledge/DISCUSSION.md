@@ -22,7 +22,7 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Đang mở, theo thứ tự nên bàn:
 
-1. Tên gọi cho ba mảnh, đang hỏi owner (vòng 14): đánh số làm người đọc tưởng mảnh 1 là chính. Shaper đề xuất Hiện trạng (mảnh 2), Thay đổi (mảnh 1), Bài đọc (mảnh 3).
+1. Tên gọi cho ba mảnh, đang hỏi owner (vòng 15): đánh số làm người đọc tưởng mảnh 1 là chính, và owner muốn đúng thuật ngữ. Shaper đề xuất Spec (mảnh 2), Change (mảnh 1), View (mảnh 3).
 2. Các luật còn lại của 1 -> 2 (mục 3): mã và quyết định đã duyệt lệch nhau thì ghi thế nào; mỗi câu truy được về plan.
 3. Luật 1 + 2 -> 3 (đề xuất ở mục 3), và mảnh 3 có vào sổ không.
 4. Dùng sổ tri thức hiện có, mở rộng nó, hay ghi ở chỗ khác.
@@ -50,6 +50,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Mảnh 2 cập nhật theo từng lần land hay một lần? (vòng 10-11) | Owner: một lần, khi plan xong; khi plan chưa xong thì tìm sự thật trong plan. Giữ nguyên KD-D4; đề xuất "mỗi lần land mang phần mảnh 2 của nó" của shaper đã rút. Số đo ủng hộ owner: 21 ngày qua chỉ 5 trong 48 plan land hơn một lần, khoảng cách từ lần đầu tới lần cuối dài nhất 25 giờ | `git log --first-parent`, các commit `land .../plan` |
 | Mảnh 1 được đăng ký vào sổ khi nào? (vòng 11; đã chốt ở KD-D5) | Đăng ký cả plan như một mục, không theo từng lần sửa, với hai mốc. Khi plan được duyệt để làm (`ready`): ghi "đang làm" và mảng nó sẽ đổi. Khi plan xong: ghi "đã hợp nhất" hoặc "không đổi". Plan bỏ: ghi "đã bỏ". Nháp thì chưa đăng ký. Mốc đầu cần vì chỉ nhờ nó người đọc mảnh 2 mới biết có plan phải đọc thêm. Sổ nào giữ mục này còn mở (điểm mở 4) | `plan.md` đã khai `footprint`, thường có cả spec sẽ sửa; sổ tri thức hiện chỉ giữ trang tài liệu |
 | Sổ ghi cả mảnh 1 và mảnh 2, hay chỉ mảnh 2? (vòng 12; đã chốt ở KD-D6) | Cả hai, nhưng khác vai. Mảnh 2 là mục chính, mỗi mảng một mục lâu dài, là nơi tìm sự thật. Mảnh 1 là dòng nối gắn dưới mục mảnh 2: plan nào đang đổi hoặc đã đổi mảng này. Sổ chỉ giữ mối nối; plan đang làm, xong hay bỏ thì đọc từ trạng thái có sẵn của plan, không chép sang. Khi tìm kiếm, mảnh 1 của plan đã xong không hiện như một nơi chứa sự thật | trang tri thức hiện nay đã có hình dạng này: một điều khẳng định kèm danh sách bằng chứng nối tới work item (`document-identity/spec.md`, đoạn "User knowledge units") |
+| Thuật ngữ chuẩn cho ba mảnh (vòng 15, chờ owner) | Đề xuất: **Spec** (mảnh 2), **Change** (mảnh 1), **View** (mảnh 3). OpenSpec dùng đúng cặp spec và change với cùng cách vận hành: spec là nguồn sự thật, mô tả hệ thống đang chạy thế nào, xếp theo mảng; change nằm riêng, chỉ mô tả phần khác biệt (ADDED, MODIFIED, REMOVED), và được nhập vào spec khi change được lưu trữ. "View" theo ISO/IEC/IEEE 42010: cách trình bày trả lời mối quan tâm của một nhóm người liên quan. Vướng: L3 đã dùng "view" cho bản dựng lại từ Store (cùng ý "dẫn xuất"); spec tài liệu gọi nhóm này là "reading surfaces" | https://raw.githubusercontent.com/Fission-AI/OpenSpec/main/docs/glossary.md ; https://openspec.dev/docs/core-concepts ; https://en.wikipedia.org/wiki/IEEE_1471 (nguồn thứ cấp, chưa đọc nguyên văn tiêu chuẩn) |
 | Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 
@@ -81,6 +82,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 12, owner: "Chọn A" (đăng ký mảnh 1 ở hai mốc). Hỏi tiếp: cả mảnh 1 và 2 đều ghi sổ hay chỉ mảnh 2. Shaper: cả hai, khác vai (mục 3). Hai mốc chưa mint D-ID, chờ giữ qua thêm một vòng.
 - 2026-12-30, vòng 13, owner: chưa hiểu phần mảnh 1; shaper giải thích lại bằng ví dụ một plan (sổ chỉ ghi tên plan dưới mảng nó sửa, nội dung vẫn ở thư mục plan). Owner hỏi xác nhận: "vậy tính ra thì mảnh 2 mới là chính?" Shaper: đúng, mảnh 2 là mục chính của sổ và là nơi tìm sự thật; ngoại lệ là phần mà một plan đang chạy đang đổi.
 - 2026-12-30, vòng 14, owner: "Đồng ý A" (lịch sử sang `decisions/`, mảnh 2 chỉ còn điều đang đúng). Nêu: gọi 1, 2, 3 tạo cảm giác 1 là chính, có nên đặt tên dễ hiểu hơn. Shaper: nên; đề xuất Hiện trạng, Thay đổi, Bài đọc ("Thay đổi" thay cho "Đóng góp" đã đề xuất trước đó, vì mỗi plan là một thay đổi lên hiện trạng). Chờ owner.
+- 2026-12-30, vòng 15, owner: "Tên đúng thuật ngữ đi." Shaper tra thuật ngữ sẵn có và đề xuất Spec, Change, View (mục 3). Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
