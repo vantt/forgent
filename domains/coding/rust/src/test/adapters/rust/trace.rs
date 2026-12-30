@@ -464,6 +464,10 @@ fn read_git(argv: &str, cwd: &Path, observed: &mut Observed) {
         } else if !text.starts_with('-')
             && (word.is_absolute() || word.components().any(|c| c == Component::ParentDir))
         {
+            if text.contains(['*', '?', '[']) {
+                observed.unknown = Some(format!("git {text} may read from anywhere"));
+                continue;
+            }
             let path = joined(&dir, word);
             // The trailing separator says "everything below".
             observed.listed.insert(path.join(""));
@@ -592,6 +596,16 @@ mod tests {
             r#"execve("/usr/bin/git", ["git", "ls-files", ":/docs"], 0x7 /* 9 vars */) = 0"#,
         ]);
         assert!(got.unknown.is_some());
+    }
+
+    #[test]
+    fn a_git_path_pattern_that_leaves_its_directory_leaves_the_binary_unknown() {
+        for pattern in ["../../docs/*.txt", "../d?cs", "/w/[ab]"] {
+            let got = read(&[&format!(
+                r#"execve("/usr/bin/git", ["git", "ls-files", "{pattern}"], 0x7 /* 9 vars */) = 0"#
+            )]);
+            assert!(got.unknown.is_some(), "{pattern}");
+        }
     }
 
     #[test]

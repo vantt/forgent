@@ -478,7 +478,9 @@ impl Build {
                     started == Path::new("/proc/self/exe")
                         || programs.iter().any(|(_, built, _)| is(&p, built))
                         || tests.contains(&p)
-                        || (!p.starts_with(&target) && installed.iter().any(|d| p.starts_with(d)))
+                        || (!p.starts_with(&target)
+                            && !p.starts_with(root)
+                            && installed.iter().any(|d| p.starts_with(d)))
                         || is_script(&p)
                 };
                 if let Some(stranger) = seen.started.iter().find(|p| !accounted(p)) {
@@ -684,6 +686,14 @@ mod tests {
                 let got = record(&root, &dir, started(known.clone()));
                 assert!(got.is_ok(), "{}: {got:?}", known.display());
             }
+        }
+
+        #[test]
+        fn a_program_of_a_checkout_under_an_installed_directory_is_not_installed() {
+            let (_, dir) = checkout("underopt");
+            let root = Path::new("/opt/fgos-no-such-checkout");
+            let got = record(root, &dir, started(root.join("renamed-tool")));
+            assert!(got.is_err(), "{got:?}");
         }
 
         #[test]
