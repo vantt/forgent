@@ -2162,3 +2162,53 @@
   path: apps/fgos/contracts/bus-subscriptions.v1.json
   evidence: []
   status: live
+- id: fleet-remote-operations
+  canonical: fleet-coordination/remote-operations.v1
+  aliases: []
+  meaning: The closed list of operations another machine may call, and the shape of the request.
+  provider: fleet-coordination
+  consumers:
+    - host-surface
+  path: packages/fleet-coordination/contracts/remote-operations.v1.json
+  evidence: []
+  status: live
+- id: fleet-call-events
+  canonical: fleet-coordination/event-streams.v1
+  aliases: []
+  meaning: The record events of remote calls and their ledger.
+  provider: fleet-coordination
+  consumers:
+    - host-surface
+  path: packages/fleet-coordination/contracts/event-streams.v1.json
+  evidence: []
+  status: live
+- id: distribution-fleet-operations
+  canonical: distribution/fleet-operations.v1
+  aliases: []
+  meaning: The operations distribution performs for another machine.
+  provider: packaging-distribution
+  consumers:
+    - fleet-coordination
+  path: packages/distribution/contracts/fleet-operations.v1.json
+  evidence: []
+  status: live
+- id: session-host-fleet-operations
+  canonical: session-host/fleet-operations.v1
+  aliases: []
+  meaning: The operations session-host performs for another machine.
+  provider: session-host
+  consumers:
+    - fleet-coordination
+  path: packages/session-host/contracts/fleet-operations.v1.json
+  evidence: []
+  status: live
+- id: supervision-fleet-operations
+  canonical: supervision/fleet-operations.v1
+  aliases: []
+  meaning: The operations supervision performs for another machine.
+  provider: supervision
+  consumers:
+    - fleet-coordination
+  path: packages/supervision/contracts/fleet-operations.v1.json
+  evidence: []
+  status: live

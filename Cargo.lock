@@ -598,6 +598,7 @@ dependencies = [
  "fgos-execution",
  "fgos-execution-engine",
  "fgos-fgosd",
+ "fgos-fleet-coordination",
  "fgos-git",
  "fgos-graph",
  "fgos-holder-lock",
@@ -900,6 +901,15 @@ dependencies = [
  "fgos-process",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "fgos-fleet-coordination"
+version = "0.2.0"
+dependencies = [
+ "fgos-store-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

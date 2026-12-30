@@ -135,6 +135,8 @@ pub struct SupervisionRequest {
 
 #[derive(Debug, Clone)]
 pub enum Verb {
+    /// `fleet ask`: a question to another of the owner's machines; it reads there and changes nothing.
+    FleetAsk(crate::wiring::fleet::ask::AskCall),
     /// `watcher tick`; with `--arrived <record kind>,...` only the definitions that read those kinds.
     Tick {
         arrived: Vec<String>,
@@ -247,6 +249,7 @@ impl SupervisionRequest {
             | Verb::Footprint(_)
             | Verb::Records { .. }
             | Verb::SessionList
+            | Verb::FleetAsk(_)
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
         }
@@ -348,6 +351,7 @@ pub fn project_request(
             }
         },
         "session" => session_verb(&call)?,
+        "fleet" => Verb::FleetAsk(crate::wiring::fleet::ask::project_ask_request(args)?),
         "supervisor" => match call.sub_word() {
             Some("raise") => Verb::Raise(RaiseCommand {
                 kind: named_value(&call, "kind")?,
@@ -9182,6 +9186,12 @@ pub fn answer(
         text: (!request.json).then(|| format!("{text}\n")),
     };
     match &request.verb {
+        Verb::FleetAsk(ask) => {
+            let data = crate::wiring::fleet::ask::run(root, ask)
+                .map_err(CategorisedRefusal::unexpected)?;
+            let text = data.to_string();
+            Ok(done(data, text))
+        }
         Verb::Tick { arrived } => {
             let lock = RepoLock {
                 root: root.to_path_buf(),

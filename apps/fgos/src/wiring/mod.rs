@@ -27,6 +27,7 @@ pub mod doc_locate;
 pub mod doc_ticket;
 pub mod doctor;
 pub mod execution_routes;
+pub mod fleet;
 pub mod gate_level;
 pub mod gateway_control;
 pub mod git_housekeeping;

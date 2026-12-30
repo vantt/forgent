@@ -113,7 +113,7 @@ fn limit_of(run: &Run) -> Option<Duration> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    Some(Duration::from_millis(deadline.saturating_sub(now)).max(LIMIT))
+    Some(Duration::from_millis(deadline.saturating_sub(now)))
 }
 
 fn command(bin: &Path, run: &Run, env: &BTreeMap<String, String>) -> Command {
