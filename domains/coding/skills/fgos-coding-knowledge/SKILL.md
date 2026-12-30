@@ -2,16 +2,16 @@
 name: fgos-coding-knowledge
 user-invocable: false
 description: >-
-  Turn a done plan into claims: add each claim as evidence to the knowledge
-  unit that already carries it and hand in a record slip when the knowledge
-  registry holds that page (else one report line), or put it in a slip for an
+  Turn a done plan into claims: where the knowledge registry holds the page
+  that already carries a claim, add it there as evidence and hand in a record
+  slip (else one report line); with no carrier, put it in a slip for an
   admission request. The lead checks the slips and records them. Use when a
   plan is done and its lessons are taken.
 ---
 
 # fgos-coding-knowledge
 
-Runs on a `done` plan (its directory, closing report and frictions). The plan's story already lives in the work item and the event log; this skill never writes a document per plan. It states what the plan showed as claims, and grows the unit that carries each claim with one line of evidence (write door 6.4, `docs/platform/documentation/subcomponents/doc-writer-door/spec.md`). The procedure is `../_shared/doc-writer-door.md`; worked examples are in `docs/platform/documentation/operations/how-a-document-is-written.md`.
+Runs on a `done` plan (its directory, closing report and frictions). The plan's story already lives in the work item and the event log; this skill never writes a document per plan. It states what the plan showed as claims, and grows the unit that carries a claim with one line of evidence; a claim whose carrier the registry does not hold gets its report line instead (table in The record slip; write door 6.4, `docs/platform/documentation/subcomponents/doc-writer-door/spec.md`). The procedure is `../_shared/doc-writer-door.md`; worked examples are in `docs/platform/documentation/operations/how-a-document-is-written.md`.
 
 Two roles share the work. The **writer** does its whole job: for a carrier the registry holds, the evidence line and the record slip for it; for one it does not hold, the report line. The **lead** checks each slip, corrects small things, records it after the land and writes down the lesson.
 
@@ -27,7 +27,7 @@ Two roles share the work. The **writer** does its whole job: for a carrier the r
 
 ## The record slip
 
-One directory per claim, at the path the brief names inside the writer's write scope (never under `.fgos`: the host refuses such a path). Its files:
+One directory per claim that hands in a slip, at the path the brief names inside the writer's write scope (never under `.fgos`: the host refuses such a path). Its files:
 
 - `slip.json`: `captureId`, `claim`, `decision` (`grow`, `create` or `no-place`), `docPath` for `grow`, `registration` (the value `unknown`, only when the carrier's mark is `unknown`), the names of the files below, and for `create` and `no-place` the `title`, `why`, `doneWhen` and `area` of the request row. `corrections` is an empty list when the writer hands it in.
 - `locate.json`: exactly the locate file of the door (`query`, `candidates` with `why_not`, `mentions` with `handling`). An evidence line is under the 40-word threshold, so it needs no ticket.

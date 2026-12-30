@@ -9,8 +9,9 @@ domain: coding | stage: retrospective | role: implementer | requires-skill: fgos
 ## Output
 - One to three claims the plan showed (fact, rule, failure mode, decision or
   procedure), each as one evidence line in the knowledge unit that already
-  carries it, or a drafted paragraph for an admission request. No document is
-  written per plan.
+  carries it, or a drafted paragraph for an admission request; a claim whose
+  carrier the registry does not hold gets its report line instead (table
+  below). No document is written per plan.
 - For each claim, what the `registration` of its carrier asks for (`create` and
   `no-place` have no carrier and always hand in their slip). A slip is written
   together with the evidence line or the paragraph (`slip.json`, `locate.json`,
