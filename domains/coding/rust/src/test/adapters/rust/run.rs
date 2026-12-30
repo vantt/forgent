@@ -397,7 +397,9 @@ const CARGO_TEST_RED: i32 = 101;
 /// The exit code of nextest when a test is red.
 const NEXTEST_RED: i32 = 100;
 
-/// Whether the declared JUnit runner is `cargo nextest`.
+/// Whether the declared JUnit runner is `cargo nextest`: any cargo command line with the word `nextest`. Cargo's own
+/// options are not parsed, so another command that carries the word is judged by nextest's stricter rule: that can
+/// keep a red after a green rerun, never clear one.
 fn is_nextest(run: &[String]) -> bool {
     let Some((program, args)) = run.split_first() else {
         return false;
@@ -407,11 +409,7 @@ fn is_nextest(run: &[String]) -> bool {
         .and_then(|stem| stem.to_str())
     {
         Some("cargo-nextest") => true,
-        // Cargo takes a toolchain and options, some with a value, before the subcommand.
-        Some("cargo") => args
-            .iter()
-            .take_while(|a| *a != "--")
-            .any(|a| a == "nextest"),
+        Some("cargo") => args.iter().any(|a| a == "nextest"),
         _ => false,
     }
 }
@@ -695,12 +693,13 @@ mod tests {
     }
 
     #[test]
-    fn nextest_is_recognised_behind_cargo_options_and_not_after_a_double_dash() {
+    fn any_cargo_command_line_with_the_word_nextest_is_judged_as_nextest() {
         let is = |run: &str| is_nextest(&run.split(' ').map(str::to_owned).collect::<Vec<_>>());
         assert!(is("/opt/cargo --offline --color never nextest run"));
         assert!(is("cargo +stable nextest run"));
+        assert!(is("/opt/cargo -- nextest run"));
         assert!(is("cargo-nextest nextest run"));
-        assert!(!is("cargo test -- nextest"));
+        assert!(!is("cargo test --workspace"));
         assert!(!is("./run-tests nextest"));
     }
 }
