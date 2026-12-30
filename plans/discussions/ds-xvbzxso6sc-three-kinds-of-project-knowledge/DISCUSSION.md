@@ -20,7 +20,7 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, **View** là mảnh 3. Các dòng cũ trong mục 3, 4, 5 vẫn ghi mảnh 1, 2, 3.
 
-Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8).
+Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn và cách viết của View (KD-D9).
 
 Đang mở, theo thứ tự nên bàn:
 
@@ -54,7 +54,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Thuật ngữ chuẩn cho ba mảnh (vòng 15; đã chốt ở KD-D7) | **Spec** (mảnh 2), **Change** (mảnh 1), **View** (mảnh 3). OpenSpec dùng đúng cặp spec và change với cùng cách vận hành: spec là nguồn sự thật, mô tả hệ thống đang chạy thế nào, xếp theo mảng; change nằm riêng, chỉ mô tả phần khác biệt (ADDED, MODIFIED, REMOVED), và được nhập vào spec khi change được lưu trữ. "View" theo ISO/IEC/IEEE 42010: cách trình bày trả lời mối quan tâm của một nhóm người liên quan. Vướng: L3 đã dùng "view" cho bản dựng lại từ Store (cùng ý "dẫn xuất"); spec tài liệu gọi nhóm này là "reading surfaces" | https://raw.githubusercontent.com/Fission-AI/OpenSpec/main/docs/glossary.md ; https://openspec.dev/docs/core-concepts ; https://en.wikipedia.org/wiki/IEEE_1471 (nguồn thứ cấp, chưa đọc nguyên văn tiêu chuẩn) |
 | View hiện nay có lỗi thời không? (đo vòng 17) | Có. Trong 24 trang ở docs/how-to và docs/user, 8 trang nhắc lệnh mà `fgos` đang cài trả lời "unknown verb" (`coordination`, `events`, `setup`); ít nhất 4 trang không có lời cảnh báo nào. Trang `run-a-coordination-session.md` có ghi ở đầu là lệnh đã thu hồi. Chưa đo docs/knowledge và docs/explanation | so tên lệnh trong trang với bảng lệnh, rồi chạy thử ba lệnh đó |
 | Spec đổi thì View xử lý thế nào? (vòng 17, chờ owner) | Đề xuất: View ghi nó dựa vào phần nào của Spec; phần đó đổi thì View tự bị đánh dấu "có thể đã cũ", viết lại khi có người cần. Việc đánh dấu cần View có mục trong sổ, dưới Spec nó dựa vào | dòng trên; đề xuất vòng 6 |
-| Spec và View khác nhau ở đâu? (vòng 18, chờ owner xác nhận) | Owner: cả hai đều phụ thuộc Change, khác góc nhìn. Spec cô đọng, chính xác, cho developer và agent; View kể chuyện, cho một nhóm người đọc và mục tiêu sử dụng cụ thể. Shaper đồng ý, giữ một điểm của KD-D3: View lấy chuyện và lý do từ Change, còn sự thật thì qua Spec, để việc phân xử các Change mâu thuẫn chỉ làm một lần. Hệ quả: chỉ cần theo dõi Spec là biết View nào có thể đã cũ | KD-D2, KD-D3 |
+| Spec và View khác nhau ở đâu? (vòng 18; đã chốt ở KD-D9) | Owner: cả hai đều phụ thuộc Change, khác góc nhìn. Spec cô đọng, chính xác, cho developer và agent; View kể chuyện, cho một nhóm người đọc và mục tiêu sử dụng cụ thể. Shaper đồng ý, giữ một điểm của KD-D3: View lấy chuyện và lý do từ Change, còn sự thật thì qua Spec, để việc phân xử các Change mâu thuẫn chỉ làm một lần. Hệ quả: chỉ cần theo dõi Spec là biết View nào có thể đã cũ | KD-D2, KD-D3 |
 | Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 
@@ -70,6 +70,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | KD-D6 | Mảnh 2 là mục chính của sổ và là nơi tìm sự thật. Mảnh 1 chỉ có tên plan ghi dưới mảng nó sửa; nội dung ở lại thư mục plan. Khi plan đang chạy, phần nó đang đổi thì đọc trong plan | 11-14 | owner nêu (vòng 11, 13), shaper cụ thể hóa |
 | KD-D7 | Tên gọi: **Spec** (mảnh 2, chính), **Change** (mảnh 1), **View** (mảnh 3). "Render" chỉ dùng cho hành động máy sinh ra file. Loại: đánh số, vì làm người đọc tưởng mảnh 1 là chính; Render và Read làm tên mảnh 3 | 14-17 | owner yêu cầu tên đúng thuật ngữ, shaper tra và đề xuất, owner "Chốt" vòng 17 |
 | KD-D8 | Spec chỉ nói điều đang đúng: khi plan xong, câu cũ được thay thẳng, lịch sử chuyển sang `decisions/` cạnh spec. Áp dụng cho các plan về sau; dọn spec cũ bàn riêng. Loại: để lịch sử ở cuối spec, vì file dài dần; để lẫn như nay | 9-17 | shaper đề xuất vòng 9, owner chọn A vòng 14 |
+| KD-D9 | View cần cả Spec và Change: điều nói về hiện tại phải khớp Spec, chuyện và lý do lấy từ Change (làm rõ KD-D3). Cách viết tùy loại tài liệu, do mục tiêu sử dụng và đối tượng sử dụng quyết định. Spec thì cô đọng, chính xác, cho developer và agent | 18-20 | owner nêu vòng 18, chốt vòng 20; shaper thêm điểm sự thật qua Spec |
 
 ## 5. Q&A log
 
@@ -92,6 +93,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 16, owner: "Spec, Change, View hay Render hay Read". Hai tên đầu không bị phản đối; tên thứ ba còn cân. Shaper khuyến nghị View: "render" trong fgOS đang chỉ file máy tự sinh, không sửa tay, còn mảnh 3 là bài có người hoặc agent viết; "read" là động từ, đứng một mình không rõ là tài liệu gì. Chờ owner.
 - 2026-12-30, vòng 17, owner: "Chốt" bộ tên Spec, Change, View. Shaper đo View hiện có rồi hỏi khi Spec đổi thì View xử lý thế nào: A, đánh dấu có thể đã cũ và viết lại khi cần; B, plan phải sửa mọi View liên quan trước khi đóng; C, như nay. Khuyến nghị A. Chờ owner.
 - 2026-12-30, vòng 18, owner (tóm ý, dạng câu hỏi): View phụ thuộc Change dưới góc nhìn kể chuyện cho người đọc và mục tiêu cụ thể; Spec phụ thuộc Change dưới góc nhìn cô đọng, chính xác, cho developer và agent. Shaper: đúng, thêm một điểm là sự thật trong View đi qua Spec (mục 3). Câu A/B/C của vòng 17 vẫn chờ.
+- 2026-12-30, vòng 19-20, owner hỏi lại View lấy từ Spec chứ không phải Changes à; shaper: từ cả hai, chỉ câu nói về hiện tại phải khớp Spec. Owner: "ok vậy View cần cả Spec và Changes. Còn cách viết thì tùy loại tài liệu, chủ yếu là mục tiêu sử dụng và đối tượng sử dụng sẽ ảnh hưởng tới cách viết." Shaper: hệ quả là mỗi View phải khai hai điều đó trước khi viết. Câu A/B/C của vòng 17 vẫn chờ.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -109,7 +111,7 @@ flowchart LR
   A -.->|ten plan, luc bat dau va luc xong, KD-D5| S
 ```
 
-**Spec** là chính: nó nói điều đang đúng của một mảng, khớp với mã, và là nơi người và agent tìm sự thật. Nó không kể chuyện cũ; lịch sử nằm ở `decisions/` cạnh nó. **Change** là nguồn làm Spec thay đổi: tài liệu riêng của plan được sửa tự do khi plan chạy và đứng yên khi plan đóng; các Change có thể mâu thuẫn nhau theo thời gian. Khi plan được duyệt để làm, tên nó được ghi vào sổ dưới mảng nó sẽ đổi, để người đọc Spec biết phải đọc thêm plan. Trước khi đóng, plan cập nhật Spec một lần, thay thẳng câu cũ, hoặc ghi "không đổi" và vì sao. **View** viết lại cho một loại người đọc và một mục đích; khi nó lệch với Spec thì Spec đúng.
+**Spec** là chính: nó nói điều đang đúng của một mảng, khớp với mã, và là nơi người và agent tìm sự thật. Nó không kể chuyện cũ; lịch sử nằm ở `decisions/` cạnh nó. **Change** là nguồn làm Spec thay đổi: tài liệu riêng của plan được sửa tự do khi plan chạy và đứng yên khi plan đóng; các Change có thể mâu thuẫn nhau theo thời gian. Khi plan được duyệt để làm, tên nó được ghi vào sổ dưới mảng nó sẽ đổi, để người đọc Spec biết phải đọc thêm plan. Trước khi đóng, plan cập nhật Spec một lần, thay thẳng câu cũ, hoặc ghi "không đổi" và vì sao. Spec viết cô đọng, chính xác, cho developer và agent. **View** viết cho một đối tượng và một mục tiêu sử dụng, và hai điều đó quyết định cách viết. Nó cần cả hai nguồn: điều nói về hiện tại khớp với Spec, chuyện và lý do lấy từ Change. Khi nó lệch với Spec thì Spec đúng.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
