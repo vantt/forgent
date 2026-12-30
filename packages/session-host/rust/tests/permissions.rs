@@ -23,7 +23,14 @@ fn a_persona_inherits_the_rows_of_the_persona_it_extends() {
     // `session read` is a read row, so a persona without it is refused rather than asked.
     assert_eq!(decision("planner", "session read s1"), Decision::Deny);
     // Every persona inherits the head rows.
-    for persona in ["lead", "planner", "shaper", "supervisor", "secretary"] {
+    for persona in [
+        "lead",
+        "planner",
+        "shaper",
+        "supervisor",
+        "secretary",
+        "observer",
+    ] {
         assert_eq!(
             decision(persona, "friction record --kind bug"),
             Decision::Allow,
@@ -76,6 +83,7 @@ fn every_persona_may_send_mail_and_read_its_own_inbox_without_a_rotation_read_ex
         "shaper",
         "supervisor",
         "secretary",
+        "observer",
     ] {
         for line in ["mailbox inbox", "mailbox inbox --claim"] {
             let verdict = decide(persona, &argv(line)).unwrap();
@@ -154,6 +162,7 @@ fn every_head_reads_a_stuck_ticket_through_git_status() {
         "shaper",
         "supervisor",
         "secretary",
+        "observer",
     ] {
         let verdict = decide(persona, &argv("git status t-1")).unwrap();
         assert_eq!(verdict.decision, Decision::Allow, "{persona}");
@@ -1097,6 +1106,8 @@ fn the_observer_reads_screens_and_records_and_changes_nobodys_work() {
         .rule
         .unwrap();
     assert!(screen.read);
+    assert_eq!(screen.target_at, Some(2));
+    assert_eq!(screen.limits.get("--lines"), Some(&1000));
     for line in [
         "ticket wait t-1",
         "land --paths plans/reports/r.md --message m",
