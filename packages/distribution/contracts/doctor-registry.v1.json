@@ -196,6 +196,12 @@
       "scope": "machine"
     },
     {
+      "id": "strace-available",
+      "description": "on Linux, strace is on PATH, so a test run sees the files each Rust test binary reads; report only, it warns and never fails, since without it fgos coding test run judges a binary by the signs in its sources",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
       "id": "provider-capacity-state",
       "description": "provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine",
       "owner": "rust:execution",

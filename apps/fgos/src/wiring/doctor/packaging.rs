@@ -47,6 +47,7 @@ pub const ROWS: &[&str] = &[
     "bwrap-available",
     "compile-cache-tool",
     "test-runner-tool",
+    "strace-available",
     "mailbox-claude-accept",
     "claude-plugin-marketplace",
     "rust-host-binary-present",
@@ -140,6 +141,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "bwrap-available" => bwrap_row(&env),
                 "compile-cache-tool" => compile_cache_row(root, &env),
                 "test-runner-tool" => test_runner_row(root, &env),
+                "strace-available" => strace_row(cfg!(target_os = "linux"), &env),
                 "mailbox-claude-accept" => mailbox_accept_row(root, &env),
                 "claude-plugin-marketplace" => {
                     let check = check_claude_plugin_marketplace(&env, &BoundedRunner);
@@ -572,6 +574,23 @@ fn test_runner_said(words: &[&str], env: &[(String, String)]) -> RowOutcome {
     }
 }
 
+// strace-available ----------------------------------------------------------------------------------------------
+
+/// `fgos coding test run` traces what Rust test binaries read with strace, on Linux; without it the run goes on and
+/// says so, so this row warns, never fails.
+fn strace_row(linux: bool, env: &[(String, String)]) -> RowOutcome {
+    if !linux {
+        return judged(true, "test reads are traced on Linux only");
+    }
+    match run_tool("strace", &["-V"], env) {
+        Ran::Ok => judged(true, "strace is available on PATH"),
+        Ran::Failed(cause) => judged(
+            true,
+            format!("warning: strace is not usable on PATH ({cause}), so `fgos coding test run` cannot see what a Rust test reads and runs more tests -- install strace"),
+        ),
+    }
+}
+
 // compile-cache-tool ------------------------------------------------------------------------------------------
 
 /// The global-only switch of the opt-in local compile cache of `fgos coding test run`.
@@ -881,6 +900,16 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn the_strace_row_warns_only_on_linux_without_strace() {
+        let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
+        let (passed, missing) = said_by(strace_row(true, &empty));
+        assert!(passed, "a missing strace warns, never fails");
+        assert!(missing.starts_with("warning:"), "{missing}");
+        let (passed, elsewhere) = said_by(strace_row(false, &empty));
+        assert!(passed && !elsewhere.starts_with("warning:"), "{elsewhere}");
+    }
+
     #[test]
     fn the_test_runner_row_warns_only_for_a_declared_cargo_plugin_that_is_missing() {
         let fixture = crate::wiring::doctor::testkit::Fixture::new("test-runner-row");
