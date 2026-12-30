@@ -38,6 +38,7 @@ source:
   - p-bipmnlr7uh
 keepOpen:
   - p-ly3lpnt4xk
+  - p-bipmnlr7uh
 created: 2026-12-29
 lead: lead
 host: fg-server2-jdp2bv
@@ -213,8 +214,8 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Reuse of an earlier green check (D1) | not asked yet |
-| fgOS config: gate ceiling 2, memory percent 40, `verify.reuse` in `.fgos/config.yaml`, a protected config file (D2) | not asked yet |
+| Reuse of an earlier green check (D1): not delivered | q-rpt3thd6xx |
+| fgOS config: gate ceiling 2, memory percent 40, `verify.reuse` in `.fgos/config.yaml`, a protected config file (D2): not made | q-rpt3thd6xx |
 
 ### Split
 
@@ -224,13 +225,23 @@ The fgOS config change to `release.gate.ceiling: 2` is not made: the ceiling sta
 
 ## Owner questions
 
-None filed. D1 and D2 are in the planner's report.
+q-rpt3thd6xx (approve-end-state): `Approve`, given by the owner in chat on 2026-12-30 after the code had landed. It approves the plan as delivered: reuse (D1) is not delivered and the fgOS config (D2) is not changed.
 
 ## Reality check
 
-Not done: the planner ran as a subagent and started no fresh reader. Do it before `ready`. Not checked: that a release
-run keeps one seat from checks to stage; that the Node side under a name filter behaves as read; no test or compile was
-run.
+Reader: a fresh agent that did not write the plan, reading main after the code had landed (2026-12-30).
+Worst case: criterion 8 (under 10 minutes at the branch point) is missed on the first red run after activation, because the persistent cache starts empty; a branch that selects the whole suite can miss it on later runs too.
+Not checked: no build or test was run, so the named tests were read only; `authority check --plan` did not finish in time; the verify argv could not be resolved with `can-i` outside a head; whether the active release carries the code.
+
+| finding | disposition |
+|---|---|
+| `p-bipmnlr7uh` asks for two release runs of different commits at once, shown by a test; no test runs two seats at once and the ceiling stays 1 | accepted: the row is listed under `keepOpen` |
+| The Outcome still names reuse of checks, which was withdrawn | deferred: recorded in the closing report; the approved text is not edited |
+| The tools table, footprint and phase rows describe the plan before delivery | deferred: recorded in the closing report |
+| Phase 8 steps 2 and 5 were not done | deferred: row p-bgpcg6i5b7 |
+| Criterion 8 does not exclude a cold cache or a whole-suite run | deferred: row p-bgpcg6i5b7 measures the warm run and says so |
+| Criterion 4 says `[]` gives none; the code gives a cold private directory and no persistent one | deferred: recorded in the closing report; the approved criterion is not edited |
+| Impact analysis was recorded as not queried; it is available now | rejected: the code has landed, so a blast-radius query would change nothing in this close |
 
 ## Risks and rollback
 
