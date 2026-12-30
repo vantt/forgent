@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Locate says which pages the knowledge registry holds, and the retrospective writer hands in a slip only for those"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - plans/261230-1740-locate-marks-registered-units/**
