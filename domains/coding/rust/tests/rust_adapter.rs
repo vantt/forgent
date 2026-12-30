@@ -1883,3 +1883,76 @@ fn result_store_what_a_test_asks_of_the_machine_outside_the_project_leaves_no_co
     }
     let _ = fs::remove_file(&var);
 }
+
+/// The exit of a red run through a fully listed crate whose report answers only `m::t`, red first and green on the
+/// second run.
+fn listed_red(label: &str, lib: &str, runner: &[&str], only: &[&str]) -> i32 {
+    let root = temp(label);
+    write(
+        &root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+    );
+    member(&root, "crates/m", label, "");
+    write(&root, "crates/m/src/lib.rs", lib);
+    let junit = root.join("junit.xml");
+    let settings = junit_settings(runner, &junit.display().to_string());
+    let calls = RefCell::new(0);
+    let spawn = |spec: &ChildSpec| {
+        if spec.args.iter().any(|a| a == "--doc") {
+            return 0;
+        }
+        *calls.borrow_mut() += 1;
+        let again = *calls.borrow() > 1;
+        let failure = if again { "" } else { "<failure/>" };
+        let case = format!("<testcase name=\"m::t\" classname=\"{label}\">{failure}</testcase>");
+        fs::write(&junit, format!("<testsuite>{case}</testsuite>")).unwrap();
+        if again {
+            0
+        } else {
+            100
+        }
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let mut asked = args(false, &[]);
+    asked.only_tests = strings(only);
+    let status = run(&full_plan(0), &asked, &settings, &ports).unwrap();
+    let _ = fs::remove_dir_all(&root);
+    status
+}
+
+#[test]
+fn outcomes_a_run_narrowed_by_name_clears_a_flaky_red_when_every_named_test_answered() {
+    if !lists_with_nextest() {
+        return;
+    }
+    let lib = "mod m {\n    #[test]\n    fn t() {}\n    #[test]\n    fn u() {}\n}\n";
+    let runner = &["cargo", "nextest", "run"];
+    assert_eq!(listed_red("narrowed-named", lib, runner, &["m::t"]), 0);
+    assert_ne!(
+        listed_red("narrowed-unrun", lib, runner, &["m::t", "m::u"]),
+        0
+    );
+}
+
+#[test]
+fn outcomes_an_ignored_test_the_runner_is_told_to_run_must_answer_before_a_red_is_cleared() {
+    if !lists_with_nextest() {
+        return;
+    }
+    let lib = "mod m {\n    #[test]\n    fn t() {}\n    #[test]\n    #[ignore]\n    fn i() {}\n}\n";
+    let runner = &["cargo", "nextest", "run", "--run-ignored", "all"];
+    assert_ne!(listed_red("ignored-run", lib, runner, &[]), 0);
+    let runner = &["cargo", "nextest", "run"];
+    assert_eq!(listed_red("ignored-left", lib, runner, &[]), 0);
+}

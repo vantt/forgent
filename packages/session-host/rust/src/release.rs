@@ -1446,7 +1446,7 @@ fn run_listed(
 /// A check that could not run is `environment`. The
 /// others are judged at the branch point: a tip that is its own branch point inherits its red; a recorded green run
 /// of the branch point for the same checks and environment makes each red `introduced`; otherwise only the red
-/// checks run once more, narrowed to their failing tests, in a check checkout of the branch point removed on every path. With no branch point, or
+/// checks run once more, narrowed to their failing tests, in a check checkout of the branch point removed on every path; a red there that does not name its whole failure is `incomplete`. With no branch point, or
 /// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
 /// naming why the branch point was not measured, or a checkout that was not removed.
 pub fn mark_origins(
@@ -1541,6 +1541,8 @@ pub fn mark_origins(
         check.origin = Some(match at_base.exit {
             Some(0) => Origin::Introduced,
             None => Origin::Incomplete,
+            // A base red that does not name its whole failure may have stopped before what the tip reds on.
+            Some(_) if !at_base.names_whole_failure() => Origin::Incomplete,
             Some(_)
                 if check
                     .failing

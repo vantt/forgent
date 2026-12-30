@@ -1215,6 +1215,21 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     .unwrap();
     assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
 
+    // Incomplete, never inherited: the base's red names the tip's failing test but not the whole of its own failure,
+    // so it may have failed before reaching what the tip reds on.
+    let mut base_cut = CheckFixture::with(three());
+    base_cut.base = Some(BASE);
+    base_cut.failing = vec!["check one"];
+    base_cut.writes = vec![("check one", "not ok 1 - a\n")];
+    base_cut.base_failing = vec!["check one"];
+    base_cut.base_writes = vec![(
+        "check one",
+        "not ok 1 - a\nerror: could not compile `x` (lib test)\n",
+    )];
+    let report = run_checks_in(&base_cut, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+    assert!(!report.no_new_red);
+
     let mut kept = CheckFixture::with(three());
     kept.base = Some(BASE);
     kept.failing = vec!["check one"];

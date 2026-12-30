@@ -424,6 +424,14 @@ pub(super) fn joined(base: &Path, path: &Path) -> PathBuf {
     out
 }
 
+/// A path through the process's own working directory, as the path it stands for.
+fn from_own_cwd(path: PathBuf, cwd: &Path) -> PathBuf {
+    ["/proc/self/cwd", "/proc/thread-self/cwd"]
+        .iter()
+        .find_map(|own| path.strip_prefix(own).ok().map(|rest| cwd.join(rest)))
+        .unwrap_or(path)
+}
+
 fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
     let Some((call, args)) = line.split_once('(') else {
         return;
@@ -455,7 +463,8 @@ fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
                 && flags.contains("O_CREAT")
                 && (flags.contains("O_TRUNC") || flags.contains("O_EXCL"));
             if !path.as_os_str().is_empty() && !made {
-                observed.paths.insert(joined(&dir, &path));
+                let asked = from_own_cwd(joined(&dir, &path), cwd);
+                observed.paths.insert(asked);
                 // The file an opened path led to, links followed.
                 if call.starts_with("open") {
                     observed.paths.extend(opened(line));
@@ -471,7 +480,7 @@ fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
             let Some((path, rest)) = quoted(args) else {
                 return;
             };
-            let path = joined(cwd, &path);
+            let path = from_own_cwd(joined(cwd, &path), cwd);
             if call == "chdir" && line.ends_with("= 0") {
                 cwd.clone_from(&path);
             }
@@ -603,6 +612,19 @@ mod tests {
         );
         assert_eq!(got.listed, paths(&["/w/pkg/fixtures", "/w/sub/deeper/"]));
         assert_eq!(got.started, paths(&["/usr/bin/git"]));
+    }
+
+    #[test]
+    fn a_path_through_a_process_own_working_directory_is_read_from_that_directory() {
+        let got = read(&[
+            r#"statx(AT_FDCWD</w/pkg>, "/proc/self/cwd/d.txt", 0, STATX_ALL, 0x7) = 0"#,
+            r#"statx(3</w/other>, "/proc/thread-self/cwd/e.txt", 0, STATX_ALL, 0x7) = 0"#,
+            r#"access("/proc/self/cwd/f.txt", F_OK) = 0"#,
+        ]);
+        assert_eq!(
+            got.paths,
+            paths(&["/w/pkg/d.txt", "/w/pkg/e.txt", "/w/pkg/f.txt"])
+        );
     }
 
     #[test]
