@@ -573,6 +573,7 @@ strings do not get renamed in historical decisions. The generated
 | executor-model<br>executor-registry-model<br>executor-derived-facts<br>agent tool registry | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
 | fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
 | fgosd<br>machine daemon | `docs/platform/fgosd/spec.md` | `docs/platform/fgosd/spec.md` |
+| fleet-coordination<br>remote queries and commands | `docs/platform/fleet-coordination/spec.md` | `docs/platform/fleet-coordination/spec.md` |
 | git<br>git-foundation<br>typed-git-operations | `docs/platform/git/spec.md` | `docs/platform/git/spec.md` |
 | graph<br>directed-graph-facts<br>dependency-graph-cycles | `docs/platform/graph/spec.md` | `docs/platform/graph/spec.md` |
 | group-thinking<br>Group-Thinking pack and skill<br>Group-Thinking Protocol Pack<br>fgos-group-thinking | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |

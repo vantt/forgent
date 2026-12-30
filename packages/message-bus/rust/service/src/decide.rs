@@ -107,6 +107,15 @@ impl Frame {
     }
 }
 
+/// A call frame says when it was sent: the receiver, whose clock differs, gives the item `deadline - created` of
+/// life, which is then what is left of it and not a whole lifetime again.
+fn stamped(item: &Item, now_ms: u64) -> Item {
+    Item {
+        created_at_ms: now_ms,
+        ..item.clone()
+    }
+}
+
 /// What has happened to one event name since the bus started.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -226,6 +235,8 @@ struct Serving {
     /// Parts the peer has not confirmed, and when each goes again.
     unconfirmed: BTreeMap<u32, (Frame, u64)>,
     done: bool,
+    /// The call's deadline on this machine's clock.
+    deadline_ms: u64,
     until_ms: u64,
 }
 
@@ -556,8 +567,16 @@ impl Bus {
                 .carries
                 .get(&machine)
                 .is_some_and(|channels| !channels.contains(&row.name));
-            if row.replies() && older {
-                let answer = Answer::refusal(&item.id, Refusal::UnknownChannel);
+            // A query or a command is never held for a machine that is not connected: it would act late.
+            let refusal = if !row.replies() {
+                None
+            } else if older {
+                Some(Refusal::UnknownChannel)
+            } else {
+                (!self.up.contains(&machine)).then_some(Refusal::Unreachable)
+            };
+            if let Some(refusal) = refusal {
+                let answer = Answer::refusal(&item.id, refusal);
                 self.give_back(
                     row,
                     &machine,
@@ -597,11 +616,16 @@ impl Bus {
                     },
                 );
             }
+            let item = if call {
+                stamped(&item, now_ms)
+            } else {
+                item.clone()
+            };
             actions.push(Action::Send {
                 machine,
                 frame: Frame::Item {
                     project: project.clone(),
-                    item: item.clone(),
+                    item,
                 },
             });
         }
@@ -719,6 +743,7 @@ impl Bus {
                     next: 0,
                     unconfirmed: BTreeMap::new(),
                     done: true,
+                    deadline_ms: now_ms,
                     until_ms: now_ms + ANSWER_GRACE_MS,
                 });
                 serving.done = true;
@@ -780,7 +805,8 @@ impl Bus {
             job.item.id == answer.id && job.source == Source::Peer && running.channel.replies()
         }) {
             let (row, machine) = (running.channel, running.jobs[at].machine.clone());
-            if answer.answer != PART {
+            // A final line past the deadline keeps its job, so refusing it below also stops the delivery.
+            if answer.answer != PART && running.jobs[at].item.deadline_ms > now_ms {
                 running.jobs.remove(at);
             }
             let piece = Piece {
@@ -804,7 +830,11 @@ impl Bus {
         let Some(running) = self.running.remove(&run) else {
             return actions;
         };
-        if end == End::Failed && !running.stopped {
+        // A call past its deadline was ended by its own time limit: that says nothing about the directory.
+        let replies = running.channel.replies();
+        let late =
+            |job: &Job| replies && job.source == Source::Peer && job.item.deadline_ms <= now_ms;
+        if end == End::Failed && !running.stopped && !running.jobs.iter().any(late) {
             self.cooling.insert(
                 (running.dir.clone(), running.channel.name.as_str()),
                 now_ms + COOLDOWN_MS,
@@ -830,7 +860,12 @@ impl Bus {
                 }
                 continue;
             }
-            let answer = Answer::refusal(&job.item.id, Refusal::NotReady);
+            let word = if late(&job) {
+                Refusal::Expired
+            } else {
+                Refusal::NotReady
+            };
+            let answer = Answer::refusal(&job.item.id, word);
             self.settle(job, answer, now_ms, &mut actions);
         }
         self.pump(now_ms, &mut actions);
@@ -909,21 +944,30 @@ impl Bus {
             self.tell_cancel(&machine, &id, sent.project.clone(), now_ms, &mut actions);
             self.hand_reply(&machine, &id, &mut sent, Piece::word(word), now_ms);
         }
-        let cut: Vec<(String, String)> = self
+        // A running call ends here on this clock, whether or not the caller's cancel arrives. A waiting one is
+        // answered with the queue below.
+        let cut: Vec<((String, String), Refusal)> = self
             .serving
             .iter()
-            .filter(|((machine, _), serving)| !serving.done && lost.contains(machine))
-            .map(|(key, _)| key.clone())
+            .filter(|(_, serving)| !serving.done)
+            .filter_map(|(key, serving)| {
+                let (machine, id) = key;
+                let overdue = now_ms >= serving.deadline_ms
+                    && self
+                        .running
+                        .values()
+                        .flat_map(|running| &running.jobs)
+                        .any(|job| job.is_from_peer(machine, id));
+                if lost.contains(machine) {
+                    Some((key.clone(), Refusal::Unreachable))
+                } else {
+                    overdue.then(|| (key.clone(), Refusal::Expired))
+                }
+            })
             .collect();
-        for (machine, id) in cut {
+        for ((machine, id), word) in cut {
             self.stop_call(&machine, &id);
-            self.finish(
-                &machine,
-                &id,
-                Piece::word(Refusal::Unreachable),
-                &mut actions,
-                now_ms,
-            );
+            self.finish(&machine, &id, Piece::word(word), &mut actions, now_ms);
         }
         for ((machine, _), serving) in &mut self.serving {
             for (frame, at) in serving.unconfirmed.values_mut() {
@@ -974,7 +1018,7 @@ impl Bus {
                     machine: machine.clone(),
                     frame: Frame::Item {
                         project: sent.project.clone(),
-                        item: item.clone(),
+                        item: stamped(item, now_ms),
                     },
                 });
             }
@@ -1160,6 +1204,7 @@ impl Bus {
                 next: 0,
                 unconfirmed: BTreeMap::new(),
                 done: false,
+                deadline_ms: item.deadline_ms,
                 until_ms: item.deadline_ms + ANSWER_GRACE_MS,
             };
             self.serving
@@ -1391,7 +1436,7 @@ impl Bus {
                 self.start(row, dir, batch, actions);
             }
         }
-        self.pump_calls(actions);
+        self.pump_calls(now_ms, actions);
         actions.extend(self.stops.drain(..).map(Action::Stop));
         self.pump_events(actions);
         self.release(now_ms, actions);
@@ -1436,7 +1481,7 @@ impl Bus {
 
     /// Queries and commands: each one a peer sent gets a delivery of its own, so cancelling it ends nothing
     /// else; the replies for one directory go in order, one delivery at a time.
-    fn pump_calls(&mut self, actions: &mut Vec<Action>) {
+    fn pump_calls(&mut self, now_ms: u64, actions: &mut Vec<Action>) {
         for row in self.table().iter().filter(|row| row.replies()) {
             loop {
                 let serving = self
@@ -1456,7 +1501,8 @@ impl Bus {
                     job.item.channel == row.name
                         && match job.source {
                             Source::Answer => !busy.contains(job.dir()),
-                            _ => serving < row.runs,
+                            // One past its deadline waits for the next tick to be answered `expired`.
+                            _ => serving < row.runs && job.item.deadline_ms > now_ms,
                         }
                 }) else {
                     break;
@@ -1498,7 +1544,10 @@ impl Bus {
             return;
         };
         let part = piece.answer == PART;
-        let refusal = if too_large {
+        // An answer that comes past the deadline, before the next tick, is not sent on.
+        let refusal = if now_ms >= serving.deadline_ms {
+            Some(Refusal::Expired)
+        } else if too_large {
             Some(Refusal::TooLarge)
         } else if part && serving.unconfirmed.len() >= row.reply_window {
             Some(Refusal::QueueFull)
@@ -1540,6 +1589,8 @@ impl Bus {
                 && running.jobs.iter().any(|job| job.is_from_peer(machine, id))
             {
                 running.jobs.clear();
+                // Stopped by the bus, so its end does not cool the directory.
+                running.stopped = true;
                 self.stops.push(*run);
             }
         }

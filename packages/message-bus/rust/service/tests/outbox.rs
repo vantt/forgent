@@ -3,7 +3,9 @@
 use fgos_holder_lock::port::{acquire, Acquire, Mode, Resource, Wait};
 use fgos_message_bus::declare::Declared;
 use fgos_message_bus::item::{channel, channels, Item, Refusal};
-use fgos_message_bus::outbox::{submit, submit_event, submit_routed, Outbox, Route};
+use fgos_message_bus::outbox::{
+    submit, submit_event, submit_lasting, submit_routed, Outbox, Route,
+};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -292,4 +294,27 @@ fn a_full_merged_channel_gives_up_the_older_item_of_the_same_name_first() {
     }
     let held = ids(&outbox);
     assert_eq!((held.len(), held[0].as_str()), (cap, "0000"));
+}
+
+#[test]
+fn a_sender_bounds_how_long_its_item_lives_and_never_past_the_channel() {
+    let checkout = Checkout::new("lifetime");
+    let outbox = checkout.outbox();
+    let held = acquire(
+        &Resource::new("message-bus-open", checkout.lock()),
+        Mode::Ex,
+        Wait::Try,
+        0,
+    );
+    assert!(matches!(held, Acquire::Acquired(_)), "{held:?}");
+    for (lifetime_ms, lives) in [(30_000, 30_000), (u64::MAX, 600_000)] {
+        let route = Route {
+            to: Some("peer"),
+            ..Route::default()
+        };
+        let (lock, channel) = (checkout.lock(), "fleet-command");
+        submit_lasting(&lock, &outbox, channel, route, lifetime_ms, json!({}), 5).unwrap();
+        let written = outbox.take(&outbox.list()[0]).unwrap();
+        assert_eq!(written.deadline_ms - written.created_at_ms, lives);
+    }
 }

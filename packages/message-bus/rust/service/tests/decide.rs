@@ -807,6 +807,8 @@ fn pair_of_buses() -> (Bus, Bus) {
     let (mut a, mut b) = (Bus::new(), Bus::new());
     a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
     b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
+    a.link("b", true, 0);
+    b.link("a", true, 0);
     (a, b)
 }
 
@@ -1089,6 +1091,7 @@ fn any_query_channel_of_the_table_behaves_as_one_whatever_its_name() {
     let (mut a, mut b) = (Bus::with_channels(table), Bus::with_channels(table));
     a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
     b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
+    a.link("b", true, 0);
     let asked = Item {
         channel: "other-query".to_owned(),
         ..asked("q")
@@ -1162,4 +1165,112 @@ fn a_hung_receiver_does_not_block_the_next_delivery_and_loses_no_event() {
     assert_eq!(sent(&one_run(&beside)), ["c"]);
     let late = bus.tick(began_at + row.begun_limit_ms);
     assert!(stops(&late).contains(&next.id));
+}
+
+#[test]
+fn a_call_to_a_machine_that_is_not_connected_is_unreachable_at_once() {
+    let mut never = Bus::new();
+    never.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
+    let (mut lost, _) = pair_of_buses();
+    lost.link("b", false, 1);
+    for (mut bus, channel) in [(never, "fleet-query"), (lost, "fleet-command")] {
+        let call = Item {
+            channel: channel.to_owned(),
+            ..asked("q")
+        };
+        let actions = bus.offer(Path::new("/a"), call, 2);
+        assert!(sent_items(&actions).is_empty());
+        assert_eq!(heard(&actions), [told_of("unreachable")]);
+    }
+}
+
+#[test]
+fn a_late_resend_and_a_queued_call_expire_with_the_sender() {
+    let (mut a, mut b) = pair_of_buses();
+    let call = |id: &str| Item {
+        channel: "fleet-command".to_owned(),
+        deadline_ms: 30_000,
+        ..asked(id)
+    };
+    // Four calls take every slot of the receiver.
+    let busy: Vec<Run> = ["1", "2", "3", "4"]
+        .iter()
+        .map(|id| {
+            let sent = frames(&a.offer(Path::new("/a"), call(id), 0));
+            a.confirmed("b", &sent[0].carried());
+            one_run(&b.receive("a", sent[0].clone(), 0))
+        })
+        .collect();
+    // The first frame of the fifth is lost; the resend arrives near the sender's deadline.
+    a.offer(Path::new("/a"), call("late"), 0);
+    let again = frames(&a.tick(28_000));
+    let resent = again
+        .iter()
+        .find(|frame| matches!(frame, Frame::Item { .. }))
+        .unwrap();
+    // The receiver's clock is its own.
+    assert!(runs(&b.receive("a", resent.clone(), 100_000)).is_empty());
+    let freed = b.ended(busy[0].id, End::Done, 102_000);
+    assert!(
+        runs(&freed).is_empty(),
+        "a call past its deadline is not started"
+    );
+    assert!(frames(&b.tick(102_000)).iter().any(|frame| matches!(
+        frame,
+        Frame::Reply { id, answer, .. } if id == "late" && answer == "expired"
+    )));
+}
+
+#[test]
+fn a_running_call_expires_on_the_receiver_though_no_cancel_arrives() {
+    let (mut a, mut b) = pair_of_buses();
+    let short = |id: &str| Item {
+        deadline_ms: 1_000,
+        ..asked(id)
+    };
+    let mut start = |id: &str| {
+        let sent = frames(&a.offer(Path::new("/a"), short(id), 0));
+        one_run(&b.receive("a", sent[0].clone(), 0))
+    };
+    let (run, late) = (start("q"), start("r"));
+    // An answer past the deadline that beats the tick is not sent on.
+    let answered = b.answered(late.id, line("r", "done", 1), 1_000);
+    assert!(matches!(&frames(&answered)[..], [Frame::Reply { answer, .. }] if answer == "expired"));
+
+    let ticked = b.tick(1_000);
+    assert!(ticked.contains(&Action::Stop(run.id)));
+    assert!(frames(&ticked).iter().any(|frame| matches!(
+        frame,
+        Frame::Reply { id, answer, .. } if id == "q" && answer == "expired"
+    )));
+    assert!(frames(&b.answered(run.id, line("q", "done", 1), 1_500)).is_empty());
+}
+
+#[test]
+fn a_delivery_ended_at_the_deadline_is_expired_and_cools_nothing() {
+    let (mut a, mut b) = pair_of_buses();
+    let start = |a: &mut Bus, b: &mut Bus, id: &str, now_ms: u64| {
+        let short = Item {
+            deadline_ms: now_ms + 1_000,
+            ..asked(id)
+        };
+        let sent = frames(&a.offer(Path::new("/a"), short, now_ms));
+        one_run(&b.receive("a", sent[0].clone(), now_ms))
+    };
+    // The delivery's own limit can end it before the tick, and the tick can stop it before its end is heard.
+    let first = start(&mut a, &mut b, "q", 0);
+    let ended = b.ended(first.id, End::Failed, 1_000);
+    assert!(matches!(&frames(&ended)[..], [Frame::Reply { answer, .. }] if answer == "expired"));
+
+    let second = start(&mut a, &mut b, "r", 1_000);
+    b.tick(2_000);
+    b.ended(second.id, End::Failed, 2_000);
+
+    // A final answer past the deadline still stops its delivery, whose failed end then says nothing either.
+    let third = start(&mut a, &mut b, "s", 2_000);
+    let answered = b.answered(third.id, line("s", "done", 1), 3_000);
+    assert!(answered.contains(&Action::Stop(third.id)));
+    b.ended(third.id, End::Failed, 3_000);
+
+    start(&mut a, &mut b, "t", 3_000);
 }

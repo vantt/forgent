@@ -55,6 +55,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
 | `fgosd` | `fgosd` | The one daemon of a user account: a guard keeps a worker alive, and the worker pulses the scheduler of every fgOS project on the machine. It does no business work, and stopping it never ends what a pulse started. | `docs/platform/fgosd/spec.md` |
+| `fleet-coordination` | `fleet-coordination` | The one closed, recorded door through which another of the owner's machines asks this one a listed question or starts and stops a head here. | `docs/platform/fleet-coordination/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
 | `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads the owner questions by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
@@ -189,6 +190,10 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | the guard and worker of the machine daemon and their restart and hang rules | `fgosd` | `docs/platform/fgosd/spec.md` |
 | the pulse source of every project: which project is pulsed when, and its limits | `fgosd` | `docs/platform/fgosd/spec.md` |
 | the machine files: project entries, wish, installed record and status | `fgosd` | `docs/platform/fgosd/spec.md` |
+| the door for queries and commands from another machine on fleet-query and fleet-command | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
+| the rule of who may send and which operations are accepted from another machine | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
+| the record of the calls taken or refused | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
+| events of its own | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
 | git repository operations | `git` | `docs/platform/git/spec.md` |
 | worktree allocation and removal | `git` | `docs/platform/git/spec.md` |
 | refs management and publication | `git` | `docs/platform/git/spec.md` |
