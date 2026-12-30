@@ -54,9 +54,9 @@ impl Approvals for HostApprovals<'_> {
             }
             return Err(format!("questions show {question}: {}", said.trim()));
         }
-        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|error| format!("questions show {question}: not an envelope: {error}"))?;
-        let shown = &envelope["data"]["question"];
+        let data = answer_data(&output.stdout)
+            .map_err(|error| format!("questions show {question}: not JSON: {error}"))?;
+        let shown = &data["question"];
         state_of(
             shown["state"].as_str().unwrap_or_default(),
             !shown["answer"].is_null(),
@@ -139,9 +139,9 @@ impl HostApprovals<'_> {
             }
             return Err(format!("backlog show {address}: {}", said.trim()));
         }
-        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|error| format!("backlog show {address}: not an envelope: {error}"))?;
-        Ok(envelope["data"]["status"].as_str().map(str::to_owned))
+        let data = answer_data(&output.stdout)
+            .map_err(|error| format!("backlog show {address}: not JSON: {error}"))?;
+        Ok(data["status"].as_str().map(str::to_owned))
     }
 
     /// The one directory of the discussions directory (the one the convention door names) whose name is
@@ -160,9 +160,9 @@ impl HostApprovals<'_> {
             "x",
             "--json",
         ])?;
-        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|error| format!("convention path discussion: {}", error))?;
-        let path = envelope["data"]["path"]
+        let data = answer_data(&output.stdout)
+            .map_err(|error| format!("convention path discussion: {error}"))?;
+        let path = data["path"]
             .as_str()
             .ok_or("convention path discussion: no path in the answer")?;
         let Some(parent) = Path::new(path).parent().and_then(Path::parent) else {
@@ -229,6 +229,17 @@ pub fn ask(host: &Path, args: &[&str], cwd: &Path) -> Result<Output, String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|error| format!("{}: {error}", host.display()))
+}
+
+/// The data of one `--json` answer of the host. A verb the host runs itself prints the `fgos.v1` envelope; a verb
+/// forwarded through a confined head's request socket prints the bare data. Both read the same here.
+pub fn answer_data(stdout: &[u8]) -> serde_json::Result<serde_json::Value> {
+    let mut answer: serde_json::Value = serde_json::from_slice(stdout)?;
+    Ok(if answer["contract"] == "fgos.v1" {
+        answer["data"].take()
+    } else {
+        answer
+    })
 }
 
 /// The approval state of a shown question. `show` prints an acked question without an answer as `defaulted`; an
