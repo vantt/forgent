@@ -20,7 +20,7 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, **View** là mảnh 3. Các dòng cũ trong mục 3, 4, 5 vẫn ghi mảnh 1, 2, 3.
 
-Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12).
+Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13).
 
 Đang mở, theo thứ tự nên bàn:
 
@@ -59,7 +59,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Ý kiến của shaper về góc nhìn View của owner (vòng 21; owner đồng ý vòng 22, chốt ở KD-D10) | Đồng ý phần chính, ba điểm bổ sung hoặc phản biện. (1) Mục tiêu đứng trước đối tượng: mục tiêu quyết định cấu trúc bài, đối tượng quyết định từ ngữ và độ sâu. (2) Kể chuyện không phải bản chất của View, chỉ hợp khi mục tiêu là hiểu vì sao; bài làm theo hoặc tra cứu mà kể chuyện thì khó dùng. (3) Đối tượng nhân mục tiêu dễ sinh quá nhiều bài: chỉ viết khi có người đọc thật, mặc định mỗi mục tiêu một bài, tách theo đối tượng khi một bài không phục vụ nổi | docs/knowledge và docs/explanation có 468 trang, trong khi chỉ thấy 2 trang ở docs có dòng khai đối tượng ở đầu dòng; `document-identity/spec.md` mục 5.1-5.2 ghi các trang này viết như chuyện, mỗi work item một chuyện, và đó là lý do khó biết nên thêm vào đâu |
 | Sổ là gì? (vòng 23, chờ owner) | Đề xuất: danh mục do máy dựng, không ai ghi tay. Spec: từ các file spec đang có; Change: từ plan (trạng thái và danh sách file sẽ sửa); View: từ dòng "dựa vào" ở đầu bài. Hai mốc của KD-D5 khi đó là hai trạng thái có sẵn của plan. Khớp phán quyết cũ là đồ thị được dựng ra, không lưu riêng (tsk-1lv). Ngược với đề xuất gốc muốn mở rộng sổ đăng ký hiện có | `docs/platform/documentation/spec.md` mục 8; `documentation-system-unification.md` 4.3; trong các plan `2612*` đã xong, 135 trên 212 đã khai một spec, hoặc cả thư mục chứa spec, trong danh sách file sẽ sửa; 63 file spec trong docs/platform; sổ hiện có 479 trang, 332 còn tạm, có 1 trang trỏ tới file không tồn tại |
 | Mảng, Change, Spec quan hệ thế nào? (vòng 24; đã chốt ở KD-D12) | Change là cả một việc, không phải một loại file. Nó gồm Discussion (vì sao, muốn gì; con người làm việc ở đây), Plan (làm thế nào; agent làm việc ở đây), báo cáo, và mọi tài liệu riêng của việc đó. Mảng là phần lâu dài của hệ thống, có Spec của nó. Một Change có thể đổi nhiều mảng, một mảng nhận nhiều Change. Nếu sau này có Design hay spec nội bộ của plan thì nó nằm trong Change; phép thử: tài liệu chỉ nói về một việc thì thuộc Change, nói điều đang đúng của mảng thì thuộc Spec. Mục 6 của Discussion hiện đã đóng vai Design. Để khỏi lẫn, chữ "Spec" chỉ dùng cho mảng | plan `2612*` đã xong: 212, có 61 cái khai nguồn là discussion; 96 cái khai file tài liệu của từ hai mảng trở lên, 37 cái một mảng, 79 cái không khai mảng nào; 38 trong 39 discussion chỉ sinh một plan; chỉ 1 thư mục plan có `design.md` |
-| Từ nào cho Mảng? (vòng 25, chờ owner) | Đề xuất **Area**, không phải Topic. "Topic" trong fgOS đã là đơn vị của sổ tri thức: 479 topic cho 479 trang, mỗi topic một chủ đề nhỏ (`fgos topic register`). "Domain" đã là coding, marketing. "Component" là khối mã trong mô hình authority. "Area" thì đang dùng đúng nghĩa này ở L1, governance, trục `area` của tài liệu và trường `area` của backlog | `platform-foundations.md` L1; `governance.md` mục 4; `document-identity/spec.md` 5.3; `fgos knowledge status` |
+| Từ nào cho Mảng? (vòng 25; đã chốt ở KD-D13) | **Area**, không phải Topic. "Topic" trong fgOS đã là đơn vị của sổ tri thức: 479 topic cho 479 trang, mỗi topic một chủ đề nhỏ (`fgos topic register`). "Domain" đã là coding, marketing. "Component" là khối mã trong mô hình authority. "Area" thì đang dùng đúng nghĩa này ở L1, governance, trục `area` của tài liệu và trường `area` của backlog | `platform-foundations.md` L1; `governance.md` mục 4; `document-identity/spec.md` 5.3; `fgos knowledge status` |
 | Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 
@@ -79,6 +79,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | KD-D10 | Luật viết View, thay phần cách viết của KD-D9: mục tiêu sử dụng quyết định cấu trúc, đối tượng quyết định cách nói; kể chuyện là một lối viết, dùng khi người đọc cần hiểu vì sao. Chỉ viết khi có người đọc thật đang cần; mặc định mỗi mục tiêu một bài, tách theo đối tượng khi một bài không phục vụ nổi | 18-22 | owner nêu mục tiêu và đối tượng, shaper phản biện vòng 21, owner đồng ý vòng 22 |
 | KD-D11 | Khi phần Spec mà một View dựa vào thay đổi, View được tự động đánh dấu "có thể đã cũ" và viết lại khi có người cần. View có mặt trong sổ, dưới Spec nó dựa vào. Loại: plan phải sửa hết View trước khi đóng, vì plan nặng thêm và dễ ra bài vá víu; để như nay | 17-23 | shaper đề xuất từ vòng 6, owner chọn A vòng 23 |
 | KD-D12 | Change là cả một việc, không phải một loại file: gồm Discussion (con người làm việc), Plan (agent thực thi), báo cáo và mọi tài liệu riêng của việc đó. Một Change có thể đổi nhiều mảng, một mảng nhận nhiều Change. Tài liệu chỉ nói về một việc thì thuộc Change; nói điều đang đúng của mảng thì thuộc Spec. Design nếu có sau này nằm trong Change và không gọi là spec | 24-25 | owner nêu plan có cả discussion, shaper mô tả, owner "Đúng" vòng 25 |
+| KD-D13 | Từ cho mảng là **Area**: phần lâu dài của hệ thống, có người chịu trách nhiệm và có Spec. Loại: Topic, vì đã là đơn vị nhỏ của sổ tri thức; Domain; Component | 25-26 | owner hỏi, shaper đề xuất, owner đồng ý vòng 26 |
 
 ## 5. Q&A log
 
@@ -107,6 +108,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 23, owner: "A" (View được đánh dấu có thể đã cũ). Shaper tra sổ hiện có và hỏi sổ là gì: A, máy dựng từ thông tin có sẵn; B, mở rộng sổ đăng ký hiện có. Khuyến nghị A. Hai luật Change -> Spec còn lại ghi thành giả định ở mục 1. Chờ owner.
 - 2026-12-30, vòng 24, owner (tóm ý): muốn mô tả lại quan hệ giữa Mảng, Changes (Plan, Discussion) và Spec; plan có cả discussion, con người chủ yếu làm việc trên discussion; chưa rõ cách viết tài liệu của plan, và sau này cải tiến shaper có sinh thêm tài liệu Design hoặc spec nội bộ của plan không. Shaper: đề xuất ở mục 3. Câu sổ do máy dựng hay đăng ký (vòng 23) vẫn chờ.
 - 2026-12-30, vòng 25, owner: "Đúng" (cách hiểu Change). Hỏi từ cho Mảng, có phải Topic không. Shaper: không, đề xuất Area (mục 3). Chờ owner; câu sổ do máy dựng hay đăng ký (vòng 23) cũng chờ.
+- 2026-12-30, vòng 26, owner: "đồng ý Area". Câu sổ do máy dựng hay đăng ký (vòng 23) được hỏi lại.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -115,17 +117,17 @@ Mới chốt phần khung; các điểm mở ở mục 1 còn nên chưa đủ �
 ```mermaid
 flowchart LR
   P[Plan, thao luan, quyet dinh] --> A[Change: thay doi cua tung plan]
-  A -->|mot lan, truoc khi plan dong, KD-D4| B[Spec: dieu dang dung cua mot mang]
+  A -->|mot lan, truoc khi plan dong, KD-D4| B[Spec: dieu dang dung cua mot Area]
   M[Ma that] -->|doi chieu, KD-D2| B
   B -->|lich su, KD-D8| D[decisions/ canh spec]
   B -->|su that| C[View: ban viet cho mot loai nguoi doc]
   A -->|cau chuyen va ly do| C
-  B --- S[So: moi mang mot muc chinh, KD-D6]
+  B --- S[So: moi Area mot muc chinh, KD-D6]
   B -.->|spec doi thi danh dau co the da cu, KD-D11| C
   A -.->|ten plan, luc bat dau va luc xong, KD-D5| S
 ```
 
-**Spec** là chính: nó nói điều đang đúng của một mảng, khớp với mã, và là nơi người và agent tìm sự thật. Nó không kể chuyện cũ; lịch sử nằm ở `decisions/` cạnh nó. **Change** là cả một việc làm Spec thay đổi, gồm Discussion, Plan, báo cáo và mọi tài liệu riêng của việc đó; một Change có thể đổi nhiều mảng. Tài liệu của nó được sửa tự do khi plan chạy và đứng yên khi plan đóng; các Change có thể mâu thuẫn nhau theo thời gian. Khi plan được duyệt để làm, tên nó được ghi vào sổ dưới mảng nó sẽ đổi, để người đọc Spec biết phải đọc thêm plan. Trước khi đóng, plan cập nhật Spec một lần, thay thẳng câu cũ, hoặc ghi "không đổi" và vì sao. Spec viết cô đọng, chính xác, cho developer và agent. **View** viết cho một mục tiêu sử dụng và một đối tượng: mục tiêu quyết định cấu trúc, đối tượng quyết định cách nói; kể chuyện chỉ dùng khi người đọc cần hiểu vì sao. View chỉ được viết khi có người đọc thật đang cần, mặc định mỗi mục tiêu một bài. Khi phần Spec nó dựa vào thay đổi, nó được đánh dấu "có thể đã cũ" và viết lại khi có người cần. Nó cần cả hai nguồn: điều nói về hiện tại khớp với Spec, chuyện và lý do lấy từ Change. Khi nó lệch với Spec thì Spec đúng.
+**Spec** là chính: nó nói điều đang đúng của một Area (phần lâu dài của hệ thống), khớp với mã, và là nơi người và agent tìm sự thật. Nó không kể chuyện cũ; lịch sử nằm ở `decisions/` cạnh nó. **Change** là cả một việc làm Spec thay đổi, gồm Discussion, Plan, báo cáo và mọi tài liệu riêng của việc đó; một Change có thể đổi nhiều Area. Tài liệu của nó được sửa tự do khi plan chạy và đứng yên khi plan đóng; các Change có thể mâu thuẫn nhau theo thời gian. Khi plan được duyệt để làm, tên nó được ghi vào sổ dưới Area nó sẽ đổi, để người đọc Spec biết phải đọc thêm plan. Trước khi đóng, plan cập nhật Spec một lần, thay thẳng câu cũ, hoặc ghi "không đổi" và vì sao. Spec viết cô đọng, chính xác, cho developer và agent. **View** viết cho một mục tiêu sử dụng và một đối tượng: mục tiêu quyết định cấu trúc, đối tượng quyết định cách nói; kể chuyện chỉ dùng khi người đọc cần hiểu vì sao. View chỉ được viết khi có người đọc thật đang cần, mặc định mỗi mục tiêu một bài. Khi phần Spec nó dựa vào thay đổi, nó được đánh dấu "có thể đã cũ" và viết lại khi có người cần. Nó cần cả hai nguồn: điều nói về hiện tại khớp với Spec, chuyện và lý do lấy từ Change. Khi nó lệch với Spec thì Spec đúng.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
