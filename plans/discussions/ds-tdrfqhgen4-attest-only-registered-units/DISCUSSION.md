@@ -6,6 +6,8 @@ domain: coding
 source:
   - p-nqu7y7rr3j
 created: 2026-12-30
+planner: head:shaper-p-nqu7y7rr3j
+host: fg-server-sqs7es
 ---
 
 discussion: open
