@@ -77,6 +77,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 10, owner: hỏi câu vòng 9 nói về mảnh 1 hay 2 (shaper: mảnh 2; phần lịch sử lẫn trong đó là mảnh 1). Owner hỏi tiếp (tóm ý): tài liệu riêng của plan, sửa đi sửa lại khi đang làm, có phải mảnh 1 không, và mảnh 1, mảnh 2 được cập nhật lúc nào. Shaper: đúng là mảnh 1; thời điểm như dòng "vòng 10" ở mục 3. Câu A/B/C của vòng 9 vẫn chờ owner.
 - 2026-12-30, vòng 11, owner (tóm ý): khi plan chưa xong thì sự thật nên tìm trong plan, cập nhật mảnh 2 liên tục không phù hợp; điều quan trọng là khi nào mảnh 1 được đăng ký vào sổ. Shaper đo lại, đồng ý, rút đề xuất ở vòng 10 và đề xuất hai mốc đăng ký (mục 3). Chờ owner.
 - 2026-12-30, vòng 12, owner: "Chọn A" (đăng ký mảnh 1 ở hai mốc). Hỏi tiếp: cả mảnh 1 và 2 đều ghi sổ hay chỉ mảnh 2. Shaper: cả hai, khác vai (mục 3). Hai mốc chưa mint D-ID, chờ giữ qua thêm một vòng.
+- 2026-12-30, vòng 13, owner: chưa hiểu phần mảnh 1; shaper giải thích lại bằng ví dụ một plan (sổ chỉ ghi tên plan dưới mảng nó sửa, nội dung vẫn ở thư mục plan). Owner hỏi xác nhận: "vậy tính ra thì mảnh 2 mới là chính?" Shaper: đúng, mảnh 2 là mục chính của sổ và là nơi tìm sự thật; ngoại lệ là phần mà một plan đang chạy đang đổi.
 
 ## 6. Thiết kế đã chốt {#design}
 
