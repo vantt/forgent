@@ -146,7 +146,10 @@ One phase and one land: change 1 without change 2 leaves plans held on one machi
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- `q-co5uyda6us` (direction, asked 2026-12-30): move the backlog renders off main, keep them on main but render rarely, or build only this patch. No owner answer
+  by its deadline, so its default applies: this plan stays `draft` and nothing is built. The default is not an approval, and a later answer is still accepted.
+  The options and measurements are in [the analysis](reports/analysis-261230-2226-backlog-checkpoint-off-main.md).
+- The approval question is asked only after that answer. With either of the first two directions this plan is first cut to change 1; with the patch it stands as written.
 
 ## Reality check
 
