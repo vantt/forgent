@@ -169,7 +169,7 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Criterion 2 holds only where `docRegistry.enforce` is on, as in this repository; the discussion states it without that condition. With enforcement off `attest` answers `attested: false` for an unregistered page instead of refusing it | asked with the approval |
+| Criterion 2 holds only where `docRegistry.enforce` is on, as in this repository; the discussion states it without that condition. With enforcement off `attest` answers `attested: false` for an unregistered page instead of refusing it | q-r2l7sl5mvu |
 
 ### Split
 
@@ -177,7 +177,7 @@ One phase and one land: the mark is useless without the text and the text is wro
 
 ## Owner questions
 
-None asked yet; the approval question follows the reality check.
+- `q-r2l7sl5mvu` (stage `approve-end-state`): "Duyệt kế hoạch: lệnh tìm tài liệu báo trang nào có trong sổ tri thức, trang ngoài sổ thì khỏi nộp phiếu?" The owner answered `Approve` on 2026-12-30; it also covers the item under Beyond the rule.
 
 ## Reality check
 
