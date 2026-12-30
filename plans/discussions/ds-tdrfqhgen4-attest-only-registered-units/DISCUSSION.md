@@ -14,6 +14,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
+Vòng 4 (2026-12-30): owner nêu hai dạng spec; shaper đề xuất tách ba loại tài liệu và chưa mở rộng sổ, chờ ý kiến owner.
+
 Vòng 3 (2026-12-30): đã quét lại vision và mã theo yêu cầu của owner, kết quả ở mục 3; vẫn chưa chốt gì.
 
 Vòng 2 (2026-12-30): owner cho bối cảnh gốc của cả hệ quản trị tài liệu và nói rõ là **chưa chốt gì, chưa cần làm gì**. Khối hand-off và câu xin duyệt q-ntas3af3t3 của vòng 1 đã rút lại. Hướng P1-P3 ở mục 4 chỉ còn là một phương án hẹp để tham khảo. Điểm đang mở: sổ đăng ký tri thức đóng vai gì so với chỉ mục tìm kiếm, khi điều owner cần là một nơi biết mọi tài liệu.
@@ -34,6 +36,8 @@ Sau khi một plan xong, một agent viết lại điều plan đó cho thấy (
 | Nơi quản lý chung hiện nay là gì? | **Chưa rõ, đang mở.** Chỉ mục của locate trả lời "ở đâu, viết gì" cho phần lớn docs/ (bỏ history, proposals, distillery). Sổ đăng ký giữ danh tính, vòng đời và bằng chứng, nhưng chỉ cho 479 trang. Không nơi nào có cả hai | `document-identity/spec.md` 5.3-5.4; `fgos knowledge status` |
 | Sổ có từng định phủ spec không? (quét vòng 3) | **Có.** Đề xuất gốc muốn mở rộng chính sổ này thành sổ nhiều hồ sơ, có hồ sơ `platform-docs` chứa cả spec. Spec tài liệu hiện hành ghi hồ sơ đó là phần để sau. Vì vậy "spec ở ngoài sổ" là trạng thái hiện nay, không phải bằng chứng rằng nó mãi ở ngoài | `docs/platform/proposals/documentation-system-unification.md` 4.3, 4.7.1; `docs/platform/documentation/spec.md:142` |
 | How-to có từng sinh từ quy trình retrospective không? (quét vòng 3) | **Có, một phần.** Quy trình cũ tổng hợp capture thành tutorial, how-to, reference, explanation; một số trang trong docs/how-to có commit gốc "retrospective synthesis". Trang `use-fast-test-feedback-commands.md` và ba spec thì viết tay | `knowledge-registry.md`, phần End-user documentation carriage; git log |
+| Spec là render hay mảnh gốc? (vòng 4) | Đề xuất của shaper, chưa chốt: tách ba loại. (1) Mảnh ghép của plan: log, đúng tại lúc viết. (2) Hiện trạng của mảng: state, ngắn, là chủ của sự thật, agent đọc. (3) Tài liệu cho người đọc: có cấu trúc và kể chuyện, viết khi chủ đề đủ chín, dựa trên (2). Spec mảng hiện nay gộp (2), (3) và một phần (1) | L1 trong `docs/platform/platform-foundations.md`; 61 spec, 17 cái trên 60 KB, lớn nhất 491 KB; `docs/platform/supervision/spec.md` 173 KB, 231 commit từ 2026-11-18 |
+| Đã đến lúc mở rộng sổ chưa? (vòng 4) | Đề xuất của shaper, chưa chốt: chưa. Chưa rõ sổ sẽ ghi loại nào trong ba loại; bước xét duyệt chưa có; sổ hiện tại còn lỗi hình dạng (479 chủ đề cho 479 trang, 332 trang còn tạm). Nên mở khi cần biết tài liệu (3) đã lỗi thời so với những mảnh nào | `documentation-system-unification.md` 4.7.1 (sửa lỗi của sổ trước khi mở rộng) |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 | Có verb nào tra một trang không? | Không thấy. `fgos knowledge status` chỉ cho tổng số (479) và danh sách lỗi | đã chạy verb |
 | Đọc sổ làm locate chậm thêm bao nhiêu? | Chưa đo riêng. Một lần đo: cả lệnh `knowledge status` 3,2 giây, cả lệnh locate 1,8 giây | kế hoạch phải đo |
@@ -59,6 +63,7 @@ Bị loại:
 
 - 2026-12-30, vòng 2, owner (tóm ý): agent ghi tài liệu liên tục nên dễ trùng, manh mún, rải rác; vì vậy cần một nơi quản lý chung biết đang có tài liệu nào, viết gì, nằm ở đâu, để khi thêm hay sửa thì biết chỗ hoặc xin chỗ phù hợp. Ngoài ra, từ một nguồn tri thức gốc có thể có nhiều loại tài liệu cho người dùng và mục tiêu khác nhau. Owner cần hiểu mục đích gốc và bối cảnh trước, chưa chốt gì.
 - 2026-12-30, vòng 3, owner (tóm ý): những gì đã nói là trí nhớ, cần quét lại xem vision có đúng không và mã đã làm tới đâu; owner chưa hiểu vì sao locate tìm ra cả hai loại trang rồi có lỗi, và lỗi đó nghĩa là gì. Shaper quét và sửa lại điều mình nói ở vòng 2 (hai dòng "quét vòng 3" ở mục 3). Chưa chốt gì.
+- 2026-12-30, vòng 4, owner (tóm ý): hỏi đã đến lúc mở rộng sổ chưa, và spec là render hay mảnh tri thức gốc. Owner nêu hai dạng spec: spec của plan/item là một mảnh nhỏ, cần chính xác, ngắn gọn cho agent; spec của một mảng cần tích lũy có khi cả tháng, có cấu trúc, cách tiếp cận và xen kể chuyện cho người đọc. Shaper đề xuất ba loại và chưa mở rộng sổ (mục 3).
 
 ## 6. Thiết kế đã chốt {#design}
 
