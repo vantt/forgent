@@ -1,7 +1,8 @@
 ---
 id: p-ugay7ocubn
 title: the pre-commit documentation hook refuses a commit for a check whose onFail is record
-status: proposed
+status: done
+statusC: done
 area: documentation
 workType: task
 created: 2026-12-30
