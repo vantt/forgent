@@ -1,0 +1,1 @@
+A checkout of the merge base has no diff, so `fgos coding test run` there plans the whole suite; the branch-point run must plan from the branch changed paths in `FGOS_VERIFY_CHANGED_FILES` to run the same selection as the branch.

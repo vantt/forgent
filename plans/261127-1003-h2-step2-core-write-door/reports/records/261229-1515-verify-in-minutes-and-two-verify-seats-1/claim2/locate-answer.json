@@ -1,0 +1,320 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T06:48:20.704Z",
+  "data_hash": "c375840102d2ed4a78cfef10dd785275302e56bf56c10446ebc690d8a67169c0",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/how-to/use-fast-test-feedback-commands.md",
+            "title": "use-fast-test-feedback-commands",
+            "section": [
+              "Use The Fast Test-Feedback Commands",
+              "`fgos coding test plan` and `run`"
+            ],
+            "excerpt": "... coding test run\nfgos coding test run --only node -- --test-name-pattern=parser   # runner arguments after --\n```\n\nThe selection comes from a measured map, not a han",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/platform/agent-coordination/verification/executor-policy-dispatch-seams/p00.md",
+            "title": "p00",
+            "section": [
+              "Phase 00 — baseline snapshot harness",
+              "Process lesson"
+            ],
+            "excerpt": "...\nThe first merge attempt was mistakenly run by switching the **shared main\ncheckout's** (`/home/vantt/projects/forgentX`) own HEAD to\n`track/executor-policy-dispatch-seams` and mergin",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/platform/convention/spec.md",
+            "title": "spec",
+            "section": [
+              "Convention Component Specification",
+              "3. Rule model",
+              "3.4 Build directories"
+            ],
+            "excerpt": "...a digest of the path in front for a checkout outside it or one named like a `head-` or `gate-` directory. The `seat` kind remains only so cleanup can find the sha",
+            "axes": {
+              "area": "convention",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/platform/agent-coordination/verification/code-panel-multicell-facade/p00.md",
+            "title": "p00",
+            "section": [
+              "P00 — Contract và Baseline — Cell Trace",
+              "3. EXACT Contract Assertions for Phase 01 Implementation",
+              "Assertion 1: Mode-Selection Rule (R2)"
+            ],
+            "excerpt": "...as execution target (e.g. *\"run phase-01 of plans/X\"*), the phase selection must NOT be silently d",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/knowledge/why-fgos-checks-repo-invariants-at-return-and-merge-instead/why-fgos-checks-repo-invariants-at-return-and-merge-instead-of-the-full-test-suite.md",
+            "title": "why-fgos-checks-repo-invariants-at-return-and-merge-instead-of-the-full-test-suite",
+            "section": [
+              "Why `fgos` checks repo invariants at `return` and merge instead of running the full test suite"
+            ],
+            "excerpt": "`fgos approve`/`fgos-coding-implement`'s re-verify only ever re-ran one\nitem's own narrow `item.verify` command, never the full `npm test`\nsuite",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "5. Supervisor and gate",
+              "5.4 Lane pool (top-level worker seats)"
+            ],
+            "excerpt": "...no run; `noReuse` skips that record. Otherwise only the red checks run once more, in a check checkout of the branch point (the same",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/platform/documentation/subcomponents/doc-checks/spec.md",
+            "title": "spec",
+            "section": [],
+            "excerpt": null,
+            "axes": {
+              "area": "documentation",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "platform",
+            "home": "docs/",
+            "candidates": 2
+          },
+          {
+            "axis": "area",
+            "value": "agent-coordination",
+            "home": "docs/platform/agent-coordination/",
+            "candidates": 2
+          },
+          {
+            "axis": "area",
+            "value": "convention",
+            "home": "docs/platform/convention/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "documentation",
+            "home": "docs/platform/documentation/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 3
+          },
+          {
+            "axis": "question",
+            "value": "proof",
+            "home": null,
+            "candidates": 2
+          }
+        ],
+        "mentions": [
+          {
+            "term": "fgos coding test run",
+            "total": 12,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+                "section": [
+                  "How to install fgOS in a project and use fgos doctor",
+                  "4. Every doctor check",
+                  "4.3. Agent CLIs, trust and Workflow readiness"
+                ],
+                "line": 278,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+                "section": [
+                  "How to install fgOS in a project and use fgos doctor",
+                  "4. Every doctor check",
+                  "4.7. Every row and its registered fix"
+                ],
+                "line": 371,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding test plan` and `run`"
+                ],
+                "line": 38,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding verify`"
+                ],
+                "line": 198,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/agent-confinement/spec.md",
+                "section": [
+                  "Spec: Agent Confinement Authority",
+                  "9. Default implementation đầu tiên",
+                  "9.5 Build directory của worktree — build ra đĩa, không ra `/tmp` của lồng"
+                ],
+                "line": 855,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Toolchain port và default ladder trong coding pack"
+                ],
+                "line": 357,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Chọn test và verify thành verb của coding pack"
+                ],
+                "line": 369,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/packaging-distribution/contracts/setup-doctor-registry.md",
+                "section": [
+                  "Contract: Setup Doctor Registry",
+                  "Registered inventory"
+                ],
+                "line": 194,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/packaging-distribution/spec.md",
+                "section": [
+                  "Spec: Packaging-Distribution",
+                  "Retained Distribution Source Detail",
+                  "Spec: Distribution",
+                  "Data Dictionary"
+                ],
+                "line": 715,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/process/spec.md",
+                "section": [
+                  "Process Facts And Control Component Specification",
+                  "1. Purpose"
+                ],
+                "line": 34,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 225,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "17. Lịch sử quyết định",
+                  "Giao kèo verify giữa harness và lệnh của dự án (2026-12-25)"
+                ],
+                "line": 870,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "FGOS_VERIFY_CHANGED_FILES",
+            "total": 2,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding verify`"
+                ],
+                "line": 153,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "17. Lịch sử quyết định",
+                  "Giao kèo verify giữa harness và lệnh của dự án (2026-12-25)"
+                ],
+                "line": 868,
+                "missedBySearch": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 13,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": {
+      "path": "docs/how-to/use-fast-test-feedback-commands.md"
+    }
+  }
+}

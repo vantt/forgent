@@ -1,0 +1,1 @@
+The branch-point run of `fgos coding verify` reuses a persistent build directory (`verify.branchPoint.cacheEnv`, `CARGO_TARGET_DIR`) only under an exclusive lock, with a freshly made checkout at the fixed path `verify-base`; otherwise it builds cold in a private directory, never the branch build directory.
