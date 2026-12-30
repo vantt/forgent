@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A shaper does its whole job alone, and one router reads what the owner wants"
-status: running
+status: done
 blockedBy: []
 footprint:
   - plans/261228-2356-shaper-self-serve-and-intent-router/**
@@ -60,9 +60,6 @@ source:
   - p-d755jkcoyt
   - p-xhjljneehs
 created: 2026-12-28
-lead: head:lead-forgent-261228-2356-shaper-self
-host: fg-server2-jdp2bv
-base: fc736c6aa478b8e430cdb58dfde1eca5e3265d7d
 ---
 
 # Shaper self-serve and the intent router
@@ -198,7 +195,7 @@ Numbered as in §6.6, whose wording governs. The owner marked 1 to 8 core and 9 
 | 7 | [Every entry asks the router](phase-07-entries-ask-the-router.md) | 6 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/allocator/**, apps/fgos/src/wiring/head_session/start.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/src/standing_order_source.rs, packages/supervision/rust/tests/**, apps/fgos/tests/head_session.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, `packages/supervision/contracts/scheduling-record.v1.json` | 5 | done |
 | 8 | [Discover knows when it is sure enough](phase-08-discover-doctrine.md) | - | domains/coding/skills/fgos-coding-discovering/**, domains/coding/task-specs/judge-ambiguity.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/** | 1 | done |
 | 9 | [Skills, persona and rules say how](phase-09-skills-and-persona.md) | 6, 8 | core/skills/**, core/agents/shaper.yaml, core/instructions/work-item-door.md, domains/coding/skills/fgos-coding-shaping/**, domains/coding/skills/fgos-coding-planning/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, packages/agent-context-engine/shipped/core-rules.json, packages/agent-start-context/goldens/**, test/skills/**, docs/knowledge/how-to-hold-an-open-ended-design-brainstorm-with-fgos-coding/**, `.claude/agents/shaper.md` | 5 | done |
-| 10 | [Integration, land and close](phase-10-integration.md) | 7, 9 | plans/261228-2356-shaper-self-serve-and-intent-router/**, changelog.d/261228-2356-shaper-self-serve-and-intent-router.md | 6 | running |
+| 10 | [Integration, land and close](phase-10-integration.md) | 7, 9 | plans/261228-2356-shaper-self-serve-and-intent-router/**, changelog.d/261228-2356-shaper-self-serve-and-intent-router.md | 6 | done |
 
 ## Unattended run
 

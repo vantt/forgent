@@ -1,7 +1,8 @@
 ---
 id: p-d755jkcoyt
 title: A shaper branch is cut one commit before its opening stub lands on main, so its first land is refused as an add/add conflict no confined head can resolve
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 source:

@@ -1,7 +1,8 @@
 ---
 id: p-ek72npfrkg
 title: Let a shaper fast-forward or rebase its own discussion branch without an owner command
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

@@ -1,7 +1,8 @@
 ---
 id: p-xhjljneehs
 title: Opening a discussion puts its scaffold on main after the discussion branch was cut, so the shaper's land ends in an add/add conflict
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 source:
