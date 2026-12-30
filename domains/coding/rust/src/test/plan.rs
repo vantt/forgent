@@ -5,7 +5,8 @@
 
 use super::adapter::{self, Adapter, Choice, ReachRequest, Reached, Unit};
 use super::changes::{collect_changed, Change};
-use super::fingerprint::{Stand, WorkTree};
+use super::fingerprint::{self, Stand, WorkTree};
+pub(crate) use super::select::holds_suite;
 use super::select::{self, Changed, Facts, Why, DEFER_OVER_SECONDS};
 use super::store;
 use crate::settings::TestSettings;
@@ -193,11 +194,18 @@ fn affected(
     read: &Read,
 ) -> BTreeMap<String, Why> {
     let lists = lists_of(input.main, adapter);
+    let red = store::or_said(input.main, store::latest_reds(input.main, adapter));
+    let surroundings = adapter::named(input.adapters, adapter)
+        .and_then(|a| a.surroundings(input.root, input.settings))
+        .zip(read.tree.as_ref())
+        .and_then(|(identity, tree)| fingerprint::surroundings(tree, &identity));
     let facts = Facts {
         changed,
         reached: &read.reached,
         tree: read.tree.as_ref(),
         lists: &lists,
+        red: &red,
+        surroundings: surroundings.as_deref(),
     };
     choices
         .iter()
@@ -266,9 +274,8 @@ fn unlisted(input: &PlanInput<'_>, changed: &[Changed], read: &Read) -> Vec<Stri
         .flat_map(|a| store::or_said(input.main, store::lists(input.main, a.name())))
         .collect();
     let named = |change: &Changed| {
-        let touched = |entry: &String| {
-            super::fingerprint::Difference::of(&change.path, change.named).touches(entry)
-        };
+        let touched =
+            |entry: &String| fingerprint::Difference::of(&change.path, change.named).touches(entry);
         read.compiled.values().flatten().any(touched)
             || lists.iter().any(|l| {
                 l.entries
@@ -284,6 +291,33 @@ fn unlisted(input: &PlanInput<'_>, changed: &[Changed], read: &Read) -> Vec<Stri
         .collect()
 }
 
+/// A test name without the reporter's `\#` and `\\` escapes.
+fn unescaped(printed: &str) -> String {
+    let mut out = String::new();
+    let mut chars = printed.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(&next @ ('#' | '\\')) if c == '\\' => {
+                out.push(next);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Whether the two names may be of one test: either may be the leaf of the other.
+fn same_test(one: &str, other: &str) -> bool {
+    let (one, other) = (unescaped(one), unescaped(other));
+    let leaf_of = |leaf: &str, whole: &str| {
+        whole
+            .strip_suffix(leaf)
+            .is_some_and(|above| above.ends_with("::") || above.ends_with(" > "))
+    };
+    one == other || leaf_of(&one, &other) || leaf_of(&other, &one)
+}
+
 /// The units that hold the tests a comparison names, by adapter; `None` when a name's owner is not known.
 fn owners(input: &PlanInput<'_>) -> Option<BTreeMap<String, BTreeSet<String>>> {
     if input.only_names.is_empty() {
@@ -292,21 +326,20 @@ fn owners(input: &PlanInput<'_>) -> Option<BTreeMap<String, BTreeSet<String>>> {
     let known = store::or_said(input.main, store::red_owners(input.main));
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for name in input.only_names {
-        for (adapter, suite) in known.get(name)? {
-            out.entry(adapter.clone())
-                .or_default()
-                .insert(suite.clone());
+        let mut found = false;
+        for (_, suites) in known.iter().filter(|(kept, _)| same_test(kept, name)) {
+            for (adapter, suite) in suites {
+                found = true;
+                out.entry(adapter.clone())
+                    .or_default()
+                    .insert(suite.clone());
+            }
+        }
+        if !found {
+            return None;
         }
     }
     Some(out)
-}
-
-/// Whether the choice `choice` holds the suite `suite`.
-pub(crate) fn holds_suite(choice: &Choice, suite: &str) -> bool {
-    choice.kept.iter().any(|kept| kept == suite)
-        || suite
-            .strip_prefix(&choice.name)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
 /// One adapter's part of the plan from why each of its chosen units runs.
@@ -356,6 +389,49 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         Err(why) => return PlanOutcome::full(why, input.listed),
     };
     let named = input.named_paths.as_deref().unwrap_or_default();
+    // A comparison runs only the adapters that own a red test, and there only the units that hold one.
+    if let Some(owners) = owners(input) {
+        let mut out = PlanOutcome {
+            all_tests: all_tests(input.listed),
+            paths: match changes.is_empty() {
+                true => named.to_vec(),
+                false => changes.iter().map(|c| c.path.clone()).collect(),
+            },
+            listed: input.listed.clone(),
+            ..PlanOutcome::default()
+        };
+        for adapter in input.adapters {
+            let choices = choices_of(input, adapter.as_ref());
+            let suites = owners.get(adapter.name());
+            let chosen = choices
+                .iter()
+                .flatten()
+                .filter(|c| suites.is_some_and(|s| s.iter().any(|s| holds_suite(c, s))))
+                .map(|c| {
+                    let why = Why {
+                        text: "it holds a test that was red on the branch".to_owned(),
+                        deferrable: false,
+                        want_of_list: false,
+                    };
+                    (c.name.clone(), why)
+                })
+                .collect();
+            // Units that cannot be named run whole, and only for an adapter that owns a red.
+            let choices = match (&choices, suites) {
+                (None, None) => Some(Vec::new()),
+                _ => choices,
+            };
+            let why = "the tests that were red".to_owned();
+            out.adapters.push(adapter_plan(
+                input,
+                adapter.name(),
+                why,
+                choices.as_deref(),
+                chosen,
+            ));
+        }
+        return out;
+    }
     // The tree being compared holds no change of its own: the paths named select.
     let compares = changes.is_empty() && !named.is_empty();
     if compares {
@@ -400,40 +476,6 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         listed: input.listed.clone(),
         ..PlanOutcome::default()
     };
-    // A comparison runs only the adapters that own a red test, and there only the units that hold one.
-    if let Some(owners) = owners(input) {
-        for adapter in input.adapters {
-            let choices = choices_of(input, adapter.as_ref());
-            let suites = owners.get(adapter.name());
-            let chosen = choices
-                .iter()
-                .flatten()
-                .filter(|c| suites.is_some_and(|s| s.iter().any(|s| holds_suite(c, s))))
-                .map(|c| {
-                    let why = Why {
-                        text: "it holds a test that was red on the branch".to_owned(),
-                        deferrable: false,
-                        want_of_list: false,
-                    };
-                    (c.name.clone(), why)
-                })
-                .collect();
-            // Units that cannot be named run whole, and only for an adapter that owns a red.
-            let choices = match (&choices, suites) {
-                (None, None) => Some(Vec::new()),
-                _ => choices,
-            };
-            let why = "the tests that were red".to_owned();
-            out.adapters.push(adapter_plan(
-                input,
-                adapter.name(),
-                why,
-                choices.as_deref(),
-                chosen,
-            ));
-        }
-        return out;
-    }
     let all = read(input, &merge_base, &changed);
     let own_rest = (input.scope == Scope::Own).then(|| unowned(input, &changed));
     let read_rest = own_rest
@@ -467,11 +509,6 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
             ),
             (Some(choices), None) => affected(input, name, choices, &changed, &all),
         };
-        // A comparison runs what the branch's change reaches: a unit no list is kept of is not reached by it.
-        let chosen: BTreeMap<String, Why> = chosen
-            .into_iter()
-            .filter(|(_, why)| !(compares && why.want_of_list))
-            .collect();
         out.adapters
             .push(adapter_plan(input, name, why, choices.as_deref(), chosen));
     }

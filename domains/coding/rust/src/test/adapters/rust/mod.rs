@@ -19,7 +19,8 @@ use crate::settings::TestSettings;
 pub use crate::test::adapter::AffectedUnits as Affected;
 pub use crate::test::adapter::CompileCache;
 use crate::test::adapter::{
-    Adapter, Choice, Inputs, Reach, ReachRequest, RunOutcome, RunRequest, Unit, UnitRecord,
+    Adapter, Choice, Inputs, Reach, ReachRequest, RunIdentity, RunOutcome, RunRequest, Unit,
+    UnitRecord,
 };
 use crate::test::changes::text_at_revision;
 use crate::test::outcome::TestResult;
@@ -98,6 +99,42 @@ pub fn workspace_crates(root: &Path) -> Result<Vec<Crate>, String> {
     crates_from_metadata(root, &String::from_utf8_lossy(&output.stdout))
 }
 
+/// The features of `package` that a build of the workspace may turn on: its default ones, those a member asks of it,
+/// and whatever these name.
+fn enabled_features<'a>(package: &'a Value, packages: &'a [Value]) -> BTreeSet<&'a str> {
+    let name = package["name"].as_str().unwrap_or_default();
+    let words = |value: &'a Value| {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    };
+    let mut waiting = vec!["default"];
+    for other in packages {
+        for dep in other["dependencies"].as_array().into_iter().flatten() {
+            if dep["name"] == name {
+                waiting.extend(words(&dep["features"]));
+            }
+        }
+        for asked in other["features"].as_object().into_iter().flatten() {
+            waiting.extend(
+                words(asked.1)
+                    .filter_map(|f| f.split_once('/'))
+                    .filter(|(of, _)| of.trim_end_matches('?') == name)
+                    .map(|(_, feature)| feature),
+            );
+        }
+    }
+    let mut on = BTreeSet::new();
+    while let Some(feature) = waiting.pop() {
+        if on.insert(feature) {
+            waiting.extend(words(&package["features"][feature]));
+        }
+    }
+    on
+}
+
 /// The crates `cargo metadata` JSON names, with directories relative to `root`.
 pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, String> {
     let value: Value =
@@ -121,6 +158,7 @@ pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>
     packages
         .iter()
         .map(|package| {
+            let features_on = enabled_features(package, packages);
             let manifest = Path::new(package["manifest_path"].as_str().unwrap_or_default());
             let dir = manifest.parent().unwrap_or(Path::new(""));
             // The same spelling on both sides: `cargo metadata` reports the directory as it was reached
@@ -133,7 +171,15 @@ pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter(|t| t["test"] == true && t["required-features"].is_null())
+                    .filter(|t| {
+                        t["test"] == true
+                            && t["required-features"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .all(|feature| features_on.contains(feature))
+                    })
                     .filter_map(|t| {
                         let target = t["name"].as_str()?;
                         Some(match t["kind"][0].as_str()? {
@@ -303,28 +349,62 @@ fn has_doctests(dir: &Path) -> bool {
     })
 }
 
-/// Whether a documentation comment of `source` opens a fence that is compiled and run.
-fn runs_an_example(source: &str) -> bool {
-    let mut inside = false;
+/// The words of each documentation comment of `source`, one group per comment; `None` for a comment taken from a
+/// file or a macro, whose words are not here.
+fn documentation(source: &str) -> Vec<Option<Vec<&str>>> {
+    let mut out = Vec::new();
+    let mut lines = Vec::new();
+    let mut block = false;
     for line in source.lines().map(str::trim_start) {
-        let Some(doc) = line
+        let started = ["/**", "/*!"].iter().find_map(|o| line.strip_prefix(o));
+        if block || started.is_some() {
+            let text = started.unwrap_or_else(|| line.strip_prefix('*').unwrap_or(line));
+            block = !text.contains("*/");
+            lines.push(text.split("*/").next().unwrap_or_default());
+            if !block {
+                out.push(Some(std::mem::take(&mut lines)));
+            }
+            continue;
+        }
+        if let Some(doc) = line
             .strip_prefix("///")
             .or_else(|| line.strip_prefix("//!"))
-        else {
-            inside = false;
-            continue;
-        };
-        let Some(tags) = doc.trim_start().strip_prefix("```") else {
-            continue;
-        };
-        inside = !inside;
-        let mut tags = tags.split([',', ' ']).filter(|t| !t.is_empty());
-        if inside && tags.all(|t| matches!(t, "rust" | "should_panic") || t.starts_with("edition"))
         {
-            return true;
+            lines.push(doc);
+            continue;
+        }
+        if !lines.is_empty() {
+            out.push(Some(std::mem::take(&mut lines)));
+        }
+        let attribute = line.starts_with("#[") || line.starts_with("#![");
+        if let Some((_, value)) = line.split_once("doc =").filter(|_| attribute) {
+            let value = value.trim_start();
+            out.push(
+                value
+                    .starts_with('"')
+                    .then(|| vec![value.trim_start_matches('"')]),
+            );
         }
     }
-    false
+    out.push(Some(lines));
+    out
+}
+
+/// Whether a documentation comment of `source` may hold a fence that is compiled and run.
+fn runs_an_example(source: &str) -> bool {
+    documentation(source).into_iter().any(|comment| {
+        let Some(lines) = comment else { return true };
+        let mut inside = false;
+        lines.iter().any(|line| {
+            let Some(tags) = line.trim_start().strip_prefix("```") else {
+                return false;
+            };
+            inside = !inside;
+            let tags = tags.split(['"', ']']).next().unwrap_or_default();
+            let mut tags = tags.split([',', ' ']).filter(|t| !t.is_empty());
+            inside && tags.all(|t| matches!(t, "rust" | "should_panic") || t.starts_with("edition"))
+        })
+    })
 }
 
 /// The crates into which a changed path was compiled or embedded, wherever it lies.
@@ -548,6 +628,10 @@ impl Adapter for RustAdapter {
     /// Without a workspace there is no unit; with one the binaries are not known before a build.
     fn list(&self, root: &Path, _settings: &TestSettings) -> Result<Option<Vec<Unit>>, String> {
         Ok((!has_workspace(root)).then(Vec::new))
+    }
+
+    fn surroundings(&self, root: &Path, settings: &TestSettings) -> Option<RunIdentity> {
+        Some(run::surroundings(root, settings))
     }
 
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
@@ -786,6 +870,51 @@ mod tests {
             assert!(adapter.expand(Path::new("."), "git", &compiled).is_some());
         }
         assert_eq!(READ.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_documentation_test_is_seen_in_every_form_a_comment_takes() {
+        for source in [
+            "/// ```\n/// f();\n/// ```\n",
+            "//! ```no_run\n//! ```\n//! ```\n//! f();\n//! ```\n",
+            "#![doc = include_str!(\"../README.md\")]\n",
+            "#[doc = include_str!(\"a.md\")]\n",
+            "/** Adds.\n```\nf();\n```\n*/\n",
+            "/*!\n * ```\n * f();\n * ```\n */\n",
+            "#[doc = \"```\"]\n",
+        ] {
+            assert!(runs_an_example(source), "{source}");
+        }
+        for source in [
+            "/// ```text\n/// x\n/// ```\n",
+            "/** Words only. */\nfn f() {}\n",
+            "#[doc(hidden)]\nfn f() {}\n",
+        ] {
+            assert!(!runs_an_example(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_target_is_left_out_only_when_its_features_are_really_off() {
+        let target = |name: &str, feature: &str| serde_json::json!({"name": name, "kind": ["test"], "test": true, "required-features": [feature]});
+        let metadata = serde_json::json!({"packages": [
+            {
+                "name": "a",
+                "manifest_path": "/w/a/Cargo.toml",
+                "features": {"default": ["on"], "on": ["onward"], "onward": [], "asked": [], "off": []},
+                "dependencies": [],
+                "targets": [target("by_default", "onward"), target("by_a_member", "asked"), target("never", "off")],
+            },
+            {
+                "name": "b",
+                "manifest_path": "/w/b/Cargo.toml",
+                "features": {},
+                "dependencies": [{"name": "a", "kind": "dev", "features": ["asked"]}],
+                "targets": [],
+            },
+        ]});
+        let crates = crates_from_metadata(Path::new("/w"), &metadata.to_string()).unwrap();
+        assert_eq!(crates[0].binaries, ["a::by_default", "a::by_a_member"]);
     }
 
     fn krate(name: &str, dir: &str, deps: &[&str], dev: &[&str]) -> Crate {

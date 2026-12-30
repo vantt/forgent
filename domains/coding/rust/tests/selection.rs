@@ -10,6 +10,8 @@ use fgos_coding::test::adapter::Unit;
 #[cfg(unix)]
 use fgos_coding::test::plan::{plan, PlanInput, PlanOutcome, Scope};
 #[cfg(unix)]
+use fgos_coding::test::store::{self, RunRow, UnitRow, UnitStatus};
+#[cfg(unix)]
 use serde_json::Value;
 #[cfg(unix)]
 use std::collections::BTreeMap;
@@ -375,7 +377,7 @@ fn select_inputs_a_file_another_machine_added_to_a_listed_directory_runs_the_tes
     assert_eq!(chosen(&plan, "node"), ["test/reads.test.mjs"], "{plan:?}");
     assert_eq!(
         plan.adapter("node").unwrap().reasons["test/reads.test.mjs"],
-        "no complete list of test/reads.test.mjs was recorded with these inputs"
+        "no complete list of test/reads.test.mjs was recorded with these inputs and tools"
     );
     assert_eq!(plan.unlisted, ["notes.txt"]);
     // A list kept later with these inputs holds, and no list recorded since takes that from it.
@@ -529,5 +531,160 @@ fn scope_own_runs_the_tests_of_the_changed_package_and_not_those_that_only_use_i
     let own = scoped(&root, "main", Scope::Own);
     assert_eq!(chosen(&own, "rust"), ["a"], "{own:?}");
     assert!(chosen(&own, "node").is_empty(), "{own:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// The plan of the workspace against `main` with the two Node tests costing 30 CPU seconds each.
+#[cfg(unix)]
+fn weighted(root: &Path, defer_over: f64) -> PlanOutcome {
+    let adapters = both();
+    let mut settings = settings();
+    settings.node_files = strings(&["test/*.test.mjs"]);
+    let listed: BTreeMap<String, Vec<Unit>> = adapters
+        .iter()
+        .filter_map(|a| Some((a.name().to_owned(), a.list(root, &settings).unwrap()?)))
+        .collect();
+    let weights = BTreeMap::from([
+        ("test/starts.test.mjs".to_owned(), 30.0),
+        ("test/reads.test.mjs".to_owned(), 30.0),
+    ]);
+    plan(&PlanInput {
+        root,
+        main: root,
+        base: "main",
+        scope: Scope::Affected,
+        defer_over,
+        weights: &weights,
+        adapters: &adapters,
+        settings: &settings,
+        listed: &listed,
+        named_paths: None,
+        only_names: &[],
+    })
+}
+
+/// Keeps one more result of a unit, as a run that ended that way does.
+#[cfg(unix)]
+fn ran(root: &Path, adapter: &str, unit: &str, status: UnitStatus) {
+    let run = RunRow {
+        units: vec![UnitRow {
+            adapter: adapter.to_owned(),
+            unit: unit.to_owned(),
+            status: Some(status),
+            ..UnitRow::default()
+        }],
+        ..RunRow::default()
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    store::record(root, &run, 30, now).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_heavy_unit_waits_only_when_it_has_a_complete_list_and_was_last_green() {
+    let root = workspace();
+    kept_workspace(&root);
+    write(&root, "crates/a/src/lib.rs", "pub fn f() {}\n");
+    let heavy = "test/starts.test.mjs";
+    let waits = weighted(&root, 20.0);
+    assert_eq!(
+        waits.adapter("node").unwrap().deferred,
+        [heavy],
+        "{waits:?}"
+    );
+    // A limit of nothing defers nothing.
+    assert_eq!(chosen(&weighted(&root, 0.0), "node"), [heavy]);
+    ran(&root, "node", heavy, UnitStatus::Failed);
+    assert_eq!(chosen(&weighted(&root, 20.0), "node"), [heavy]);
+    ran(&root, "node", heavy, UnitStatus::Passed);
+    assert!(chosen(&weighted(&root, 20.0), "node").is_empty());
+    let _ = fs::remove_dir_all(&root);
+
+    // Named by a list that was never complete: it has not proven itself, so it runs.
+    let root = workspace();
+    let run = RunRow {
+        units: vec![UnitRow {
+            adapter: "node".to_owned(),
+            unit: heavy.to_owned(),
+            list: Some(strings(&["rust:a"])),
+            ..UnitRow::default()
+        }],
+        ..RunRow::default()
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    store::record(&root, &run, 30, now).unwrap();
+    write(&root, "crates/a/src/lib.rs", "pub fn f() {}\n");
+    let plan = weighted(&root, 20.0);
+    assert!(chosen(&plan, "node").iter().any(|u| u == heavy), "{plan:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_list_kept_of_a_suite_of_a_crate_that_is_no_choice_still_names_a_change() {
+    let root = workspace();
+    kept_workspace(&root);
+    keep_list(&root, "rust", "a::needs_a_feature", &["data/"], false);
+    write(&root, "data/one.txt", "2\n");
+    let plan = planned(&root, "main");
+    assert_eq!(chosen(&plan, "rust"), ["a"], "{plan:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_list_recorded_in_other_surroundings_does_not_hold() {
+    let project = shell_project();
+    project.coding(&["test", "run"]);
+    change(&project, "notes.txt");
+    let left = |project: &Project| plan_of(project, &[])["adapters"]["shell"]["left"].clone();
+    assert_eq!(left(&project), serde_json::json!(["adds_numbers"]));
+    // The runner script is in no test's inputs.
+    let script = fs::read_to_string(project.root.join("run.sh")).unwrap();
+    fs::write(project.root.join("run.sh"), script + "\n# changed\n").unwrap();
+    assert_eq!(left(&project), serde_json::json!([]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_comparison_knows_an_escaped_or_leaf_name_and_asks_the_owners_before_it_runs_everything() {
+    let root = workspace();
+    kept_workspace(&root);
+    let failed = fgos_coding::test::outcome::Status::Failed;
+    let red = |suite: &str, name: &str| {
+        fgos_coding::test::outcome::TestResult::new("rust", suite, "", name, failed)
+    };
+    let run = RunRow {
+        tests: vec![red("a", "parses (x) # one"), red("b", "outer::leaf")],
+        ..RunRow::default()
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    store::record(&root, &run, 30, now).unwrap();
+    let compared = |names: &[&str], paths: &[&str]| {
+        let adapters = both();
+        plan(&PlanInput {
+            root: &root,
+            main: &root,
+            base: "main",
+            scope: Scope::Affected,
+            defer_over: 20.0,
+            weights: &BTreeMap::new(),
+            adapters: &adapters,
+            settings: &settings(),
+            listed: &BTreeMap::new(),
+            named_paths: Some(strings(paths)),
+            only_names: &strings(names),
+        })
+    };
+    let escaped = compared(&[r"parses (x) \# one"], &["notes.txt"]);
+    assert_eq!(chosen(&escaped, "rust"), ["a"], "{escaped:?}");
+    // A crate only the branch has would widen to everything, were the owner not known.
+    let leaf = compared(&["leaf"], &["crates/new/src/lib.rs"]);
+    assert!(!leaf.full, "{leaf:?}");
+    assert_eq!(chosen(&leaf, "rust"), ["b"], "{leaf:?}");
+    // An owner not known: what the branch ran for want of a list runs here too.
+    let _ = fs::remove_dir_all(root.join(".fgos"));
+    let unknown = compared(&["who"], &["notes.txt"]);
+    assert_eq!(chosen(&unknown, "rust"), ["a", "b"], "{unknown:?}");
     let _ = fs::remove_dir_all(&root);
 }

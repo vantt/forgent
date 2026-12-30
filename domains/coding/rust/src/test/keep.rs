@@ -233,6 +233,16 @@ pub(crate) fn keep(ran: &Ran<'_>) -> Vec<Answer> {
         for result in &outcome.results {
             results.entry(&result.test.suite).or_default().push(result);
         }
+        // A file they name that changed under the run is not what the tests ran with.
+        let around = checked.as_ref().zip(adapter::named(ran.adapters, name));
+        let around = around.and_then(|(checked, adapter)| {
+            let identity = adapter.surroundings(ran.root, ran.settings)?;
+            checked
+                .held(&fingerprint::command_files(&checked.tree, &identity))
+                .then(|| fingerprint::surroundings(&checked.tree, &identity))?
+        });
+        row.surroundings
+            .extend(around.map(|digest| ((*name).to_owned(), digest)));
         let proofs = store::or_said(ran.main, store::proofs(ran.main, name));
         let tests = records.iter().filter(|r| !r.compile);
         let asked = ran.asked.iter().find(|a| a.adapter == *name);

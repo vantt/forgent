@@ -100,12 +100,42 @@ fn identity(request: &RunRequest<'_>, modules: Option<String>) -> Option<RunIden
             said_by(request.root, "node", &["--version"])?,
             modules?,
         ],
-        env: ["NODE_OPTIONS", "NODE_ENV"]
-            .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
-            .to_vec(),
+        env: told(),
         command,
         group: Vec::new(),
     })
+}
+
+/// What surrounds a Node run before one: the runner's words and files, `node`, its variables and the lock.
+pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
+    let words = settings.node_run.clone().unwrap_or_default();
+    let version = |program| said_by(root, program, &["--version"]).unwrap_or_default();
+    RunIdentity {
+        tools: vec![version("node")],
+        env: told(),
+        // The files among these that the checkout has are read.
+        command: words
+            .into_iter()
+            .chain(
+                [
+                    "package.json",
+                    "package-lock.json",
+                    "npm-shrinkwrap.json",
+                    "yarn.lock",
+                    "pnpm-lock.yaml",
+                ]
+                .map(str::to_owned),
+            )
+            .collect(),
+        group: Vec::new(),
+    }
+}
+
+/// The variables that shape a Node run, unset ones as empty.
+fn told() -> Vec<(String, String)> {
+    ["NODE_OPTIONS", "NODE_ENV"]
+        .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
+        .to_vec()
 }
 
 /// The digest of the installed modules below `root`: the path, size and times of every file of every node_modules

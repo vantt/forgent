@@ -1,4 +1,5 @@
-//! What a Node run records of its tests' inputs: the complete list of each file that ran whole and passed. Any other
+//! What a Node run records of its tests' inputs: the complete list of each file that ran every test of its own and
+//! passed. Any other
 //! run may add to a list and never takes from one.
 //!
 //! A recorded path that a run produced is no input, except a built artifact the project's artifact table
@@ -8,6 +9,7 @@
 
 use super::report::Said;
 use crate::test::adapter::RunRequest;
+use crate::test::outcome::Status;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -151,7 +153,13 @@ pub(super) fn keep(
         if !ran_files.contains(&owner) {
             continue;
         }
-        let passed = !said.failed_files.contains(&owner) && !unfinished.contains(&owner);
+        // A test left out read nothing, so the list is not of the whole file.
+        let skipped = said
+            .results
+            .iter()
+            .any(|r| r.status == Status::Skipped && r.test.suite == owner);
+        let passed =
+            !skipped && !said.failed_files.contains(&owner) && !unfinished.contains(&owner);
         let into = if whole && passed {
             &mut lists.complete
         } else {

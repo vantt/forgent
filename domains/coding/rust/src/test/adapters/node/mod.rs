@@ -15,7 +15,8 @@ pub use run::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
 
 use crate::settings::TestSettings;
 use crate::test::adapter::{
-    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit, UnitRecord,
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunIdentity, RunOutcome, RunRequest, Unit,
+    UnitRecord,
 };
 use crate::test::changes::{text_at_revision, ReadAt};
 use crate::test::outcome::TestResult;
@@ -93,6 +94,13 @@ pub(crate) fn discover_tests(root: &Path, globs: &[String]) -> Vec<String> {
         let Ok(glob) = fgos_write_scope::canonicalize(glob) else {
             continue;
         };
+        if !glob.contains('*') {
+            match root.join(&glob).is_file() {
+                true => found.push(glob),
+                false => eprintln!("coding test: verify.tests.node.files names no file: {glob}"),
+            }
+            continue;
+        }
         let start = fgos_write_scope::prefix(&glob);
         let scope = [glob.clone()];
         walk(root, &start, &mut |rel, is_dir| {
@@ -363,6 +371,10 @@ impl Adapter for NodeAdapter {
         ))
     }
 
+    fn surroundings(&self, root: &Path, settings: &TestSettings) -> Option<RunIdentity> {
+        Some(run::surroundings(root, settings))
+    }
+
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
         let (outcome, recorded) = run::run_node(request, runner_args(request));
         *self.recorded.borrow_mut() = recorded;
@@ -524,6 +536,18 @@ mod tests {
             expected.sort();
         }
         assert_eq!(found, expected);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_test_file_named_by_itself_is_found() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-literal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("test")).unwrap();
+        std::fs::write(root.join("test/one.test.mjs"), "").unwrap();
+        let found = discover_tests(&root, &files(&["test/one.test.mjs", "test/gone.test.mjs"]));
+        assert_eq!(found, ["test/one.test.mjs"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

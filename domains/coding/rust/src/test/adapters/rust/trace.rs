@@ -268,6 +268,18 @@ fn read_one(logs: &Path, prefix: &str, names: &[String], out: &mut BTreeMap<Path
     read_processes(&processes, Path::new(cwd), observed);
 }
 
+/// Whether `line` opened the index of a repository that holds `below`.
+fn opens_index_of(line: &str, below: &Path) -> bool {
+    line.starts_with("open")
+        && opened(line.trim_end()).is_some_and(|file| {
+            file.ends_with(".git/index")
+                && file
+                    .ancestors()
+                    .nth(2)
+                    .is_some_and(|repository| below.starts_with(repository))
+        })
+}
+
 /// The process a `clone` or `fork` line of a log made.
 fn born(line: &str) -> Option<u32> {
     let call = line.split_once('(')?.0;
@@ -297,18 +309,20 @@ fn read_processes(processes: &BTreeMap<u32, PathBuf>, cwd: &Path, observed: &mut
         .values()
         .flat_map(|text| text.lines().filter_map(born))
         .collect();
-    let mut waiting: Vec<(u32, PathBuf)> = texts
+    // Each with where it stands and whether it is git.
+    let mut waiting: Vec<(u32, PathBuf, bool)> = texts
         .keys()
         .filter(|pid| !children.contains(pid))
-        .map(|pid| (*pid, cwd.to_path_buf()))
+        .map(|pid| (*pid, cwd.to_path_buf(), false))
         .collect();
+    let started_in = cwd;
     // Only the binary itself has no parent in these logs.
     if waiting.len() != 1 {
         observed.unknown = Some("a process has no known parent".to_owned());
     }
     let mut threads = BTreeSet::new();
     let mut read = BTreeSet::new();
-    while let Some((pid, mut cwd)) = waiting.pop() {
+    while let Some((pid, mut cwd, mut git)) = waiting.pop() {
         let Some(text) = texts.get(&pid).filter(|_| read.insert(pid)) else {
             continue;
         };
@@ -319,12 +333,20 @@ fn read_processes(processes: &BTreeMap<u32, PathBuf>, cwd: &Path, observed: &mut
                 if line.contains("CLONE_FS") {
                     threads.extend([pid, child]);
                 }
-                waiting.push((child, cwd.clone()));
+                waiting.push((child, cwd.clone(), git));
                 continue;
             }
             let moves = line.starts_with("chdir(") || line.starts_with("fchdir(");
             if moves && line.ends_with("= 0") && threads.contains(&pid) {
                 observed.unknown = Some("a thread changed the directory of its process".to_owned());
+            }
+            git |= line.starts_with("execve(")
+                && !line.contains("= -1 ")
+                && quoted(&line["execve(".len()..])
+                    .is_some_and(|(program, _)| Path::new(&program).ends_with("git"));
+            // The index says what every file of the checkout is, and no list can name that.
+            if !git && opens_index_of(line, started_in) {
+                observed.unknown = Some("it reads the git index".to_owned());
             }
             read_line(line.trim_end(), &mut cwd, observed);
         }
@@ -786,6 +808,18 @@ mod tests {
             shared.unknown.is_some(),
             "a thread moved the directory of all"
         );
+    }
+
+    #[test]
+    fn a_test_that_opens_the_index_of_its_own_repository_is_unknown_and_git_opening_it_is_not() {
+        let open = r#"openat(AT_FDCWD</w/pkg>, "../.git/index", O_RDONLY) = 3</w/.git/index>"#;
+        let elsewhere =
+            r#"openat(AT_FDCWD</w/pkg>, "/tmp/r/.git/index", O_RDONLY) = 3</tmp/r/.git/index>"#;
+        let git = r#"execve("/usr/bin/git", ["git", "ls-files"], 0x7 /* 9 vars */) = 0"#;
+        assert!(logged("index", &[(10, &[open])]).unknown.is_some());
+        assert_eq!(logged("temp-index", &[(10, &[elsewhere])]).unknown, None);
+        let by_git = logged("git-index", &[(10, &["vfork() = 11"]), (11, &[git, open])]);
+        assert_eq!(by_git.unknown, None);
     }
 
     #[test]

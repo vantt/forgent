@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS tests(
 CREATE TABLE IF NOT EXISTS reds(fingerprint TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS reds_by_fingerprint ON reds(fingerprint);
 CREATE TABLE IF NOT EXISTS untraced(binary_sha TEXT NOT NULL, unit TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS surroundings(run INTEGER NOT NULL, adapter TEXT NOT NULL, digest TEXT NOT NULL);
 ";
 
 /// What a unit's run came to.
@@ -113,6 +114,8 @@ pub struct RunRow {
     pub reds: Vec<String>,
     /// Built test programs, as `(unit, sha256)`, to run unwatched.
     pub untraced: Vec<(String, String)>,
+    /// What each adapter's runs depended on beside their lists, as `(adapter, digest)`.
+    pub surroundings: Vec<(String, String)>,
 }
 
 /// One kept list of a unit.
@@ -320,14 +323,17 @@ pub struct KeptList {
     pub inputs: Option<Vec<String>>,
     pub digest: Option<String>,
     pub complete: bool,
+    /// What the run that kept it depended on beside its list.
+    pub surroundings: Option<String>,
 }
 
 /// Every list kept of the test units of `adapter`, of every run and branch.
 pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
     read(main, |db| {
         let mut query = db.prepare(
-            "SELECT DISTINCT u.unit, l.entries, i.entries, u.inputs_digest, u.complete
+            "SELECT DISTINCT u.unit, l.entries, i.entries, u.inputs_digest, u.complete, s.digest
              FROM units u JOIN lists l ON l.id = u.list LEFT JOIN lists i ON i.id = u.inputs
+             LEFT JOIN surroundings s ON s.run = u.run AND s.adapter = u.adapter
              WHERE u.adapter = ?1 AND NOT u.compile",
         )?;
         let entries = |text: String| serde_json::from_str::<Vec<String>>(&text).unwrap_or_default();
@@ -338,8 +344,22 @@ pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
                 inputs: row.get::<_, Option<String>>(2)?.map(entries),
                 digest: row.get(3)?,
                 complete: row.get(4)?,
+                surroundings: row.get(5)?,
             })
         })?;
+        rows.collect()
+    })
+}
+
+/// The units of `adapter` whose latest result was red.
+pub fn latest_reds(main: &Path, adapter: &str) -> Result<BTreeSet<String>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT unit FROM units u WHERE adapter = ?1 AND status IN ('failed', 'flaky', 'missing')
+             AND run = (SELECT MAX(run) FROM units WHERE adapter = u.adapter AND unit = u.unit
+                        AND status IS NOT NULL)",
+        )?;
+        let rows = query.query_map(params![adapter], |row| row.get(0))?;
         rows.collect()
     })
 }
@@ -512,7 +532,7 @@ fn write(path: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(), Fail
 
     let cutoff = now.saturating_sub(keep_days.saturating_mul(DAY));
     let mut removed = 0;
-    for table in ["units", "tests"] {
+    for table in ["units", "tests", "surroundings"] {
         removed += tx.execute(
             &format!("DELETE FROM {table} WHERE run IN (SELECT id FROM runs WHERE at < ?1)"),
             params![cutoff],
@@ -591,6 +611,12 @@ fn write(path: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(), Fail
                 status_word(result.status),
                 result.millis
             ],
+        )?;
+    }
+    for (adapter, digest) in &run.surroundings {
+        tx.execute(
+            "INSERT INTO surroundings(run, adapter, digest) VALUES (?1, ?2, ?3)",
+            params![id, adapter, digest],
         )?;
     }
     for (unit, binary) in &run.untraced {

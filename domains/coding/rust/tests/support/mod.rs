@@ -1,8 +1,8 @@
 //! Shared test fixtures for `test_run`, `rust_adapter`, and `node_adapter`.
 
-use fgos_coding::settings::TestSettings;
+use fgos_coding::settings::{test_settings, TestSettings};
 use fgos_coding::test::adapter::{registry, Adapters, Unit};
-use fgos_coding::test::fingerprint::{Stand, WorkTree};
+use fgos_coding::test::fingerprint::{self, Stand, WorkTree};
 use fgos_coding::test::plan::{AdapterPlan, PlanOutcome};
 use fgos_coding::test::run::{PressureSnapshot, RunArgs};
 use fgos_coding::test::store::{self, RunRow, UnitRow, UnitStatus};
@@ -138,7 +138,21 @@ pub fn keep_list(root: &Path, adapter: &str, unit: &str, entries: &[&str], compi
         compile,
         ..UnitRow::default()
     };
+    // A built-in adapter as the plans of these tests run it; a declared one as the project configures it.
+    let (languages, told) = match adapter {
+        "rust" | "node" => (vec![adapter], settings()),
+        _ => (Vec::new(), test_settings(root).unwrap()),
+    };
+    let identity = registry(&strings(&languages), &told)
+        .iter()
+        .find(|built| built.name() == adapter)
+        .and_then(|built| built.surroundings(root, &told))
+        .unwrap_or_default();
     let run = RunRow {
+        surroundings: fingerprint::surroundings(&tree, &identity)
+            .map(|digest| (adapter.to_owned(), digest))
+            .into_iter()
+            .collect(),
         units: vec![row],
         ..RunRow::default()
     };

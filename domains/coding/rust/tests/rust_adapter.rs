@@ -977,6 +977,7 @@ fn uses() {
             inputs: None,
             digest: None,
             complete: true,
+            surroundings: None,
         }],
     )]);
     let choice = Choice {
@@ -998,6 +999,8 @@ fn uses() {
             reached: &Reached::default(),
             tree: None,
             lists: &kept,
+            red: &Default::default(),
+            surroundings: None,
         };
         why_chosen("rust", &choice, &facts).is_some_and(|why| why.text.starts_with("reads "))
     };

@@ -1229,6 +1229,60 @@ fn passed_again(results: &[TestResult], again: Option<&junit::Report>) -> bool {
     })
 }
 
+/// What the build and the runner are told through the environment: a profile, a linker, a wrapper.
+fn told_env() -> Vec<(String, String)> {
+    let mut told: Vec<String> = std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .filter(|name| {
+            ["CARGO_PROFILE_", "CARGO_BUILD_", "NEXTEST_"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || name.starts_with("CARGO_TARGET_")
+                    && (name.ends_with("_RUSTFLAGS") || name.ends_with("_LINKER"))
+                || name == "RUSTC"
+                || name == "RUSTC_WORKSPACE_WRAPPER"
+        })
+        // How many build at once and where to changes no result.
+        .filter(|name| name != "CARGO_BUILD_JOBS" && !name.ends_with("_DIR"))
+        .collect();
+    told.sort();
+    let env = [
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTDOCFLAGS",
+        "CARGO_BUILD_TARGET",
+        "RUST_TEST_THREADS",
+    ];
+    env.into_iter()
+        .map(str::to_owned)
+        .chain(told)
+        .map(|name| {
+            let value = std::env::var(&name).unwrap_or_default();
+            (name, value)
+        })
+        .collect()
+}
+
+/// What surrounds a cargo run before one: the toolchain, the declared runner and the variables. The lock file and the
+/// toolchain file are in each binary's list.
+pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
+    let said = |program, args: &[&str]| said_by(root, program, args).unwrap_or_default();
+    let mut tools = vec![said("rustc", &["-vV"]), said("cargo", &["-V"])];
+    let runner = settings.rust_junit.as_ref().map(|r| r.run.clone());
+    let runner = runner.unwrap_or_default();
+    tools.extend(
+        runner
+            .first()
+            .and_then(|program| fingerprint::program_stamp(root, program)),
+    );
+    RunIdentity {
+        command: runner,
+        group: Vec::new(),
+        tools,
+        env: told_env(),
+    }
+}
+
 /// What a cargo run is made of: the runner's words, how the crates were chosen, the toolchain and the flags that shape
 /// a build. `None` when the toolchain or the runner does not say its version.
 fn identity(
@@ -1254,29 +1308,6 @@ fn identity(
             tools.push(said_by(root, "cargo", &[subcommand, "--version"])?);
         }
     }
-    // What the build and the runner are told through the environment: a profile, a linker, a wrapper.
-    let mut told: Vec<String> = std::env::vars_os()
-        .filter_map(|(name, _)| name.into_string().ok())
-        .filter(|name| {
-            ["CARGO_PROFILE_", "CARGO_BUILD_", "NEXTEST_"]
-                .iter()
-                .any(|prefix| name.starts_with(prefix))
-                || name.starts_with("CARGO_TARGET_")
-                    && (name.ends_with("_RUSTFLAGS") || name.ends_with("_LINKER"))
-                || name == "RUSTC"
-                || name == "RUSTC_WORKSPACE_WRAPPER"
-        })
-        // How many build at once and where to changes no result.
-        .filter(|name| name != "CARGO_BUILD_JOBS" && !name.ends_with("_DIR"))
-        .collect();
-    told.sort();
-    let env = [
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "RUSTDOCFLAGS",
-        "CARGO_BUILD_TARGET",
-        "RUST_TEST_THREADS",
-    ];
     Some(RunIdentity {
         command: std::iter::once(command.program)
             .chain(command.args)
@@ -1284,15 +1315,7 @@ fn identity(
             .collect(),
         group: cargo_args.to_vec(),
         tools,
-        env: env
-            .into_iter()
-            .map(str::to_owned)
-            .chain(told)
-            .map(|name| {
-                let value = std::env::var(&name).unwrap_or_default();
-                (name, value)
-            })
-            .collect(),
+        env: told_env(),
     })
 }
 

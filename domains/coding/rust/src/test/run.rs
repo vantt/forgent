@@ -1042,7 +1042,18 @@ fn run_body(
     // A green run of everything on a clean tree is what a later whole run's reds are judged against.
     line["green"] = json!(status == 0 && !narrowed && interrupted().is_none() && clean_at_start);
     if let Some((chosen, sha)) = &trunk {
-        let missed = left_out_reds(chosen, &results, ports);
+        let reds = results
+            .iter()
+            .filter(|r| matches!(r.status, outcome::Status::Failed | outcome::Status::Flaky))
+            .map(|r| (r.test.adapter.clone(), r.test.suite.clone()))
+            .chain(outcomes.iter().flat_map(|(adapter, outcome)| {
+                outcome
+                    .unnamed
+                    .iter()
+                    .filter_map(move |u| Some((adapter.clone(), u.unit.clone()?)))
+            }))
+            .collect();
+        let missed = left_out_reds(chosen, &reds, ports);
         for (adapter, unit) in &missed {
             println!(
                 "coding test: the selection against {sha} would have left out a red: {adapter} {unit}"
@@ -1146,26 +1157,23 @@ fn selection_since(
 /// The red units that the selection `chosen` leaves out, as `(adapter, unit)`.
 fn left_out_reds(
     chosen: &PlanOutcome,
-    results: &[outcome::TestResult],
+    reds: &std::collections::BTreeSet<(String, String)>,
     ports: &RunPorts<'_>,
 ) -> Vec<(String, String)> {
     let mut out = std::collections::BTreeSet::new();
-    let red = results
-        .iter()
-        .filter(|r| matches!(r.status, outcome::Status::Failed | outcome::Status::Flaky));
-    for result in red {
-        let Some(entry) = chosen.adapter(&result.test.adapter) else {
+    for (adapter, suite) in reds {
+        let Some(entry) = chosen.adapter(adapter) else {
             continue;
         };
-        let choices = adapter::named(ports.adapters, &result.test.adapter)
+        let choices = adapter::named(ports.adapters, adapter)
             .and_then(|a| a.choices(&ports.root, chosen.listed.get(a.name()).map(Vec::as_slice)));
         let left = choices
             .iter()
             .flatten()
             .filter(|c| entry.left.contains(&c.name))
-            .find(|c| holds_suite(c, &result.test.suite));
+            .find(|c| holds_suite(c, suite));
         if let Some(choice) = left {
-            out.insert((result.test.adapter.clone(), choice.name.clone()));
+            out.insert((adapter.to_string(), choice.name.clone()));
         }
     }
     out.into_iter().collect()

@@ -592,6 +592,18 @@ pub fn context(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
     Some(sha(text.to_string().as_bytes()))
 }
 
+/// The digest of what surrounds the runs of an adapter: `identity`, the files its command words name and the system.
+pub fn surroundings(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
+    let (files, programs) = command_words(tree, identity);
+    let text = json!({
+        "identity": identity,
+        "files": tree.digest(&files)?,
+        "programs": programs,
+        "system": system(),
+    });
+    Some(sha(text.to_string().as_bytes()))
+}
+
 /// The fingerprint of a result: its context and the digest of its input list.
 pub fn fingerprint(context: &str, inputs: &str) -> String {
     sha(json!([context, inputs]).to_string().as_bytes())

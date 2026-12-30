@@ -158,19 +158,19 @@ fn words(run: &[String], report: &str, parallel: &str, tests: &[String]) -> Vec<
 impl DeclaredAdapter {
     /// The words of both commands and the programs they start; `None` when one of those is nowhere to be found. What
     /// the commands read from the environment or start themselves is not named.
-    fn identity(&self, request: &RunRequest<'_>) -> Option<RunIdentity> {
+    fn identity(&self, root: &Path, rest: &[String]) -> Option<RunIdentity> {
         let commands = [&self.settings.list, &self.settings.run];
         let tools = commands
             .into_iter()
             .flatten()
-            .map(|command| fingerprint::program_stamp(request.root, command.first()?))
+            .map(|command| fingerprint::program_stamp(root, command.first()?))
             .collect::<Option<Vec<_>>>()?;
         Some(RunIdentity {
             command: commands
                 .into_iter()
                 .flatten()
                 .flatten()
-                .chain(request.rest)
+                .chain(rest)
                 .cloned()
                 .collect(),
             tools,
@@ -284,6 +284,10 @@ impl Adapter for DeclaredAdapter {
         }
     }
 
+    fn surroundings(&self, root: &Path, _settings: &TestSettings) -> Option<RunIdentity> {
+        self.identity(root, &[])
+    }
+
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
         let run = self.settings.run.as_deref().unwrap_or_default();
         let scratch = request.main.join(".fgos/runtime/tmp");
@@ -351,7 +355,7 @@ impl Adapter for DeclaredAdapter {
         let mut out = RunOutcome {
             status: code,
             seconds: started.elapsed().as_secs_f64(),
-            identity: self.identity(request),
+            identity: self.identity(request.root, request.rest),
             ..RunOutcome::default()
         };
         let read = std::fs::read_to_string(&report)

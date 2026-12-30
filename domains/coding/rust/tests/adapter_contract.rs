@@ -4,7 +4,8 @@
 use crate::support::{args, full_plan, git, keep_list, no_pressure, strings, temp, write};
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapter::{
-    Adapter, Adapters, AffectedUnits, ListedTest, Reach, ReachRequest, RunOutcome, RunRequest, Unit,
+    Adapter, Adapters, AffectedUnits, ListedTest, Reach, ReachRequest, RunIdentity, RunOutcome,
+    RunRequest, Unit,
 };
 use fgos_coding::test::outcome::{Status, TestResult};
 use fgos_coding::test::plan::{plan, render_text, PlanInput, PlanOutcome, Scope};
@@ -63,6 +64,10 @@ impl Adapter for Fake {
 
     fn reports_every_unit(&self) -> bool {
         self.every_unit
+    }
+
+    fn surroundings(&self, _root: &Path, _settings: &TestSettings) -> Option<RunIdentity> {
+        Some(RunIdentity::default())
     }
 }
 

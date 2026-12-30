@@ -8,7 +8,7 @@ use super::adapter::{Choice, Reached};
 use super::fingerprint::{Difference, WorkTree};
 use super::store::KeptList;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A test selected only through a dependency whose recorded cost is at least this many CPU seconds is left to the
 /// full run on main.
@@ -50,6 +50,10 @@ pub struct Facts<'a> {
     pub tree: Option<&'a WorkTree>,
     /// The lists kept of the adapter's units, by unit.
     pub lists: &'a BTreeMap<String, Vec<KeptList>>,
+    /// The units whose latest result was red.
+    pub red: &'a BTreeSet<String>,
+    /// What the adapter's runs depend on beside their lists, as it stands now.
+    pub surroundings: Option<&'a str>,
 }
 
 impl Facts<'_> {
@@ -89,8 +93,21 @@ impl Facts<'_> {
         None
     }
 
+    /// Whether every part of `choice` once ran green with all it read known, and none is red now.
+    fn proven(&self, choice: &Choice) -> bool {
+        choice.kept.iter().all(|unit| {
+            !self.red.contains(unit)
+                && self
+                    .lists
+                    .get(unit)
+                    .is_some_and(|lists| lists.iter().any(|list| list.complete))
+        })
+    }
+
     fn holds(&self, list: &KeptList) -> bool {
         list.complete
+            && list.surroundings.is_some()
+            && list.surroundings.as_deref() == self.surroundings
             && self
                 .tree
                 .zip(list.inputs.as_ref())
@@ -107,14 +124,20 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
         return Some(Why::new("the test file itself changed", false, false));
     }
     if facts.reached.files.contains(&choice.name) {
-        return Some(Why::new("imports a changed module", true, false));
+        return Some(Why::new(
+            "imports a changed module",
+            facts.proven(choice),
+            false,
+        ));
     }
     let of = |unit: &String| facts.lists.get(unit).map_or(&[][..], Vec::as_slice);
     // The first path a kept list of it names says more than the adapter's answer for the whole change.
-    let named = choice
-        .kept
+    // Every list kept of a suite of it: also of one that no build of this checkout names.
+    let named = facts
+        .lists
         .iter()
-        .flat_map(of)
+        .filter(|(unit, _)| holds_suite(choice, unit))
+        .flat_map(|(_, lists)| lists)
         .find_map(|list| facts.named_in(list));
     let answer = facts
         .reached
@@ -131,7 +154,7 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
         }
     }
     if let Some(text) = named {
-        return Some(Why::new(text, true, false));
+        return Some(Why::new(text, facts.proven(choice), false));
     }
     if let Some(why) = &choice.unlisted {
         return Some(Why::new(why.clone(), false, true));
@@ -146,13 +169,21 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
         }
         if !of(unit).iter().any(|list| facts.holds(list)) {
             return Some(Why::new(
-                format!("no complete list of {unit} was recorded with these inputs"),
+                format!("no complete list of {unit} was recorded with these inputs and tools"),
                 false,
                 true,
             ));
         }
     }
     None
+}
+
+/// Whether the choice `choice` holds the suite `suite`.
+pub(crate) fn holds_suite(choice: &Choice, suite: &str) -> bool {
+    choice.kept.iter().any(|kept| kept == suite)
+        || suite
+            .strip_prefix(&choice.name)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
 /// Splits the chosen units into the ones to run now and the heavy ones left to the full run: only one chosen through
@@ -164,7 +195,9 @@ pub fn defer_heavy(
     defer_over: f64,
 ) -> (Vec<String>, Vec<String>) {
     selected.iter().cloned().partition(|unit| {
-        !deferrable(unit) || weights.get(unit).copied().unwrap_or(0.0) < defer_over
+        !deferrable(unit)
+            || defer_over <= 0.0
+            || weights.get(unit).copied().unwrap_or(0.0) < defer_over
     })
 }
 

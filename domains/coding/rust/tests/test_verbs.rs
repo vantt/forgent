@@ -2,6 +2,7 @@
 //! `.fgos/config.yaml` declares a stub runner and the checks.
 #![cfg(unix)]
 
+use crate::support::keep_list;
 use fgos_process::test_support::Scratch;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -214,7 +215,7 @@ fn test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change() {
     let bin = base.join("bin");
     fs::create_dir_all(&bin).unwrap();
     let stub = format!(
-        "#!/bin/sh\n[ \"$1\" = metadata ] && exec '{}' \"$@\"\necho \"$@\" > '{}'\n",
+        "#!/bin/sh\ncase \"$1\" in metadata|-V) exec '{}' \"$@\";; esac\necho \"$@\" > '{}'\n",
         env!("CARGO"),
         seen.display()
     );
@@ -237,6 +238,8 @@ fn test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change() {
         assert!(output.status.success(), "{}", said(&output));
         fs::read_to_string(&seen).unwrap()
     };
+    // `two` passed here with a whole list that nothing below reaches. A crate with no such list would run too.
+    keep_list(&root, "rust", "two", &["crates/two/"], false);
     assert_eq!(
         run(Some(r#"["breaks"]"#)),
         "test --no-fail-fast -p one -- --exact breaks\n"

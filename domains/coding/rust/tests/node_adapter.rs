@@ -1,13 +1,14 @@
 //! The Node adapter: what every run records, what it reads from the runner's report and the missing runner refusal.
 
 use crate::support::{
-    adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
+    adapters, args, both, full_plan, git, keep_list, light_plan, no_pressure, settings, strings,
+    temp, write,
 };
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapter::{named, Adapters, Inputs};
 use fgos_coding::test::adapters::node::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
 use fgos_coding::test::plan::PlanOutcome;
-use fgos_coding::test::run::{run, ChildSpec, Hold, RunArgs, RunPorts, Seat};
+use fgos_coding::test::run::{run, ChildSpec, Hold, RunArgs, RunPorts, Seat, RUN_METRICS_PATH};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -536,4 +537,81 @@ fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
     assert_eq!(context(), first);
     write("node_modules/dep/i.js", "export const v = 22\n");
     assert_ne!(context(), first);
+}
+
+#[test]
+fn records_inputs_a_file_with_a_skipped_test_answers_no_list() {
+    let (root, plan) = two_files("records-skipped");
+    let records: &'static str = Box::leak(
+        (record_line(T1, &["new"], &[]) + &record_line(T2, &["new"], &[])).into_boxed_str(),
+    );
+    let left = Left {
+        cases: Some(vec![
+            (T1, "a", "passed"),
+            (T1, "off", "skipped"),
+            (T2, "b", "passed"),
+        ]),
+        records,
+        ..Left::default()
+    };
+    let node = adapters(&["node"]);
+    run_left(&root, &node, &plan, args(&[]), &[left]);
+    let inputs = |file| {
+        named(&node, "node")
+            .unwrap()
+            .inputs(&root, file, &settings())
+    };
+    assert_eq!(inputs(T1), Inputs::Unknown);
+    assert_ne!(inputs(T2), Inputs::Unknown);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_file_that_fails_as_a_whole_is_among_the_reds_the_selection_would_have_left_out() {
+    let root = temp("missed-whole");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/\nreport\n");
+    write(&root, T1, "\n");
+    write(&root, T2, "\n");
+    write(&root, "notes.txt", "1\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "green"]);
+    let green = git(&root, &["rev-parse", "HEAD"]);
+    write(&root, "notes.txt", "2\n");
+    git(&root, &["commit", "-q", "-am", "later"]);
+    for file in [T1, T2] {
+        keep_list(&root, "node", file, &[file], false);
+    }
+    write(
+        &root,
+        RUN_METRICS_PATH,
+        &format!("{}\n", json!({"mode": "full", "green": true, "sha": green})),
+    );
+    let mut plan = full_plan(3);
+    plan.listed.get_mut("node").unwrap().truncate(2);
+    plan.listed.get_mut("node").unwrap()[0].name = T1.to_owned();
+    plan.listed.get_mut("node").unwrap()[1].name = T2.to_owned();
+    let left = Left {
+        status: 1,
+        cases: Some(vec![(T1, T1, "failed"), (T2, "b", "passed")]),
+        failed_list: vec![T1],
+        ..Left::default()
+    };
+    let mut node = settings();
+    node.node_files = strings(&[T1, T2]);
+    run_left(
+        &root,
+        &adapters(&["node"]),
+        &plan,
+        args(&[]),
+        &[left.clone(), left],
+    );
+    let kept = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
+    let line: Value = serde_json::from_str(kept.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        line["missedReds"],
+        json!([{"adapter": "node", "unit": T1}]),
+        "{line}"
+    );
+    let _ = fs::remove_dir_all(&root);
 }

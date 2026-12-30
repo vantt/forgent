@@ -1,7 +1,7 @@
 //! The one port of test selection and run (D-ADR0098): an [`Adapter`] per way of testing a project has, each known
 //! by its name. It lists its units of choice, runs some or all of them and, where it can, says what a unit depends
 //! on and what a change reaches. Unknown always means the test runs. The adapters live in `adapters/`; selection
-//! (`plan`), the run (`run`, `cli`) and the old dependency map reach the project's tools only through them.
+//! (`plan`) and the run (`run`, `cli`) reach the project's tools only through them.
 
 use super::adapters;
 use super::outcome::TestResult;
@@ -89,7 +89,7 @@ pub enum Reach {
     /// Nothing is known: every unit of the adapter runs.
     #[default]
     Unknown,
-    /// Files reached through the changed paths that the dependency map may not hold: each counts as changed.
+    /// Files reached through the changed paths that no kept list may hold yet: each counts as changed.
     Files(Vec<String>),
     /// The units reached, `None` for all of them, and how that was decided.
     Units {
@@ -212,6 +212,10 @@ pub trait Adapter {
 
     /// The units of choice; `None` when they are not known before a run.
     fn list(&self, root: &Path, settings: &TestSettings) -> Result<Option<Vec<Unit>>, String>;
+
+    /// What a run of it depends on beside the units' lists, as far as it can be told before one: its tools, the
+    /// variables it is told through, the files its command names and its lock. Without it no list holds.
+    fn surroundings(&self, root: &Path, settings: &TestSettings) -> Option<RunIdentity>;
 
     /// Runs some units or all of them.
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal>;
