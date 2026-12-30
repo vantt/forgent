@@ -1,13 +1,11 @@
 ---
 id: ds-tdrfqhgen4
 title: "The retrospective writer attests only registered units, and locate tells it which ones they are"
-status: open
+status: settled
 domain: coding
 source:
   - p-nqu7y7rr3j
 created: 2026-12-30
-planner: head:shaper-p-nqu7y7rr3j
-host: fg-server-sqs7es
 ---
 
 discussion: open
