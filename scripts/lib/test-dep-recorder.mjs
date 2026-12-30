@@ -156,7 +156,9 @@ function install(logFile, root) {
       const program = path.basename(command);
       if (TOOL_COMMANDS.has(program)) deps.add(`cmd:${program}`);
       if (WORKSPACE_BINARIES.has(program)) deps.add(`rust:bin:${program}`);
+      // A script given as the command: run by its own first line, or the module a fork starts.
       if (path.isAbsolute(command)) note(command);
+      else if (SCRIPT_NAME.test(command) && isFile(path.resolve(cwd, command))) note(path.resolve(cwd, command));
       if (program === 'git' || program === 'git.exe') {
         args.forEach((arg, i) => { if (arg === '-C' && typeof args[i + 1] === 'string') { base = path.resolve(base, args[i + 1]); gitDirs.add(i + 1); } });
         let at = 0;
@@ -170,7 +172,7 @@ function install(logFile, root) {
     }
     // A Node child, started directly, as a script or through a wrapper; asking its version runs nothing.
     const node = isNodeProgram(command) || SCRIPT_NAME.test(command ?? '') || args.some(isNodeProgram);
-    if (node && !records(options?.env) && !args.every((a) => a === '--version' || a === '-v')) incomplete = true;
+    if (node && !records(options?.env) && !(args.length > 0 && args.every((a) => a === '--version' || a === '-v'))) incomplete = true;
     args.forEach((arg, i) => {
       if (typeof arg !== 'string') return;
       // The path an argument carries: itself, or the value of `--flag=path`. A bare word (a subcommand) is no path.

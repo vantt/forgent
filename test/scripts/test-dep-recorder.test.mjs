@@ -141,6 +141,7 @@ test('a listing is recorded apart from a directory whose content a child is hand
         `spawnSync('git', ['-C', ${JSON.stringify(outside)}, 'add', '.']);`, "spawnSync('git', ['--version']);",
         "spawnSync('git', ['config', '--global', '--get', 'user.name']);"],
       'gitroot.test.mjs': ["import { spawnSync } from 'node:child_process';", "spawnSync('git', ['ls-files']);"],
+      'gitmoved.test.mjs': ["import { spawnSync } from 'node:child_process';", "spawnSync('git', ['-C', 'moved', 'ls-files']);"],
       // These verbs read content, at the root and in a shell.
       ...Object.fromEntries(['show', 'diff', 'grep', 'cat-file', 'status', 'archive'].map((verb) => [`git-${verb}.test.mjs`,
         ["import { spawnSync } from 'node:child_process';", `spawnSync('git', ['-c', 'core.pager=cat', '${verb}']);`]])),
@@ -167,6 +168,7 @@ test('a listing is recorded apart from a directory whose content a child is hand
       'root.test.mjs': { dirs: ['**/'], trees: ['.'] },
       'git.test.mjs': { dirs: ['moved/', 'shelled/', 'sub/'], trees: ['moved', 'shelled'] },
       'gitroot.test.mjs': { dirs: ['./'], trees: [] },
+      'gitmoved.test.mjs': { dirs: ['moved/'], trees: [] },
       ...Object.fromEntries(['show', 'diff', 'grep', 'cat-file', 'status', 'archive'].map((verb) => [`git-${verb}.test.mjs`, { dirs: ['**/'], trees: ['.'] }])),
       'gitshell.test.mjs': { dirs: ['**/'], trees: ['.'] },
     });
@@ -183,7 +185,9 @@ test('a record says when a test file\'s input list is not whole: a Node child th
     fs.mkdirSync(path.join(dir, 'lib'));
     fs.writeFileSync(path.join(dir, 'lib', 'y.mjs'), '');
     fs.writeFileSync(path.join(dir, 'z.mjs'), '');
+    fs.writeFileSync(path.join(dir, 'lib', 'sh.mjs'), '#!/usr/bin/env node\n', { mode: 0o755 });
     const node = JSON.stringify(process.execPath);
+    const ownNodePath = `{ PATH: ${JSON.stringify(path.dirname(process.execPath))} }`;
     const spawning = (...calls) => ["import { spawnSync } from 'node:child_process';", ...calls];
     const files = {
       'whole.test.mjs': spawning(`spawnSync(${node}, ['lib/y.mjs']);`, `spawnSync(${node}, ['z.mjs']);`,
@@ -191,6 +195,10 @@ test('a record says when a test file\'s input list is not whole: a Node child th
         `spawnSync(${node}, ['z.mjs'], { env: { ...process.env, EXTRA: '1' } });`),
       'killed.test.mjs': spawning(`spawnSync(${node}, ['-e', "process.kill(process.pid, 'SIGTERM'); setTimeout(() => {}, 5000)"]);`),
       'ownenv.test.mjs': spawning(`spawnSync(${node}, ['z.mjs'], { env: { PATH: process.env.PATH } });`),
+      // The same with no argument at all: a fork, a script run by its own first line, a program read from stdin.
+      'forked.test.mjs': ["import { fork } from 'node:child_process';", `fork('lib/y.mjs', [], { env: ${ownNodePath} });`],
+      'shebang.test.mjs': spawning(`spawnSync('./lib/sh.mjs', [], { env: ${ownNodePath} });`),
+      'stdin.test.mjs': spawning(`spawnSync(${node}, [], { env: ${ownNodePath}, input: '' });`),
       'wrapped.test.mjs': spawning(`spawnSync('env', [${node}, 'z.mjs'], { env: { PATH: process.env.PATH } });`),
     };
     const log = path.join(outside, 'deps.jsonl');
@@ -212,7 +220,9 @@ test('a record says when a test file\'s input list is not whole: a Node child th
       record.deps.forEach((d) => deps[record.owner].add(d));
     }
     for (const [key, n] of open) if (n > 0) marked.add(key.split(' ')[0]);
-    assert.deepEqual([...marked].sort(), ['killed.test.mjs', 'ownenv.test.mjs', 'wrapped.test.mjs']);
+    assert.deepEqual([...marked].sort(), ['forked.test.mjs', 'killed.test.mjs', 'ownenv.test.mjs', 'shebang.test.mjs', 'stdin.test.mjs', 'wrapped.test.mjs']);
+    assert.ok(deps['forked.test.mjs'].has('lib/y.mjs'), 'a forked relative script is an input');
+    assert.ok(deps['shebang.test.mjs'].has('lib/sh.mjs'), 'a relative script given as the command is an input');
     for (const script of ['lib/y.mjs', 'z.mjs']) assert.ok(deps['whole.test.mjs'].has(script), `${script} in ${JSON.stringify([...deps['whole.test.mjs']])}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
