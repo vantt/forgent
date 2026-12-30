@@ -764,6 +764,7 @@ name = "fgos-config"
 version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
+ "fgos-config",
  "fgos-durable-file",
  "fgos-git",
  "fgos-holder-lock",

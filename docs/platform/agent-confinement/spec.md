@@ -927,12 +927,13 @@ chỉ `--writes` (không bao giờ cho phép ghi ngoài footprint của plan):
 - Run không có `--plan`, run chỉ đọc, hoặc khi `planFootprintWrites` là `false` giữ nguyên hành vi cũ (không có
   `selfWidened`, mọi đường dẫn ngoài `--writes` bị từ chối).
 
-### 9.9 Transcript của project cho coach — `project-transcripts`
+### 9.9 Transcript của project cho coach và observer — `project-transcripts`
 
 Grant `{ resource: 'project-transcripts', access: 'read', scope: 'dispatch', drafts: '<tên>' }` cho một head đọc
 transcript Claude Code của chính project này, chỉ đọc, và ghi đúng một thư mục nháp riêng. Quyết định: owner trả lời A
 cho câu hỏi `q-njdhpfyb64` (2026-12-18 10:02, plan `261218-1003-coach-transcript-read-grant`): grant hẹp, chỉ cho
-persona coach, không file login hay credential nào, không project khác.
+persona coach, không file login hay credential nào, không project khác. Grant này cũng phục vụ persona `observer`
+(owner trả lời A cho câu hỏi `q-sateqsc5jb`, 2026-12-29, plan `261229-1144-on-demand-observer`).
 
 - **Bind gì.** Mỗi thư mục transcript của project và của các worktree của nó (`project_transcript_dirs` trong
   `packages/observe/rust/src/sources/claude_transcripts.rs`, cửa khám phá duy nhất: `projects/<project mã hoá>`, của
@@ -956,8 +957,8 @@ persona coach, không file login hay credential nào, không project khác.
 - **Env.** Resource nháp mang `FGOS_TRANSCRIPT_CONFIG_DIRS` = các thư mục config đã cho ít nhất một bind, nối bằng
   `:` (rỗng khi chưa có transcript nào; hằng `TRANSCRIPT_CONFIG_DIRS_ENV`). Project chưa có transcript không phải lỗi.
 - **Ai được.** Chỉ launch kiểu `session` (`assessBwrap` từ chối grant này cho mọi launch khác, như `mailbox-record`),
-  và chỉ persona mà bảng head permission cho (session-host spec). `access` khác `read` bị từ chối.
-- **Giới hạn đã chấp nhận.** Worktree mới xuất hiện sau khi coach khởi động thì thư mục transcript của nó không được
+  và chỉ persona mà bảng head permission cho: `coach` và `observer` (session-host spec). `access` khác `read` bị từ chối.
+- **Giới hạn đã chấp nhận.** Worktree mới xuất hiện sau khi head khởi động thì thư mục transcript của nó không được
   bind trong lần chạy đó; lần chạy sau bind.
 
 ## 11. Proof và Definition of Done
@@ -1077,7 +1078,7 @@ Private home nhận một **bản chép** của login, bị xoá sau dispatch. H
 
 ### 13.4 Bypass chỉ trong sandbox của head (quyết định của owner, 2026-11-19)
 
-Head thư ký (`head:secretary-*`) chạy claude cùng permission mode với các lead (`--dangerously-skip-permissions`), để SendMessage của peer tới nó không bị giữ chờ duyệt. Invocation `claude-herdr-bypass-bwrap` khai `permissionMode: bypass` cùng ba cờ `privateHome`, `isolatedSession`, `ownWorktree`; một quy tắc ghép (`evaluateBypassPairing`) vẫn là cửa duy nhất xét khai báo. Việc giao các control đó do `controlDelivery` (`bypass-pairing.mjs`) xét: khi confinement `required` có backend, backend giao home riêng và session, nên launch không tạo worker home hay worker session phía host; riêng một launch kiểu `session` mà policy `hostWrite: deny` thì được chạy ở main checkout (workspace của nó được giữ bởi policy và grant, không bởi worktree). Một worker ở repo root vẫn bị từ chối `own-worktree-unavailable`. Cờ chấp nhận bypass (`skipDangerousModePermissionPrompt`) được ghi vào thư mục config riêng của head, không bao giờ vào thư mục của operator. Chỉ persona `secretary` chọn invocation này (`runner.personas.secretary.prefer` trong standard); persona khác giữ pane hỏi trước khi làm.
+Head thư ký (`head:secretary-*`) chạy claude cùng permission mode với các lead (`--dangerously-skip-permissions`), để SendMessage của peer tới nó không bị giữ chờ duyệt. Invocation `claude-herdr-bypass-bwrap` khai `permissionMode: bypass` cùng ba cờ `privateHome`, `isolatedSession`, `ownWorktree`; một quy tắc ghép (`evaluateBypassPairing`) vẫn là cửa duy nhất xét khai báo. Việc giao các control đó do `controlDelivery` (`bypass-pairing.mjs`) xét: khi confinement `required` có backend, backend giao home riêng và session, nên launch không tạo worker home hay worker session phía host; riêng một launch kiểu `session` mà policy `hostWrite: deny` thì được chạy ở main checkout (workspace của nó được giữ bởi policy và grant, không bởi worktree). Một worker ở repo root vẫn bị từ chối `own-worktree-unavailable`. Cờ chấp nhận bypass (`skipDangerousModePermissionPrompt`) được ghi vào thư mục config riêng của head, không bao giờ vào thư mục của operator. Chỉ persona `secretary` và `observer` chọn invocation này (`runner.personas.<persona>.prefer` trong standard); `observer` được thêm theo câu trả lời của owner ngày 2026-12-30 (q-2acj2wy24p: Approve), vì nó quan sát nhiều giờ liền mà không có ai ngồi bấm đồng ý. Persona khác giữ pane hỏi trước khi làm.
 
 ### 13.5 Grant của các head: nguồn duy nhất và kết quả kiểm sống
 
