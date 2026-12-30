@@ -39,7 +39,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 ## One wake
 
 1. `fgos supervisor queue` lists the unhandled events (including `coordination-help` raised by any head on the help
-   queue, `coordination-handoff`, `coordination-chore`, `head-gone`, `session-idle`, `plan-no-progress`, `plan-done`,
+   queue, `coordination-handoff`, `coordination-chore`, `head-gone`, `session-gone`, `needs-judgement`, `session-idle`, `plan-no-progress`, `plan-done`,
    `lead-turn-ended`, `park-lifted`, `question-answered`, `question-defaulted` and `coach-due`). The keeper closes what it can prove asks nobody (supervision spec, "Events that ask nobody"), so a
    `discussion-settled`, `plan-drafted`, `session-no-result`, `coach-due` or `lane-freed` still here is one it could not
    prove. For each event, do the action below, and only after the action

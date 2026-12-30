@@ -65,8 +65,8 @@ runner:
             kind: claude
             trustStore:
               kind: claude-json
-        # The secretary head's pane: the leads' permission mode (it never asks). The three flags are the declared
-        # posture the bypass pairing demands; for a head the required bwrap backend delivers them. `runner.personas.secretary` pins it.
+        # The secretary and observer heads' pane: the leads' permission mode (it never asks). The three flags are the declared
+        # posture the bypass pairing demands; for a head the required bwrap backend delivers them. `runner.personas.secretary` and `.observer` pin it.
         - id: claude-herdr-bypass-bwrap
           via: cli
           adapter: herdr-spawn
@@ -531,11 +531,12 @@ runner:
       prefer:
         - executor: claude
           invocation: claude-herdr-bypass-bwrap
-    # The observer is woken by mail, so agy is not here: the mailbox cannot address it yet.
+    # The observer is woken by mail, so agy is not here: the mailbox cannot address it yet. Its claude pane never
+    # asks (owner, q-2acj2wy24p): it watches for hours with nobody to press yes.
     observer:
       prefer:
         - executor: claude
-          invocation: claude-herdr-bwrap
+          invocation: claude-herdr-bypass-bwrap
         - executor: openai
           invocation: codex-herdr-bwrap
   # @fgos:doc The model each family uses at each tier, by family then tier.

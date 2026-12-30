@@ -115,7 +115,7 @@ fn every_standard_agent_pool_names_both_claude_and_openai() {
         if !list.is_array() {
             continue;
         }
-        // A head pinned to a bypass pane (the secretary) is not a failover pool: only claude has such a
+        // A head pinned to a bypass pane (secretary, observer) is not a failover pool: only claude has such a
         // pane, and falling over to another family would change the head's permission mode.
         let pins_bypass = list.as_array().unwrap().iter().any(|entry| {
             let (Some(executor), Some(id)) =
@@ -151,11 +151,11 @@ fn every_standard_agent_pool_names_both_claude_and_openai() {
     assert!(gaps.is_empty(), "{gaps:#?}");
 }
 
-/// The standard's head panes: the secretary alone is pinned to a bypass invocation (moved from the retired
+/// The standard's head panes: only the secretary and the observer are pinned to a bypass invocation (moved from the retired
 /// test/session-host/head-permission-mode.test.mjs), and that invocation carries the full confinement the bypass
 /// pairing demands (`confinement_policy.rs` owns the pairing rule itself).
 #[test]
-fn only_the_secretary_head_is_pinned_to_a_bypass_pane_and_it_declares_full_confinement() {
+fn only_the_secretary_and_observer_heads_are_pinned_to_a_bypass_pane_with_full_confinement() {
     let (schemas, _) = Schemas::bundled().unwrap();
     let standard = Standard::bundled(&schemas).unwrap();
     let runner = &standard.value()["runner"];
@@ -189,7 +189,14 @@ fn only_the_secretary_head_is_pinned_to_a_bypass_pane_and_it_declares_full_confi
             }
         }
     }
-    assert_eq!(bypass, vec!["personas.secretary".to_owned()]);
+    bypass.sort();
+    assert_eq!(
+        bypass,
+        vec![
+            "personas.observer".to_owned(),
+            "personas.secretary".to_owned()
+        ]
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

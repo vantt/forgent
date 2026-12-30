@@ -33,14 +33,16 @@ with `fgos backlog add` naming the report, or mail the secretary when the row ne
 ## Observer
 
 A `coordination-help` event whose reason starts `observer finished:` asks only to be stopped. Check that the report it
-names is on main, then run `fgos session stop observer --name <project handle> --reason "report landed"` and
-`fgos supervisor handled <event id>`. Do nothing else with the report. A report that is not on main: leave the head
-running and the event open.
+names is on main and that no ledger under `.fgos/observe/private/observer/` has a header saying `state: open`, then run
+`fgos session stop observer --name <project handle> --reason "report landed"` and `fgos supervisor handled <event id>`.
+Do nothing else with the report. A report that is not on main: leave the head running and the event open. An open ledger
+means a new watch was asked for meanwhile: leave the head running and mark the event handled.
 
-An event `needs-judgement` about `idle-nudge` for `head:observer-*` means nothing wakes it any more: run
+An event `needs-judgement` about `idle-nudge` for `head:observer-*` means nothing wakes it any more. First look for a
+ledger whose header says `state: open` under `.fgos/observe/private/observer/`. With one, run
 `fgos session stop observer --name <project handle> --reason "not waking"`, then
-`fgos session start observer --name <project handle>`, then mark the event handled. The watch goes on in the same
-ledger.
+`fgos session start observer --name <project handle>`: the watch goes on in the same ledger. With none open, only stop
+it and start nothing. Either way mark the event handled.
 
 ## Help queue (coordination-help)
 

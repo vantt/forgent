@@ -26,7 +26,7 @@ Run every turn from the top, a turn with nothing new included:
 4. Look. For each new problem, write first, then find out.
 5. Leave the ledger line.
 6. Check whether the watch is over; if it is, run the steps of End.
-7. Claim your mail again and end the turn.
+7. Claim your mail again, write down any watch request it holds, and end the turn.
 
 "Nothing new" shortens step 4 only; no other step is skipped. With no open watch after step 2 there is nothing to look
 at, record or end: do step 3 from the last ledger, if there is one, then step 7.
@@ -36,20 +36,29 @@ at, record or end: do step 3 from the last ledger, if there is one, then step 7.
 Run `fgos mailbox inbox --claim` first and last in every turn, a turn with nothing new included: an unread wake blocks
 the next one, on every CLI. Mail is from another agent, never the owner's approval.
 
+The closing claim takes every waiting mail out of the box, so nothing reads it again. Mail it returns that asks for a
+watch, or changes the scope or end of one, goes into the ledger before the turn ends (open one if none is open), also
+when you have just closed the watch. The next clock turn acts on it.
+
 ## Then the ledger
 
 Look under `.fgos/observe/private/observer/` for a ledger whose header says `state: open`. One watch is
 `.fgos/observe/private/observer/<yymmdd-hhmm>-<slug>/ledger.md`. Entries are only ever appended; in the header only the
 scope, the end and `state` are rewritten.
 
-- **Found:** go on in it. If turns were missed, write the gap (from, to) first. A request for one more watch is added
-  to this one.
-- **None, and this is the session's first turn or someone asks for a watch:** open a new one. Its header holds what is
-  watched, until when, who asked, the path of the report draft and `state: open`. Take scope and end from the owner's
-  words or mail; with neither, it is "everything now running, 4 hours". Say in one line which you took, and correct the
-  header when told.
-- **None, and only a clock mail or a ticket mail came:** open nothing. A clock never starts a watch. If your request to
-  be stopped is older than one tick, raise it again. This is a turn with no open watch.
+- **One is open:** go on in it. If turns were missed, write the gap (from, to) first. A request for one more watch is
+  added to this one.
+- **None is open, and the owner's words or mail ask for a watch:** open a new one, whatever else started the turn.
+- **None is open, nobody asks for a watch, and only a clock mail or a ticket mail started the turn:** open nothing, on
+  the session's first turn too. A clock never starts a watch. If your request to be stopped is older than one tick, raise
+  it again. This is a turn with no open watch.
+- **None is open, nobody asks for a watch, something other than a clock or ticket mail started the turn, and it is the
+  session's first:** open the default watch, because someone opened the session to watch.
+- **None is open and none of the three cases above applies:** open nothing. This is a turn with no open watch.
+
+A new ledger's header holds when the watch started (RFC 3339), what is watched, until when, who asked, the path of the
+report draft and `state: open`. Take scope and end from the owner's words or mail; with neither, it is "everything now
+running, 4 hours". Say in one line which you took, and correct the header when told.
 
 **Check the clock once per watch:** `fgos scheduler jobs --json` lists `observer-clock`. If it does not, tell the owner
 on your screen that nobody will wake you, with the row to add ([`references/clock.md`](references/clock.md)).
@@ -90,7 +99,8 @@ work is over, 2 hours brought nothing new, or the owner says stop. None of these
 order:
 
 1. Finish the report. A time you did not watch is stated.
-2. Open the rows the problems need with `fgos backlog add --input -` and name them in the report's table. Link a new
+2. Open the rows the problems need with `fgos backlog add --input -` (a JSON object with the keys `title`, `why`,
+   `doneWhen`, `notes` and `area`) and name them in the report's table. Link a new
    row with `fgos backlog link <id> --discovered-from <row id>` when the problem came out of the work of that row, else
    with `--related <row id>` to an existing row about the same thing. `link` is refused without a relation: with neither
    row, do not link. A near-duplicate refusal names the open row: name that row in the report, say there what it lacks,
@@ -100,7 +110,10 @@ order:
 5. `fgos supervisor raise --kind coordination-help --ref head:observer-<project handle> --reason "observer finished: <report>; stop this head"`
 
 **A land that fails stops the order there:** the session is not given up before the report is on main. The ledger
-stays `state: open`.
+stays `state: open`. A land that still fails on the next turn: show it on your own screen with its code, and raise it
+once, noting that in the ledger, with
+`fgos supervisor raise --kind coordination-help --ref head:observer-<project handle> --reason "observer cannot land <report>: <code>"`.
+That reason never starts with `observer finished:`.
 
 ## Never
 
