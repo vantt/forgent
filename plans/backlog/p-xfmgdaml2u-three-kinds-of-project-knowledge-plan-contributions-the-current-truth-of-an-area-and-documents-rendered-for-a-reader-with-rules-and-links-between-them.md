@@ -7,6 +7,8 @@ workType: task
 source:
   - discussion:ds-xvbzxso6sc
 discoveredFrom: p-nqu7y7rr3j
+ceiling: shape
+intent: discuss
 created: 2026-12-30
 createdBy: shaper:fgos-7osv@fg-server
 ---
