@@ -213,8 +213,8 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Reuse of an earlier green check (D1) | not asked yet |
-| fgOS config: gate ceiling 2, memory percent 40, `verify.reuse` in `.fgos/config.yaml`, a protected config file (D2) | not asked yet |
+| Reuse of an earlier green check (D1): not delivered | q-rpt3thd6xx |
+| fgOS config: gate ceiling 2, memory percent 40, `verify.reuse` in `.fgos/config.yaml`, a protected config file (D2): not made | q-rpt3thd6xx |
 
 ### Split
 
@@ -224,7 +224,7 @@ The fgOS config change to `release.gate.ceiling: 2` is not made: the ceiling sta
 
 ## Owner questions
 
-None filed. D1 and D2 are in the planner's report.
+q-rpt3thd6xx (approve-end-state): `Approve`, given by the owner in chat on 2026-12-30 after the code had landed. It approves the plan as delivered: reuse (D1) is not delivered and the fgOS config (D2) is not changed.
 
 ## Reality check
 
