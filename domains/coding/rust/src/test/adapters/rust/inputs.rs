@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 /// One binary's inputs, or why they are not known.
 pub(super) type Recorded = Result<Vec<String>, String>;
@@ -49,6 +50,11 @@ pub(super) struct Build {
     /// Each program of the workspace: its crate, executable and sources.
     programs: Vec<(String, PathBuf, Sources)>,
     target: PathBuf,
+    /// What the path packages outside the workspace were compiled from. Which binary links one is not known, so it
+    /// is an input of every one.
+    vendored: Sources,
+    /// When the traced binaries began: a file older than this, read outside the project, was not made by a test.
+    pub since: Option<SystemTime>,
 }
 
 /// The paths of one `.d` file's rules.
@@ -154,6 +160,24 @@ fn installed() -> Vec<PathBuf> {
     }))
     .map(|dir| resolved(&dir))
     .collect()
+}
+
+/// Whether `path` is a file of this machine that stood there before `since` and belongs to no system, toolchain,
+/// history or run.
+fn stood(path: &Path, since: SystemTime) -> bool {
+    const SYSTEM: [&str; 6] = ["/proc", "/sys", "/dev", "/etc", "/run", "/var"];
+    let kept_elsewhere = SYSTEM.iter().any(|dir| path.starts_with(dir))
+        || path
+            .components()
+            .any(|c| c.as_os_str() == ".git" || c.as_os_str() == ".gitconfig")
+        || path.to_string_lossy().contains("/.fgos/runtime/")
+        || path.to_string_lossy().contains("/.config/git/")
+        || installed().iter().any(|dir| path.starts_with(dir));
+    !kept_elsewhere
+        && std::fs::metadata(path).is_ok_and(|meta| {
+            meta.is_file()
+                && crate::test::fingerprint::changed_at(&meta).is_some_and(|at| at < since)
+        })
 }
 
 /// A script says what it does in the trace of its interpreter.
@@ -281,6 +305,28 @@ impl Build {
                 .iter()
                 .find(|c| joined(root, Path::new(&c.dir)) == dir)
             else {
+                // A package of this disk that is no member: registry and git ones are pinned by the lock file.
+                if id.starts_with("path+") {
+                    let source = message["target"]["src_path"].as_str().unwrap_or_default();
+                    let outputs: Vec<PathBuf> = message["filenames"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|f| f.as_str().map(PathBuf::from))
+                        .collect();
+                    let build_script = message["target"]["kind"][0] == "custom-build";
+                    match (tree.entry(&dir), tree.entry(Path::new(source))) {
+                        (Some(dir), Some(_)) => {
+                            let read = tree.sources(&outputs, build_script, Path::new(source));
+                            build.vendored.add(&read);
+                            build.vendored.files.insert(format!("{dir}/Cargo.toml"));
+                        }
+                        _ => {
+                            build.vendored.broken =
+                                Some("it may link a package outside the project".to_owned());
+                        }
+                    }
+                }
                 continue;
             };
             owners.insert(id.to_owned(), (owner, dir));
@@ -426,6 +472,7 @@ impl Build {
         }
         close(crates, &mut linked);
         let mut sources = binary.sources.clone();
+        sources.add(&self.vendored);
         for name in &linked {
             if let Some(library) = self.library.get(name) {
                 sources.add(library);
@@ -512,6 +559,16 @@ impl Build {
                     }
                 }
                 linked.extend(started);
+                let beyond_root = |p: &&PathBuf| !p.starts_with(root) && !p.starts_with(&target);
+                if let Some(outside) = self
+                    .since
+                    .and_then(|since| paths.iter().filter(beyond_root).find(|p| stood(p, since)))
+                {
+                    return Err(format!(
+                        "it reads {}, outside the project",
+                        outside.display()
+                    ));
+                }
                 entries.extend(seen.paths.iter().flat_map(|p| tree.named(p)));
                 for dir in &seen.listed {
                     let dir = resolved(dir);
@@ -632,6 +689,8 @@ mod tests {
                     Sources::default(),
                 )],
                 target,
+                vendored: Sources::default(),
+                since: None,
             };
             let observed = BTreeMap::from([(dir.join("built/debug/deps/all-1"), seen)]);
             build

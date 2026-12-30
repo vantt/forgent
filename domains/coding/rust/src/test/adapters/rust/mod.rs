@@ -455,8 +455,8 @@ impl Adapter for RustAdapter {
         Ok(outcome)
     }
 
-    /// The recorded list of the binary `unit` and the globs declared for it, its crate or `*`; declared globs alone
-    /// make a binary known.
+    /// The recorded list of the binary `unit` and the globs declared for it, its crate or `*`. Declared globs add to
+    /// a recorded list and never stand for one.
     fn inputs(&self, _root: &Path, unit: &str, settings: &TestSettings) -> Inputs {
         let package = unit.split("::").next().unwrap_or(unit);
         let keys = BTreeSet::from([unit, package, "*"]);
@@ -472,8 +472,7 @@ impl Adapter for RustAdapter {
             .collect();
         match self.recorded.borrow().get(unit) {
             Some(Ok(list)) => known.extend(list.iter().cloned()),
-            _ if known.is_empty() => return Inputs::Unknown,
-            _ => {}
+            _ => return Inputs::Unknown,
         }
         Inputs::Known(known.into_iter().collect())
     }
@@ -532,7 +531,11 @@ impl Adapter for RustAdapter {
         let mut out: BTreeSet<String> = RUST_SOURCE_FILES
             .into_iter()
             // The build reads these too, and no run records it.
-            .chain([".cargo/config.toml", ".cargo/config"])
+            .chain([
+                ".cargo/config.toml",
+                ".cargo/config",
+                ".config/nextest.toml",
+            ])
             .map(str::to_owned)
             .collect();
         while let Some(name) = waiting.pop() {

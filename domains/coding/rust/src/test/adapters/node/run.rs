@@ -10,6 +10,7 @@ use crate::test::outcome::Status;
 use crate::test::run::{interrupted, report_unnamed_failure, ChildSpec, Refusal, QUEUE_HELD_ENV};
 use fgos_host_runtime::verify_contract::{read_report, Report, REPORT_ENV};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -94,13 +95,64 @@ fn identity(request: &RunRequest<'_>) -> Option<RunIdentity> {
         .collect();
     let runner = fingerprint::program_stamp(request.root, command.first()?)?;
     Some(RunIdentity {
-        tools: vec![runner, said_by(request.root, "node", &["--version"])?],
+        tools: vec![
+            runner,
+            said_by(request.root, "node", &["--version"])?,
+            installed(request.root)?,
+        ],
         env: ["NODE_OPTIONS", "NODE_ENV"]
             .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
             .to_vec(),
         command,
         group: Vec::new(),
     })
+}
+
+/// The digest of the installed modules below `root`: the path, size and times of every file of every node_modules
+/// directory, links followed. Caches the tools write while they run are left out. `None` when one cannot be read.
+fn installed(root: &Path) -> Option<String> {
+    const SKIP: [&str; 4] = [".git", ".fgos", "target", ".cache"];
+    const CACHES: [&str; 3] = [".vite", ".vite-temp", ".vitest"];
+    let mut out = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut waiting = vec![(root.to_path_buf(), false)];
+    while let Some((dir, inside)) = waiting.pop() {
+        if !seen.insert(std::fs::canonicalize(&dir).ok()?) {
+            continue;
+        }
+        for entry in std::fs::read_dir(&dir).ok()? {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if SKIP.contains(&name.as_ref()) || inside && CACHES.contains(&name.as_ref()) {
+                continue;
+            }
+            let path = entry.path();
+            let below = inside || name == "node_modules";
+            // A link that leads nowhere is nothing installed.
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if meta.is_dir() {
+                waiting.push((path, below));
+            } else if below {
+                let changed = fingerprint::changed_at(&meta)?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()?;
+                out.insert(format!(
+                    "{}:{}:{}",
+                    path.strip_prefix(root).unwrap_or(&path).display(),
+                    meta.len(),
+                    changed.as_nanos()
+                ));
+            }
+        }
+    }
+    let all: String = out.into_iter().map(|line| line + "\n").collect();
+    Some(format!(
+        "installed:{}",
+        fingerprint::digest_of(all.as_bytes())
+    ))
 }
 
 /// The variables naming where a run of the runner writes what it says of its tests.

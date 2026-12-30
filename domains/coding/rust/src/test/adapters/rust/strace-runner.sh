@@ -2,7 +2,7 @@
 # Cargo target `runner` of a fgOS test run: runs a test binary under strace, one log per process.
 # Beside the logs: `<prefix>.meta` (mode, binary, working directory) and `<prefix>.done` (the binary's exit code).
 # Runs the binary plain when FGOS_STRACE_PLAIN=1, when its package or target is in FGOS_STRACE_UNTRACED or its
-# sha256 in FGOS_STRACE_UNTRACED_BUILDS, for a
+# sha256 in the file FGOS_STRACE_UNTRACED_BUILDS names, for a
 # doctest program, and when something already traces it (TracerPid != 0; nothing is written then).
 # When the test process ends it detaches from processes left behind instead of waiting for them.
 set -u
@@ -43,7 +43,7 @@ listed_untraced() {
 # Whether this compiled binary is one that was red traced and green plain: a rebuilt one has another sum.
 built_untraced() {
   local sum="" kept
-  [ -n "${FGOS_STRACE_UNTRACED_BUILDS:-}" ] || return 1
+  [ -s "${FGOS_STRACE_UNTRACED_BUILDS:-}" ] || return 1
   # nextest starts a binary once for every test in it: one sum a run.
   kept="$log_dir/$bin_base.sum"
   [ -r "$kept" ] && IFS= read -r sum < "$kept"
@@ -53,10 +53,7 @@ built_untraced() {
     [ -n "$sum" ] || return 1
     printf '%s\n' "$sum" > "$kept.$$" && mv -f "$kept.$$" "$kept"
   fi
-  case "$FGOS_STRACE_UNTRACED_BUILDS" in
-    *"$sum"*) return 0 ;;
-  esac
-  return 1
+  grep -qxF -- "$sum" "$FGOS_STRACE_UNTRACED_BUILDS"
 }
 
 mode=traced

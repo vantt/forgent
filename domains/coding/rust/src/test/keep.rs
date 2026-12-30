@@ -2,7 +2,7 @@
 //! the list is complete. A list is complete only for a green, unfiltered run of the whole unit over inputs that did
 //! not change while it ran. Whatever fails here is one printed line and changes no answer of the run.
 
-use super::adapter::{self, Adapter, RunOutcome, UnitRecord};
+use super::adapter::{self, Adapter, Inputs, RunOutcome, UnitRecord};
 use super::fingerprint::{self, Stand, WorkTree};
 use super::outcome::{Status, TestResult};
 use super::store::{self, RunRow, UnitRow, UnitStatus};
@@ -19,8 +19,12 @@ pub(crate) struct Ran<'a> {
     pub settings: &'a TestSettings,
     pub adapters: &'a [Box<dyn Adapter>],
     pub outcomes: &'a [(String, RunOutcome)],
+    /// The units each adapter was asked to run, where they are listed before the run.
+    pub asked: &'a [(String, Vec<String>)],
     /// The listed tests no result answers.
     pub missing: &'a [TestIdentity],
+    /// A signal ended the run: its reds are no word about any test.
+    pub interrupted: bool,
     /// The caller narrowed the run by name or by runner arguments.
     pub filtered: bool,
     /// Where the checkout stood before the first child, and when that was.
@@ -32,7 +36,6 @@ pub(crate) struct Ran<'a> {
 struct Checked {
     tree: WorkTree,
     since: SystemTime,
-    dirty: BTreeMap<String, String>,
     state: String,
     /// The paths that changed during the run; `None`: any may have.
     changed: Option<BTreeSet<String>>,
@@ -43,7 +46,7 @@ impl Checked {
         self.changed.as_ref().is_some_and(|changed| {
             !inputs.iter().any(|entry| {
                 changed.iter().any(|path| fingerprint::covers(entry, path))
-                    || self.tree.written_since(entry, self.since, &self.dirty)
+                    || self.tree.written_since(entry, self.since)
             })
         })
     }
@@ -86,6 +89,22 @@ fn unit_status(results: &[&TestResult], missing: bool, red: bool) -> Option<Unit
     }
 }
 
+/// The fingerprints these lists have now.
+fn red_as_of(
+    checked: &Checked,
+    context: &str,
+    lists: Vec<Vec<String>>,
+) -> impl Iterator<Item = String> {
+    let digests: Vec<String> = lists
+        .iter()
+        .filter_map(|list| checked.tree.digest(list))
+        .collect();
+    let context = context.to_owned();
+    digests
+        .into_iter()
+        .map(move |digest| fingerprint::fingerprint(&context, &digest))
+}
+
 pub(crate) fn keep(ran: &Ran<'_>) {
     // What earlier runs kept.
     let mut compiled = store::or_said(ran.main, store::compiled(ran.main));
@@ -106,7 +125,6 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             since: ran.since,
             state: after.digest(),
             changed: before.changed(&after),
-            dirty: after.dirty,
         })
     });
     let mut row = RunRow {
@@ -130,9 +148,18 @@ pub(crate) fn keep(ran: &Ran<'_>) {
         }
     }
     for (name, outcome, records) in &records {
+        // A file the command names that changed under the run is not what the tests ran with.
+        let rewritten =
+            checked
+                .as_ref()
+                .zip(outcome.identity.as_ref())
+                .is_some_and(|(checked, identity)| {
+                    !checked.held(&fingerprint::command_files(&checked.tree, identity))
+                });
         let context = checked
             .as_ref()
             .zip(outcome.identity.as_ref())
+            .filter(|_| !rewritten)
             .and_then(|(checked, identity)| fingerprint::context(&checked.tree, identity));
         // A red of the run as a whole: a failure nothing names, so it may be any unit's.
         let whole_red = outcome.unnamed.iter().any(|u| u.unit.is_none())
@@ -140,6 +167,8 @@ pub(crate) fn keep(ran: &Ran<'_>) {
                 && outcome.unnamed.is_empty()
                 && !outcome.results.iter().any(|r| r.status == Status::Failed)
                 && !ran.missing.iter().any(|t| t.adapter == *name);
+        // A red nothing names spoils every proof it may be of; not one of a build that started no test.
+        let spoils_all = whole_red && !ran.interrupted && !outcome.built_nothing;
         let mut results: BTreeMap<&str, Vec<&TestResult>> = BTreeMap::new();
         for result in &outcome.results {
             results.entry(&result.test.suite).or_default().push(result);
@@ -149,6 +178,14 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             .keys()
             .copied()
             .chain(tests.clone().map(|r| r.unit.as_str()))
+            .chain(outcome.unnamed.iter().filter_map(|u| u.unit.as_deref()))
+            // A red nothing names leaves no result to know the asked units by.
+            .chain(
+                ran.asked
+                    .iter()
+                    .filter(|(adapter, _)| spoils_all && adapter == name)
+                    .flat_map(|(_, units)| units.iter().map(String::as_str)),
+            )
             .chain(
                 ran.missing
                     .iter()
@@ -200,20 +237,28 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             // Inputs that changed under the run, or that have no digest, leave the list incomplete.
             kept.complete = record.is_some_and(|r| r.complete)
                 && kept.inputs_digest.is_some()
+                && !rewritten
                 && !ran.filtered
                 && !whole_red
                 && kept.status == Some(UnitStatus::Passed);
             // A red unit also spoils every list kept of it, as they stand now.
-            if matches!(kept.status, Some(UnitStatus::Failed | UnitStatus::Flaky)) {
+            let red_unit = matches!(
+                kept.status,
+                Some(UnitStatus::Failed | UnitStatus::Flaky | UnitStatus::Missing)
+            );
+            if red_unit || spoils_all {
+                row.reds.extend(kept.fingerprint.clone());
                 if let (Some(checked), Some(context)) = (&checked, &context) {
-                    let lists =
+                    let mut lists =
                         store::or_said(ran.main, store::proven_inputs(ran.main, name, unit));
-                    row.reds.extend(
-                        lists
-                            .into_iter()
-                            .filter_map(|list| checked.tree.digest(&list))
-                            .map(|digest| fingerprint::fingerprint(context, &digest)),
-                    );
+                    // A red that left no result may still have inputs the adapter knows without one.
+                    let adapter = adapter::named(ran.adapters, name);
+                    if let Some(Inputs::Known(list)) =
+                        adapter.map(|a| a.inputs(ran.root, unit, ran.settings))
+                    {
+                        lists.extend(spelled_out(ran, &list, &compiled));
+                    }
+                    row.reds.extend(red_as_of(checked, context, lists));
                 }
             }
             row.units.push(kept);
@@ -223,6 +268,10 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             kept.compile = true;
             kept.complete = record.complete && kept.inputs_digest.is_some();
             row.units.push(kept);
+        }
+        if let (true, Some(checked), Some(context)) = (spoils_all, &checked, &context) {
+            let lists = store::or_said(ran.main, store::proven(ran.main, name));
+            row.reds.extend(red_as_of(checked, context, lists));
         }
         row.tests.extend(outcome.results.iter().cloned());
         row.untraced.extend(outcome.run_untraced.iter().cloned());

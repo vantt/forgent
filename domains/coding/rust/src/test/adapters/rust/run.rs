@@ -658,7 +658,17 @@ pub(super) fn run_cargo(
         }
         here
     });
-    let chosen = if junit.is_some() { settings } else { &plain };
+    // A runner that stops at the first red leaves tests unrun, and the second run of the named one would pass.
+    let mut everything = settings.clone();
+    let mut all_args = cargo_args.to_vec();
+    if let Some(runner) = everything.rust_junit.as_mut() {
+        if may_be_nextest(&runner.run) {
+            runner.run = never_stopping(&runner.run);
+            all_args = without(cargo_args, &STOPPING, &["--max-fail"]);
+        }
+    }
+    let cargo_args = all_args.as_slice();
+    let chosen = if junit.is_some() { &everything } else { &plain };
     let run_env: Vec<(String, String)> = env
         .iter()
         .chain(tracer.iter().flat_map(Tracer::variables))
@@ -712,6 +722,9 @@ pub(super) fn run_cargo(
     );
     let mut build: Option<Build> = None;
     let mut listed = None;
+    // The binaries a filter of the runner left tests out of; `None`: of any, for all that is known.
+    let mut left_out: Option<BTreeSet<String>> = Some(BTreeSet::new());
+    let mut built_nothing = false;
     let mut written = report.clone();
     if let Some(path) = &report {
         let _ = std::fs::remove_file(path);
@@ -739,9 +752,19 @@ pub(super) fn run_cargo(
         let read = read_junit(path);
         if read.is_some() {
             build = build_of_run();
+        } else if code != 0 && !crates.is_empty() && interrupted().is_none() {
+            built_nothing = build_of_run().is_none();
         }
-        if let Some(runner) = junit.filter(|_| build.is_some() && request.rest.is_empty()) {
-            listed = nextest_list(request.root, &runner.run, &unit_args, &env);
+        if let Some(runner) =
+            junit.filter(|r| build.is_some() && request.rest.is_empty() && may_be_nextest(&r.run))
+        {
+            match nextest_list(request.root, &runner.run, &unit_args, &env) {
+                Some((units, filtered)) => {
+                    listed = Some(units);
+                    left_out = Some(filtered);
+                }
+                None => left_out = None,
+            }
         }
         print_junit(read.as_ref());
         let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
@@ -853,6 +876,8 @@ pub(super) fn run_cargo(
         let _ = std::fs::remove_file(&cargo_stdout);
         if !libtest::announced(&said, &|_| None).is_empty() {
             build = build_of_run();
+        } else if code != 0 && !crates.is_empty() && interrupted().is_none() {
+            built_nothing = build_of_run().is_none();
         }
         let suites = match (&build, interrupted()) {
             (Some(build), None) => libtest_suites(request.root, crates, build, &said, &printed),
@@ -972,6 +997,9 @@ pub(super) fn run_cargo(
             ))
         })
         .collect();
+    if let (Some(build), Some(tracer)) = (&mut build, &tracer) {
+        build.since = Some(tracer.since);
+    }
     let mut recorded = build
         .as_ref()
         .map(|build| build.record(request.root, crates, observed.as_ref()))
@@ -992,6 +1020,8 @@ pub(super) fn run_cargo(
             "the run was filtered"
         } else if nameless || red.contains(id) {
             "its run was not green"
+        } else if left_out.as_ref().is_none_or(|out| out.contains(id)) {
+            "a filter of the runner may have left tests out"
         } else {
             continue;
         };
@@ -1025,25 +1055,97 @@ pub(super) fn run_cargo(
         rerun,
         identity,
         listed,
+        built_nothing,
         run_untraced,
     };
     (outcome, recorded, partial)
 }
 
-/// The tests of the built binaries as `cargo nextest` lists them, with the words that ran them; `None` for another
-/// runner, and, said out loud, when it cannot list them. A test the run's filters leave out counts as ignored.
+/// The options of a `nextest run` that make it stop early, with a value of their own or without.
+const STOPPING: [&str; 4] = ["--fail-fast", "--ff", "--no-fail-fast", "--max-fail"];
+
+/// The words of a `nextest run`, told to run everything whatever the project or the machine say.
+fn never_stopping(args: &[String]) -> Vec<String> {
+    let mut out = without(args, &STOPPING, &["--max-fail"]);
+    let run = out.iter().position(|w| w == "nextest").and_then(|at| {
+        let run = out[at..].iter().position(|w| w == "run")?;
+        Some(at + run + 1)
+    });
+    if let Some(at) = run {
+        out.insert(at, "--no-fail-fast".to_owned());
+    }
+    out
+}
+
+/// `args` up to `--` without the `options`; those in `valued` take the next word unless it is joined by `=`.
+fn without(args: &[String], options: &[&str], valued: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            out.push(word.clone());
+            out.extend(words.cloned());
+            break;
+        }
+        let name = word.split('=').next().unwrap_or(word);
+        if options.contains(&name) {
+            if valued.contains(&name) && !word.contains('=') {
+                words.next();
+            }
+            continue;
+        }
+        out.push(word.clone());
+    }
+    out
+}
+
+/// What only `nextest run` takes; `nextest list` refuses it.
+const RUN_ONLY: [&str; 12] = [
+    "--fail-fast",
+    "--ff",
+    "--no-fail-fast",
+    "--max-fail",
+    "--test-threads",
+    "-j",
+    "--retries",
+    "--no-capture",
+    "--success-output",
+    "--failure-output",
+    "--status-level",
+    "--final-status-level",
+];
+const RUN_ONLY_VALUED: [&str; 7] = [
+    "--max-fail",
+    "--test-threads",
+    "-j",
+    "--retries",
+    "--success-output",
+    "--failure-output",
+    "--status-level",
+];
+
+/// The tests of the built binaries as `cargo nextest` lists them, with the words that ran them, and the binaries a
+/// filter of the runner leaves tests out of (such a test counts as ignored). `None`, said out loud, when it cannot
+/// list them.
 fn nextest_list(
     root: &Path,
     run: &[String],
     unit_args: &[String],
     env: &[(String, String)],
-) -> Option<Vec<Unit>> {
+) -> Option<(Vec<Unit>, BTreeSet<String>)> {
     let nextest = run.iter().position(|word| word == "nextest")?;
     let subcommand = nextest + run[nextest..].iter().position(|word| word == "run")?;
     let mut args = run.to_vec();
     args[subcommand] = "list".to_owned();
+    let mut args = without(&args, &RUN_ONLY, &RUN_ONLY_VALUED);
+    args.remove(0);
+    // The run's own words carry the same options.
+    let unit_args = without(unit_args, &RUN_ONLY, &RUN_ONLY_VALUED);
+    let unit_args = unit_args
+        .iter()
+        .skip_while(|word| *word != "--workspace" && *word != "-p");
     let output = std::process::Command::new("cargo")
-        .args(&args[1..])
+        .args(&args)
         .args(unit_args)
         .args(["--message-format", "json"])
         .current_dir(root)
@@ -1057,28 +1159,32 @@ fn nextest_list(
         .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
         .and_then(|list| {
             let suites = list["rust-suites"].as_object()?;
-            let unit = |(id, suite): (&String, &Value)| {
-                let tests = suite["testcases"].as_object()?;
-                Some(Unit {
+            let mut filtered = BTreeSet::new();
+            let mut units = Vec::new();
+            for (id, suite) in suites {
+                let mut tests = Vec::new();
+                for (name, case) in suite["testcases"].as_object()? {
+                    let ignored = case["ignored"] == true;
+                    let left_out = !ignored && case["filter-match"]["status"] != "matches";
+                    if left_out {
+                        filtered.insert(id.clone());
+                    }
+                    tests.push(ListedTest {
+                        classname: String::new(),
+                        name: name.clone(),
+                        ignored: ignored || left_out,
+                    });
+                }
+                units.push(Unit {
                     name: id.clone(),
-                    tests: Some(
-                        tests
-                            .iter()
-                            .map(|(name, case)| ListedTest {
-                                classname: String::new(),
-                                name: name.clone(),
-                                ignored: case["ignored"] == true
-                                    || case["filter-match"]["status"] != "matches",
-                            })
-                            .collect(),
-                    ),
-                })
-            };
-            suites.iter().map(unit).collect()
+                    tests: Some(tests),
+                });
+            }
+            Some((units, filtered))
         });
     if listed.is_none() {
         eprintln!(
-            "coding test: the built tests could not be listed -- a missing one is not judged."
+            "coding test: the built tests could not be listed -- a missing one is not judged and no list is complete."
         );
     }
     listed
@@ -1127,6 +1233,22 @@ fn identity(
             tools.push(said_by(root, "cargo", &[subcommand, "--version"])?);
         }
     }
+    // What the build and the runner are told through the environment: a profile, a linker, a wrapper.
+    let mut told: Vec<String> = std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .filter(|name| {
+            ["CARGO_PROFILE_", "CARGO_BUILD_", "NEXTEST_"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || name.starts_with("CARGO_TARGET_")
+                    && (name.ends_with("_RUSTFLAGS") || name.ends_with("_LINKER"))
+                || name == "RUSTC"
+                || name == "RUSTC_WORKSPACE_WRAPPER"
+        })
+        // How many build at once and where to changes no result.
+        .filter(|name| name != "CARGO_BUILD_JOBS" && !name.ends_with("_DIR"))
+        .collect();
+    told.sort();
     let env = [
         "RUSTFLAGS",
         "CARGO_ENCODED_RUSTFLAGS",
@@ -1142,8 +1264,14 @@ fn identity(
         group: cargo_args.to_vec(),
         tools,
         env: env
-            .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
-            .to_vec(),
+            .into_iter()
+            .map(str::to_owned)
+            .chain(told)
+            .map(|name| {
+                let value = std::env::var(&name).unwrap_or_default();
+                (name, value)
+            })
+            .collect(),
     })
 }
 

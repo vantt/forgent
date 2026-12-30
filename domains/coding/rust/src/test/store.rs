@@ -155,6 +155,21 @@ fn newer(version: i64) -> String {
 }
 
 static SAID: AtomicBool = AtomicBool::new(false);
+/// The store stayed locked for as long as a call waits: the run asks it nothing more.
+static LOCKED: AtomicBool = AtomicBool::new(false);
+const STAYS_LOCKED: &str = "it stays locked";
+
+fn noted(failed: Failed) -> String {
+    if let Failed::Sql(error) = &failed {
+        if matches!(
+            error.sqlite_error_code(),
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+        ) {
+            LOCKED.store(true, Ordering::Relaxed);
+        }
+    }
+    failed.said()
+}
 
 /// Prints the first thing the store could not do in this process; a process is one run.
 pub(crate) fn say(line: &str) {
@@ -230,6 +245,9 @@ fn read<T: Default>(
     query: impl Fn(&Connection) -> rusqlite::Result<T>,
 ) -> Result<T, String> {
     let path = path(main);
+    if LOCKED.load(Ordering::Relaxed) {
+        return Err(STAYS_LOCKED.to_owned());
+    }
     let attempt = || -> Result<T, Failed> {
         if !path
             .try_exists()
@@ -249,10 +267,10 @@ fn read<T: Default>(
         Err(Failed::Sql(error)) if damaged(&error) => {
             match set_aside(&path, &error, || attempt().map(drop))? {
                 true => Ok(T::default()),
-                false => attempt().map_err(Failed::said),
+                false => attempt().map_err(noted),
             }
         }
-        answer => answer.map_err(Failed::said),
+        answer => answer.map_err(noted),
     }
 }
 
@@ -335,6 +353,17 @@ pub fn proven_inputs(main: &Path, adapter: &str, unit: &str) -> Result<Vec<Vec<S
         "SELECT DISTINCT u.unit, i.entries FROM units u JOIN lists i ON i.id = u.inputs
          WHERE u.adapter = ?1 AND u.unit = ?2 AND u.complete",
         params![adapter, unit],
+    )?;
+    Ok(lists.into_iter().map(|(_, list)| list).collect())
+}
+
+/// The inputs of every complete list kept of any unit of `adapter`.
+pub fn proven(main: &Path, adapter: &str) -> Result<Vec<Vec<String>>, String> {
+    let lists = lists_of(
+        main,
+        "SELECT DISTINCT u.unit, i.entries FROM units u JOIN lists i ON i.id = u.inputs
+         WHERE u.adapter = ?1 AND u.complete",
+        params![adapter],
     )?;
     Ok(lists.into_iter().map(|(_, list)| list).collect())
 }
@@ -510,12 +539,15 @@ pub fn record(main: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(),
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
+    if LOCKED.load(Ordering::Relaxed) {
+        return Err(STAYS_LOCKED.to_owned());
+    }
     let write = || write(&path, run, keep_days, now);
     match write() {
         Err(Failed::Sql(error)) if damaged(&error) => match set_aside(&path, &error, write)? {
-            true => write().map_err(Failed::said),
+            true => write().map_err(noted),
             false => Ok(()),
         },
-        answer => answer.map_err(Failed::said),
+        answer => answer.map_err(noted),
     }
 }

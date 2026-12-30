@@ -107,6 +107,15 @@ fn outcomes_of_a_report_keep_the_suite_file_time_and_marks_of_each_case() {
     )
     .unwrap();
     assert!(!read.stray);
+    // Totals that count a failure no case shows, and a case marked failed by its status alone.
+    for red in [
+        "<testsuites failures=\"1\"><testsuite><testcase name=\"a\"/></testsuite></testsuites>",
+        "<testsuite errors=\"2\"><testcase name=\"a\"/></testsuite>",
+    ] {
+        assert!(junit::read(red).unwrap().stray, "{red}");
+    }
+    let marked = junit::read("<testsuite><testcase name=\"a\" status=\"failed\"/></testsuite>");
+    assert_eq!(marked.unwrap().cases[0].status(), Status::Failed);
     let cases: Vec<_> = read
         .cases
         .iter()
@@ -126,6 +135,7 @@ fn outcomes_of_a_report_keep_the_suite_file_time_and_marks_of_each_case() {
         "<testsuite><testcase name=\"a\"/></testsuite><!-- cut",
         "<testsuite><testcase name=\"a\"><system-out><![CDATA[</testsuite>",
         "<testsuite><testcase name=\"a\"/></testsuite",
+        "<testsuite><testcase name=\"a\"/></testsuite> and more",
     ] {
         assert!(junit::read(cut).is_none(), "{cut}");
     }
@@ -556,4 +566,149 @@ fn result_store_a_damaged_file_found_by_a_read_is_set_aside() {
     assert_eq!(store::untraced(&root), Ok(Default::default()));
     assert!(path.with_extension("db.damaged").exists() && !path.exists());
     let _ = fs::remove_dir_all(&root);
+}
+
+/// A runner of one passing test `adds_numbers`, after the shell words `first`.
+fn green_after(first: &str) -> String {
+    format!(
+        "[sh, -c, {}, sh, '{{report}}', '{{parallel}}', adds_numbers]",
+        json!(format!("{first}sh run.sh \"$@\""))
+    )
+}
+
+#[test]
+fn result_store_a_red_that_names_no_test_spoils_the_green_it_could_be_of() {
+    // Green, then the same inputs die with no report; and the other way round.
+    for dies_when in ["-e", "! -e"] {
+        let run = green_after(&format!(
+            "mkdir -p .fgos/runtime; if [ {dies_when} .fgos/runtime/seen ]; then \
+             : >.fgos/runtime/seen; exit 1; fi; : >.fgos/runtime/seen; "
+        ));
+        let project = Project::new("[echo, adds_numbers]", &run, INPUTS);
+        // A run with no report writes no check report either.
+        project.coding(&["test", "run"]);
+        project.coding(&["test", "run"]);
+        let all = kept(&project.root);
+        let green: Vec<_> = of(&all, "adds_numbers")
+            .into_iter()
+            .filter(|k| k.status == Some(UnitStatus::Passed))
+            .collect();
+        assert_eq!(green.len(), 1, "{all:?}");
+        assert!(was_red(&project.root, green[0]), "{dies_when}: {all:?}");
+    }
+}
+
+/// The one kept row of `adds_numbers` after a green run over `entry`, `run_first` done in it, `setup` before it.
+fn kept_over(run_first: &str, entry: &str, setup: impl Fn(&Project)) -> Kept {
+    let inputs = format!("        inputs:\n          adds_numbers: [{entry}]\n");
+    let project = Project::new("[echo, adds_numbers]", &green_after(run_first), &inputs);
+    setup(&project);
+    std::thread::sleep(Duration::from_millis(50));
+    let (status, _) = answer(&project);
+    assert_eq!(status, Some(0), "{entry}");
+    let all = kept(&project.root);
+    of(&all, "adds_numbers")[0].clone()
+}
+
+fn commit_data(project: &Project, at: &str) {
+    let file = project.root.join(at);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, "good\n").unwrap();
+    project.git(&["add", "-A"]);
+    project.git(&["commit", "-q", "-m", "data"]);
+}
+
+#[test]
+fn result_store_an_input_changed_during_the_run_by_any_road_leaves_no_complete_list() {
+    // Through a link to a directory.
+    let linked = kept_over("echo bad >real/x; ", "link/x", |project| {
+        commit_data(project, "real/x");
+        std::os::unix::fs::symlink("real", project.root.join("link")).unwrap();
+        project.git(&["add", "-A"]);
+        project.git(&["commit", "-q", "-m", "link"]);
+    });
+    assert!(!linked.complete, "{linked:?}");
+    // Inside a repository of its own, which git shows as one path.
+    let nested = kept_over("echo bad >sub/x; ", "sub/x", |project| {
+        fs::create_dir_all(project.root.join("sub")).unwrap();
+        fs::write(project.root.join("sub/x"), "good\n").unwrap();
+        let init = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(project.root.join("sub"))
+            .status()
+            .unwrap();
+        assert!(init.success());
+    });
+    assert!(!nested.complete, "{nested:?}");
+    // The runner's own script, which no list names, changed under the run.
+    let project = Project::new(
+        "[echo, adds_numbers]",
+        "[sh, run.sh, '{report}', '{parallel}', adds_numbers]",
+        "        inputs:\n          adds_numbers: [math.txt]\n",
+    );
+    let script = fs::read_to_string(project.root.join("run.sh")).unwrap();
+    let script = format!("echo : >>run.sh\n{script}");
+    fs::write(project.root.join("run.sh"), script).unwrap();
+    project.git(&["commit", "-qam", "own"]);
+    let (status, _) = answer(&project);
+    assert_eq!(status, Some(0));
+    let all = kept(&project.root);
+    let own = of(&all, "adds_numbers")[0];
+    assert!(!own.complete && own.fingerprint.is_none(), "{own:?}");
+}
+
+#[test]
+fn result_store_the_mode_of_a_file_and_an_edit_git_is_told_to_ignore_change_its_state() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Project::new(LIST, RUN, "");
+    let root = &project.root;
+    let digest = || {
+        let stand = Stand::read(root).unwrap();
+        let tree = WorkTree::read(root, &stand, &[]).unwrap();
+        tree.digest(&["math.txt".to_owned()]).unwrap()
+    };
+    let plain = digest();
+    fs::set_permissions(root.join("math.txt"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert_ne!(digest(), plain, "the executable bit");
+    for flag in ["--skip-worktree", "--assume-unchanged"] {
+        let project = Project::new("[echo, adds_numbers]", GREEN_RUN, INPUTS);
+        answer(&project);
+        project.git(&["update-index", flag, "math.txt"]);
+        fs::write(project.root.join("math.txt"), "2222\n").unwrap();
+        answer(&project);
+        let all = kept(&project.root);
+        let [first, then] = of(&all, "adds_numbers")[..] else {
+            panic!("{all:?}")
+        };
+        assert_ne!(first.fingerprint, then.fingerprint, "{flag}");
+    }
+}
+
+#[test]
+fn outcomes_a_narrowed_run_whose_named_test_never_ran_is_red() {
+    let project = Project::new(LIST, RUN, "");
+    let mut command = project.command(&["test", "run"]);
+    command.envs([("FGOS_TEST_ONLY_NAMES", r#"["adds_numbers","gone_by_now"]"#)]);
+    let output = command.output().unwrap();
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(said(&output).contains("gone_by_now"), "{}", said(&output));
+}
+
+#[test]
+fn result_store_a_lock_that_is_never_given_up_is_waited_for_once_a_run() {
+    let project = Project::new(LIST, RUN, INPUTS);
+    let expected = answer_with_an_empty_store();
+    answer(&project);
+    let holder = rusqlite::Connection::open(project.root.join(STORE_PATH)).unwrap();
+    holder
+        .execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; DELETE FROM reds;")
+        .unwrap();
+    let from = std::time::Instant::now();
+    let (status, _) = answer(&project);
+    assert_eq!(status, expected.0);
+    assert!(
+        from.elapsed() < Duration::from_secs(50),
+        "{:?}",
+        from.elapsed()
+    );
 }

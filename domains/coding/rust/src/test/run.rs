@@ -725,6 +725,12 @@ pub fn run(
 
 /// The listed tests of one job that its outcome does not answer, and whether that was compared with a full list. A
 /// run that cannot name everything it ran calls nothing missing.
+/// Whether `name` asks for the test a result calls `ran`; a printed mark such as ` - should panic` is not part of it.
+fn named_by(name: &str, ran: &str) -> bool {
+    name.strip_prefix(ran)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(" - "))
+}
+
 fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdentity>, bool) {
     // The caller's runner arguments may leave tests out.
     if !args.rest.is_empty() {
@@ -834,6 +840,7 @@ fn run_body(
     let mut judged = true;
     let mut seat: Option<Hold> = None;
     let mut build_wait = None;
+    let mut asked: Vec<(String, Vec<String>)> = Vec::new();
     for job in &jobs {
         if job.builds && interrupted().is_some() {
             continue;
@@ -856,6 +863,7 @@ fn run_body(
             }
         }
         let names: Vec<String> = job.listed.iter().map(|u| u.name.clone()).collect();
+        asked.push((job.adapter.clone(), names.clone()));
         let mut outcome = adapter::named(ports.adapters, &job.adapter)
             .expect("a job is made from an adapter")
             .run(&RunRequest {
@@ -889,6 +897,32 @@ fn run_body(
         outcomes.push((job.adapter.clone(), outcome));
     }
     drop(seat);
+    let unrun: Vec<&str> = args
+        .only_tests
+        .iter()
+        .filter(|name| {
+            !outcomes.iter().flat_map(|(_, o)| &o.results).any(|r| {
+                r.status != crate::test::outcome::Status::Skipped && named_by(name, &r.test.name)
+            })
+        })
+        .map(String::as_str)
+        .collect();
+    // Judged where the run says what ran: an adapter that could not count its tests answers for them itself.
+    let counted: Vec<Option<u64>> = outcomes
+        .iter()
+        .flat_map(|(_, o)| o.counts.iter().copied())
+        .collect();
+    if !unrun.is_empty() && total_tests(&counted).is_some() && interrupted().is_none() {
+        eprintln!(
+            "coding test: {} named test(s) never ran: {}",
+            unrun.len(),
+            unrun.join(", ")
+        );
+        report_unnamed_failure("results");
+        if status == 0 {
+            status = 1;
+        }
+    }
     // Two results with one identity are an error of the run: it ends red, whether or not anybody reads a report.
     let results: Vec<_> = outcomes
         .iter()
@@ -924,7 +958,9 @@ fn run_body(
             settings,
             adapters: ports.adapters,
             outcomes: &outcomes,
+            asked: &asked,
             missing: &missing,
+            interrupted: interrupted().is_some(),
             filtered: !args.only_tests.is_empty() || !args.rest.is_empty(),
             before,
             since,

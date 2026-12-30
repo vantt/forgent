@@ -187,6 +187,8 @@ pub struct RunOutcome {
     /// The tests the run's own build holds, where the adapter lists them after it; a test among them with no result
     /// is missing.
     pub listed: Option<Vec<Unit>>,
+    /// The run is red before any test started: what it was to run would not build.
+    pub built_nothing: bool,
     /// `None` when the adapter cannot name what it ran with: nothing of the run gets a fingerprint.
     pub identity: Option<RunIdentity>,
     /// Built test programs, as `(unit, sha256)`, that were red watched and green unwatched: run them unwatched

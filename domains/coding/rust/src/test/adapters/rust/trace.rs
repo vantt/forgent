@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 const SCRIPT: &str = include_str!("strace-runner.sh");
 const SCRIPT_NAME: &str = "fgos-strace-runner";
@@ -56,6 +57,8 @@ pub(super) struct Tracer {
     script: PathBuf,
     logs: PathBuf,
     variables: Vec<(String, String)>,
+    /// When it was made ready: before every binary it runs.
+    pub since: SystemTime,
 }
 
 /// The variable naming Cargo's runner for the host target of the toolchain at `root`.
@@ -109,6 +112,10 @@ impl Tracer {
         let _ = std::fs::remove_dir_all(&logs);
         std::fs::create_dir_all(&logs).map_err(|e| format!("{}: {e}", logs.display()))?;
         std::fs::write(&script, SCRIPT).map_err(|e| format!("{}: {e}", script.display()))?;
+        // A file: thousands of sums are more than one variable may hold.
+        let builds = logs.join("untraced-builds");
+        let sums: String = untraced_builds.iter().map(|s| format!("{s}\n")).collect();
+        std::fs::write(&builds, sums).map_err(|e| format!("{}: {e}", builds.display()))?;
         let variables = vec![
             (variable, format!("bash {runner}")),
             (
@@ -118,11 +125,7 @@ impl Tracer {
             ("FGOS_STRACE_UNTRACED".to_owned(), untraced.join("\n")),
             (
                 "FGOS_STRACE_UNTRACED_BUILDS".to_owned(),
-                untraced_builds
-                    .iter()
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .join("\n"),
+                builds.to_string_lossy().into_owned(),
             ),
             (PLAIN_ENV.to_owned(), "0".to_owned()),
         ];
@@ -130,6 +133,7 @@ impl Tracer {
             script,
             logs,
             variables,
+            since: SystemTime::now(),
         })
     }
 

@@ -578,6 +578,8 @@ fn result_store_the_trace_runner_hashes_a_binary_once_a_run() {
     }
     let dir = temp("runner-sums");
     fs::create_dir_all(dir.join("bin")).unwrap();
+    let builds = dir.join("builds");
+    fs::write(&builds, "abc\n").unwrap();
     fs::create_dir_all(dir.join("logs")).unwrap();
     let asked = dir.join("asked");
     // A `sha256sum` that counts its calls.
@@ -598,7 +600,7 @@ fn result_store_the_trace_runner_hashes_a_binary_once_a_run() {
             .arg("/bin/true")
             .envs([
                 ("PATH", path.as_str()),
-                ("FGOS_STRACE_UNTRACED_BUILDS", "abc"),
+                ("FGOS_STRACE_UNTRACED_BUILDS", builds.to_str().unwrap()),
                 ("FGOS_STRACE_LOG_DIR", dir.join("logs").to_str().unwrap()),
             ])
             .status()
@@ -1007,7 +1009,7 @@ fn records_inputs_of_every_green_unfiltered_run_without_being_asked() {
     let (_, filtered) = run_real(&root, &settings, &["adds"]);
     assert_eq!(known(&filtered, &id, &settings), None);
 
-    // Declared globs make a binary known whatever the run saw.
+    // Declared globs add to a known list and never make an unknown one known.
     let mut declared = settings.clone();
     declared
         .adapters
@@ -1015,10 +1017,11 @@ fn records_inputs_of_every_green_unfiltered_run_without_being_asked() {
         .unwrap()
         .inputs
         .insert("*".to_owned(), strings(&["data/**"]));
-    assert_eq!(
-        known(&filtered, &id, &declared),
-        Some(strings(&["data/**"]))
-    );
+    assert_eq!(known(&filtered, &id, &declared), None);
+    let added = known(&recorded, &id, &declared).unwrap();
+    for entry in ["data/**", "crates/pure/src/lib.rs"] {
+        assert!(added.contains(&entry.to_owned()), "{entry}: {added:?}");
+    }
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -1235,6 +1238,10 @@ fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_
     );
     // No test is named for the death, yet the binary's green result must not read as proof. A first run is one
     // without that memory.
+    // Green now, run plain: its reads are unknown, so nothing of it is ever taken for proof.
+    assert_eq!(run_real(&root, &settings, &[]).0, 0);
+    let kept = store::kept(&root, Some("rust")).unwrap();
+    assert!(!kept.iter().any(|k| k.unit == id && k.complete), "{kept:?}");
     fs::remove_file(root.join(STORE_PATH)).unwrap();
     let outcome = outcome_of(&root, &settings);
     assert_eq!(outcome.status, 0);
@@ -1440,4 +1447,226 @@ fn rust_adapter_a_lock_that_relinks_the_root_package_reaches_it() {
         "{reached:?}"
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+/// A committed fixture with one crate `id`, its `lib.rs`, a lock file, and `more` files.
+fn locked_fixture(label: &str, lib: &str, more: &[(&str, &str)]) -> (PathBuf, String) {
+    let (root, id) = fixture(label);
+    member(&root, "crates/m", &id, "");
+    write(&root, "crates/m/src/lib.rs", lib);
+    for (path, text) in more {
+        write(&root, path, text);
+    }
+    lock_and_commit(&root);
+    (root, id)
+}
+
+fn lock_and_commit(root: &Path) {
+    let lock = std::process::Command::new(env!("CARGO"))
+        .args(["generate-lockfile", "--offline", "-q"])
+        .current_dir(root)
+        .status()
+        .unwrap();
+    assert!(lock.success());
+    commit(root);
+}
+
+/// Whether a kept row of the binary `unit` after one green run holds a complete list, and that row.
+fn kept_after_green(root: &Path, unit: &str, settings: &TestSettings) -> (bool, Vec<store::Kept>) {
+    assert_eq!(run_real(root, settings, &[]).0, 0);
+    let mut kept = store::kept(root, Some("rust")).unwrap();
+    kept.retain(|k| k.unit == unit);
+    (kept.iter().any(|k| k.complete), kept)
+}
+
+#[test]
+fn result_store_a_declared_glob_never_makes_an_unknown_list_known() {
+    if !traces() {
+        return;
+    }
+    let lib = "#[test]\nfn t() { std::process::Command::new(\"git\").arg(\"status\")\
+               .current_dir(env!(\"CARGO_MANIFEST_DIR\")).output().unwrap(); }\n";
+    let (root, id) = locked_fixture("glob", lib, &[("notes.txt", "n\n")]);
+    let mut settings = TestSettings::default();
+    let rust = settings.adapters.entry("rust".to_owned()).or_default();
+    rust.inputs.insert("*".to_owned(), strings(&["notes.txt"]));
+    let (complete, rows) = kept_after_green(&root, &id, &settings);
+    assert!(!complete, "{rows:?}");
+}
+
+#[test]
+fn result_store_many_remembered_binaries_still_start_the_trace_runner() {
+    if !traces() {
+        return;
+    }
+    let (root, id) = locked_fixture("remembered", "#[test]\nfn t() {}\n", &[]);
+    let run = store::RunRow {
+        untraced: (0..3000)
+            .map(|i| (id.clone(), format!("{i:064}")))
+            .collect(),
+        ..store::RunRow::default()
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    store::record(&root, &run, 14, now).unwrap();
+    assert!(kept_after_green(&root, &id, &TestSettings::default()).0);
+}
+
+#[test]
+fn result_store_a_path_dependency_outside_the_workspace_is_an_input() {
+    if !traces() {
+        return;
+    }
+    let (root, id) = fixture("vendored");
+    let dep = format!("[dependencies]\n{id}-vend = {{ path = \"../../vend\" }}\n");
+    member(&root, "crates/m", &id, &dep);
+    write(
+        &root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\nexclude = [\"vend\"]\n",
+    );
+    member(&root, "vend", &format!("{id}-vend"), "");
+    write(&root, "vend/src/lib.rs", "pub fn one() -> u8 { 1 }\n");
+    let lib = format!(
+        "#[test]\nfn t() {{ assert_eq!({}_vend::one(), 1); }}\n",
+        id.replace('-', "_")
+    );
+    write(&root, "crates/m/src/lib.rs", &lib);
+    lock_and_commit(&root);
+    let (_, rows) = kept_after_green(&root, &id, &TestSettings::default());
+    let vendored = "vend/src/lib.rs".to_owned();
+    assert!(
+        rows.iter()
+            .any(|row| row.complete && row.list.contains(&vendored)),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn result_store_a_test_that_reads_a_file_outside_the_project_has_no_complete_list() {
+    if !traces() {
+        return;
+    }
+    let outside = temp("outside").join("data");
+    fs::write(&outside, "good").unwrap();
+    let lib = format!(
+        "#[test]\nfn t() {{ assert_eq!(std::fs::read_to_string({:?}).unwrap(), \"good\"); }}\n",
+        outside.display().to_string()
+    );
+    let (root, id) = locked_fixture("beyond", &lib, &[]);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let (complete, rows) = kept_after_green(&root, &id, &TestSettings::default());
+    assert!(!complete, "{rows:?}");
+}
+
+/// A run with the JUnit runner `runner`, faked: a green report of one test `one` of the crate `id`.
+fn one_of(root: &Path, id: &str, runner: &[&str]) -> (i32, Vec<String>, Vec<store::Kept>) {
+    let report = root.join("junit.xml");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(runner),
+            report: report.display().to_string(),
+        }),
+        ..TestSettings::default()
+    };
+    let asked: RefCell<Vec<String>> = RefCell::default();
+    let spawn = |spec: &ChildSpec| {
+        if spec.args.iter().any(|a| a == "nextest") {
+            asked.borrow_mut().extend(spec.args.clone());
+            let case = format!("<testcase name=\"one\" classname=\"{id}\"/>");
+            let xml = format!("<testsuite name=\"{id}\">{case}</testsuite>");
+            fs::write(&report, xml).unwrap();
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.to_path_buf(),
+        main: root.to_path_buf(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+    let asked = asked.borrow().clone();
+    (status, asked, store::kept(root, Some("rust")).unwrap())
+}
+
+#[test]
+fn outcomes_nextest_is_never_left_to_stop_at_the_first_red() {
+    let root = temp("no-fail-fast");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let runner = [
+        "cargo-nextest",
+        "nextest",
+        "run",
+        "--fail-fast",
+        "--max-fail=1",
+    ];
+    let (_, asked, _) = one_of(&root, "x", &runner);
+    assert!(asked.iter().any(|a| a == "--no-fail-fast"), "{asked:?}");
+    let stops = |a: &String| a == "--fail-fast" || a.starts_with("--max-fail");
+    assert!(!asked.iter().any(stops), "{asked:?}");
+}
+
+#[test]
+fn result_store_tests_the_runners_own_filter_leaves_out_leave_no_complete_list() {
+    if !lists_with_nextest() || !traces() {
+        return;
+    }
+    let lib = "#[test]\nfn one() {}\n#[test]\nfn two() {}\n";
+    let junit = "[profile.default.junit]\npath = \"junit.xml\"\n";
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["cargo", "nextest", "run"]),
+            report: "nextest/default/junit.xml".to_owned(),
+        }),
+        ..TestSettings::default()
+    };
+    let config = ".config/nextest.toml".to_owned();
+    let filter = "[profile.default]\ndefault-filter = \"not test(two)\"\n";
+    for (label, filter, whole) in [("unfiltered", "", true), ("filtered", filter, false)] {
+        let nextest = format!("{filter}{junit}");
+        let (root, id) = locked_fixture(label, lib, &[(".config/nextest.toml", &nextest)]);
+        let (complete, rows) = kept_after_green(&root, &id, &settings);
+        assert_eq!(complete, whole, "{rows:?}");
+        // The runner's configuration is an input of what it ran.
+        let compiled = store::compiled(&root).unwrap();
+        let group = &compiled[&format!("rust:{id}")];
+        let kept = store::kept(&root, Some("rust")).unwrap();
+        let named = |entries: &[String]| entries.contains(&config);
+        assert!(
+            named(group.as_slice()) || kept.iter().any(|k| k.inputs.as_deref().is_some_and(named)),
+            "{kept:?}"
+        );
+    }
+}
+
+#[test]
+fn result_store_a_cargo_profile_of_the_environment_is_part_of_the_fingerprint() {
+    let (root, id) = locked_fixture("profile", "#[test]\nfn t() {}\n", &[]);
+    write(
+        &root,
+        ".fgos/config.yaml",
+        "startContext:\n  languages: [rust]\n",
+    );
+    let context = |debug: &str| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+        command
+            .args(["test", "run"])
+            .current_dir(&root)
+            .envs([
+                ("FGOS_FULL_SUITE_QUEUE", "off"),
+                ("CARGO_PROFILE_TEST_DEBUG", debug),
+            ])
+            .env_remove("FGOS_TEST_ONLY_NAMES");
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let kept = store::kept(&root, Some("rust")).unwrap();
+        let row = kept.into_iter().rev().find(|k| k.unit == id).unwrap();
+        row.context.unwrap()
+    };
+    assert_ne!(context("0"), context("1"));
 }

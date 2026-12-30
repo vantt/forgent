@@ -50,6 +50,8 @@ pub fn read(xml: &str) -> Option<Report> {
     let mut open: Vec<&str> = Vec::new();
     let mut case: Option<Case> = None;
     let mut suite = String::new();
+    // A suite counts a failure or error.
+    let mut counted_red = false;
     let mut rest = xml;
     while let Some(at) = rest.find('<') {
         rest = &rest[at..];
@@ -84,6 +86,9 @@ pub fn read(xml: &str) -> Option<Report> {
         match name {
             "testsuite" | "testsuites" => {
                 seen_suite = true;
+                counted_red |= ["failures", "errors"].iter().any(|key| {
+                    !closing && attribute(tag, key).is_some_and(|n| n.parse() != Ok(0u64))
+                });
                 if name == "testsuite" && !closing {
                     suite = attribute(tag, "name").unwrap_or_default();
                 }
@@ -114,6 +119,10 @@ pub fn read(xml: &str) -> Option<Report> {
                             .and_then(|t| t.parse::<f64>().ok())
                             .filter(|t| t.is_finite() && *t >= 0.0)
                             .map(|t| (t * 1000.0).round() as u64),
+                        failed: matches!(
+                            attribute(tag, "status").as_deref(),
+                            Some("failed" | "failure" | "error")
+                        ),
                         ..Case::default()
                     });
                 }
@@ -133,7 +142,9 @@ pub fn read(xml: &str) -> Option<Report> {
             _ => {}
         }
     }
-    (seen_suite && open.is_empty()).then_some(report)
+    // A count no case shows is a failure of the report as a whole.
+    report.stray |= counted_red && report.failed.is_empty();
+    (seen_suite && open.is_empty() && rest.trim().is_empty()).then_some(report)
 }
 
 pub(crate) fn skip_past<'a>(rest: &'a str, open: &str, close: &str) -> Option<&'a str> {

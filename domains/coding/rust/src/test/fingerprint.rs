@@ -1,7 +1,7 @@
 //! The fingerprint of a test result: the state of every entry of its input list (content, names of directories,
-//! paths that are not there), the command, the tools, the fgOS build and the system. A file the commit holds
-//! unchanged takes git's id; an edited or untracked one is hashed from disk. What cannot be read has no state, so the
-//! list has no digest and proves nothing.
+//! paths that are not there), the command, the tools, the fgOS build and the system. A file is told by the id git
+//! gives the content that is on disk (never by the index, which can be told to overlook an edit) and by whether it
+//! may be executed. What cannot be read has no state, so the list has no digest and proves nothing.
 //!
 //! An entry is a project-relative path; with a trailing `/` a directory with everything below it; `./` the names of
 //! the whole checkout; a glob with `*`, or `**/`, the files it matches.
@@ -28,6 +28,10 @@ fn skipped(path: &str, name: &str, skip: &[&str]) -> bool {
         Some(anywhere) => anywhere == name,
         None => *entry == path,
     })
+}
+
+pub(crate) fn digest_of(bytes: &[u8]) -> String {
+    sha(bytes)
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -98,6 +102,36 @@ fn blob_id(path: &Path, long: bool) -> Option<String> {
     })
 }
 
+/// When a file last changed. The change time cannot be set back by whoever writes.
+pub(crate) fn changed_at(meta: &std::fs::Metadata) -> Option<SystemTime> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let since_epoch = Duration::new(
+            u64::try_from(meta.ctime()).ok()?,
+            u32::try_from(meta.ctime_nsec()).ok()?,
+        );
+        Some(SystemTime::UNIX_EPOCH + since_epoch)
+    }
+    #[cfg(not(unix))]
+    {
+        meta.modified().ok()
+    }
+}
+
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Where a checkout stands: its commit and the state of each path that differs from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stand {
@@ -147,8 +181,6 @@ type Below = Option<Rc<Vec<(String, bool)>>>;
 /// The working tree of a checkout, its states read once.
 pub struct WorkTree {
     root: PathBuf,
-    /// The blob of each file the commit holds and the checkout did not change.
-    committed: BTreeMap<String, String>,
     files: RefCell<BTreeMap<String, Option<String>>>,
     /// The digest of each entry's state: many lists name the same entry, and a whole tree is one of them.
     entries: RefCell<BTreeMap<String, Option<String>>>,
@@ -164,17 +196,8 @@ pub struct WorkTree {
 impl WorkTree {
     /// The tree of `root` standing at `stand`, `build_output` left out of every directory read.
     pub fn read(root: &Path, stand: &Stand, build_output: &[&'static str]) -> Option<WorkTree> {
-        let checkout = Checkout::open(root).ok().flatten()?;
-        let commit = checkout.resolve(&stand.commit).ok()?;
-        let committed = checkout
-            .blobs_at(&commit)
-            .ok()?
-            .into_iter()
-            .filter(|(path, _)| !stand.dirty.contains_key(path))
-            .collect();
         Some(WorkTree {
             root: root.to_path_buf(),
-            committed,
             files: RefCell::default(),
             entries: RefCell::default(),
             below: RefCell::default(),
@@ -191,16 +214,16 @@ impl WorkTree {
             return known.clone();
         }
         let full = self.root.join(path);
+        let mode = match executable(&full) {
+            true => ":x",
+            false => "",
+        };
         let state = match std::fs::read_link(&full) {
             // A link is its target's name and what that holds.
             Ok(target) => {
-                file_sha(&full).map(|sha| format!("link:{}:{sha}", target.to_string_lossy()))
+                file_sha(&full).map(|sha| format!("link:{}:{sha}{mode}", target.to_string_lossy()))
             }
-            Err(_) => match self.committed.get(path) {
-                Some(blob) => Some(format!("git:{blob}")),
-                // The same content has the same state, committed or not.
-                None => blob_id(&full, self.long_ids).map(|id| format!("git:{id}")),
-            },
+            Err(_) => blob_id(&full, self.long_ids).map(|id| format!("git:{id}{mode}")),
         };
         self.files
             .borrow_mut()
@@ -258,31 +281,23 @@ impl WorkTree {
         Some(())
     }
 
-    /// Whether `entry` holds a file written since `since` that git does not answer for: one neither committed nor in
-    /// `dirty`, so an ignored one. Where only names count, a file made since then does.
-    pub(crate) fn written_since(
-        &self,
-        entry: &str,
-        since: SystemTime,
-        dirty: &BTreeMap<String, String>,
-    ) -> bool {
+    /// Whether `entry` holds a file written since `since`, whatever git says of it. Where only names count, a file
+    /// made since then does.
+    pub(crate) fn written_since(&self, entry: &str, since: SystemTime) -> bool {
         if let Some(known) = self.written.borrow().get(entry) {
             return *known;
         }
         // File times come from a coarser clock than `since`.
-        let since = since - Duration::from_millis(20);
+        let since = since - Duration::from_millis(10);
         let new = |path: &str, names_only: bool| {
-            if self.committed.contains_key(path) || dirty.contains_key(path) {
-                return false;
-            }
             let Ok(meta) = std::fs::metadata(self.root.join(path)) else {
                 return false;
             };
             let at = match names_only {
-                true => meta.created().or_else(|_| meta.modified()),
-                false => meta.modified(),
+                true => meta.created().ok().or_else(|| changed_at(&meta)),
+                false => changed_at(&meta),
             };
-            meta.is_file() && at.is_ok_and(|at| at >= since)
+            meta.is_file() && at.is_some_and(|at| at >= since)
         };
         let any = |dir: &str, names_only: bool, holds: &dyn Fn(&str) -> bool| {
             self.below(dir).is_some_and(|below| {
@@ -476,15 +491,14 @@ fn system() -> [String; 3] {
     ]
 }
 
-/// The digest of everything a result depends on beside its input list: `identity`, the files its command words name,
-/// the fgOS build and the system.
-pub fn context(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
-    // A command word may name a file of the checkout, by a relative path or a full one.
+/// The words of the command that name a file: those of the checkout, by a relative or a full path, and the stamps
+/// of those outside it.
+fn command_words(tree: &WorkTree, identity: &RunIdentity) -> (Vec<String>, Vec<Option<String>>) {
     let canonical = tree
         .canonical
         .get_or_init(|| std::fs::canonicalize(&tree.root).unwrap_or_else(|_| tree.root.clone()));
     let mut files = Vec::new();
-    let mut programs: Vec<Option<String>> = Vec::new();
+    let mut programs = Vec::new();
     for word in &identity.command {
         let path = Path::new(word);
         let below = path
@@ -497,6 +511,18 @@ pub fn context(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
         }
     }
     files.retain(|file| tree.names_inside(file) && tree.root.join(file).is_file());
+    (files, programs)
+}
+
+/// The files of the checkout the command names: they are part of what ran.
+pub(crate) fn command_files(tree: &WorkTree, identity: &RunIdentity) -> Vec<String> {
+    command_words(tree, identity).0
+}
+
+/// The digest of everything a result depends on beside its input list: `identity`, the files its command words name,
+/// the fgOS build and the system.
+pub fn context(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
+    let (files, programs) = command_words(tree, identity);
     let text = json!({
         "identity": identity,
         "files": tree.digest(&files)?,
