@@ -1,0 +1,389 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T07:03:16.216Z",
+  "data_hash": "6f3e614b19bc76c48e2ec883a00368cb87b6408bf9f5f3f684ac9cbff52cb7ab",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/platform/supervision/spec.md",
+            "title": "spec",
+            "section": [
+              "Supervision Component Specification",
+              "1. Overview and boundaries"
+            ],
+            "excerpt": "... (settled discussion ds-5o4n4rmclt). The machine daemon `fgosd` ([fgosd/spec.md](../fgosd/spec.md)) runs fgos `scheduler pulse` for each project every 60 s; the Scheduler c",
+            "axes": {
+              "area": "supervision",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/platform/session-host/spec.md",
+            "title": "spec",
+            "section": [
+              "Session Host Component Specification",
+              "9. Lịch sử quyết định"
+            ],
+            "excerpt": "... recorded per machine (5 per CLI) and the hardcoded version lists no longer decide anything at run time. A new CLI version no longer needs a code change and a release to be wok",
+            "axes": {
+              "area": "session-host",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/platform/documentation/subcomponents/document-identity/spec.md",
+            "title": "spec",
+            "section": [
+              "Document Identity Specification",
+              "8. Behaviors And Operations",
+              "8.2. The search view"
+            ],
+            "excerpt": "...a session never starts one. A `fgos` call is short-lived, so a `Thread` worker would die with each call before a first index of the corpus (about 7.5 mi",
+            "axes": {
+              "area": "documentation",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "5. Supervisor and gate",
+              "5.4 Lane pool (top-level worker seats)"
+            ],
+            "excerpt": "...This is safe because one gate uses a seat at a time and each check builds a checkout made after it took the seat, so every source fi",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/index.md",
+            "title": "index",
+            "section": [
+              "Track: step-09-mvp6-to-mvp9",
+              "P10.1 Status (Pack Registry And Public Surface — opens Phase 10)"
+            ],
+            "excerpt": "...er\nbe swept in by accident.\n\n**Deferred, named honestly:** no real group-thinking protocol is\nregistered in the pack yet (by design — P10.2-P1",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/platform/semantic-search/spec.md",
+            "title": "spec",
+            "section": [
+              "Semantic Search Component Specification",
+              "13. Lịch sử quyết định"
+            ],
+            "excerpt": "...one note, so a list of rows could not be ranked row by row. The owner refused one file per row and allowed a request\n  to pkm to grow its existing concepts. This is the ame",
+            "axes": {
+              "area": "semantic-search",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/platform/scheduler/spec.md",
+            "title": "spec",
+            "section": [
+              "Scheduler Component Specification",
+              "3. Ports"
+            ],
+            "excerpt": "...by its stable id; answers `New` or `Duplicate`. |\n\n## 4. The pulse\n\n`pulse(clock, ports)` reads `now` once. For each enabled job whose next due instant is at or before `now`:\nthe job's lock he",
+            "axes": {
+              "area": "platform",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 8,
+            "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P06.1-P07.1-review.md",
+            "title": "P06.1-P07.1-review",
+            "section": [
+              "Independent Review — P06.1 (Visibility Definition Schema) + P07.1 (Team Cognition Evaluator Skeleton)",
+              "Findings",
+              "4. LOW — Self-disclosed process deviation: concurrent writers in one shared worktree"
+            ],
+            "excerpt": "...\n**File:** `docs/architect/agent-coor",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 9,
+            "path": "docs/platform/observe/spec.md",
+            "title": "spec",
+            "section": [
+              "Observe Component Specification",
+              "5. Mục theo làn (Sub-spec sections)",
+              "§ Record contract v2 (đo vận hành)"
+            ],
+            "excerpt": "...the `metrics runs` counts) and `council-attempts-by-outcome`, `council-retry-share` (attempts per seat, outcome and failure catego",
+            "axes": {
+              "area": "observe",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 10,
+            "path": "docs/platform/packaging-distribution/spec.md",
+            "title": "spec",
+            "section": [
+              "Spec: Packaging-Distribution",
+              "area: distribution\nupdated: 2026-10-16\nsources: [distribution-packaging, str76-runner-bootstrap, str77-79-doc-gap-fixes, str87-fgos-install-ux, str88-fgos-pnpm-lifecycle, str87-fgos-setup-doctor]\ndecisions: [12aedbc8, 469f4c79, 5d669ff6, 38f7e0b8, ea8b9a8d, cbb4736a, 862ac01f, b799cbaa, 563db0a9, e52cc667, e8852403, 4cb11e46, 589eb4b0, 175cfc08, 1005dae0, 4206a0a6, 7d982955, ef531b22]\ncoverage: full",
+              "Spec: Distribution",
+              "Data Dictionary"
+            ],
+            "excerpt": "Spec: Packaging-Distribution > area: distribution\nupdated: 2026-10-16\nsources: [distribution-packaging, str76-runner-bootstrap, str77-79-doc-gap-fixes, str87-fgos-install-ux, str88-fgos-pnpm-lifecycle, str87-fgos-setup-doctor]\ndecisions: [1",
+            "axes": {
+              "area": "packaging-distribution",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "agent-coordination",
+            "home": "docs/platform/agent-coordination/",
+            "candidates": 2
+          },
+          {
+            "axis": "area",
+            "value": "platform",
+            "home": "docs/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "documentation",
+            "home": "docs/platform/documentation/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "observe",
+            "home": "docs/platform/observe/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "packaging-distribution",
+            "home": "docs/platform/packaging-distribution/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "semantic-search",
+            "home": "docs/platform/semantic-search/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "session-host",
+            "home": "docs/platform/session-host/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "supervision",
+            "home": "docs/platform/supervision/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 8
+          },
+          {
+            "axis": "question",
+            "value": "proof",
+            "home": null,
+            "candidates": 2
+          }
+        ],
+        "mentions": [
+          {
+            "term": "run_definitions",
+            "total": 0,
+            "truncated": false,
+            "sections": []
+          },
+          {
+            "term": "watcher tick",
+            "total": 14,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/platform/git/spec.md",
+                "section": [
+                  "Git Component Specification",
+                  "9. Land: candidate, verification, publication"
+                ],
+                "line": 443,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/git/spec.md",
+                "section": [
+                  "Git Component Specification",
+                  "20. Lịch sử quyết định"
+                ],
+                "line": 1234,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/holder-lock/spec.md",
+                "section": [
+                  "Holder-lock Component Specification",
+                  "7. Registry"
+                ],
+                "line": 188,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/scheduler/spec.md",
+                "section": [
+                  "Scheduler Component Specification",
+                  "5. Job table contract"
+                ],
+                "line": 90,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification"
+                ],
+                "line": 15,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "1. Overview and boundaries"
+                ],
+                "line": 42,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "1. Overview and boundaries",
+                  "Owns"
+                ],
+                "line": 55,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "1. Overview and boundaries",
+                  "1.2 Admission, the keeper and the periodic review"
+                ],
+                "line": 96,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "1. Overview and boundaries",
+                  "1.4 How long a pass takes"
+                ],
+                "line": 179,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "3. Storage model"
+                ],
+                "line": 206,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "4. Commands and routing"
+                ],
+                "line": 218,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "8. Lịch sử quyết định"
+                ],
+                "line": 403,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/work-state/spec.md",
+                "section": [
+                  "Work State Specification",
+                  "1a. The Work Item Record"
+                ],
+                "line": 66,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/reading-map.md",
+                "section": [
+                  "Documentation Reading Map",
+                  "5. Detailed Product And Source Map"
+                ],
+                "line": 216,
+                "missedBySearch": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 14,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": {
+      "path": "docs/platform/supervision/spec.md"
+    }
+  }
+}

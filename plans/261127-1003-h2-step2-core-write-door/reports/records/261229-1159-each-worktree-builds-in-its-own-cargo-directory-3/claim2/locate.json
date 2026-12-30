@@ -1,0 +1,372 @@
+{
+ "query": "A build directory of its own costs each worktree one cold build and 20 to 22 GB, once for its workers and again for its ticketed verify, while warm builds cost the same as in a shared directory.",
+ "candidates": [
+  {
+   "path": "docs/platform/packaging-distribution/spec.md",
+   "section": [
+    "Spec: Packaging-Distribution",
+    "6. Doctor And Fix"
+   ],
+   "why_not": "Already carries the per-worktree directory rule, its cause and cleanup as contract; nothing to change. Not where someone running tests looks."
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "1. Overview and boundaries",
+    "1.2 Admission, the keeper and the periodic review"
+   ],
+   "why_not": "Admission and disk sweep behaviour, not the cost of a build."
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "why_not": "States the gate directory and release target as the component contract; not the reader-facing pitfall of one value shared by several checkouts."
+  },
+  {
+   "path": "docs/how-to/measure-a-real-case.md",
+   "section": [
+    "How-To: Measure a Real Case with Observe Metrics",
+    "5. Staging & Verifying the Host Runtime"
+   ],
+   "why_not": "About staging a release build for measurement, not checks across worktrees."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding test plan` and `run`"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding verify`"
+   ],
+   "missedBySearch": false,
+   "handling": "updated"
+  },
+  {
+   "path": "docs/platform/architecture-map.md",
+   "section": [
+    "Architecture Map",
+    "6. Component Registry"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "6. Settled facts"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Check v\u00e0 moment l\u00e0 hai c\u1ea5u h\u00ecnh c\u1ee7a coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Toolchain port v\u00e0 default ladder trong coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Ch\u1ecdn test v\u00e0 verify th\u00e0nh verb c\u1ee7a coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-boundary.md",
+   "section": [
+    "Component Boundary",
+    "4. Current High-Level Components"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "16. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "5. Flows"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "8. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/system-overview/spec.md",
+   "section": [
+    "Spec: System Overview",
+    "Shared Entities"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "6. Business Rules"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "18. Pointers",
+    "L\u1ec7nh c\u1ed5ng cu\u1ed1i khai tr\u00ean activity integrate (owner 2026-12-25, row `p-bii76twi4s`)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/reading-map.md",
+   "section": [
+    "Documentation Reading Map",
+    "5. Detailed Product And Source Map"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/explanation/fgos-gateway-lifecycle-verb.md",
+   "section": [
+    "Why the gateway needs its own CLI door, not a hand-rolled background process",
+    "Four real bugs found on code review, fixed before this shipped further (`tsk-2n2`)"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/explanation/fgos-gateway-lifecycle-verb.md",
+   "section": [
+    "Why the gateway needs its own CLI door, not a hand-rolled background process",
+    "The mandatory doctrine this item planted"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+   "section": [
+    "How to install fgOS in a project and use fgos doctor",
+    "4. Every doctor check",
+    "4.3. Agent CLIs, trust and Workflow readiness"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+   "section": [
+    "How to install fgOS in a project and use fgos doctor",
+    "4. Every doctor check",
+    "4.7. Every row and its registered fix"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/how-to/measure-a-real-case.md",
+   "section": [
+    "How-To: Measure a Real Case with Observe Metrics",
+    "5. Staging & Verifying the Host Runtime"
+   ],
+   "missedBySearch": false,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/how-to/recover-main-checkout-after-ignored-files-wipe.md",
+   "section": [
+    "Recover the main checkout after its ignored paths were deleted",
+    "1. Re-activate the release"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/how-to/recover-main-checkout-after-ignored-files-wipe.md",
+   "section": [
+    "Recover the main checkout after its ignored paths were deleted",
+    "3. Cargo build"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/herdr-plugin-dashboard-layout-work-items-panel-action-queue/herdr-dashboard-layout-and-action-queues.md",
+   "section": [
+    "herdr-plugin dashboard layout: work-items panel + action-queue boxes",
+    "Implementation (`tsk-64z`): Work Items panel color-coding, guidance not hard-lock"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/herdr-plugin-dashboard-layout-work-items-panel-action-queue/herdr-dashboard-layout-and-action-queues.md",
+   "section": [
+    "herdr-plugin dashboard layout: work-items panel + action-queue boxes",
+    "Implementation (`tsk-417`): right-side box tags"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/herdr-plugin-dashboard-layout-work-items-panel-action-queue/herdr-dashboard-layout-and-action-queues.md",
+   "section": [
+    "herdr-plugin dashboard layout: work-items panel + action-queue boxes",
+    "Bug fix (`tsk-1pg`): `NEED ANSWER`/`AFTER DELIVER` boxes were always empty on real data"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/herdr-plugin-dashboard-layout-work-items-panel-action-queue/herdr-dashboard-layout-and-action-queues.md",
+   "section": [
+    "herdr-plugin dashboard layout: work-items panel + action-queue boxes",
+    "Origin (`tsk-4n7`): the bug report behind `tsk-3wl`/`tsk-bvh`"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/herdr-plugin-dashboard-layout-work-items-panel-action-queue/herdr-dashboard-layout-and-action-queues.md",
+   "section": [
+    "herdr-plugin dashboard layout: work-items panel + action-queue boxes",
+    "Implementation (`tsk-3wl`): keyboard/mouse focus across all 5 boxes"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/herdr-plugin-dashboard-layout-work-items-panel-action-queue/herdr-dashboard-layout-and-action-queues.md",
+   "section": [
+    "herdr-plugin dashboard layout: work-items panel + action-queue boxes",
+    "Implementation (`tsk-bvh`): mouse click-to-focus/click-to-select across all 5 boxes"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/how-to-fix-a-verify-command-that-mixes-prose-with-a-real-com/fix-a-verify-command-broken-by-mixed-in-prose.md",
+   "section": [
+    "How to fix a verify command that mixes prose with a real command",
+    "A second shape: an apostrophe, and a command that proves nothing"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/how-to-verify-herdr-cockpit-reuses-its-existing-tab-instead/verify-herdr-cockpit-reuses-existing-tab-instead-of-losing-one.md",
+   "section": [
+    "How to verify herdr cockpit reuses its existing tab instead of overwriting yours",
+    "Steps"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/scaffold-and-link-a-herdr-plugin/scaffold-and-link-a-herdr-plugin.md",
+   "section": [
+    "Scaffold and link a herdr plugin",
+    "8. Build, test, link, then actually open the pane"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/why-a-clean-npm-test-run-missed-16-edge-gaps-after-the-lifec/why-a-clean-npm-test-run-missed-16-edge-gaps-after-the-lifecycle-rebuild.md",
+   "section": [
+    "Why a clean `npm test` run missed 16 edge gaps after the lifecycle rebuild",
+    "Seven structural instabilities \u2014 the reason this will recur"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  },
+  {
+   "path": "docs/knowledge/why-a-clean-npm-test-run-missed-16-edge-gaps-after-the-lifec/why-a-clean-npm-test-run-missed-16-edge-gaps-after-the-lifecycle-rebuild.md",
+   "section": [
+    "Why a clean `npm test` run missed 16 edge gaps after the lifecycle rebuild",
+    "Confirmed: `tsk-3zi` fixed the Rust dashboard's blind spot (F1e)"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`cargo` hits 135 sections and the list is truncated; `CARGO_TARGET_DIR` is the narrower name for the same matter."
+  }
+ ]
+}
