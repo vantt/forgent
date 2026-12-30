@@ -1924,7 +1924,7 @@ fn listed_red(label: &str, lib: &str, runner: &[&str], only: &[&str]) -> i32 {
         compile_cache: &|| None,
         adapters: &adapters(&["rust"]),
     };
-    let mut asked = args(false, &[]);
+    let mut asked = args(&[]);
     asked.only_tests = strings(only);
     let status = run(&full_plan(0), &asked, &settings, &ports).unwrap();
     let _ = fs::remove_dir_all(&root);

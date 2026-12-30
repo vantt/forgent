@@ -169,12 +169,13 @@ pub fn defer_heavy(
 }
 
 /// What a fingerprint does not see, stated beside the numbers on skipping.
-pub const LIMITS: [&str; 5] = [
+pub const LIMITS: [&str; 6] = [
     "environment variables other than those an adapter names",
     "a declared adapter's programs other than those of its list and run commands",
     "files outside the project, but for the traced test binaries",
     "a test that aborts only under the trace",
     "a change made outside the project while a run goes on",
+    "outside the project, even for a traced test binary: a file that appears later where none was found on a search path or under /tmp, the exempt /etc files, whether a directory exists, and a path through /proc",
 ];
 
 /// `sorted[min(len - 1, ceil(q * len) - 1)]`, none for an empty list.
