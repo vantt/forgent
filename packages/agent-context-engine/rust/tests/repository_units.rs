@@ -85,7 +85,8 @@ fn the_repositorys_own_rule_units_pass_every_check_of_the_crate_and_compose_with
         model_dir: models.path().to_path_buf(),
         embedder: EmbedderChoice::Model,
     };
-    // Check as of the newest start date, so every unit has started and none falls out of force.
+    // Check as of the newest start date, so every unit has started; only a replaced unit whose last day is before
+    // that date is out of force.
     let as_of = corpus
         .iter()
         .map(|f| f.unit.valid_from.clone())
@@ -93,5 +94,9 @@ fn the_repositorys_own_rule_units_pass_every_check_of_the_crate_and_compose_with
         .unwrap();
     let checked = check_repository(&paths, &as_of, &owners, &NoLiveValues, Nearest::Skip).unwrap();
     assert_eq!(checked.refusals, []);
-    assert_eq!(checked.in_force.len(), expected);
+    let ended = corpus
+        .iter()
+        .filter(|f| f.unit.valid_to.as_ref().is_some_and(|last| *last < as_of))
+        .count();
+    assert_eq!(checked.in_force.len(), expected - ended);
 }
