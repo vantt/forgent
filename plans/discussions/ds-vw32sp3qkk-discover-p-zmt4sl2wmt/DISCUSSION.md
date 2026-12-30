@@ -6,6 +6,8 @@ source:
   - p-zmt4sl2wmt
 created: 2026-12-24
 case: wf-run-1798149516940-5e9959aa
+planner: head:planner-ds-vw32sp3qkk
+host: fg-server-sqs7es
 ---
 
 # Discovery: fgos backlog checkpoint refuses drift-done-item-plan-running when the plan fact is done but its plan.md render still says running, so it cannot render away the drift it checks (work-item, P1)
