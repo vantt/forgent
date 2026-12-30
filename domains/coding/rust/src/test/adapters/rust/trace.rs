@@ -2,10 +2,12 @@
 //! (`strace-runner.sh`), and the logs of all processes of one binary are joined here into the paths it opened, asked
 //! about (also ones that do not exist), listed and started. A lost or cut log makes the binary's reads unknown.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::SystemTime;
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime};
 
 const SCRIPT: &str = include_str!("strace-runner.sh");
 const SCRIPT_NAME: &str = "fgos-strace-runner";
@@ -56,6 +58,7 @@ pub(super) struct Observed {
 pub(super) struct Tracer {
     script: PathBuf,
     logs: PathBuf,
+    drain: Cell<Option<Drain>>,
     variables: Vec<(String, String)>,
     /// When it was made ready: before every binary it runs.
     pub since: SystemTime,
@@ -131,6 +134,7 @@ impl Tracer {
         ];
         Ok(Tracer {
             script,
+            drain: Cell::new(Some(Drain::start(logs.clone()))),
             logs,
             variables,
             since: SystemTime::now(),
@@ -149,14 +153,53 @@ impl Tracer {
 
     /// What each binary that ran did, by its executable; then the logs are removed.
     pub(super) fn collect(&self) -> BTreeMap<PathBuf, Observed> {
-        let out = read_logs(&self.logs);
+        let out = self.drain.take().map(Drain::finish).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&self.logs);
         let _ = std::fs::remove_file(&self.script);
         out
     }
 }
 
-fn read_logs(logs: &Path) -> BTreeMap<PathBuf, Observed> {
+/// How often the logs of the binaries that finished are read and removed.
+const DRAIN_EVERY: Duration = Duration::from_millis(500);
+
+/// Reads each finished binary's logs while the others still run, and removes them: the logs of a whole run are
+/// larger than a disk should have to hold.
+struct Drain {
+    logs: PathBuf,
+    stop: mpsc::Sender<()>,
+    reader: std::thread::JoinHandle<BTreeMap<PathBuf, Observed>>,
+}
+
+impl Drain {
+    fn start(logs: PathBuf) -> Drain {
+        let (stop, stopped) = mpsc::channel();
+        let watched = logs.clone();
+        let reader = std::thread::spawn(move || {
+            let mut out = BTreeMap::new();
+            while stopped.recv_timeout(DRAIN_EVERY) == Err(mpsc::RecvTimeoutError::Timeout) {
+                drain_finished(&watched, &mut out);
+            }
+            out
+        });
+        Drain { logs, stop, reader }
+    }
+
+    /// What every binary did. A reader that died took the reads it had removed with it, so nothing is answered.
+    fn finish(self) -> BTreeMap<PathBuf, Observed> {
+        let _ = self.stop.send(());
+        let Ok(mut out) = self.reader.join() else {
+            return BTreeMap::new();
+        };
+        let names = log_names(&self.logs);
+        for meta in names.iter().filter_map(|name| name.strip_suffix(".meta")) {
+            read_one(&self.logs, meta, &names, &mut out);
+        }
+        out
+    }
+}
+
+fn log_names(logs: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(logs)
         .into_iter()
         .flatten()
@@ -164,47 +207,65 @@ fn read_logs(logs: &Path) -> BTreeMap<PathBuf, Observed> {
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     names.sort();
-    let mut out: BTreeMap<PathBuf, Observed> = BTreeMap::new();
-    for meta in &names {
-        let Some(prefix) = meta.strip_suffix(".meta") else {
-            continue;
-        };
-        let text = std::fs::read_to_string(logs.join(meta)).unwrap_or_default();
-        let mut lines = text.lines();
-        let (Some(mode), Some(binary), Some(cwd)) = (lines.next(), lines.next(), lines.next())
-        else {
-            continue;
-        };
-        let observed = out.entry(PathBuf::from(binary)).or_default();
-        match mode {
-            "untraced" => {
-                observed.unknown = Some("the binary is listed as untraced".to_owned());
-                continue;
-            }
-            "rerun" => {
-                observed.unknown = Some("it ran a second time without the trace".to_owned());
-                continue;
-            }
-            _ => {}
-        }
-        if !logs.join(format!("{prefix}.done")).is_file() {
-            observed.unknown = Some("a trace was cut".to_owned());
-        }
-        let per_process = format!("{prefix}.");
-        let processes: BTreeMap<u32, PathBuf> = names
-            .iter()
-            .filter_map(|name| {
-                let pid = name.strip_prefix(&per_process)?.parse().ok()?;
-                Some((pid, logs.join(name)))
-            })
-            .collect();
-        if processes.is_empty() {
-            observed.unknown = Some("a trace was lost".to_owned());
-            continue;
-        }
-        read_processes(&processes, Path::new(cwd), observed);
+    names
+}
+
+/// Reads and removes the logs of the runs that have ended.
+fn drain_finished(logs: &Path, out: &mut BTreeMap<PathBuf, Observed>) {
+    let first = log_names(logs);
+    let done: Vec<&str> = first
+        .iter()
+        .filter_map(|name| name.strip_suffix(".done"))
+        .collect();
+    if done.is_empty() {
+        return;
     }
-    out
+    // Listed again: every log of a run that had ended at the first listing is in this one.
+    let names = log_names(logs);
+    for prefix in done {
+        read_one(logs, prefix, &names, out);
+        let per_process = format!("{prefix}.");
+        for name in names.iter().filter(|name| name.starts_with(&per_process)) {
+            let _ = std::fs::remove_file(logs.join(name));
+        }
+    }
+}
+
+/// Adds what the run `prefix` of one binary did to `out`.
+fn read_one(logs: &Path, prefix: &str, names: &[String], out: &mut BTreeMap<PathBuf, Observed>) {
+    let text = std::fs::read_to_string(logs.join(format!("{prefix}.meta"))).unwrap_or_default();
+    let mut lines = text.lines();
+    let (Some(mode), Some(binary), Some(cwd)) = (lines.next(), lines.next(), lines.next()) else {
+        return;
+    };
+    let observed = out.entry(PathBuf::from(binary)).or_default();
+    match mode {
+        "untraced" => {
+            observed.unknown = Some("the binary is listed as untraced".to_owned());
+            return;
+        }
+        "rerun" => {
+            observed.unknown = Some("it ran a second time without the trace".to_owned());
+            return;
+        }
+        _ => {}
+    }
+    if !logs.join(format!("{prefix}.done")).is_file() {
+        observed.unknown = Some("a trace was cut".to_owned());
+    }
+    let per_process = format!("{prefix}.");
+    let processes: BTreeMap<u32, PathBuf> = names
+        .iter()
+        .filter_map(|name| {
+            let pid = name.strip_prefix(&per_process)?.parse().ok()?;
+            Some((pid, logs.join(name)))
+        })
+        .collect();
+    if processes.is_empty() {
+        observed.unknown = Some("a trace was lost".to_owned());
+        return;
+    }
+    read_processes(&processes, Path::new(cwd), observed);
 }
 
 /// The process a `clone` or `fork` line of a log made.
@@ -560,12 +621,56 @@ mod tests {
         file("whole.7", "stat(\"a\", {}) = 0\n+++ exited with 0 +++\n");
         file("cut.8", "stat(\"a\", {}) = 0\n");
         file("open.9", "+++ exited with 0 +++\n");
-        let got = read_logs(&dir);
+        let got = Drain::start(dir.clone()).finish();
         let why = |name: &str| got[Path::new(&format!("/t/{name}"))].unknown.clone();
         assert_eq!(why("whole"), None);
         assert_eq!(why("cut").as_deref(), Some("a trace was cut"));
         assert_eq!(why("lost").as_deref(), Some("a trace was lost"));
         assert_eq!(why("open").as_deref(), Some("a trace was cut"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_logs_of_a_finished_binary_are_removed_while_the_run_goes_on_and_its_reads_are_kept() {
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-trace-drain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        let process = |name: &str, read: &str| {
+            let text = format!("stat(\"{read}\", {{}}) = 0\n+++ exited with 0 +++\n");
+            file(name, &text);
+        };
+        let gone = |prefix: &str| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while ["meta", "done", "7"]
+                .iter()
+                .any(|end| dir.join(format!("{prefix}.{end}")).exists())
+            {
+                assert!(std::time::Instant::now() < until, "{prefix} is still there");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        let drain = Drain::start(dir.clone());
+        // One binary, one process of it done and one still running.
+        file("b.1.meta", "traced\n/t/b\n/w\n");
+        process("b.1.7", "first");
+        file("b.2.meta", "traced\n/t/b\n/w\n");
+        process("b.2.7", "second");
+        file("b.1.done", "0\n");
+        gone("b.1");
+        assert!(dir.join("b.2.meta").exists() && dir.join("b.2.7").exists());
+        file("b.2.done", "0\n");
+        gone("b.2");
+        // What is left at the end, a run without the trace among it, is read too.
+        file("c.3.meta", "rerun\n/t/c\n/w\n");
+        let got = drain.finish();
+        assert_eq!(
+            got[Path::new("/t/b")].paths,
+            paths(&["/w/first", "/w/second"])
+        );
+        assert_eq!(got[Path::new("/t/b")].unknown, None);
+        assert!(got[Path::new("/t/c")].unknown.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -582,7 +687,7 @@ mod tests {
             let text = format!("{}\n+++ exited with 0 +++\n", lines.join("\n"));
             file(&format!("b.{pid}"), text);
         }
-        let mut got = read_logs(&dir);
+        let mut got = Drain::start(dir.clone()).finish();
         let _ = std::fs::remove_dir_all(&dir);
         got.remove(Path::new("/t/b")).unwrap()
     }
