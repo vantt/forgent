@@ -84,3 +84,11 @@ Criterion 23 (two weeks, at least 1 use in 5 changes the place) is not measurabl
 Two findings from this reading, not yet rows: the record keeps no returned paths, so a would-be return cannot be marked without rebuilding the search; and the measurement should drop manual and duplicate records.
 
 Another finding was fixed on the way: the pre-commit hook refused for a check set to `record` (`p-ugay7ocubn`, landed 9a17100e7f).
+
+## 8. Worker trials of `locate`
+
+Run 2026-12-30 with the provider pinned to claude, because the gemini account failed with `infra-exec-failed` on the first seat and doctor shows a quarantine on it.
+
+- Writing worker (the five retrospectives): `fgos doc locate` ran from its sandbox in all five, 10 answers kept, `partial` false.
+- Read-only worker (`--capability scoped-subtask`, unit run unit-run-1798619213734-5f3ae5d4): `fgos doc locate --json --intend none --draft <text>` exited 0 with state `ready`, `partial` false and 10 candidates; its first candidate was docs/platform/convention/spec.md, which is not the page a person would expect for that draft. The trial shows the verb is reachable from a read-only sandbox; it does not judge the ranking.
+- Not tried: the default executor (gemini) for either worker.
