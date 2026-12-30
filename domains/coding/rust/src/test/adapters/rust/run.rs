@@ -1,7 +1,9 @@
 //! The Rust half of a test run: the opt-in `sccache` compile cache, cargo/nextest child execution, JUnit and
 //! libtest result reading, and reruns of failed tests or targets.
 
-use super::{cargo_tests_ran, child_spec, ID as CARGO_SIDE};
+use super::inputs::{Build, Recorded};
+use super::trace::Tracer;
+use super::{cargo_tests_ran, child_spec, libtest, Crate, ID as CARGO_SIDE};
 use crate::settings::{compile_cache_named, TestSettings};
 use crate::test::adapter::{CompileCache, RunOutcome, RunRequest, UnnamedFailure};
 use crate::test::junit;
@@ -10,6 +12,7 @@ use crate::test::run::{
     cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, Refusal,
 };
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -430,9 +433,100 @@ fn a_target_died(stderr: &str) -> bool {
     })
 }
 
-/// Runs the cargo/JUnit child, reruns any named failures once, runs workspace doctests when using an external
-/// JUnit runner, and reports an unnamed failure when red without names.
-pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunOutcome {
+/// The report nextest writes into a store this run chose, and the arguments that choose it; `None` for another
+/// runner, a report path that is not under nextest's store, or a project that sets the store itself.
+fn nextest_store(
+    root: &Path,
+    scratch: &Path,
+    run: &[String],
+    report: &str,
+) -> Option<(PathBuf, Vec<String>)> {
+    let inside = report.strip_prefix("nextest/")?;
+    let own_store = std::fs::read_to_string(root.join(".config/nextest.toml"))
+        .is_ok_and(|text| text.lines().any(|l| l.trim_start().starts_with("[store]")));
+    if own_store || !run.iter().any(|word| word == "nextest") {
+        return None;
+    }
+    let dir = scratch.join(format!("nextest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).ok()?;
+    let config = dir.join("store.toml");
+    // A JSON string is a TOML basic string.
+    let store = json!(dir.to_string_lossy());
+    std::fs::write(&config, format!("[store]\ndir = {store}\n")).ok()?;
+    let args = vec![
+        "--tool-config-file".to_owned(),
+        format!("fgos:{}", config.display()),
+    ];
+    Some((dir.join(inside), args))
+}
+
+/// The arguments that run the doctests of the chosen units that have a library; `None` when none has one.
+fn doctest_args(units: Option<&[String]>, crates: &[Crate]) -> Option<Vec<String>> {
+    let mut args = vec!["--doc".to_owned()];
+    let Some(units) = units else {
+        args.push("--workspace".to_owned());
+        return Some(args);
+    };
+    for unit in units {
+        if crates.iter().all(|c| c.name != *unit || c.lib) {
+            args.extend(["-p".to_owned(), unit.clone()]);
+        }
+    }
+    (args.len() > 1).then_some(args)
+}
+
+/// The test targets of `crates` that bring their own harness, so they print no libtest lines.
+fn own_harness(root: &Path, crates: &[Crate]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for c in crates {
+        let text =
+            std::fs::read_to_string(root.join(&c.dir).join("Cargo.toml")).unwrap_or_default();
+        for block in text.split("\n[") {
+            let lines: Vec<String> = block.lines().map(|l| l.replace(' ', "")).collect();
+            if !block.starts_with("[test]]") || !lines.iter().any(|l| l == "harness=false") {
+                continue;
+            }
+            let name = lines
+                .iter()
+                .find_map(|l| l.strip_prefix("name=\"")?.strip_suffix('"'));
+            out.extend(name.map(|name| format!("{}::{name}", c.name)));
+        }
+    }
+    out
+}
+
+/// `cargo test`'s output of each test binary; empty when cargo announced none.
+fn libtest_suites(
+    root: &Path,
+    crates: &[Crate],
+    build: &Build,
+    stderr: &str,
+    stdout: &str,
+) -> Vec<libtest::Suite> {
+    let silent = own_harness(root, crates);
+    let id_of = |file: &str| {
+        build
+            .tests
+            .iter()
+            .find(|t| t.executable.file_name().is_some_and(|f| f == file))
+            .map(|t| (!silent.contains(&t.id)).then(|| t.id.clone()))
+    };
+    let announced = libtest::announced(stderr, &id_of);
+    if announced.is_empty() {
+        return Vec::new();
+    }
+    libtest::suites(announced, stdout)
+}
+
+/// Runs the cargo/JUnit child, traced where it can be, reruns any named failures once without the trace, runs the
+/// doctests when using an external JUnit runner, and reports an unnamed failure when red without names. Answers
+/// also what each test binary of the build depends on.
+pub(super) fn run_cargo(
+    request: &RunRequest<'_>,
+    cargo_args: &[String],
+    crates: &[Crate],
+) -> (RunOutcome, BTreeMap<String, Recorded>) {
     let settings = request.settings;
     let scratch = request.main.join(".fgos/runtime/tmp");
     let pid = std::process::id();
@@ -443,6 +537,13 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
     let cpu_before = fgos_process::facts::children_cpu_seconds();
     let load_before = fgos_process::facts::load_average_1m();
     let pressure_before = (request.pressure)();
+    let tracer = (!crates.is_empty())
+        .then(|| Tracer::prepare(request.root, &scratch, &settings.rust_untraced))
+        .and_then(|prepared| {
+            prepared
+                .map_err(|why| eprintln!("coding test: runtime reads are not traced ({why})."))
+                .ok()
+        });
     let env: Vec<(String, String)> = [(
         "CARGO_BUILD_JOBS".to_owned(),
         cargo_build_jobs().to_string(),
@@ -467,13 +568,50 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
         here
     });
     let chosen = if junit.is_some() { settings } else { &plain };
+    let run_env: Vec<(String, String)> = env
+        .iter()
+        .chain(tracer.iter().flat_map(Tracer::variables))
+        .cloned()
+        .collect();
+    let store = junit.and_then(|r| nextest_store(request.root, &scratch, &r.run, &r.report));
+    let (report, store_args) = match store {
+        Some((path, args)) => (Some(path), args),
+        None => (
+            junit.map(|runner| junit_path(request.root, &runner.report)),
+            Vec::new(),
+        ),
+    };
     let cargo_spec_of =
         |settings: &TestSettings, args: Vec<String>, stderr_copy: Option<PathBuf>| {
-            child_spec(settings, args, env.clone(), request.root, stderr_copy)
+            child_spec(settings, args, run_env.clone(), request.root, stderr_copy)
         };
-    let cargo_spec =
-        |args: Vec<String>, stderr_copy: Option<PathBuf>| cargo_spec_of(chosen, args, stderr_copy);
-    let report = junit.map(|runner| junit_path(request.root, &runner.report));
+    let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
+        let args = store_args.iter().cloned().chain(args).collect();
+        cargo_spec_of(chosen, args, stderr_copy)
+    };
+    // The second run of a red binary is not traced, and it decides; the trace never costs a run its second chance.
+    let again_spec = |args: Vec<String>| {
+        let mut spec = cargo_spec(args, None);
+        if tracer.is_some() {
+            spec.env.push(Tracer::plain());
+        }
+        spec
+    };
+    let rerun_limit = match tracer {
+        Some(_) => usize::MAX,
+        None => request.rerun_limit,
+    };
+    let unit_args: Vec<String> = cargo_args
+        .iter()
+        .take_while(|a| *a != "--")
+        .cloned()
+        .collect();
+    let build_of_run = || match crates.is_empty() || interrupted().is_some() {
+        true => None,
+        false => Build::of_run(request.root, crates, &unit_args, &env),
+    };
+    let mut build: Option<Build> = None;
+    let mut written = report.clone();
     if let Some(path) = &report {
         let _ = std::fs::remove_file(path);
     }
@@ -496,6 +634,9 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
         let _ = std::fs::remove_file(&cargo_stderr);
         let _ = std::fs::remove_file(&cargo_stdout);
         let read = read_junit(path);
+        if read.is_some() {
+            build = build_of_run();
+        }
         print_junit(read.as_ref());
         let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
         counts.push(read.as_ref().map(|r| r.ran));
@@ -528,9 +669,9 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
             ));
         }
         if code != 0 && interrupted().is_none() {
-            rerun = rerun_failed_names(&failed, cargo_args, request.rerun_limit, &|args| {
+            rerun = rerun_failed_names(&failed, cargo_args, rerun_limit, &|args| {
                 let _ = std::fs::remove_file(path);
-                let status = (request.spawn)(&cargo_spec(args, None));
+                let status = (request.spawn)(&again_spec(args));
                 print_junit(read_junit(path).as_ref());
                 status
             });
@@ -546,13 +687,11 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
             }
         }
         // The runner builds no doctests: they run beside it, by `cargo test`.
-        if request.only_tests.is_empty() && interrupted().is_none() {
+        let doctests = doctest_args(request.units, crates)
+            .filter(|_| request.only_tests.is_empty() && interrupted().is_none());
+        if let Some(args) = doctests {
             let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
-            let mut spec = cargo_spec_of(
-                &plain,
-                vec!["--doc".to_owned(), "--workspace".to_owned()],
-                Some(cargo_stderr.clone()),
-            );
+            let mut spec = cargo_spec_of(&plain, args, Some(cargo_stderr.clone()));
             spec.stdout_copy = Some(doc_stdout.clone());
             let status = (request.spawn)(&spec);
             let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
@@ -595,6 +734,19 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
         let printed = std::fs::read_to_string(&cargo_stdout).unwrap_or_default();
         counts.push(cargo_tests_ran(&printed));
         let _ = std::fs::remove_file(&cargo_stdout);
+        if !libtest::announced(&said, &|_| None).is_empty() {
+            build = build_of_run();
+        }
+        let suites = match (&build, interrupted()) {
+            (Some(build), None) => libtest_suites(request.root, crates, build, &said, &printed),
+            _ => Vec::new(),
+        };
+        if !suites.is_empty() {
+            let path = scratch.join(format!("cargo-junit-{pid}.xml"));
+            written = std::fs::write(&path, libtest::junit(&suites))
+                .is_ok()
+                .then_some(path);
+        }
         if code != 0 {
             match libtest_failures(&printed, &targets) {
                 Some(named) => {
@@ -617,9 +769,24 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                 )),
             }
         }
+        // What passed or was ignored, by name; the failed ones are above.
+        for suite in &suites {
+            if let Some(why) = suite.broken {
+                eprintln!("coding test: {}: {why} -- this proves nothing.", suite.id);
+                stays.push(unnamed(Some(&suite.id), why));
+                if code == 0 {
+                    code = 1;
+                }
+            }
+            for (name, status) in &suite.cases {
+                if *status != Status::Failed {
+                    results.push(result(&suite.id, name, *status));
+                }
+            }
+        }
         if code != 0 && interrupted().is_none() {
-            rerun = rerun_failed_targets(&targets, cargo_args, request.rerun_limit, &|args| {
-                (request.spawn)(&cargo_spec(args, None))
+            rerun = rerun_failed_targets(&targets, cargo_args, rerun_limit, &|args| {
+                (request.spawn)(&again_spec(args))
             });
             if let Some(again) = &rerun {
                 let passed: Vec<String> = again["flaky"]
@@ -629,7 +796,7 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
                     .filter_map(|t| t.as_str().map(binary_id))
                     .collect();
                 for result in &mut results {
-                    if passed.contains(&result.test.suite) {
+                    if result.status == Status::Failed && passed.contains(&result.test.suite) {
                         result.status = Status::Flaky;
                     }
                 }
@@ -651,9 +818,37 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
             without_name.push(unnamed(None, "red without a test name"));
         }
     }
-    RunOutcome {
+    let observed = tracer.as_ref().map(Tracer::collect);
+    let mut recorded = build
+        .map(|build| build.record(request.root, crates, observed.as_ref()))
+        .unwrap_or_default();
+    // A filtered run proves no list, and neither does a red binary.
+    let red: BTreeSet<String> = results
+        .iter()
+        .filter(|r| matches!(r.status, Status::Failed | Status::Flaky))
+        .map(|r| r.test.suite.clone())
+        .chain(failed.iter().map(|target| binary_id(target)))
+        .chain(without_name.iter().filter_map(|u| u.unit.clone()))
+        .collect();
+    let nameless = code != 0 && without_name.iter().any(|u| u.unit.is_none());
+    let filtered = !request.only_tests.is_empty() || !request.rest.is_empty();
+    for (id, record) in &mut recorded {
+        if filtered {
+            *record = Err("the run was filtered".to_owned());
+        } else if nameless || red.contains(id) {
+            *record = Err("its run was not green".to_owned());
+        }
+    }
+    if !recorded.is_empty() {
+        let known = recorded.values().filter(|r| r.is_ok()).count();
+        println!(
+            "coding test: inputs recorded for {known} of {} test binaries",
+            recorded.len()
+        );
+    }
+    let outcome = RunOutcome {
         status: code,
-        junit: report,
+        junit: written,
         counts,
         results,
         unnamed: without_name,
@@ -666,7 +861,8 @@ pub(super) fn run_cargo(request: &RunRequest<'_>, cargo_args: &[String]) -> RunO
         cache,
         failed_targets: failed,
         rerun,
-    }
+    };
+    (outcome, recorded)
 }
 
 #[cfg(test)]
