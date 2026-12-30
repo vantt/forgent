@@ -14,6 +14,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
+Vòng 3 (2026-12-30): đã quét lại vision và mã theo yêu cầu của owner, kết quả ở mục 3; vẫn chưa chốt gì.
+
 Vòng 2 (2026-12-30): owner cho bối cảnh gốc của cả hệ quản trị tài liệu và nói rõ là **chưa chốt gì, chưa cần làm gì**. Khối hand-off và câu xin duyệt q-ntas3af3t3 của vòng 1 đã rút lại. Hướng P1-P3 ở mục 4 chỉ còn là một phương án hẹp để tham khảo. Điểm đang mở: sổ đăng ký tri thức đóng vai gì so với chỉ mục tìm kiếm, khi điều owner cần là một nơi biết mọi tài liệu.
 
 ## 2. Mục tiêu & đề bài
@@ -30,6 +32,8 @@ Sau khi một plan xong, một agent viết lại điều plan đó cho thấy (
 | Có thể đoán theo thư mục không? | Không chắc chắn: doc-checks spec ghi còn 20 tài liệu người dùng chưa đăng ký | `docs/platform/documentation/subcomponents/doc-checks/spec.md:207` |
 | Mục đích gốc (owner, vòng 2) | Hai ý. (1) Một nơi quản lý chung: có tài liệu nào, viết cái gì, nằm ở đâu, để biết chỗ hoặc xin chỗ mà ghi. (2) Từ một nguồn tri thức gốc, viết nhiều tài liệu cho nhiều loại người dùng và mục tiêu dùng | mục 5; khớp A1, A4 và A6 của `docs/platform/proposals/documentation-system-unification.md` |
 | Nơi quản lý chung hiện nay là gì? | **Chưa rõ, đang mở.** Chỉ mục của locate trả lời "ở đâu, viết gì" cho phần lớn docs/ (bỏ history, proposals, distillery). Sổ đăng ký giữ danh tính, vòng đời và bằng chứng, nhưng chỉ cho 479 trang. Không nơi nào có cả hai | `document-identity/spec.md` 5.3-5.4; `fgos knowledge status` |
+| Sổ có từng định phủ spec không? (quét vòng 3) | **Có.** Đề xuất gốc muốn mở rộng chính sổ này thành sổ nhiều hồ sơ, có hồ sơ `platform-docs` chứa cả spec. Spec tài liệu hiện hành ghi hồ sơ đó là phần để sau. Vì vậy "spec ở ngoài sổ" là trạng thái hiện nay, không phải bằng chứng rằng nó mãi ở ngoài | `docs/platform/proposals/documentation-system-unification.md` 4.3, 4.7.1; `docs/platform/documentation/spec.md:142` |
+| How-to có từng sinh từ quy trình retrospective không? (quét vòng 3) | **Có, một phần.** Quy trình cũ tổng hợp capture thành tutorial, how-to, reference, explanation; một số trang trong docs/how-to có commit gốc "retrospective synthesis". Trang `use-fast-test-feedback-commands.md` và ba spec thì viết tay | `knowledge-registry.md`, phần End-user documentation carriage; git log |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 | Có verb nào tra một trang không? | Không thấy. `fgos knowledge status` chỉ cho tổng số (479) và danh sách lỗi | đã chạy verb |
 | Đọc sổ làm locate chậm thêm bao nhiêu? | Chưa đo riêng. Một lần đo: cả lệnh `knowledge status` 3,2 giây, cả lệnh locate 1,8 giây | kế hoạch phải đo |
@@ -54,6 +58,7 @@ Bị loại:
 - 2026-12-30: row hỏi "sổ nên giữ các trang này, hay skill thôi đòi attest". Shaper trả lời từ tài liệu đã ký (mục 3) và đề xuất vế sau; chưa có câu trả lời của owner.
 
 - 2026-12-30, vòng 2, owner (tóm ý): agent ghi tài liệu liên tục nên dễ trùng, manh mún, rải rác; vì vậy cần một nơi quản lý chung biết đang có tài liệu nào, viết gì, nằm ở đâu, để khi thêm hay sửa thì biết chỗ hoặc xin chỗ phù hợp. Ngoài ra, từ một nguồn tri thức gốc có thể có nhiều loại tài liệu cho người dùng và mục tiêu khác nhau. Owner cần hiểu mục đích gốc và bối cảnh trước, chưa chốt gì.
+- 2026-12-30, vòng 3, owner (tóm ý): những gì đã nói là trí nhớ, cần quét lại xem vision có đúng không và mã đã làm tới đâu; owner chưa hiểu vì sao locate tìm ra cả hai loại trang rồi có lỗi, và lỗi đó nghĩa là gì. Shaper quét và sửa lại điều mình nói ở vòng 2 (hai dòng "quét vòng 3" ở mục 3). Chưa chốt gì.
 
 ## 6. Thiết kế đã chốt {#design}
 
