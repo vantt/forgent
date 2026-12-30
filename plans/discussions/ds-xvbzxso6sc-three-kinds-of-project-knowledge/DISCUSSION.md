@@ -20,13 +20,12 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, **View** là mảnh 3. Các dòng cũ trong mục 3, 4, 5 vẫn ghi mảnh 1, 2, 3.
 
-Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13).
+Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16).
 
 Đang mở, theo thứ tự nên bàn:
 
-1. Sổ là gì: máy dựng từ thông tin có sẵn, hay nơi đăng ký bằng tay (đang hỏi owner, vòng 23).
-2. Các Spec đang quá dài được tách thế nào. Shaper gợi ý thử tay trên một mảng trước, `docs/platform/supervision/spec.md`; owner chưa trả lời.
-3. 479 trang trong sổ tri thức hiện nay là loại nào trong ba loại, và xử lý ra sao.
+1. 479 trang trong sổ tri thức cũ xử lý ra sao (đang hỏi owner, vòng 30). Shaper khuyến nghị A: cất cả khối làm tư liệu cũ, chỉ viết lại trang có người cần.
+2. Các Spec đang quá dài được tách thế nào. Shaper gợi ý thử tay trên một Area trước, `docs/platform/supervision/spec.md`; owner chưa trả lời.
 
 Giả định shaper tự đặt, owner có thể sửa: (a) mã nói "đang thế nào", quyết định đã duyệt nói "phải thế nào"; lệch nhau thì Spec ghi điều đang có và nêu khoảng cách. (b) Mỗi Change nói rõ nó thêm, sửa, bỏ câu nào của Spec.
 
@@ -66,6 +65,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Ai duyệt Area mới? (vòng 29, chờ owner) | Spec về xét duyệt đã ghi từ 2026-11-12: Area cấp cao nhất do owner duyệt; Area con do một reviewer độc lập duyệt trong khung owner đã cho, tối đa 5 mỗi tuần. Phần xét duyệt đó chưa xây. Đề xuất: giữ luật này; Area mới được hỏi luôn trong câu duyệt plan để owner không bị hỏi riêng; khi chưa có reviewer thì Area con cũng nêu ở câu duyệt plan | `docs/platform/documentation/subcomponents/admission/spec.md` dòng 82-83, 110 và đầu file; tháng 12 có 11 file spec cấp Area mới xuất hiện (gồm cả file được dời tới) |
 | Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
+| 479 trang trong sổ cũ là loại nào, xử lý ra sao? (vòng 30) | Không khớp hẳn loại nào: phần lớn là chuyện của từng việc đã làm, viết dưới dáng một bài cho người đọc nhưng không khai người đọc. Phương án: A, cất cả khối làm tư liệu cũ, ngoài sổ mới, không được coi là sự thật; ai cần bài nào thì viết View mới từ Spec, dùng trang cũ làm nguyên liệu; B, đọc và phân loại hết một lần; C, xóa, chỉ còn trong git. Khuyến nghị A. Không trang nào bị sửa hàng loạt | đo 468 trang ở `docs/knowledge` (332) và `docs/explanation` (136): 455 nhắc mã việc cũ `tsk-`; 410 có nêu file trong repo, 360 trong đó nêu ít nhất một file không còn, 146 nêu toàn file không còn; 131 trang nêu `bin/fgos.mjs`, đã bỏ; tổng khoảng 381.000 từ. File không còn chưa chắc là ý trong trang sai; chưa đọc từng trang. `document-identity/spec.md` dòng 32, 105 |
 
 ## 4. Quyết định đã chốt
 
@@ -84,6 +84,9 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | KD-D11 | Khi phần Spec mà một View dựa vào thay đổi, View được tự động đánh dấu "có thể đã cũ" và viết lại khi có người cần. View có mặt trong sổ, dưới Spec nó dựa vào. Loại: plan phải sửa hết View trước khi đóng, vì plan nặng thêm và dễ ra bài vá víu; để như nay | 17-23 | shaper đề xuất từ vòng 6, owner chọn A vòng 23 |
 | KD-D12 | Change là cả một việc, không phải một loại file: gồm Discussion (con người làm việc), Plan (agent thực thi), báo cáo và mọi tài liệu riêng của việc đó. Một Change có thể đổi nhiều mảng, một mảng nhận nhiều Change. Tài liệu chỉ nói về một việc thì thuộc Change; nói điều đang đúng của mảng thì thuộc Spec. Design nếu có sau này nằm trong Change và không gọi là spec | 24-25 | owner nêu plan có cả discussion, shaper mô tả, owner "Đúng" vòng 25 |
 | KD-D13 | Từ cho mảng là **Area**: phần lâu dài của hệ thống, có người chịu trách nhiệm và có Spec. Loại: Topic, vì đã là đơn vị nhỏ của sổ tri thức; Domain; Component | 25-26 | owner hỏi, shaper đề xuất, owner đồng ý vòng 26 |
+| KD-D14 | Sổ do máy dựng lại liên tục từ thông tin nằm trong tài liệu; không ai đăng ký tay. Tài liệu mới khai đủ thông tin sổ cần qua cửa ghi, cửa tra sổ trước khi cho viết. Loại: mở rộng sổ đăng ký tay hiện có | 23-30 | shaper đề xuất vòng 23, owner hỏi thêm vòng 27-29, owner duyệt vòng 30 |
+| KD-D15 | Bốn luật chặn lan: (1) dựng sổ chỉ đọc, không sửa tài liệu; (2) mối nối có loại, chỉ loại "View dựa vào Spec" truyền dấu "có thể đã cũ"; (3) dấu đi một bước, một chiều Change -> Spec -> View, View không bao giờ là nguồn; (4) nối tới từng mục của Spec, mục nào đổi thì chỉ View dựa vào mục đó bị đánh dấu | 29-30 | owner lo lan viết lại không giới hạn, shaper đề xuất, owner duyệt vòng 30 |
+| KD-D16 | Area mới do owner duyệt, hỏi luôn trong câu duyệt plan. Area con do một agent độc lập duyệt trong khung owner đã cho, tối đa 5 cái mỗi tuần (luật đã có trong spec admission); khi bước duyệt bằng agent chưa được xây, Area con cũng nêu ở câu duyệt plan | 29-30 | owner hỏi ai duyệt Area, shaper đề xuất giữ luật cũ, owner duyệt vòng 30 |
 
 ## 5. Q&A log
 
@@ -116,6 +119,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 27, owner: "Dựng sổ này là quét cái cũ để dựng, còn viết mới thì sao?" Shaper: viết mới đi qua cửa ghi, cửa tra sổ trước (mục 3). Câu A/B của vòng 23 vẫn chờ.
 - 2026-12-30, vòng 28, owner: "vậy viết mới cũng cần phải cập nhật cho phù hợp với cấu trúc sổ mới. còn việc dựng sổ này là làm 1 lần duy nhất?" Shaper: đúng, cửa ghi phải sửa theo; dựng sổ thì lặp lại, chỉ phần bổ sung tài liệu cũ là một lần (mục 3). Chờ owner chốt câu A/B của vòng 23.
 - 2026-12-30, vòng 29, owner: "Vậy dựng sổ khá phức tạp nếu không thôi sẽ lan truyền viết lại không giới hạn. Graph trong sổ phải rất tốt. Và ai duyệt Area?" Shaper đo mức lan, đề xuất bốn luật chặn lan và giữ luật duyệt Area đã có (mục 3). Chờ owner.
+- 2026-12-30, vòng 30, owner: duyệt bốn luật chặn lan và cách duyệt Area; shaper đã nói trước rằng đồng ý thì ghi luôn hướng sổ do máy dựng (KD-D14 đến KD-D16). Đây không phải câu duyệt kết thúc thảo luận. Shaper đo 468 trang cũ và hỏi: A, cất cả khối làm tư liệu cũ; B, đọc và phân loại hết; C, xóa (mục 3). Khuyến nghị A. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -129,12 +133,14 @@ flowchart LR
   B -->|lich su, KD-D8| D[decisions/ canh spec]
   B -->|su that| C[View: ban viet cho mot loai nguoi doc]
   A -->|cau chuyen va ly do| C
-  B --- S[So: moi Area mot muc chinh, KD-D6]
+  B --- S[So do may dung: moi Area mot muc chinh, KD-D6, KD-D14]
   B -.->|spec doi thi danh dau co the da cu, KD-D11| C
   A -.->|ten plan, luc bat dau va luc xong, KD-D5| S
 ```
 
 **Spec** là chính: nó nói điều đang đúng của một Area (phần lâu dài của hệ thống), khớp với mã, và là nơi người và agent tìm sự thật. Nó không kể chuyện cũ; lịch sử nằm ở `decisions/` cạnh nó. **Change** là cả một việc làm Spec thay đổi, gồm Discussion, Plan, báo cáo và mọi tài liệu riêng của việc đó; một Change có thể đổi nhiều Area. Tài liệu của nó được sửa tự do khi plan chạy và đứng yên khi plan đóng; các Change có thể mâu thuẫn nhau theo thời gian. Khi plan được duyệt để làm, tên nó được ghi vào sổ dưới Area nó sẽ đổi, để người đọc Spec biết phải đọc thêm plan. Trước khi đóng, plan cập nhật Spec một lần, thay thẳng câu cũ, hoặc ghi "không đổi" và vì sao. Spec viết cô đọng, chính xác, cho developer và agent. **View** viết cho một mục tiêu sử dụng và một đối tượng: mục tiêu quyết định cấu trúc, đối tượng quyết định cách nói; kể chuyện chỉ dùng khi người đọc cần hiểu vì sao. View chỉ được viết khi có người đọc thật đang cần, mặc định mỗi mục tiêu một bài. Khi phần Spec nó dựa vào thay đổi, nó được đánh dấu "có thể đã cũ" và viết lại khi có người cần. Nó cần cả hai nguồn: điều nói về hiện tại khớp với Spec, chuyện và lý do lấy từ Change. Khi nó lệch với Spec thì Spec đúng.
+
+**Sổ** do máy dựng lại liên tục từ thông tin tài liệu tự khai; dựng sổ chỉ đọc, không sửa tài liệu nào. Tài liệu mới đi qua cửa ghi, cửa tra sổ trước và đòi khai đủ thông tin. Mỗi mối nối có loại; chỉ mối nối "View dựa vào Spec", trỏ tới một mục cụ thể, truyền dấu "có thể đã cũ", và chỉ đi một bước. Area mới do owner duyệt trong câu duyệt plan; Area con do agent độc lập duyệt, khi bước đó đã được xây.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
