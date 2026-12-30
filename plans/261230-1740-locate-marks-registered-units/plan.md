@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Locate says which pages the knowledge registry holds, and the retrospective writer hands in a slip only for those"
-status: running
+status: done
 blockedBy: []
 footprint:
   - plans/261230-1740-locate-marks-registered-units/**
@@ -32,8 +32,6 @@ source:
   - plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSSION.md
   - p-nqu7y7rr3j
 created: 2026-12-30
-lead: head:lead-forgent-261230-1740-locate-marks
-host: fg-server-sqs7es
 ---
 
 # Locate marks registered units
@@ -148,7 +146,7 @@ No page is registered and the scope of the registry does not change (ds-xvbzxso6
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The mark, the shared rule and the procedure](phase-01-mark-and-procedure.md) | - | packages/documentation/rust/src/port.rs, packages/documentation/rust/src/locate.rs, packages/documentation/rust/src/scan.rs, packages/documentation/rust/src/space.rs, packages/documentation/rust/src/knowledge/resolve.rs, packages/documentation/rust/tests/locate.rs, packages/documentation/rust/tests/knowledge.rs, apps/fgos/src/wiring/doc_locate.rs, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/routing.rs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/tests/doc_locate.rs, apps/fgos/tests/knowledge_verbs.rs, core/skills/_shared/doc-writer-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/doc-writer-door/spec.md, docs/platform/documentation/operations/how-a-document-is-written.md, changelog.d/261230-1740-locate-marks-registered-units.md, plans/261230-1740-locate-marks-registered-units/reports/** | 1 | running |
+| 1 | [The mark, the shared rule and the procedure](phase-01-mark-and-procedure.md) | - | packages/documentation/rust/src/port.rs, packages/documentation/rust/src/locate.rs, packages/documentation/rust/src/scan.rs, packages/documentation/rust/src/space.rs, packages/documentation/rust/src/knowledge/resolve.rs, packages/documentation/rust/tests/locate.rs, packages/documentation/rust/tests/knowledge.rs, apps/fgos/src/wiring/doc_locate.rs, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/routing.rs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/tests/doc_locate.rs, apps/fgos/tests/knowledge_verbs.rs, core/skills/_shared/doc-writer-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/doc-writer-door/spec.md, docs/platform/documentation/operations/how-a-document-is-written.md, changelog.d/261230-1740-locate-marks-registered-units.md, plans/261230-1740-locate-marks-registered-units/reports/** | 1 | done |
 
 ## Unattended run
 
