@@ -24,6 +24,7 @@ const DECLARATIONS: &[&str] = &[
     include_str!("../../../../packages/mailbox/contracts/event-streams.v1.json"),
     include_str!("../../../../packages/supervision/contracts/event-streams.v1.json"),
     include_str!("../../../../packages/component-authority/contracts/event-streams.v1.json"),
+    fgos_fleet_coordination::record::DECLARATION,
     include_str!("../../../../packages/questions/contracts/question-event-streams.v1.json"),
     include_str!("../../../../packages/human-gate/contracts/human-gate-event-streams.v1.json"),
     include_str!("../../../../packages/work-item/contracts/work-item-event-streams.v1.json"),

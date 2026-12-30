@@ -1007,3 +1007,26 @@ fn every_head_may_hold_and_release_its_own_session() {
         }
     }
 }
+
+/// With no row a confined head would run `fleet ask` inside its cage, where the outbox is not writable.
+#[test]
+fn every_head_may_ask_another_machine_and_the_host_runs_it() {
+    for persona in [
+        "head",
+        "lead",
+        "planner",
+        "shaper",
+        "coach",
+        "supervisor",
+        "secretary",
+    ] {
+        let verdict = decide(persona, &argv("fleet ask gamma-abcdef supervision.room"))
+            .expect("known persona");
+        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+        assert_eq!(
+            verdict.rule.map(|r| r.policy),
+            Some(Policy::Forward),
+            "{persona}"
+        );
+    }
+}
