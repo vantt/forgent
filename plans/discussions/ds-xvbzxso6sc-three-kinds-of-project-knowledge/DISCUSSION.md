@@ -20,7 +20,7 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Đang mở, theo thứ tự nên bàn:
 
-1. Các luật còn lại của 1 -> 2 (đề xuất ở mục 3).
+1. Các luật còn lại của 1 -> 2 (đề xuất ở mục 3). Vòng 9 đang hỏi owner một điểm: plan sửa spec bằng cách thay câu cũ hay viết thêm, và lịch sử nằm ở đâu.
 2. Luật 1 + 2 -> 3 (đề xuất ở mục 3).
 3. Mối nối giữa ba mảnh được ghi ở đâu, và sổ đăng ký có mở rộng để giữ chúng không.
 4. Các spec mảng đang quá dài được tách thế nào. Shaper gợi ý thử tay trên một mảng trước, `docs/platform/supervision/spec.md`; owner chưa trả lời.
@@ -42,6 +42,9 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Đã đến lúc mở rộng sổ chưa? (vòng 4) | Đề xuất của shaper, chưa chốt: chưa. Chưa rõ sổ sẽ ghi loại nào trong ba loại; bước xét duyệt chưa có; sổ hiện tại còn lỗi hình dạng (479 chủ đề cho 479 trang, 332 trang còn tạm). Nên mở khi cần biết tài liệu (3) đã lỗi thời so với những mảnh nào | `documentation-system-unification.md` 4.7.1 (sửa lỗi của sổ trước khi mở rộng) |
 | Đã có đồ thị cho ba loại chưa? (vòng 6) | Chưa. `graph.db` của locate có 1.011 trang trong docs/ và 1.109 cạnh, tất cả cùng một loại `link`; plans/ không nằm trong đó. Bộ máy pkm đã có loại cạnh như `source`, `supports`, `superseded_by` nhưng tài liệu chưa dùng. Quan hệ của work item (`source`, `supersedes`...) nằm ở kho khác | đọc `graph.db` ngày 2026-12-30; `packages/work-item/contracts/work-item-vocabulary.v2.json` |
 | Luật 1 -> 2 (vòng 6; thời điểm đã chốt ở KD-D4, phần còn lại chờ owner) | Có luật rời, thiếu bước bắt buộc: L1 (hiện trạng ghi đè), governance (quyết định mới thay cũ, mâu thuẫn là lỗi), DoD câu 6. Các skill lập plan, thực hiện và giao plan không nhắc việc cập nhật spec. Đề xuất, chờ owner: plan xong phải khai câu nào của mảnh 2 được thêm, sửa, bỏ, hoặc không đổi và vì sao; mã quyết định "đang thế nào", quyết định đã duyệt nói "phải thế nào", lệch thì ghi là khoảng cách; ghi đè, không chép lịch sử; mỗi câu truy được mảnh 1; không phân xử được thì hỏi | `docs/platform/governance.md` mục 4; grep 5 skill và plan-contract |
+| Plan đang cập nhật mảnh 2 thế nào? (đo vòng 9) | Trong 10 ngày tới 2026-12-30 có 41 lần land nhánh plan có đổi file mã hoặc test. 27 lần có sửa docs/platform; 14 lần không sửa gì, và không thư mục plan nào trong 14 cái đó nhắc tới spec. Một số chỉ đổi test nên có thể đúng là không cần sửa; chưa phân xử từng cái. Khi có sửa thì chủ yếu viết thêm: khoảng 17.300 từ thêm, 2.000 từ bỏ trong các `spec.md`, không tính một lần dọn lớn (`ba0b3552c1`, bỏ khoảng 23.400 từ) | `git diff --word-diff` trên các commit `land .../plan` của main; grep `spec.md`, `documentation`, `no doc`, `no spec` trong 14 thư mục plan |
+| Viết thêm thì spec trông ra sao? (vòng 9) | `docs/platform/supervision/spec.md` có khoảng 26.000 từ, phần "Lịch sử quyết định" khoảng 7.800 từ (30%). Phần thân cũng lẫn chuyện cũ: câu dạng "moved off the tick by plan ...", "`wait_due` is gone", "removed in ...". Người đọc phải tự lọc điều đang đúng | đọc mục 1, 1.2 và 8 của file đó |
+| Thay câu cũ hay viết thêm, lịch sử ở đâu? (vòng 9, chờ owner) | Đề xuất: thân spec chỉ nói điều đang đúng, plan thay thẳng câu cũ; lịch sử chuyển sang `decisions/` cạnh spec. Không phải đổi luật: DoD câu 6 đã cho phép `decisions/`. Việc dọn các spec cũ thuộc điểm mở 4 | `core/instructions/definition-of-done.md` câu 6 |
 | Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 
@@ -65,6 +68,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 6, owner: đồng ý mô hình ba mảnh và hai điểm làm rõ; yêu cầu concept rõ ràng cho ba mảnh; hỏi đã có graph cho loại này chưa, 1 -> 2 theo luật gì, 1 + 2 -> 3 theo luật gì. Shaper tra mã và ghi kết quả cùng luật đề xuất ở mục 3.
 - 2026-12-30, vòng 7: shaper hỏi khi nào cập nhật spec của mảng: A, ngay khi từng plan xong; B, gom theo đợt. Owner: "A". Shaper có nêu khi hỏi: việc dọn cho gọn (bỏ trùng, sắp lại bố cục) vẫn có thể làm theo đợt; đây là ghi chú, chưa phải quyết định riêng. Giá đã nói rõ: mỗi plan thêm một bước, hai plan cùng sửa một spec có thể phải chờ nhau.
 - 2026-12-30, vòng 8: shaper đề xuất tách bản vá nhỏ khỏi mô hình ba mảnh. Owner: "đồng ý tách." Phần mô hình thành thảo luận này, với row riêng p-xfmgdaml2u.
+- 2026-12-30, vòng 9: shaper đo cách các plan gần đây cập nhật spec (ba dòng "vòng 9" ở mục 3) rồi hỏi: A, thân spec chỉ nói điều đang đúng, lịch sử sang `decisions/`; B, cũng thay câu cũ nhưng lịch sử ở lại cuối spec; C, giữ như nay. Shaper khuyến nghị A. Chờ owner trả lời.
 
 ## 6. Thiết kế đã chốt {#design}
 
