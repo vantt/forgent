@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { cargoToolchainEnv } from '../../scripts/lib/git-addon-stage.mjs';
 import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
-import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo, exitStatus, GUARD_FAILURE_EXIT } from '../../scripts/run-tests.mjs';
+import { UNNAMED_FAILURE_LINE, ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo, exitStatus, GUARD_FAILURE_EXIT } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
@@ -1825,6 +1825,9 @@ test('a real run writes JUnit with the test file as the suite, a parent red afte
     ].join('\n');
     write(root, 'killed.test.mjs', stopping("throw new Error('red');", "process.kill(process.pid, 'SIGKILL')"));
     write(root, 'quits.test.mjs', stopping('', 'process.exit(0)'));
+    // Cases a helper declares, the file quitting before any of them has a result.
+    write(root, 'helpers/loops.mjs', "import { test } from 'node:test';\nexport const loop = (body) => { for (const n of [1, 2]) test('looped ' + n, body); };\n");
+    write(root, 'helped.test.mjs', "import { loop } from './helpers/loops.mjs';\nloop(async () => { await new Promise((done) => setTimeout(done, 500)); process.exit(0); });\n");
     const junit = path.join(root, 'junit.xml');
     const failed = path.join(root, 'failed.txt');
     const { status } = runTestsRaw({ root, cwd: root, stdio: 'ignore', log: () => {}, env: { ...process.env, FGOS_TEST_JUNIT_TO: junit, FGOS_TEST_FAILED_FILES_TO: failed } });
@@ -1848,10 +1851,11 @@ test('a real run writes JUnit with the test file as the suite, a parent red afte
       'stops.test.mjs': { 'stops.test.mjs': 'failure' },
       'killed.test.mjs': { 'case 1': 'failure', 'killed.test.mjs': 'failure' },
       'quits.test.mjs': { 'case 1': 'passed', 'quits.test.mjs': 'failure' },
+      'helped.test.mjs': { 'helped.test.mjs': 'failure' },
     });
     assert.ok(xml.trimEnd().endsWith('</testsuites>'));
     const named = (file) => [...new Set(fs.readFileSync(file, 'utf8').trim().split('\n'))].sort();
-    assert.deepEqual(named(failed), ['a.test.mjs', 'killed.test.mjs', 'quits.test.mjs', 'stops.test.mjs'].map((file) => path.join(root, file)));
+    assert.deepEqual(named(failed), ['a.test.mjs', 'helped.test.mjs', 'killed.test.mjs', 'quits.test.mjs', 'stops.test.mjs'].map((file) => path.join(root, file)));
 
     // A file that quit before any event reached the runner is red too, on its own; files that never declare a case
     // with node:test are not.
@@ -1863,6 +1867,16 @@ test('a real run writes JUnit with the test file as the suite, a parent red afte
     const run = runTestsRaw({ root: quiet, cwd: quiet, stdio: 'ignore', log: () => {}, env: { ...process.env, FGOS_TEST_FAILED_FILES_TO: alone } });
     assert.equal(run.status, 1);
     assert.deepEqual(named(alone), [path.join(quiet, 'quits.test.mjs')]);
+    // The log says which files stopped, and that this red names no test.
+    const reporter = pathToFileURL(path.join(REPO_ROOT, 'scripts/run-tests.mjs')).href;
+    write(quiet, 'again.test.mjs', "import { test } from 'node:test';\nfor (const n of [1]) test('case ' + n, () => process.exit(0));\n");
+    const logged = spawnSync(process.execPath, ['--test', `--test-reporter=${reporter}`, 'again.test.mjs', 'plain.test.mjs', 'quits.test.mjs'], { cwd: quiet, encoding: 'utf8', env: { PATH: process.env.PATH } });
+    assert.equal(logged.status, 1, logged.stderr);
+    const lines = logged.stdout.split('\n');
+    const errors = lines.filter((line) => line.startsWith('run-tests: ERROR:'));
+    assert.equal(errors.length, 1, logged.stdout);
+    assert.match(errors[0], /again\.test\.mjs, quits\.test\.mjs.*`skip`/);
+    assert.equal(lines.filter((line) => line.startsWith(UNNAMED_FAILURE_LINE)).length, 1, logged.stdout);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

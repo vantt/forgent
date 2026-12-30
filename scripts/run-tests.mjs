@@ -164,6 +164,7 @@ export default async function* caseCountReporter(source) {
   const counts = {};
   const junit = process.env[RUNNER_JUNIT_ENV] ? junitCollector() : null;
   const stops = stopWatch();
+  let stopped = [];
   const counted = (async function* tee() {
     for await (const event of source) {
       if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
@@ -179,7 +180,8 @@ export default async function* caseCountReporter(source) {
       yield event;
     }
     // A file that stopped halfway is red as a whole, whatever its own exit code says.
-    for (const file of stops.stopped()) {
+    stopped = stops.stopped();
+    for (const file of stopped) {
       process.exitCode = 1;
       junit?.fail(file);
       if (process.env[FAILED_FILES_ENV]) {
@@ -199,6 +201,11 @@ export default async function* caseCountReporter(source) {
       yield* events.pipe(spec);
     } else {
       yield* tapReporter(counted);
+    }
+    // In the log too: a reader of it must not take this red for one of the failing tests it names.
+    if (stopped.length) {
+      const names = stopped.map((file) => path.relative(process.cwd(), file)).sort().join(', ');
+      yield `\nrun-tests: ERROR: test file(s) stopped before finishing: ${names}. A file whose tests are all behind a false condition reads so too: declare them with \`skip\` instead.\n${UNNAMED_FAILURE_LINE} stopped test file\n`;
     }
   } finally {
     const log = process.env[CASE_COUNT_LOG_ENV];
@@ -224,9 +231,12 @@ function declaresCases(file) {
   return declared > 0 || dynamic;
 }
 
+// What says a case exists, result or not. What a file only prints says nothing of one.
+const CASE_EVENTS = new Set(['test:enqueue', 'test:dequeue', 'test:start', 'test:pass', 'test:fail', 'test:complete']);
+
 /**
  * The test files of a run that stopped halfway. Node sends a file that finished its own `test:summary`; one that
- * did not is stopped when it had reported a case or declares one (its events can be lost with the process), and so is
+ * did not is stopped when it had announced a case or declares one (its events can be lost with the process), and so is
  * one that a signal or an exit code other than 0 and 1 ended. Only a file Node ran in a process of its own is judged.
  */
 function stopWatch(cwd = process.cwd()) {
@@ -244,7 +254,7 @@ function stopWatch(cwd = process.cwd()) {
       else if (wholeFile && type === 'test:complete') {
         const { signal, exitCode } = data.details?.error ?? {};
         if (signal || (typeof exitCode === 'number' && exitCode !== 0 && exitCode !== 1)) ended.add(entry);
-      } else if (!wholeFile && (type === 'test:pass' || type === 'test:fail')) reported.add(entry);
+      } else if (!wholeFile && CASE_EVENTS.has(type)) reported.add(entry);
     },
     stopped: () => [...run].filter((file) => ended.has(file) || (!finished.has(file) && (reported.has(file) || declaresCases(file)))),
   };
