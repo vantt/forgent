@@ -30,6 +30,18 @@ is on main, stop it with `fgos session stop coach --name <name> --reason "report
 whose reason starts `coach finding:` goes to the secretary's backlog route like any other help event: open its row
 with `fgos backlog add` naming the report, or mail the secretary when the row needs the owner's own wording (the skill's Reports). An owner question it needs takes the five-part form of `../../_shared/owner-communication.md#decision-question`.
 
+## Observer
+
+A `coordination-help` event whose reason starts `observer finished:` asks only to be stopped. Check that the report it
+names is on main, then run `fgos session stop observer --name <project handle> --reason "report landed"` and
+`fgos supervisor handled <event id>`. Do nothing else with the report. A report that is not on main: leave the head
+running and the event open.
+
+An event `needs-judgement` about `idle-nudge` for `head:observer-*` means nothing wakes it any more: run
+`fgos session stop observer --name <project handle> --reason "not waking"`, then
+`fgos session start observer --name <project handle>`, then mark the event handled. The watch goes on in the same
+ledger.
+
 ## Help queue (coordination-help)
 
 Event `coordination-help` (role charter: `docs/platform/supervision/spec.md` §1.1): `ref` may name a plan or item, not a

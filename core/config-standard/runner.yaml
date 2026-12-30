@@ -531,6 +531,13 @@ runner:
       prefer:
         - executor: claude
           invocation: claude-herdr-bypass-bwrap
+    # The observer is woken by mail, so agy is not here: the mailbox cannot address it yet.
+    observer:
+      prefer:
+        - executor: claude
+          invocation: claude-herdr-bwrap
+        - executor: openai
+          invocation: codex-herdr-bwrap
   # @fgos:doc The model each family uses at each tier, by family then tier.
   # @fgos:doc Tier ladder, weakest first:
   # @fgos:doc nano: mechanical, no reasoning; self-check: only recognizes or transforms by pattern?; e.g. classify, extract, format, route, vote
