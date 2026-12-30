@@ -14,6 +14,8 @@ footprint:
   - packages/documentation/rust/tests/knowledge.rs
   - apps/fgos/src/wiring/doc_locate.rs
   - apps/fgos/src/wiring/knowledge.rs
+  - apps/fgos/src/routing.rs
+  - packages/host-runtime/contracts/command-manifest.json
   - apps/fgos/tests/doc_locate.rs
   - apps/fgos/tests/knowledge_verbs.rs
   - core/skills/_shared/doc-writer-door.md
@@ -30,6 +32,7 @@ source:
   - plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSSION.md
   - p-nqu7y7rr3j
 created: 2026-12-30
+base: ddaf3edcf5e8745f9f53aafe06daed89c6edfcc4
 ---
 
 # Locate marks registered units
@@ -57,8 +60,11 @@ page is not registered.
 - **A caged agent can read the registry.** `fgos knowledge status` folds the same registry. It answered from this planner's sandbox, whose root filesystem
   is mounted read-only, and `fgos can-i` says a declared read runs in the caller's own session, not on the host. `Registry::open` opens the store for
   reading and creates nothing (`CloneLedger::open`, `packages/store/rust/open/src/clone_ledger.rs`). Not tried: a worker's sandbox, whose grants differ.
-- **Cost, upper bound.** Three runs each on fg-server on 2026-12-30 at load about 6: `fgos knowledge status` 1.8 s wall, `fgos doc locate` 2.7 to 2.9 s.
-  Status also runs the lints and checks files at `HEAD`, so the registry read alone costs less. At load about 15 single calls took 4.7 s and 9.6 s.
+- **Cost.** On fg-server on 2026-12-30 `fgos knowledge status` took 1.8 s at load about 6 and 4.1 to 5.4 s at load 7 to 15; `fgos doc locate` took 2.7 to
+  2.9 s at load about 6 and once 9.6 s at load about 15. Status also runs the lints and checks files at `HEAD`, so the registry read alone costs less; how much
+  less is not measured.
+- **No store admission.** `doc locate` is declared `storeless`: it takes no store admission so that it runs from a linked worktree without `.fgos/`. It stays so.
+  `Registry::open` opens the store for reading and itself refuses one of the older form; here such a refusal becomes `unknown`.
 - **Linked worktrees.** The writer locates from a linked worktree and `attest` runs in the main checkout, so the mark is judged from the main checkout's
   root, which `linked_checkout` already names.
 - **`answer_locate` has a second caller.** `fgos doc check` calls it under a time limit (`doc_check.rs`) and needs no mark.
@@ -90,7 +96,7 @@ page is not registered.
   |---|---|---|
   | `registered` | one evidence line and one slip | attests after the land, as today |
   | `unregistered` | edits the section only if the claim changes what it states; no evidence line, no slip; one report line | keeps the line in the report of the run |
-  | `unknown` | evidence line and slip, with `"registration": "unknown"` in `slip.json` | before the land, runs the same locate call from the main checkout and reads the mark; on `unregistered`, drops the slip and the evidence line and writes the report line |
+  | `unknown` | evidence line and slip, with `"registration": "unknown"` in `slip.json` | before the land, runs the same locate call from the main checkout and reads the mark; on `unregistered`, drops the slip and the evidence line and writes the report line; still `unknown`, keeps the slip and attests after the land, where a refusal for registration becomes the report line and not a send-back |
 
   The report line, one per claim: `outside the registry: plan:<dir> | <path>#<heading> | <reason>`. The reason starts with `already stated:` or
   `section changed:`. An unregistered page is never a reason to choose a registered page that carries the claim less well.
@@ -141,7 +147,7 @@ No page is registered and the scope of the registry does not change (ds-xvbzxso6
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The mark, the shared rule and the procedure](phase-01-mark-and-procedure.md) | - | packages/documentation/rust/src/port.rs, packages/documentation/rust/src/locate.rs, packages/documentation/rust/src/scan.rs, packages/documentation/rust/src/space.rs, packages/documentation/rust/src/knowledge/resolve.rs, packages/documentation/rust/tests/locate.rs, packages/documentation/rust/tests/knowledge.rs, apps/fgos/src/wiring/doc_locate.rs, apps/fgos/src/wiring/knowledge.rs, apps/fgos/tests/doc_locate.rs, apps/fgos/tests/knowledge_verbs.rs, core/skills/_shared/doc-writer-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/doc-writer-door/spec.md, docs/platform/documentation/operations/how-a-document-is-written.md, changelog.d/261230-1740-locate-marks-registered-units.md, plans/261230-1740-locate-marks-registered-units/reports/** | 1 | draft |
+| 1 | [The mark, the shared rule and the procedure](phase-01-mark-and-procedure.md) | - | packages/documentation/rust/src/port.rs, packages/documentation/rust/src/locate.rs, packages/documentation/rust/src/scan.rs, packages/documentation/rust/src/space.rs, packages/documentation/rust/src/knowledge/resolve.rs, packages/documentation/rust/tests/locate.rs, packages/documentation/rust/tests/knowledge.rs, apps/fgos/src/wiring/doc_locate.rs, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/routing.rs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/tests/doc_locate.rs, apps/fgos/tests/knowledge_verbs.rs, core/skills/_shared/doc-writer-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/doc-writer-door/spec.md, docs/platform/documentation/operations/how-a-document-is-written.md, changelog.d/261230-1740-locate-marks-registered-units.md, plans/261230-1740-locate-marks-registered-units/reports/** | 1 | draft |
 
 ## Unattended run
 
@@ -161,7 +167,9 @@ Standing rule.
 
 ### Beyond the rule
 
-None.
+| item | question |
+|---|---|
+| Criterion 2 holds only where `docRegistry.enforce` is on, as in this repository; the discussion states it without that condition. With enforcement off `attest` answers `attested: false` for an unregistered page instead of refusing it | asked with the approval |
 
 ### Split
 
@@ -173,11 +181,25 @@ None asked yet; the approval question follows the reality check.
 
 ## Reality check
 
-Reader: not read yet.
-Worst case: not stated yet.
-Not checked: not stated yet.
+Reader: a fresh agent that did not write the plan, 2026-12-30, on the draft landed as `fad6ad9836`. It did not read the corrected text.
+Worst case: under load the registry read costs nearly as much as `fgos knowledge status` (4.1 to 5.4 s), and locate gets 1 to 2 s slower although the read runs beside
+the search; that breaks criterion 5, which is `debt-ok`. All ten claims of the last measurement sat on unregistered pages, so the live proof may pass with report lines only and
+never exercise an accepted attest.
+Not checked: whether a worker's sandbox can read the registry; the cost of the registry read alone; no build or test was run.
 
-None.
+| finding | disposition |
+|---|---|
+| The lead's text still sends back a writer with "no slip at all" and records a friction for it | accepted: phase step 6 names lead steps 1 and 3 and every other place of the skill |
+| The measurement runs a wrapper that builds and writes `.fgos/`, which a head may not | accepted: both built binaries are run directly, in alternation |
+| Criterion 2 is narrower than the discussion | accepted: listed in Beyond the rule and put to the owner |
+| The commands skip the host's unit tests, and no test of the text form is asked for | accepted: cases and command added |
+| The public help lists what a candidate carries and would omit the mark | accepted: the command manifest joins the footprint |
+| Two texts would contradict the change (the fragment's limits, a comment in `routing.rs`) | accepted: both in phase steps 4 and 6; the missing store admission is explained in Facts |
+| Nothing says what to do when the lead's own call answers `unknown` | accepted: the table of cases names the ending |
+| `doc locate --exact` without a draft is refused | accepted: `--draft` added |
+| The text checks miss a wrapped demand in the task-spec and one in the skill | accepted: the check joins lines and covers both |
+| The linked-worktree test does not prove which root was used | accepted: it asserts `unregistered`; the root is judged by reading, since both checkouts share one store |
+| The resolver test restates the function | accepted: expected cases are listed by name |
 
 ## Risks and rollback
 
