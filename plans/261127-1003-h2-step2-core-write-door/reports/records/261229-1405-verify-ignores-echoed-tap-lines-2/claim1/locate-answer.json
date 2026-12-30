@@ -1,0 +1,582 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T07:03:05.139Z",
+  "data_hash": "a2230328e7feae291bc3be009628a4b00c5bf1207a286f3169875c12fac74361",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/how-to/use-fast-test-feedback-commands.md",
+            "title": "use-fast-test-feedback-commands",
+            "section": [
+              "Use The Fast Test-Feedback Commands",
+              "`fgos coding test plan` and `run`"
+            ],
+            "excerpt": "... as deferred and runs in the full run on main (`refresh` or `npm test`).\nA changed test file and a test the map has not seen always run. Pass\n`--defer-over 0` to run",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/knowledge/avoid-a-vacuous-pass-from-node-test-test-name-pattern/avoid-vacuous-pass-with-node-test-test-name-pattern.md",
+            "title": "avoid-vacuous-pass-with-node-test-test-name-pattern",
+            "section": [
+              "Avoid a vacuous pass from `node --test --test-name-pattern`",
+              "How to avoid it"
+            ],
+            "excerpt": "...\nGrep for the specific test's own **description line** (the `✔`/`ok` line\nNode prints per test), not the aggregate counts:\n\n```\nout=$(node --test --test-name-p",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "5. Supervisor and gate",
+              "5.4 Lane pool (top-level worker seats)"
+            ],
+            "excerpt": "... removed and inside the same gate seat. A tip that is its own branch point inherits its red. A recorded green run of the branch poin",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/knowledge/how-to-diagnose-a-fgos-return-blocked-by-a-verify-failure-un/diagnose-a-blocked-return-from-an-unrelated-verify-failure.md",
+            "title": "diagnose-a-blocked-return-from-an-unrelated-verify-failure",
+            "section": [
+              "How to diagnose a `fgos return` blocked by a verify failure unrelated to your change",
+              "Steps"
+            ],
+            "excerpt": "...\n1. **Read the actual failure, don't assume.** `return`'s JSON response\n   includes the full `output` field (the verify command's real stdout/",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/platform/host-invocation-routing/verification/r2-external-process-proof.md",
+            "title": "r2-external-process-proof",
+            "section": [
+              "Verification: R2 External Process Proof",
+              "3. Suggested Packet Shape (closed, kept for history)"
+            ],
+            "excerpt": "...with bounded queues, timeout, cancellation, crash, and completion-unknown behavior. -- closed, R2-P4.\n5. Router integration for one vendor-sco",
+            "axes": {
+              "area": "host-invocation-routing",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/knowledge/why-mergerunneritem-now-checks-ancestry-before-attempting-a/merge-idempotent-on-already-merged-branch.md",
+            "title": "merge-idempotent-on-already-merged-branch",
+            "section": [
+              "Why `mergeRunnerItem` now checks ancestry before attempting a merge",
+              "A second bug this fix caught: a broken verify command"
+            ],
+            "excerpt": "...\nBefore this item reached `executing`, the engine's own `discover` step had\nrecorded its `verify` field as:\n\n```",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/knowledge/why-fgos-checks-repo-invariants-at-return-and-merge-instead/why-fgos-checks-repo-invariants-at-return-and-merge-instead-of-the-full-test-suite.md",
+            "title": "why-fgos-checks-repo-invariants-at-return-and-merge-instead-of-the-full-test-suite",
+            "section": [
+              "Why `fgos` checks repo invariants at `return` and merge instead of running the full test suite"
+            ],
+            "excerpt": "`fgos approve`/`fgos-coding-implement`'s re-verify only ever re-ran one\nitem's own narrow `item.verify` command, never the full `npm test`\nsuite",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 8,
+            "path": "docs/platform/agent-coordination/verification/code-implementation-track-policy/p02.md",
+            "title": "p02",
+            "section": [
+              "P02 — Plan-Loop Wording, Baseline Step, And Routing — Cell Trace",
+              "Lead's own follow-up (HIGH-1/2/3)",
+              "Full-suite gate (`npm test`)"
+            ],
+            "excerpt": "... Dominant cause: `test/rust-host/**` (`fgctl-init.test.mjs`, `fgctl-stage.test.mjs`, `fgctl-upgrade.test.",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 9,
+            "path": "docs/platform/component-authority/spec.md",
+            "title": "spec",
+            "section": [
+              "Component Authority Specification",
+              "6. Settled facts"
+            ],
+            "excerpt": "...next group starts only when the group has no red that counts against the branch (a red the merge base has too, with the same failing tests, does not); the answer names what did not sta",
+            "axes": {
+              "area": "component-authority",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 10,
+            "path": "docs/knowledge/why-fgos-s-d-id-rul-id-adr-citations-must-carry-a-one-line-g/why-fgos-citations-carry-a-gloss-and-check-mechanically.md",
+            "title": "why-fgos-citations-carry-a-gloss-and-check-mechanically",
+            "section": [
+              "Why fgOS citations carry a gloss, checked mechanically",
+              "A real follow-up bug: the baseline was keyed by line number, not content"
+            ],
+            "excerpt": "...\nA hand-verified audit (`tsk-3x8`) found the checker's baseline\n(`check-decision-citation-drift.baseline.js",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "platform",
+            "home": "docs/",
+            "candidates": 6
+          },
+          {
+            "axis": "area",
+            "value": "agent-coordination",
+            "home": "docs/platform/agent-coordination/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "component-authority",
+            "home": "docs/platform/component-authority/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "host-invocation-routing",
+            "home": "docs/platform/host-invocation-routing/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 2
+          },
+          {
+            "axis": "question",
+            "value": "proof",
+            "home": null,
+            "candidates": 2
+          }
+        ],
+        "mentions": [
+          {
+            "term": "fgos coding verify",
+            "total": 16,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding test plan` and `run`"
+                ],
+                "line": 53,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding verify`"
+                ],
+                "line": 149,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/architecture-map.md",
+                "section": [
+                  "Architecture Map",
+                  "6. Component Registry"
+                ],
+                "line": 290,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "6. Settled facts"
+                ],
+                "line": 335,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Check và moment là hai cấu hình của coding pack"
+                ],
+                "line": 351,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Toolchain port và default ladder trong coding pack"
+                ],
+                "line": 357,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Chọn test và verify thành verb của coding pack"
+                ],
+                "line": 369,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/component-boundary.md",
+                "section": [
+                  "Component Boundary",
+                  "4. Current High-Level Components"
+                ],
+                "line": 82,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 225,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "16. Lịch sử quyết định"
+                ],
+                "line": 420,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "5. Flows"
+                ],
+                "line": 303,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "8. Lịch sử quyết định"
+                ],
+                "line": 410,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/system-overview/spec.md",
+                "section": [
+                  "Spec: System Overview",
+                  "Shared Entities"
+                ],
+                "line": 144,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "6. Business Rules"
+                ],
+                "line": 375,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "18. Pointers",
+                  "Lệnh cổng cuối khai trên activity integrate (owner 2026-12-25, row `p-bii76twi4s`)"
+                ],
+                "line": 1106,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/reading-map.md",
+                "section": [
+                  "Documentation Reading Map",
+                  "5. Detailed Product And Source Map"
+                ],
+                "line": 227,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "failing_tests",
+            "total": 1,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 225,
+                "missedBySearch": false
+              }
+            ]
+          },
+          {
+            "term": "not ok",
+            "total": 4,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/knowledge/how-to-diagnose-a-fgos-return-blocked-by-a-verify-failure-un/diagnose-a-blocked-return-from-an-unrelated-verify-failure.md",
+                "section": [
+                  "How to diagnose a `fgos return` blocked by a verify failure unrelated to your change",
+                  "Steps"
+                ],
+                "line": 34,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/knowledge/how-to-diagnose-an-fgos-approve-blocked-by-verify-fail-post/diagnose-a-verify-fail-post-merge-block-on-approve.md",
+                "section": [
+                  "How to diagnose an `fgos approve` blocked by `verify-fail-post-merge`",
+                  "Steps"
+                ],
+                "line": 38,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/how-to-fix-a-verify-command-that-mixes-prose-with-a-real-com/fix-a-verify-command-broken-by-mixed-in-prose.md",
+                "section": [
+                  "How to fix a verify command that mixes prose with a real command",
+                  "Steps"
+                ],
+                "line": 36,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P07.2.md",
+                "section": [
+                  "P07.2 — Aggregation Outcome Classification And Adversarial Fixtures",
+                  "Design notes (why this shape, not another)"
+                ],
+                "line": 141,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "running <n> tests",
+            "total": 0,
+            "truncated": false,
+            "sections": []
+          },
+          {
+            "term": "test result:",
+            "total": 1,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "17. Lịch sử quyết định",
+                  "Giao kèo verify giữa harness và lệnh của dự án (2026-12-25)"
+                ],
+                "line": 870,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "---",
+            "total": 1847,
+            "truncated": true,
+            "sections": [
+              {
+                "path": "docs/decisions/index.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/decisions/index.md",
+                "section": [
+                  "Decisions index"
+                ],
+                "line": 12,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/agy-permission-denylist-not-allowlist.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/approve-cas-mismatch-block.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/approve-lock-lost-mid-merge-guard.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/approve-owns-self-recovery-merge-loop-thin-caller.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/assert-plan-evidence-current-tree-fallback.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/branch-content-mismatch-fgos-exclusion.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/build-skills-mirror-dev-skills-into-plugin.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-manual-merge-fgos-write-rejected-deadlock.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-movework-reopens-fgos-divergence.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-self-recovery-shared-reference.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-spurious-not-uptodate-merge-refusal.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/checkpoint-commit-self-collides-own-lock-holder.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-baseline-cleanup-calibration-slice.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-drift-backlog-scope-split-with-tsk-56w.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-drift-remaining-docs-cleanup.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-drift-runner-md-cleanup.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/claim-ambiguous-lock-inline-self-heal.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 14,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": {
+      "path": "docs/how-to/use-fast-test-feedback-commands.md",
+      "section": "`fgos coding verify`"
+    }
+  }
+}
