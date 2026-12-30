@@ -16,7 +16,7 @@ pub(crate) fn built_in(languages: &[String]) -> Adapters {
         out.push(Box::new(rust::RustAdapter::default()));
     }
     if has(node::ID) {
-        out.push(Box::new(node::NodeAdapter));
+        out.push(Box::new(node::NodeAdapter::default()));
     }
     out
 }
@@ -25,6 +25,6 @@ pub(crate) fn built_in(languages: &[String]) -> Adapters {
 pub(crate) fn declared(settings: &TestSettings) -> Adapters {
     settings
         .declared_adapters()
-        .map(|(name, _)| Box::new(declared::DeclaredAdapter::new(name)) as _)
+        .map(|(name, adapter)| Box::new(declared::DeclaredAdapter::new(name, adapter)) as _)
         .collect()
 }

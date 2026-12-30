@@ -15,6 +15,9 @@ Capability: `code:implement`. Implements D7, D16, F1 to F4, F8, P9, P10. Criteri
 1. **Outcomes.** Read JUnit with suite, classname, file, time and flaky marks. A listed test with no result is missing; one
    marked ignored is skipped. A missing or cut file, a duplicate identity, or a nonzero exit over an all-green file is a
    red without all its names. Red then green on a rerun is flaky.
+   - A listed test with no result makes the run red, not only a name under `missing`.
+   - A `<failure>` or `<error>` outside a test case (a suite hook) is a red.
+   - A case holding both `<failure/>` and `<skipped/>` is red, not skipped.
 2. **Fingerprint.** Hash of the inputs' content, the names in listed directories, probed paths that do not exist, the
    command, the chosen compile group, the tools and runner really used, the fgOS release, the system, the declared
    environment, and `{base}` when used. Committed files take git's hash; edited or untracked ones are hashed from disk. An

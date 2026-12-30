@@ -1,20 +1,21 @@
-//! The Node half of a test run: runner child spec, failed-file log reading, dependency map merging, and
-//! reruns of failed test files.
+//! The Node half of a test run: runner child spec, the run itself and the reruns of failed test files. What the run
+//! says of its tests is read in `report`, what it records in `record`.
 
-use super::{name_filters, ID as NODE_SIDE};
+use super::report::{self, Said};
+use super::{name_filters, record, ID as NODE_SIDE};
 use crate::settings::TestSettings;
 use crate::test::adapter::{RunOutcome, RunRequest, UnnamedFailure};
-use crate::test::depmap::{self, DEP_MAP_PATH};
-use crate::test::run::{
-    interrupted, now, report_unnamed_failure, ChildSpec, Refusal, MAP_LOCK_WAIT_MS, QUEUE_HELD_ENV,
-};
+use crate::test::outcome::Status;
+use crate::test::run::{interrupted, report_unnamed_failure, ChildSpec, Refusal, QUEUE_HELD_ENV};
 use fgos_host_runtime::verify_contract::{read_report, Report, REPORT_ENV};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub const FAILED_FILES_ENV: &str = "FGOS_TEST_FAILED_FILES_TO";
 pub const DEP_RECORD_ENV: &str = "FGOS_TEST_DEP_RECORD_TO";
+pub const JUNIT_ENV: &str = "FGOS_TEST_JUNIT_TO";
 
 /// Node test files without a declared runner, never a green run of zero files.
 pub(crate) fn require_runner(settings: &TestSettings, all_tests: &[String]) -> Result<(), Refusal> {
@@ -50,76 +51,54 @@ pub(crate) fn runner_spec(
     }
 }
 
-/// The test files among `known` that the runner named as failed, repo-relative.
-pub(crate) fn read_failed(log: &Path, root: &Path, known: &[String]) -> Vec<String> {
-    let text = std::fs::read_to_string(log).unwrap_or_default();
-    let mut failed: Vec<String> = text
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(|line| {
-            Path::new(line)
-                .strip_prefix(root)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_else(|_| line.to_owned())
-        })
-        .filter(|rel| known.contains(rel))
-        .collect();
-    failed.sort();
-    failed.dedup();
-    failed
-}
+/// A directory of one run's own files, outside the checkout: a run that cannot write the checkout still gets its
+/// results, and the records test processes write are no write into the project.
+struct Scratch(PathBuf);
 
-/// After a recorded run: each file that passed gets its map entry replaced; failed files keep their old one.
-pub(crate) fn merge_recorded(
-    record: &Path,
-    failed_log: &Path,
-    ran_files: &[String],
-    status: i32,
-    request: &RunRequest<'_>,
-) {
-    let failed = read_failed(failed_log, request.root, ran_files);
-    if status != 0 && failed.is_empty() {
-        eprintln!("coding test: the run failed without naming a file, so the map is unchanged");
-        return;
+impl Scratch {
+    fn new() -> std::io::Result<Self> {
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!(
+            "fgos-node-run-{}-{}-{nanos}",
+            std::process::id(),
+            RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        std::fs::create_dir(&dir)?;
+        Ok(Scratch(dir))
     }
-    let passed: Vec<String> = ran_files
-        .iter()
-        .filter(|f| !failed.contains(f))
-        .cloned()
-        .collect();
-    let map_path = request.main.join(DEP_MAP_PATH);
-    let records = depmap::read_records(record).unwrap_or_default();
-    let merged = depmap::with_lock(request.main, MAP_LOCK_WAIT_MS, || {
-        let map = depmap::read(&map_path)
-            .map_err(|e| format!("nothing to update: {e}; run `refresh` once first"))?;
-        let next = depmap::merge(
-            &map,
-            &records,
-            &passed,
-            &now(),
-            &request.settings.rust_artifacts,
-        );
-        depmap::write_atomic(&map_path, &next)
-    });
-    match merged.and_then(|r| r) {
-        Ok(()) => println!(
-            "coding test: updated the map entries of {} passing test files{}",
-            passed.len(),
-            if failed.is_empty() {
-                String::new()
-            } else {
-                format!("; kept the old entries of {} failing", failed.len())
-            }
-        ),
-        Err(error) => eprintln!("coding test: the map was not updated: {error}"),
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(name)
     }
 }
 
-/// A Node run whose tests alone are red (status 1) and that named at most the limit of failing files runs those
-/// files once more, alone, with the same runner arguments. Green on that second run means flaky, not broken: the run
-/// counts as green and the files are printed and recorded (`flaky`). A red run naming no file, or more than the
-/// limit, is not rerun.
-fn rerun_failed(failed: &[String], request: &RunRequest<'_>) -> Option<Value> {
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The variables naming where a run of the runner writes what it says of its tests.
+fn report_env(request: &RunRequest<'_>, failed: &Path, junit: &Path) -> Vec<(String, String)> {
+    let mut env = vec![
+        (FAILED_FILES_ENV.to_owned(), failed.display().to_string()),
+        (JUNIT_ENV.to_owned(), junit.display().to_string()),
+    ];
+    if request.queued {
+        env.push((QUEUE_HELD_ENV.to_owned(), "1".to_owned()));
+    }
+    env
+}
+
+/// A Node run whose tests alone are red (status 1), with every part of the red named and at most the limit of
+/// failing files, runs those files once more, alone, with the same runner arguments. Green on that second run means
+/// flaky, not broken: the run counts as green and the files are printed and recorded (`flaky`), and each test that
+/// failed first and passed then is flaky.
+fn rerun_failed(said: &mut Said, request: &RunRequest<'_>, scratch: &Scratch) -> Option<Value> {
+    let failed = said.failed_files.clone();
     if failed.is_empty() || failed.len() > request.rerun_limit {
         return None;
     }
@@ -128,11 +107,8 @@ fn rerun_failed(failed: &[String], request: &RunRequest<'_>) -> Option<Value> {
         failed.len(),
         failed.join(" ")
     );
-    let env = if request.queued {
-        vec![(QUEUE_HELD_ENV.to_owned(), "1".to_owned())]
-    } else {
-        Vec::new()
-    };
+    let junit = scratch.file("rerun.xml");
+    let log = scratch.file("rerun-failed.txt");
     let started = Instant::now();
     let status = (request.spawn)(&runner_spec(
         request.settings,
@@ -141,12 +117,14 @@ fn rerun_failed(failed: &[String], request: &RunRequest<'_>) -> Option<Value> {
             .chain(failed.iter().cloned())
             .chain(request.rest.iter().cloned())
             .collect(),
-        env,
+        report_env(request, &log, &junit),
         request.root,
     ));
     let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
     let mut out = json!({"files": failed, "status": status, "seconds": seconds});
-    if status == 0 {
+    // Green clears the red only when each test that failed is seen to pass; a report that does not say so clears
+    // nothing.
+    if status == 0 && said.passed_again(&junit, request) {
         eprintln!(
             "coding test: FLAKY: passed only on the second run: {}",
             failed.join(" ")
@@ -156,83 +134,73 @@ fn rerun_failed(failed: &[String], request: &RunRequest<'_>) -> Option<Value> {
     Some(out)
 }
 
-/// What the Node side of a test run produced: the runner child, the dependencies it recorded when asked, up to the
-/// limit of failing files once more on status 1, and an unnamed failure when red without files. The failed-files
-/// list names files, never tests, so every red here is a failure without a name.
-pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> RunOutcome {
-    let recording = request.record && !(request.units.is_none() && !request.rest.is_empty());
-    if request.record && !recording {
-        eprintln!("coding test: --record needs the whole file set: not recording a full run with extra runner arguments");
-    }
+/// What the Node side of a test run produced: the runner child, the dependencies it recorded, up to the limit of
+/// failing files once more on status 1, and what was red without a name. Also the complete input list of each file
+/// that ran whole and passed.
+pub(super) fn run_node(
+    request: &RunRequest<'_>,
+    args: Vec<String>,
+) -> (RunOutcome, BTreeMap<String, Vec<String>>) {
     let ran_files = request.units.unwrap_or(request.listed);
-    let scratch = request.main.join(".fgos/runtime/tmp");
-    let pid = std::process::id();
-    let record_file = scratch.join(format!("test-deps-{pid}.jsonl"));
-    let failed_log = scratch.join(format!("test-failed-{pid}.txt"));
-    let node_report = scratch.join(format!("test-count-{pid}.jsonl"));
-    let _ = std::fs::create_dir_all(&scratch);
-    let mut env = vec![(
-        FAILED_FILES_ENV.to_owned(),
-        failed_log.to_string_lossy().into_owned(),
-    )];
-    if request.queued {
-        env.push((QUEUE_HELD_ENV.to_owned(), "1".to_owned()));
-    }
-    if recording {
-        env.push((
-            DEP_RECORD_ENV.to_owned(),
-            record_file.to_string_lossy().into_owned(),
-        ));
-    }
-    let _ = std::fs::remove_file(&node_report);
-    env.push((
-        REPORT_ENV.to_owned(),
-        node_report.to_string_lossy().into_owned(),
-    ));
+    let scratch = match Scratch::new() {
+        Ok(scratch) => scratch,
+        Err(error) => {
+            report_unnamed_failure(NODE_SIDE);
+            let why = format!("no scratch directory for the run: {error}");
+            eprintln!("coding test: {why}");
+            return (
+                RunOutcome {
+                    status: 1,
+                    unnamed: vec![UnnamedFailure { unit: None, why }],
+                    partial: true,
+                    ..RunOutcome::default()
+                },
+                BTreeMap::new(),
+            );
+        }
+    };
+    let record_file = scratch.file("deps.jsonl");
+    let failed_log = scratch.file("failed.txt");
+    let node_report = scratch.file("count.jsonl");
+    let junit = scratch.file("junit.xml");
+    let mut env = report_env(request, &failed_log, &junit);
+    env.push((DEP_RECORD_ENV.to_owned(), record_file.display().to_string()));
+    env.push((REPORT_ENV.to_owned(), node_report.display().to_string()));
     let started = Instant::now();
-    let mut code = (request.spawn)(&runner_spec(request.settings, args, env, request.root));
+    let code = (request.spawn)(&runner_spec(request.settings, args, env, request.root));
     let count = match read_report(&node_report) {
         Report::Ran(count) => Some(count),
         _ => None,
     };
-    let _ = std::fs::remove_file(&node_report);
     let seconds = started.elapsed().as_secs_f64();
-    if recording && interrupted().is_none() {
-        merge_recorded(&record_file, &failed_log, ran_files, code, request);
+    let mut said = report::read(&junit, &failed_log, code, request.root, ran_files);
+    let mut recorded = BTreeMap::new();
+    if interrupted().is_none() {
+        recorded = record::keep(&record_file, &said, ran_files, request);
     }
-    // Only status 1 says the named files are the whole red (see `test::run` module doc).
+    // Only status 1 says the named files are the whole red (see `test::run` module doc), and a red with a part no
+    // test can name is not cleared by running files again.
     let mut rerun = None;
-    if code == 1 && interrupted().is_none() {
-        rerun = rerun_failed(&read_failed(&failed_log, request.root, ran_files), request);
-        if rerun.as_ref().is_some_and(|r| r["status"] == 0) {
-            code = 0;
-        }
+    if said.status == 1 && interrupted().is_none() && said.may_rerun() {
+        rerun = rerun_failed(&mut said, request, &scratch);
     }
-    let mut unnamed: Vec<UnnamedFailure> = Vec::new();
-    if code != 0 {
-        let red = read_failed(&failed_log, request.root, ran_files);
-        if red.is_empty() {
-            report_unnamed_failure(NODE_SIDE);
-            unnamed.push(UnnamedFailure {
-                unit: None,
-                why: "red without a failing file".to_owned(),
-            });
-        }
-        unnamed.extend(red.into_iter().map(|file| UnnamedFailure {
-            unit: Some(file),
-            why: "the runner names the file only".to_owned(),
-        }));
+    if said.status == 0 {
+        said.unnamed.clear();
+    } else if !said.unnamed.is_empty() || !said.results.iter().any(|r| r.status == Status::Failed) {
+        report_unnamed_failure(NODE_SIDE);
     }
-    let _ = std::fs::remove_file(&record_file);
-    let _ = std::fs::remove_file(&failed_log);
-    RunOutcome {
-        status: code,
-        counts: vec![count],
-        unnamed,
-        // The failed-files list names files, never what ran.
-        partial: true,
-        seconds,
-        rerun,
-        ..RunOutcome::default()
-    }
+    (
+        RunOutcome {
+            status: said.status,
+            junit: None,
+            counts: vec![count],
+            unnamed: said.unnamed,
+            results: said.results,
+            partial: said.partial,
+            seconds,
+            rerun,
+            ..RunOutcome::default()
+        },
+        recorded,
+    )
 }
