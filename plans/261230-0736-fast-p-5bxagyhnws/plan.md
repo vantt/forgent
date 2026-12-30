@@ -4,12 +4,18 @@ title: "a replaced rule file in core/instructions breaks the shipped-set tests o
 lane: fast
 status: ready
 blockedBy: []
-base: a4d891d8b0ac2208823f5a686b99cf7c62955ae3
-host: fg-server-sqs7es
+base: cd88885a8d71e0172b74194ef81d9b3ad60c6aae
+lead: lead:CLOSE
+host: fg-server2-jdp2bv
 source:
   - p-5bxagyhnws
 footprint:
   - plans/261230-0736-fast-p-5bxagyhnws/**
+  - AGENTS.md
+  - apps/fgos/src/wiring/start_context/worker.rs
+  - packages/agent-context-engine/rust/tests/repository_units.rs
+  - packages/agent-context-engine/shipped/core-rules.json
+  - .fgos/instructions/effective/rules.json
 created: 2026-12-30
 ---
 
@@ -39,7 +45,7 @@ Phase 14 of plan 261127-1003-h2-step2-core-write-door renamed the rule documenta
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-5bxagyhnws](phase-01-fast-lane.md) | - | `plans/261230-0736-fast-p-5bxagyhnws/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-5bxagyhnws](phase-01-fast-lane.md) | - | `plans/261230-0736-fast-p-5bxagyhnws/**`, `AGENTS.md`, `apps/fgos/src/wiring/start_context/worker.rs`, `packages/agent-context-engine/rust/tests/repository_units.rs`, `packages/agent-context-engine/shipped/core-rules.json`, `.fgos/instructions/effective/rules.json` | 1 | ready |
 
 ## Unattended run
 
