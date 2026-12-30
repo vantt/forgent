@@ -56,6 +56,39 @@ Recording by the runner (deferred in D11): the slips needed no correction, but n
 
 ## 7. Documents changed together with code
 
-`fgos metrics query --kind fgos.doc.write-check` on this machine: 46 records. The reading by kind, the ticket share, the places that differ and the would-be returns of `search-again` and `near-copy` are not read by hand here; criterion 23 (the secretary's follow-up) carries them. Criterion 25 is not met yet and is named as debt.
+Read by hand on 2026-12-30 from the raw Observe records of this machine (`fgos metrics query --kind fgos.doc.write-check` counts 55; the 46 quoted earlier today was an earlier count). They cover about 21 hours, from 2026-12-29 11:17Z to 2026-12-30 08:13Z; the hook that makes `commit` records was wired at 2026-12-29 11:37Z (aeeb30a044).
 
-One finding came from this reading: `search-again` and `near-copy` are set to record, and the hook refused for them anyway (lesson 2).
+| Count | Result |
+|---|---|
+| Moment | 52 `manual`, 3 `commit` (2 let through, 1 refused on `links`) |
+| Kind of change | 48 grown, 5 new section, 2 new file |
+| Ticket | 5 with, 50 without |
+| Committer | 55 agent, 0 person |
+| Outcome | 34 let through, 21 refused; every refusal came from `links` or `target-matches`, none from a search check |
+| Ticket place differs from the place meant | 1 of 5 ticketed records (a manual run); 0 of 3 `commit` records, none of which had a ticket |
+| `search-again` | 2 settled by a ticket, 7 would-be returns, 13 passed, 12 not judged (out of time or index not ready) |
+| `near-copy` | 0 would-be returns, 16 passed, 18 not judged |
+
+The records repeat: 17 are one change set of 12-29 checked twice, and one 67-word change appears 7 times. The 7 would-be returns of `search-again` are 3 distinct changes, plus 2 more changes settled by a ticket. The records hold no text, so each was tied to a commit by time and exact added-word count.
+
+Would-be returns read by hand (judgments from the added text, not from the places the check returned, which the record does not keep):
+
+- WRONG: commit c51056d53d (this phase's own retrospective evidence lines, 67 words, into `docs/how-to/use-fast-test-feedback-commands.md`). The page already explains failing names and `fgos doc locate` ranked it first; a ticket settled it with no change of place.
+- WRONG, with doubt: a 67-word and a 124-word change of commit c688c49800 in `docs/platform/documentation/operations/how-a-document-is-written.md`; both are door steps in the document that describes those steps. Which hunk each record is could not be told apart.
+- Settled by a ticket, read as WRONG: the 164-word new section 5.5 of the install guide, which sits in the guide for projects other than fgOS.
+
+So 0 RIGHT and 3 WRONG of 3 distinct would-be returns. This is not a measurement of the checks: every record comes from one session, most are manual re-runs, 12 `search-again` and 18 `near-copy` outcomes were not judged, and no `commit` record carries a ticket. `near-copy` has never fired. The data supports keeping both checks at `record`.
+
+Criterion 23 (two weeks, at least 1 use in 5 changes the place) is not measurable yet; its follow-up row is requested from the secretary, due 2027-01-13. Criterion 25 (thresholds for `return`) has no data and is named as debt.
+
+Two findings from this reading, not yet rows: the record keeps no returned paths, so a would-be return cannot be marked without rebuilding the search; and the measurement should drop manual and duplicate records.
+
+Another finding was fixed on the way: the pre-commit hook refused for a check set to `record` (`p-ugay7ocubn`, landed 9a17100e7f).
+
+## 8. Worker trials of `locate`
+
+Run 2026-12-30 with the provider pinned to claude, because the gemini account failed with `infra-exec-failed` on the first seat and doctor shows a quarantine on it.
+
+- Writing worker (the five retrospectives): `fgos doc locate` ran from its sandbox in all five, 10 answers kept, `partial` false.
+- Read-only worker (`--capability scoped-subtask`, unit run unit-run-1798619213734-5f3ae5d4): `fgos doc locate --json --intend none --draft <text>` exited 0 with state `ready`, `partial` false and 10 candidates; its first candidate was docs/platform/convention/spec.md, which is not the page a person would expect for that draft. The trial shows the verb is reachable from a read-only sandbox; it does not judge the ranking.
+- Not tried: the default executor (gemini) for either worker.
