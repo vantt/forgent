@@ -44,6 +44,9 @@ const GIT_READING_OPTION = /^(--exclude|--ignored$|--modified$|--deleted$|--eol$
 const INERT_PROGRAMS = new Set(['true', 'false', 'sleep']);
 // Programs that only start the program their arguments name.
 const WRAPPERS = new Set(['env', 'setsid', 'nohup', 'nice', 'timeout']);
+// `git` verbs that may start a hook, whose reads are unseen.
+const HOOK_VERBS = new Set(['am', 'branch', 'checkout', 'cherry-pick', 'clone', 'commit', 'fetch', 'merge', 'pull', 'push',
+  'rebase', 'reset', 'revert', 'stash', 'switch', 'update-ref', 'worktree']);
 // A command line a shell only splits into words.
 const PLAIN_LINE = /^[\w \t./\\=:@%+,'"-]*$/;
 const GIT_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
@@ -100,6 +103,56 @@ function install(logFile, root) {
     trees.add(rel === '' ? '.' : rel);
   };
 
+  // Unwrapped, so that looking for hooks records nothing.
+  const rawReadFile = fs.readFileSync;
+  const rawReadDir = fs.readdirSync;
+  const textOf = (file) => {
+    try { return rawReadFile(file, 'utf8'); } catch { return null; }
+  };
+  // The git directory shared by the worktrees of the repository that holds `dir`, and its checkout's top.
+  const repositoryOf = (dir, told) => {
+    let top = dir;
+    let gitDir = told ? path.resolve(dir, told) : null;
+    while (!gitDir) {
+      const dot = path.join(top, '.git');
+      const pointer = textOf(dot);
+      if (pointer?.startsWith('gitdir:')) gitDir = path.resolve(top, pointer.slice(7).trim());
+      else if (textOf(path.join(dot, 'HEAD')) !== null) gitDir = dot;
+      else if (textOf(path.join(top, 'HEAD')) !== null && textOf(path.join(top, 'config')) !== null) gitDir = top;
+      else if (path.dirname(top) === top) return null;
+      else top = path.dirname(top);
+    }
+    const common = textOf(path.join(gitDir, 'commondir'));
+    return { top, common: common === null ? gitDir : path.resolve(gitDir, common.trim()) };
+  };
+  // Whether `git` with `args` in `cwd` may start a hook.
+  const hooked = (cwd, args, childEnv) => {
+    const env = childEnv ?? process.env;
+    let dir = cwd;
+    let at = 0;
+    let configured = null;
+    let gitDir = env.GIT_DIR;
+    for (; typeof args[at] === 'string' && args[at].startsWith('-'); at += GIT_VALUE_FLAGS.has(args[at]) ? 2 : 1) {
+      const value = String(args[at + 1] ?? '');
+      if (args[at] === '-C') dir = path.resolve(dir, value);
+      if (args[at] === '-c' && /^core\.hookspath=/i.test(value)) configured = value.slice(value.indexOf('=') + 1);
+      if (args[at] === '--git-dir') gitDir = value;
+      if (args[at].startsWith('--git-dir=')) gitDir = args[at].slice(10);
+    }
+    if (!HOOK_VERBS.has(args[at])) return false;
+    for (let i = 0; configured === null && i < Number(env.GIT_CONFIG_COUNT ?? 0); i += 1) {
+      if (/^core\.hookspath$/i.test(env[`GIT_CONFIG_KEY_${i}`] ?? '')) configured = env[`GIT_CONFIG_VALUE_${i}`];
+    }
+    const repository = repositoryOf(dir, gitDir);
+    const global = env.GIT_CONFIG_GLOBAL ?? (env.HOME ? path.join(env.HOME, '.gitconfig') : null);
+    for (const config of [repository && path.join(repository.common, 'config'), global]) {
+      configured ??= (config && /^\s*hookspath\s*=\s*"?([^"\n]+?)"?\s*$/im.exec(textOf(config) ?? '')?.[1]) ?? null;
+    }
+    const hooks = configured !== null ? path.resolve(repository?.top ?? dir, configured)
+      : repository && path.join(repository.common, 'hooks');
+    try { return Boolean(hooks) && rawReadDir(hooks).some((name) => !name.endsWith('.sample')); } catch { return false; }
+  };
+
   // Capture unwrapped statSync before wrapping `fs` so checking whether a spawned arg is a directory records no probe.
   const rawStatSync = fs.statSync;
   const isDir = (value, cwd) => {
@@ -123,6 +176,7 @@ function install(logFile, root) {
     // Only a line that names one program says what it starts; what else a shell does is unseen.
     const words = PLAIN_LINE.test(script) ? script.trim().split(/\s+/).map((w) => w.replace(/^(['"])(.*)\1$/, '$2')) : [];
     if (words.length === 0 || !seen(words[0], words.slice(1), childEnv)) incomplete = true;
+    else if (path.basename(words[0]) === 'git' && hooked(cwd ?? process.cwd(), words.slice(1), childEnv)) incomplete = true;
     for (const [, p] of script.matchAll(SHELL_BINARY_PATH)) if (!isDir(p, cwd)) deps.add(`rust:bin:${path.basename(p)}`);
   };
 
@@ -155,11 +209,14 @@ function install(logFile, root) {
   }
 
   // Whether everything a started program reads is recorded or named: git by what it is told, Node by this recorder.
-  // A wrapper is the program it starts; asking a version runs nothing.
+  // A wrapper is the program it starts, unless it takes the environment away; asking a version runs nothing, but a
+  // shell reads its start files whatever it is asked.
   const seen = (command, args, childEnv) => {
     if (typeof command !== 'string') return false;
     const program = path.basename(command);
+    if (SHELLS.has(program)) return false;
     if (program === 'git' || program === 'git.exe' || INERT_PROGRAMS.has(program)) return true;
+    if (program === 'env' && args.some((a) => /^(-|-i|--ignore-environment|-u.*|--unset.*|NODE_OPTIONS=.*)$/.test(a))) return false;
     if (args.length > 0 && args.every((a) => a === '--version' || a === '-v' || a === '-V')) return true;
     const node = isNodeProgram(command) || SCRIPT_NAME.test(command) || (WRAPPERS.has(program) && args.some(isNodeProgram));
     return node && records(childEnv);
@@ -187,6 +244,7 @@ function install(logFile, root) {
         const elsewhere = args.includes('--version') || (args[at] === 'config' && args.some((a) => a === '--global' || a === '--system'));
         if (!elsewhere && args[at] === 'ls-files' && !args.slice(at + 1).some((a) => GIT_READING_OPTION.test(a))) note(base, true);
         else if (!elsewhere) noteTree(base);
+        if (hooked(cwd, args, options?.env)) incomplete = true;
       }
     }
     const inline = SHELLS.has(path.basename(String(command))) ? args.findIndex((a) => typeof a === 'string' && /^-[^-]*c/.test(a)) : -1;

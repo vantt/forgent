@@ -275,3 +275,43 @@ test('a test file that starts a program whose reads are unseen has no whole list
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test('a git hook, an emptied environment and a shell asked for its version leave a record incomplete', { skip: process.platform === 'win32' }, () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'test-dep-recorder-hook-')));
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'test-dep-recorder-hook-log-')));
+  try {
+    fs.writeFileSync(path.join(dir, 'z.mjs'), '');
+    const env = { ...process.env, NODE_OPTIONS: '', GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+    for (const repo of ['bare', 'hooked', 'elsewhere']) spawnSync('git', ['init', '-q', path.join(dir, repo)], { env });
+    fs.mkdirSync(path.join(dir, 'hooks'));
+    fs.writeFileSync(path.join(dir, 'hooks', 'pre-commit'), '#!/bin/sh\ncat z.mjs >/dev/null\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'hooked', '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n', { mode: 0o755 });
+    spawnSync('git', ['config', 'core.hooksPath', path.join(dir, 'hooks')], { cwd: path.join(dir, 'elsewhere'), env });
+    const spawning = (...calls) => ["import { spawnSync, execSync } from 'node:child_process';", ...calls];
+    const commit = (repo) => `spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: '${repo}' });`;
+    const node = JSON.stringify(process.execPath);
+    const files = {
+      'hooked.test.mjs': spawning(commit('hooked')),
+      'redirected.test.mjs': spawning(commit('elsewhere')),
+      'flag.test.mjs': spawning(`spawnSync('git', ['-c', 'core.hooksPath=${path.join(dir, 'hooks')}', '-C', 'bare', 'commit', '--allow-empty', '-m', 'x']);`),
+      'shelled.test.mjs': spawning("execSync('git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x', { cwd: 'hooked', stdio: 'ignore' });"),
+      'emptied.test.mjs': spawning(`spawnSync('env', ['-i', ${node}, 'z.mjs']);`),
+      'shellversion.test.mjs': spawning("spawnSync('bash', ['--version']);"),
+      'unhooked.test.mjs': spawning(commit('bare'), "spawnSync('git', ['log', '-1'], { cwd: 'hooked' });", `spawnSync('env', ['A=1', ${node}, 'z.mjs']);`),
+    };
+    const log = path.join(outside, 'deps.jsonl');
+    for (const [name, lines] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), `${lines.join('\n')}\n`);
+      const run = spawnSync(process.execPath, [`--import=${pathToFileURL(RECORDER).href}`, path.join(dir, name)], {
+        cwd: dir, encoding: 'utf8', env: { ...env, FGOS_TEST_DEP_OWNER: '', FGOS_TEST_DEP_LOG: log, FGOS_TEST_DEP_ROOT: dir },
+      });
+      assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+    }
+    const unseen = new Set(readRecords(log).filter((record) => record.incomplete).map((record) => record.owner));
+    assert.deepEqual([...unseen].sort(), ['emptied.test.mjs', 'flag.test.mjs', 'hooked.test.mjs', 'redirected.test.mjs',
+      'shelled.test.mjs', 'shellversion.test.mjs']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
