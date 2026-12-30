@@ -216,3 +216,8 @@ or each red one is trunk red, and 1 otherwise, and refuses with exit 2 by code:
 `verify-checks-undeclared`, `verify-base-unresolvable`, `verify-tree-dirty`
 (commit first), `verify-tree-changed` (a check changed the tree; no evidence),
 and `verify-nested` (a check started verify again).
+
+Evidence for how failing names are read:
+
+- 2026-12-29 261229-1405-verify-ignores-echoed-tap-lines: inside cargo output a `not ok` line without a `---` block is a test child's echo, not a failing name; naming it turned trunk red into new red.
+- 2026-12-29 261229-1405-verify-ignores-echoed-tap-lines: another log writer can split a node `not ok` from its `---`; node's `# fail`/`# cancelled` counts above the named failures make the red not compared.

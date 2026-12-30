@@ -1,0 +1,278 @@
+{
+ "query": "Node writes a `not ok` line and its `---` block separately, so another writer of the same log can split them and the name is lost; `has_unnamed_failure` then finds more failures in node's `# fail` and `# cancelled` summaries than were named, so the red is incomplete and fails the branch instead of reading as trunk red.",
+ "candidates": [
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "why_not": "Lists when a red is incomplete but not the node summary count; a spec edit is outside the writer write scope, reported in needsWrites."
+  },
+  {
+   "path": "docs/knowledge/avoid-a-vacuous-pass-from-node-test-test-name-pattern/avoid-vacuous-pass-with-node-test-test-name-pattern.md",
+   "section": [
+    "Avoid a vacuous pass from `node --test --test-name-pattern`",
+    "How to avoid it"
+   ],
+   "why_not": "About a filtered node run that passes vacuously, not about a failure line lost from a log."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/knowledge/how-to-diagnose-a-fgos-return-blocked-by-a-verify-failure-un/diagnose-a-blocked-return-from-an-unrelated-verify-failure.md",
+   "section": [
+    "How to diagnose a `fgos return` blocked by a verify failure unrelated to your change",
+    "Steps"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/knowledge/how-to-diagnose-an-fgos-approve-blocked-by-verify-fail-post/diagnose-a-verify-fail-post-merge-block-on-approve.md",
+   "section": [
+    "How to diagnose an `fgos approve` blocked by `verify-fail-post-merge`",
+    "Steps"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/knowledge/how-to-fix-a-verify-command-that-mixes-prose-with-a-real-com/fix-a-verify-command-broken-by-mixed-in-prose.md",
+   "section": [
+    "How to fix a verify command that mixes prose with a real command",
+    "Steps"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P07.2.md",
+   "section": [
+    "P07.2 — Aggregation Outcome Classification And Adversarial Fixtures",
+    "Design notes (why this shape, not another)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/decisions/index.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/decisions/index.md",
+   "section": [
+    "Decisions index"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/agy-permission-denylist-not-allowlist.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/approve-cas-mismatch-block.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/approve-lock-lost-mid-merge-guard.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/approve-owns-self-recovery-merge-loop-thin-caller.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/assert-plan-evidence-current-tree-fallback.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/branch-content-mismatch-fgos-exclusion.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/build-skills-mirror-dev-skills-into-plugin.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/catchup-manual-merge-fgos-write-rejected-deadlock.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/catchup-movework-reopens-fgos-divergence.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/catchup-self-recovery-shared-reference.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/catchup-spurious-not-uptodate-merge-refusal.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/checkpoint-commit-self-collides-own-lock-holder.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/citation-baseline-cleanup-calibration-slice.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/citation-drift-backlog-scope-split-with-tsk-56w.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/citation-drift-remaining-docs-cleanup.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/citation-drift-runner-md-cleanup.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/explanation/claim-ambiguous-lock-inline-self-heal.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "term `---` matches 1847 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+   "section": [
+    "How to install fgOS in a project and use fgos doctor",
+    "4. Every doctor check",
+    "4.4. Confinement",
+    "4.4.1. Linux host setup for the bwrap rows"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/knowledge/avoid-a-vacuous-pass-from-node-test-test-name-pattern/avoid-vacuous-pass-with-node-test-test-name-pattern.md",
+   "section": [
+    "Avoid a vacuous pass from `node --test --test-name-pattern`",
+    "The trap"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/knowledge/avoid-a-vacuous-pass-from-node-test-test-name-pattern/avoid-vacuous-pass-with-node-test-test-name-pattern.md",
+   "section": [
+    "Avoid a vacuous pass from `node --test --test-name-pattern`",
+    "Update (tsk-12t): the reporter-format variant of this trap is now mechanically rejected"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/knowledge/make-a-hardcoded-stage-check-domain-aware-via-stageforstep/make-discover-decompose-domain-aware-via-stageforstep.md",
+   "section": [
+    "Make a hardcoded stage check domain-aware via `stageForStep`",
+    "Variant: a NEW child item created from a PARENT item's context (`addWork`)",
+    "Watch out for: Node's TAP summary line format changed across versions"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P00.1.md",
+   "section": [
+    "P00.1 — Baseline And Handoff Audit",
+    "Proof Matrix"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P00.1.md",
+   "section": [
+    "P00.1 — Baseline And Handoff Audit",
+    "Gap"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P09.2.md",
+   "section": [
+    "P09.2 — Authorization, Binding, And Replay (Phase 09, MVP9)",
+    "4. Commands"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+{
+ "captureId": "261229-1405-verify-ignores-echoed-tap-lines",
+ "claim": "Node writes a `not ok` line and its `---` block separately, so another writer of the same log can split them and the name is lost; `has_unnamed_failure` then finds more failures in node's `# fail` and `# cancelled` summaries than were named, so the red is incomplete and fails the branch instead of reading as trunk red.",
+ "decision": "grow",
+ "docPath": "docs/how-to/use-fast-test-feedback-commands.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "corrections": []
+}
