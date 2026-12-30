@@ -240,10 +240,6 @@ fn a_declared_input_that_could_never_match_is_refused_by_name() {
         ("{adds_numbers: ['[m]ath.txt']}", "\"[m]ath.txt\""),
         ("{'*': ['{math,input}.txt']}", "\"{math,input}.txt\""),
         ("{'*': ['!notes.txt']}", "\"!notes.txt\""),
-        (
-            "{'*': [math.txt], adds_number: [input.txt]}",
-            "\"adds_number\"",
-        ),
     ] {
         let project = Project::new(LIST, RUN, &format!("        inputs: {inputs}\n"));
         let output = project.coding(&["test", "run"]);
@@ -251,6 +247,22 @@ fn a_declared_input_that_could_never_match_is_refused_by_name() {
         assert!(said(&output).contains(why), "{inputs}: {}", said(&output));
         assert!(project.ran().is_empty());
     }
+}
+
+/// The config comes from the main checkout and the list from the branch, which may have renamed a test.
+#[test]
+fn an_inputs_key_that_names_no_listed_test_runs_every_test_and_says_which_key() {
+    let more = "        inputs: {'*': [notes.txt], adds_number: [math.txt]}\n";
+    let project = Project::new(LIST, RUN, more);
+    let map = depmap::build(&[], None, "T0", &BTreeMap::new());
+    depmap::write_atomic(&project.root.join(DEP_MAP_PATH), &map).unwrap();
+    fs::write(project.root.join("math.txt"), "2\n").unwrap();
+    let plan = project.coding(&["test", "plan"]);
+    assert!(said(&plan).contains("\"adds_number\""), "{}", said(&plan));
+    let output = project.coding(&["test", "run"]);
+    assert_eq!(project.ran().len(), 1, "{}", said(&output));
+    assert!(project.ran()[0].ends_with("tests="), "{:?}", project.ran());
+    assert_eq!(project.report()["testsRun"], 2);
 }
 
 #[test]

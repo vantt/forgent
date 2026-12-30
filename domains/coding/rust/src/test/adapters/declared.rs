@@ -6,7 +6,7 @@
 //! becomes the chosen tests, one word each, or nothing when every test runs. A command without `{tests}` always runs
 //! everything. The declared `inputs` of a test (its own globs and those of `*`) are the complete list of what it
 //! depends on; a test with none runs on every change. A glob is a path, or one with `*` and `**`; anything else that
-//! could never match, and a key that names no listed test, is refused.
+//! could never match is refused. While a key names no listed test, every test runs on every change.
 
 use crate::settings::{machine_settings, AdapterSettings, TestSettings};
 use crate::test::adapter::{
@@ -66,13 +66,9 @@ impl DeclaredAdapter {
             .collect()
     }
 
-    /// Refuses declared inputs that would silently leave a test out: a glob this adapter cannot read as written, or
-    /// a key that names no listed test.
-    fn check_inputs(&self, names: &[String]) -> Result<(), String> {
+    /// Refuses a declared glob this adapter cannot read as written: it would silently leave a test out.
+    fn check_globs(&self) -> Result<(), String> {
         for (key, globs) in &self.settings.inputs {
-            if key != "*" && !names.contains(key) {
-                return Err(format!("inputs: \"{key}\" names no listed test"));
-            }
             if let Some(glob) = globs
                 .iter()
                 .find(|glob| glob.starts_with('!') || glob.contains(['?', '[', ']', '{', '}']))
@@ -145,15 +141,13 @@ fn list_tests(root: &Path, words: &[String]) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Whether `path` is in `globs`. Paths of the store directory count like any other, so its name is set aside for the
-/// shared matcher, which leaves them out. A glob that cannot be judged matches.
+/// Whether `path` is in `globs`. Paths of the store directory count like any other: the shared matcher leaves out
+/// those that start with its name, so the path and every glob get one more first segment. A glob that cannot be judged
+/// matches.
 fn matches(path: &str, globs: &[String]) -> bool {
-    let plain = |text: &str| match text.strip_prefix(".fgos") {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("_fgos{rest}"),
-        _ => text.to_owned(),
-    };
-    let globs: Vec<String> = globs.iter().map(|glob| plain(glob)).collect();
-    fgos_write_scope::matches(plain(path).as_bytes(), &globs).unwrap_or(true)
+    let below = |text: &str| format!("x/{text}");
+    let globs: Vec<String> = globs.iter().map(|glob| below(glob)).collect();
+    fgos_write_scope::matches(below(path).as_bytes(), &globs).unwrap_or(true)
 }
 
 /// Whether the report was written to its end: every suite and case it opens is closed. A cut file must not pass for
@@ -219,7 +213,7 @@ impl Adapter for DeclaredAdapter {
 
     fn list(&self, root: &Path, _settings: &TestSettings) -> Result<Option<Vec<Unit>>, String> {
         let names = self.names(root)?;
-        self.check_inputs(names)?;
+        self.check_globs()?;
         Ok(Some(
             names
                 .iter()
@@ -252,6 +246,19 @@ impl Adapter for DeclaredAdapter {
         let Ok(names) = self.names(request.root) else {
             return Reach::Unknown;
         };
+        // The keys come from the main checkout and the names from this tree, which may have renamed a test: its
+        // declared globs are then under no listed name, so no narrowing is safe.
+        if let Some(key) = self
+            .settings
+            .inputs
+            .keys()
+            .find(|key| *key != "*" && !names.contains(key))
+        {
+            return Reach::Units {
+                units: None,
+                why: format!("inputs: \"{key}\" names no listed test, so every test runs"),
+            };
+        }
         let mut reached: Vec<String> = names
             .iter()
             .filter(|name| {
@@ -486,7 +493,13 @@ mod tests {
 
     #[test]
     fn a_declared_input_under_the_store_directory_reaches_its_test() {
-        for glob in [".fgos/config.yaml", ".fgos/*.yaml", "**"] {
+        for glob in [
+            ".fgos/config.yaml",
+            ".fgos/*.yaml",
+            "**",
+            ".f*/config.yaml",
+            ".*/**",
+        ] {
             let inputs = [("a", glob), ("b", "other.txt")];
             let got = reached(&["x", "{tests}"], &inputs, ".fgos/config.yaml");
             assert_eq!(got, Some(vec!["a".to_owned()]), "{glob}");
