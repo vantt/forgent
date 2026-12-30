@@ -241,11 +241,8 @@ impl Adapter for DeclaredAdapter {
         };
         let mut args = words(run, &report.to_string_lossy(), &parallel, &tests);
         args.extend(request.rest.iter().cloned());
-        let program = if args.is_empty() {
-            String::new()
-        } else {
-            args.remove(0)
-        };
+        let program = args.first().cloned().unwrap_or_default();
+        let args = args.into_iter().skip(1).collect();
         let env = if request.queued {
             vec![(QUEUE_HELD_ENV.to_owned(), "1".to_owned())]
         } else {
