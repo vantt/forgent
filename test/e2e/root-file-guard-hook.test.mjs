@@ -262,8 +262,11 @@ test('Documentation hook asks the host once with the staged scope, prints its wa
   const refusedMoment = f.commit(f.repo, { FGOS_HOST_BIN: moment.host });
   refused(refusedMoment, 'plans/reports/more.md');
   assert.match(refusedMoment.stderr, /error: target-matches: plans\/reports\/more\.md is a new file and no ticket names it/);
-  assert.equal(f.git(['log', '-1', '--format=%s']), 'guard scenario', 'only the clean commit landed');
-  assert.equal(f.git(['rev-list', '--count', 'HEAD']), '2');
+  // A check that failed but is set to record (search-again, near-copy by default) leaves the commit through: the host
+  // answers commit.passed true, and the hook must not read the check's findings as a refusal.
+  const recorded = docHost(f, 'recorded', { findings: [], warnings: [], commit: { passed: true, groups: [[{ name: 'search-again', onFail: 'record', passed: false, findings: ['plans/reports/more.md adds text the search does not find there'] }]] } });
+  passed(f.commit(f.repo, { FGOS_HOST_BIN: recorded.host }));
+  assert.equal(f.git(['rev-list', '--count', 'HEAD']), '3', 'the recorded check let the commit through');
 });
 
 test('Documentation hook refuses the commit, and names the fix, when the host of an activated workspace does not know the verb or cannot answer', { skip: windowsGap('script-executable') }, (t) => {
