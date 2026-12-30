@@ -13,15 +13,14 @@
 // dependency map reads; `trees` is extra and it ignores it.
 //
 // A record is whole or it says so: each process writes a `start` line when it installs and its record when it exits, so
-// a start with no end is a process that never wrote what it read, and `incomplete` marks a record whose process started
-// a Node child without the recorder.
+// a start with no end is a process that never wrote what it read. `incomplete` marks a record whose process did
+// something whose reads are unseen: started a Node child without the recorder or any program other than Node and git
+// (a shell, a binary of the workspace, a tool), loaded a native addon, or read the git index itself.
 //
 // The test file a process belongs to is `process.argv[1]` when it ends in `.test.mjs`; a child process started with
 // the inherited env belongs to the same test file through FGOS_TEST_DEP_OWNER, and carries this preload through
 // NODE_OPTIONS (the same way the write witness spreads). It sees Node `fs`, module loads and `child_process` only:
-// a path a Rust binary or a shell reads is not seen, nor is a host started by a shell through a variable or PATH,
-// by a generated non-Node script, or by native code, or a child killed by SIGKILL. A test that depends on files
-// opened by a binary is mapped by the binary it starts, never by what the binary opens.
+// what a binary or a shell reads is not seen, so a list of a test that started one names what it can and is not whole.
 
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
@@ -38,8 +37,15 @@ const SELF_IMPORT = `--import=${new URL(import.meta.url).href}`;
 const IGNORED_PREFIXES = ['node_modules/', '.git/', '.fgos/runtime/tmp/'];
 // Programs whose use means "this test builds or runs the Rust workspace".
 const TOOL_COMMANDS = new Set(['cargo', 'rustc']);
-// `git` verbs that read the content of the files below their directory, not only their names.
-const GIT_CONTENT_VERBS = new Set(['show', 'diff', 'grep', 'cat-file', 'status', 'archive']);
+// The only `git` use that reads names alone is `ls-files` with none of these options, which make it read ignore rules
+// or content. Every other verb may read the content of the files below its directory.
+const GIT_READING_OPTION = /^(--exclude|--ignored$|--modified$|--deleted$|--eol$|-[a-z]*[ioxXmd])/;
+// Programs that read no file of a project.
+const INERT_PROGRAMS = new Set(['true', 'false', 'sleep']);
+// Programs that only start the program their arguments name.
+const WRAPPERS = new Set(['env', 'setsid', 'nohup', 'nice', 'timeout']);
+// A command line a shell only splits into words.
+const PLAIN_LINE = /^[\w \t./\\=:@%+,'"-]*$/;
 const GIT_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
 const SCRIPT_NAME = /\.[cm]?js$/;
 const isNodeProgram = (value) => typeof value === 'string' && (value === process.execPath || /^node(\.exe)?$/.test(path.basename(value)));
@@ -79,6 +85,9 @@ function install(logFile, root) {
     return rel;
   };
   const note = (value, asDir = false) => {
+    // The index says what every file of the checkout is, and is no input a list can name.
+    const abs = toAbs(value);
+    if (abs !== null && !asDir && path.relative(root, abs).split(path.sep).join('/') === '.git/index') incomplete = true;
     const rel = within(value);
     if (rel === null) return;
     if (rel === '') { if (asDir) deps.add('./'); return; }
@@ -100,8 +109,7 @@ function install(logFile, root) {
   const GIT_WORD = /(?:^|[\s;&|()'"\/])git(?=$|[\s;&|()'"])/;
   // Paths inside a shell string (`bash -c`, `options.shell`, `execSync`) that point at a workspace binary, not a dir.
   const SHELL_BINARY_PATH = /(?:^|[\s"'=])((?:\/|\.\.?\/|\.fgos\/|target\/|[A-Za-z]:[\\/])(?:[^\s"';&|()<>]*[\\/])?(?:fgos|fgctl|fgosd|fgos-message-bus))(?=$|[\s"';&|()<>])/g;
-  const GIT_CONTENT = new RegExp(`(?:^|[\\s;&|()'"/])git(?:\\s+-[Cc]\\s+\\S+)*\\s+(?:${[...GIT_CONTENT_VERBS].join('|')})(?=$|[\\s;&|()'"])`);
-  const NODE_WORD = /(?:^|[\s;&|()'"\/])node(?=$|[\s;&|()'"])/;
+  const GIT_NAMES_ONLY = /(?:^|[\s;&|()'"/])git(?:\s+-[Cc]\s+\S+)*\s+ls-files(?![^;&|]*\s(?:--exclude|--ignored|--modified|--deleted|--eol|-[a-z]*[ioxXmd]))(?![^]*[;&|][^]*\bgit\b)/;
   const isFile = (abs) => {
     try { return rawStatSync(abs).isFile(); } catch { return false; }
   };
@@ -110,9 +118,11 @@ function install(logFile, root) {
     || Boolean(childEnv[DEP_LOG_ENV] && childEnv[DEP_ROOT_ENV] && childEnv[DEP_OWNER_ENV] && String(childEnv.NODE_OPTIONS ?? '').includes(SELF_IMPORT));
   const noteShell = (script, cwd, childEnv) => {
     // A shell that runs git may list every file below the directory it works in, or read their content.
-    if (GIT_CONTENT.test(script)) noteTree(cwd ?? process.cwd());
-    else if (GIT_WORD.test(script)) note(cwd ?? process.cwd(), true);
-    if (NODE_WORD.test(script) && !records(childEnv)) incomplete = true;
+    if (GIT_NAMES_ONLY.test(script)) note(cwd ?? process.cwd(), true);
+    else if (GIT_WORD.test(script)) noteTree(cwd ?? process.cwd());
+    // Only a line that names one program says what it starts; what else a shell does is unseen.
+    const words = PLAIN_LINE.test(script) ? script.trim().split(/\s+/).map((w) => w.replace(/^(['"])(.*)\1$/, '$2')) : [];
+    if (words.length === 0 || !seen(words[0], words.slice(1), childEnv)) incomplete = true;
     for (const [, p] of script.matchAll(SHELL_BINARY_PATH)) if (!isDir(p, cwd)) deps.add(`rust:bin:${path.basename(p)}`);
   };
 
@@ -144,6 +154,17 @@ function install(logFile, root) {
     wrap(fs.promises, name, (p) => note(p, true));
   }
 
+  // Whether everything a started program reads is recorded or named: git by what it is told, Node by this recorder.
+  // A wrapper is the program it starts; asking a version runs nothing.
+  const seen = (command, args, childEnv) => {
+    if (typeof command !== 'string') return false;
+    const program = path.basename(command);
+    if (program === 'git' || program === 'git.exe' || INERT_PROGRAMS.has(program)) return true;
+    if (args.length > 0 && args.every((a) => a === '--version' || a === '-v' || a === '-V')) return true;
+    const node = isNodeProgram(command) || SCRIPT_NAME.test(command) || (WRAPPERS.has(program) && args.some(isNodeProgram));
+    return node && records(childEnv);
+  };
+
   // A child process: the program, shell strings where a shell runs them, and repo paths or wrapper-passed binaries in args.
   const noteSpawn = (command, args, options) => {
     const cwd = toAbs(options?.cwd) ?? process.cwd();
@@ -163,16 +184,19 @@ function install(logFile, root) {
         args.forEach((arg, i) => { if (arg === '-C' && typeof args[i + 1] === 'string') { base = path.resolve(base, args[i + 1]); gitDirs.add(i + 1); } });
         let at = 0;
         while (typeof args[at] === 'string' && args[at].startsWith('-')) at += GIT_VALUE_FLAGS.has(args[at]) ? 2 : 1;
-        if (GIT_CONTENT_VERBS.has(args[at])) noteTree(base);
-        else if (!(args.includes('--version') || (args.includes('config') && args.some((a) => a === '--global' || a === '--system')))) note(base, true);
+        const elsewhere = args.includes('--version') || (args[at] === 'config' && args.some((a) => a === '--global' || a === '--system'));
+        if (!elsewhere && args[at] === 'ls-files' && !args.slice(at + 1).some((a) => GIT_READING_OPTION.test(a))) note(base, true);
+        else if (!elsewhere) noteTree(base);
       }
-      if (options?.shell) noteShell([command, ...args].join(' '), cwd, options.env);
-      const c = SHELLS.has(program) ? args.findIndex((a) => typeof a === 'string' && /^-[^-]*c/.test(a)) : -1;
-      if (c !== -1 && typeof args[c + 1] === 'string') noteShell(args[c + 1], cwd, options?.env);
     }
-    // A Node child, started directly, as a script or through a wrapper; asking its version runs nothing.
+    const inline = SHELLS.has(path.basename(String(command))) ? args.findIndex((a) => typeof a === 'string' && /^-[^-]*c/.test(a)) : -1;
+    const line = inline === -1 ? null : args[inline + 1];
+    // A shell is what its command line says; anything else is the program it starts.
+    if (options?.shell) noteShell([command, ...args].join(' '), cwd, options.env);
+    else if (typeof line === 'string') noteShell(line, cwd, options?.env);
+    else if (!seen(command, args, options?.env)) incomplete = true;
+    // A Node child, started directly, as a script or through a wrapper.
     const node = isNodeProgram(command) || SCRIPT_NAME.test(command ?? '') || args.some(isNodeProgram);
-    if (node && !records(options?.env) && !(args.length > 0 && args.every((a) => a === '--version' || a === '-v'))) incomplete = true;
     args.forEach((arg, i) => {
       if (typeof arg !== 'string') return;
       // The path an argument carries: itself, or the value of `--flag=path`. A bare word (a subcommand) is no path.
@@ -193,6 +217,8 @@ function install(logFile, root) {
   for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'fork']) {
     wrap(childProcess, name, (cmd, args, ...rest) => noteSpawn(cmd, Array.isArray(args) ? args : [], Array.isArray(args) ? rest[0] : args));
   }
+  // A native addon reads what it likes.
+  wrap(process, 'dlopen', () => { incomplete = true; });
   // `exec` forwards to `execFile` with `options.shell` set (staying unwrapped preserves `util.promisify.custom`); `execSync` does not.
   wrap(childProcess, 'execSync', (cmd, opts) => { if (typeof cmd === 'string') noteShell(cmd, toAbs(opts?.cwd) ?? process.cwd(), opts?.env); });
 
