@@ -1,7 +1,8 @@
 ---
 id: p-m3cd73p4cf
 title: "Trunk red at release: test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change gets --workspace instead of -p one"
-status: proposed
+status: done
+statusC: done
 area: coding-pack
 workType: bug
 created: 2026-12-29
