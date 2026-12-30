@@ -1,3 +1,4 @@
+#!/bin/sh
 # usage: run.sh <report> <parallel> [test...]
 # Writes a JUnit report of the named tests, or of all of them; exits 1 when one of them fails.
 report=$1
