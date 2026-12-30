@@ -262,8 +262,13 @@ Standing rule.
 
 ### Split
 
-One land for all code, with no configuration change; one follow-up after every machine has activated the release. The old
-and new release share main in between, and only old forms kept in the code make that safe.
+Two lands for the code, with no configuration change (owner, 2026-12-30): land 1 after phase 8 (phases 1-8, the first
+usable state), land 2 after phase 12. Before land 1: the old-release compatibility check of phase 10 (`release_mix_`), a
+full recording run on this repository showing verify is not slower, and a full `fgos coding verify`; a failed gate means no
+land. The owner approved (2026-12-30 22:45) activating the release on this machine right after a clean land 1.
+
+One follow-up after every machine has activated the release. The old and new release share main in between, and only old
+forms kept in the code make that safe.
 
 ## The follow-up, after activation
 
