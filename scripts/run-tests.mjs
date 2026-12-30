@@ -163,6 +163,7 @@ export function reportTestsRun(countsLog, reportFile) {
 export default async function* caseCountReporter(source) {
   const counts = {};
   const junit = process.env[RUNNER_JUNIT_ENV] ? junitCollector() : null;
+  const stops = stopWatch();
   const counted = (async function* tee() {
     for await (const event of source) {
       if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
@@ -174,7 +175,16 @@ export default async function* caseCountReporter(source) {
         try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.entryFile ?? event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
       }
       junit?.add(event);
+      stops.add(event);
       yield event;
+    }
+    // A file that stopped halfway is red as a whole, whatever its own exit code says.
+    for (const file of stops.stopped()) {
+      process.exitCode = 1;
+      junit?.fail(file);
+      if (process.env[FAILED_FILES_ENV]) {
+        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
+      }
     }
     // Reached only when the events ended: a run cut short leaves no report. A failed write leaves none either, which
     // the runner judges.
@@ -205,6 +215,41 @@ const xmlText = (text) => String(text)
   .replace(/[\u0000-\u001f\ufffe\uffff]/g, (c) => JSON.stringify(c).slice(1, -1))
   .replace(/[&<>"]/g, (c) => XML_ESCAPES[c]);
 
+/** Whether the file can declare a case: it binds something from node:test and calls a test with it. */
+function declaresCases(file) {
+  let source;
+  try { source = fs.readFileSync(file, 'utf8'); } catch { return false; }
+  if (!/from\s*['"]node:test['"]|require\(\s*['"]node:test['"]\s*\)/.test(lexSource(source).code)) return false;
+  const { declared, dynamic } = declaredTestCases(source);
+  return declared > 0 || dynamic;
+}
+
+/**
+ * The test files of a run that stopped halfway. Node sends a file that finished its own `test:summary`; one that
+ * did not is stopped when it had reported a case or declares one (its events can be lost with the process), and so is
+ * one that a signal or an exit code other than 0 and 1 ended. Only a file Node ran in a process of its own is judged.
+ */
+function stopWatch(cwd = process.cwd()) {
+  const run = new Set();
+  const finished = new Set();
+  const reported = new Set();
+  const ended = new Set();
+  return {
+    add({ type, data }) {
+      if (!data?.file) return;
+      const entry = path.resolve(cwd, data.entryFile ?? data.file);
+      const wholeFile = data.nesting === 0 && typeof data.name === 'string' && path.resolve(cwd, data.name) === entry;
+      if (type === 'test:summary') finished.add(entry);
+      else if (wholeFile && type === 'test:enqueue') run.add(entry);
+      else if (wholeFile && type === 'test:complete') {
+        const { signal, exitCode } = data.details?.error ?? {};
+        if (signal || (typeof exitCode === 'number' && exitCode !== 0 && exitCode !== 1)) ended.add(entry);
+      } else if (!wholeFile && (type === 'test:pass' || type === 'test:fail')) reported.add(entry);
+    },
+    stopped: () => [...run].filter((file) => ended.has(file) || (!finished.has(file) && (reported.has(file) || declaresCases(file)))),
+  };
+}
+
 /**
  * The JUnit report of a run's events. A case is a test, or a suite that failed for a reason of its own (a hook, its
  * body) or was skipped. A file that failed as a whole is a case named as the file; a file with no case at all is that
@@ -217,11 +262,17 @@ function junitCollector(cwd = process.cwd()) {
     if (!files.has(file)) files.set(file, []);
     return files.get(file);
   };
+  const relative = (file) => path.relative(cwd, file).split(path.sep).join('/');
   return {
+    fail(entry) {
+      const file = relative(entry);
+      const cases = casesOf(file);
+      if (!cases.some((c) => c.name === file && c.state === 'failed')) cases.push({ name: file, state: 'failed' });
+    },
     add({ type, data }) {
       if (!['test:start', 'test:pass', 'test:fail'].includes(type) || !data.file) return;
       const entry = data.entryFile ?? data.file;
-      const file = path.relative(cwd, entry).split(path.sep).join('/');
+      const file = relative(entry);
       const stack = names.get(entry) ?? names.set(entry, []).get(entry);
       if (type === 'test:start') {
         casesOf(file);

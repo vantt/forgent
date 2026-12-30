@@ -1817,6 +1817,14 @@ test('a real run writes JUnit with the test file as the suite, a parent red afte
     ].join('\n'));
     write(root, 'stops.test.mjs', "import { test } from 'node:test';\ntest('never reported', () => { process.exit(1); });\n");
     write(root, 'empty.test.mjs', "import 'node:test';\n");
+    // Loop-declared cases of a file stopped halfway, by a signal and by a clean exit code, after a case was reported.
+    const stopping = (first, stop) => [
+      "import { test } from 'node:test';",
+      `for (const n of [1, 2, 3]) test('case ' + n, async () => { await new Promise((done) => setTimeout(done, 500)); if (n === 1) { ${first} } if (n === 2) ${stop}; if (n === 3) throw new Error('never run'); });`,
+      '',
+    ].join('\n');
+    write(root, 'killed.test.mjs', stopping("throw new Error('red');", "process.kill(process.pid, 'SIGKILL')"));
+    write(root, 'quits.test.mjs', stopping('', 'process.exit(0)'));
     const junit = path.join(root, 'junit.xml');
     const failed = path.join(root, 'failed.txt');
     const { status } = runTestsRaw({ root, cwd: root, stdio: 'ignore', log: () => {}, env: { ...process.env, FGOS_TEST_JUNIT_TO: junit, FGOS_TEST_FAILED_FILES_TO: failed } });
@@ -1838,9 +1846,23 @@ test('a real run writes JUnit with the test file as the suite, a parent red afte
       },
       'empty.test.mjs': { 'empty.test.mjs': 'skipped' },
       'stops.test.mjs': { 'stops.test.mjs': 'failure' },
+      'killed.test.mjs': { 'case 1': 'failure', 'killed.test.mjs': 'failure' },
+      'quits.test.mjs': { 'case 1': 'passed', 'quits.test.mjs': 'failure' },
     });
     assert.ok(xml.trimEnd().endsWith('</testsuites>'));
-    assert.deepEqual([...new Set(fs.readFileSync(failed, 'utf8').trim().split('\n'))].sort(), [path.join(root, 'a.test.mjs'), path.join(root, 'stops.test.mjs')]);
+    const named = (file) => [...new Set(fs.readFileSync(file, 'utf8').trim().split('\n'))].sort();
+    assert.deepEqual(named(failed), ['a.test.mjs', 'killed.test.mjs', 'quits.test.mjs', 'stops.test.mjs'].map((file) => path.join(root, file)));
+
+    // A file that quit before any event reached the runner is red too, on its own; files that never declare a case
+    // with node:test are not.
+    const quiet = path.join(root, 'quiet');
+    write(quiet, 'quits.test.mjs', "import { test } from 'node:test';\nfor (const n of [1, 2]) test('case ' + n, () => { if (n === 1) process.exit(0); });\n");
+    write(quiet, 'plain.test.mjs', "process.stdout.write('no node:test here');\n");
+    write(quiet, 'mocks.test.mjs', "import { mock } from 'node:test';\nmock.fn()();\n");
+    const alone = path.join(quiet, 'failed.txt');
+    const run = runTestsRaw({ root: quiet, cwd: quiet, stdio: 'ignore', log: () => {}, env: { ...process.env, FGOS_TEST_FAILED_FILES_TO: alone } });
+    assert.equal(run.status, 1);
+    assert.deepEqual(named(alone), [path.join(quiet, 'quits.test.mjs')]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
