@@ -35,9 +35,10 @@ impl FoldRule for Rule {
         self.name
     }
     fn rule_version(&self) -> u32 {
-        // The work-item fold reads a discussion under either form of its address.
+        // The work-item fold reads a discussion under either form of its address, and keeps an item's intent: rows an
+        // older release folded hold none.
         if self.name == WORK_ITEM_FOLD {
-            2
+            3
         } else {
             1
         }
@@ -266,6 +267,7 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
         rule("project:documentation", DOCUMENTATION_FOLD, documentation)?,
     ];
     rules.extend(fgos_choice_event_log::rules()?);
+    rules.extend(fgos_fleet_coordination::record::rules()?);
     rules.extend(fgos_supervision::kept::rules()?);
     Ok(rules)
 }

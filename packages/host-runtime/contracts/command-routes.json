@@ -97,6 +97,7 @@
         "layer-c",
         "work-type",
         "ceiling",
+        "intent",
         "goal-rank",
         "goal",
         "strategic-theme",
@@ -950,6 +951,27 @@
     ],
     "store": "open",
     "mutates_store": true
+  },
+  "fleet": {
+    "selector": "fleet",
+    "operation_id": "supervisor.read",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "ask": [
+        "dir",
+        "json",
+        "help",
+        "machine",
+        "query",
+        "arg",
+        "target-project"
+      ]
+    },
+    "store": "open"
   },
   "lock": {
     "selector": "lock",

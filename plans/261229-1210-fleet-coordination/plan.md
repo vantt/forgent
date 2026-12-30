@@ -225,13 +225,19 @@ claim between machines; a query from a confined dispatched worker (it has no req
 | 1 | [Component, declarations and the pure judgement](phase-01-component.md) | - | docs/platform/fleet-coordination/**, packages/fleet-coordination/**, packages/distribution/contracts/fleet-operations.v1.json, packages/session-host/contracts/fleet-operations.v1.json, packages/supervision/contracts/fleet-operations.v1.json, packages/component-authority/model/**, Cargo.toml, Cargo.lock, test/architecture.test.mjs | 1 | done |
 | 2 | [A caller bounds a call's lifetime](phase-02-call-lifetime.md) | - | packages/message-bus/rust/service/**, packages/message-bus/contracts/channels.v1.json, docs/platform/message-bus/spec.md | 1 | done |
 | 3 | [Ask a machine what it runs](phase-03-first-query.md) | 1, 2 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/store_host.rs, apps/fgos/src/wiring/kept_rules.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/Cargo.toml, apps/fgos/tests/fleet_query.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs | 2 | done |
-| 4 | [The other listed questions](phase-04-other-queries.md) | 3 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/fleet_query.rs | 3 | draft |
-| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | draft |
-| 6 | [Independent security review of the command door](phase-06-security-review.md) | 5 | plans/261229-1210-fleet-coordination/reports/security-review.md | 5 | draft |
-| 7 | [Review fixes, docs, skills and integration](phase-07-integration.md) | 6 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261229-1210-fleet-coordination.md, apps/fgos/**, packages/fleet-coordination/**, plans/261229-1210-fleet-coordination/** | 6 | draft |
+| 4 | [The other listed questions](phase-04-other-queries.md) | 3 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/fleet_query.rs | 3 | parked |
+| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | parked |
+| 6 | [Independent security review of the command door](phase-06-security-review.md) | 5 | plans/261229-1210-fleet-coordination/reports/security-review.md | 5 | parked |
+| 7 | [Review fixes, docs, skills and integration](phase-07-integration.md) | 6 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261229-1210-fleet-coordination.md, apps/fgos/**, packages/fleet-coordination/**, plans/261229-1210-fleet-coordination/** | 6 | parked |
 
 The first query is usable and could land after phase 3. Phases 3 to 5 share the wiring directory and stay serial.
 Estimated size about 3000 lines with tests, the figure the approval question gave.
+
+**Where it stands (2026-12-30).** Phases 1 to 3 are on main (`3196cd3a17`), released on both machines and proven both
+ways (`reports/live-proof-running-builds.md`). Phases 4 to 7 are parked on the allocator plan, which the owner paused on
+2026-12-30 (`q-fwnx55fkd3`), so the wait has no end date. The owner was offered building the session-list and ticket
+queries ahead of it and chose to keep the whole of phases 4 to 7 parked. Open items: `p-2mkyikghv7`, `p-oor3otdl4c`,
+`p-5hzzluxivh`.
 
 ## Overlap with other plans
 
@@ -282,6 +288,8 @@ reverse path is the branch revert before the land and the switch (off) after it.
 
 - The plan approval (`approve-end-state`): `q-srpi7kwnws`, answered Approve on 2026-12-29: the plan, the trust boundary
   with its permission rows, and the run frame `Run frame: dispatches=28, mutatingDispatches=12, rigorFloor=standard`.
+- Raised run frame: `q-p4e3vffvao`, answered Approve on 2026-12-30, for this plan only, scope and grants unchanged:
+  `Run frame: dispatches=48, mutatingDispatches=22, rigorFloor=standard`.
 - Turning the switch on, on each machine, stays the owner's own act at the live proof.
 
 ## Reality check

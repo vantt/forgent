@@ -12,7 +12,7 @@ mod status;
 mod store_sync;
 
 use fgos_message_bus::fanout::{fan_out, Subscriber, Take};
-use fgos_message_bus::item::{channel, Answer, Item, Kind, Refusal};
+use fgos_message_bus::item::{channel, Answer, Item, Kind, Refusal, Reply};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -38,11 +38,22 @@ pub fn internal(args: &[String]) -> i32 {
     };
     let input = std::io::stdin().lock().take(MAX_INPUT_BYTES);
     let mut failed = false;
-    // Each answer is written when it is known: a merged receiver says `began` while it still works.
-    deliver(name, &PathBuf::from(dir), &items(input), &mut |answer| {
-        let line = serde_json::to_string(&answer).expect("an answer is three strings");
+    // Each line is written when it is known: a merged receiver says `began` while it still works.
+    let mut write = |reply: Reply| {
+        let line = serde_json::to_string(&reply).expect("a reply is strings and JSON");
         failed |= writeln!(std::io::stdout(), "{line}").is_err();
-    });
+    };
+    let (dir, batch) = (PathBuf::from(dir), items(input));
+    // A query's answer carries a body, so its receiver writes whole reply lines.
+    if name == "fleet-query" {
+        let items: Vec<&Item> = batch.iter().filter(|item| item.channel == name).collect();
+        crate::wiring::fleet::deliver(&dir, &items, &mut write);
+        for item in batch.iter().filter(|item| item.channel != name) {
+            write(Answer::refusal(&item.id, Refusal::UnknownChannel).into());
+        }
+    } else {
+        deliver(name, &dir, &batch, &mut |answer| write(answer.into()));
+    }
     i32::from(failed)
 }
 

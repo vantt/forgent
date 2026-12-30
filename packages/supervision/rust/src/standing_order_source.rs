@@ -48,6 +48,8 @@ pub enum Idle {
     AtCap,
     /// A planner for `item` is already live under any name.
     PlannerLive(String),
+    /// The router starts no head for `item`.
+    NotRouted(String),
 }
 
 impl Idle {
@@ -57,6 +59,7 @@ impl Idle {
             Idle::Exhausted => "standing-order-exhausted",
             Idle::AtCap => "at-cap",
             Idle::PlannerLive(_) => "planner-live",
+            Idle::NotRouted(_) => "not-routed",
         }
     }
 }
@@ -191,6 +194,9 @@ pub struct StandingOrders<'a> {
     pub lead_load: usize,
     pub max_leads: usize,
     pub project_handle: &'a str,
+    /// The persona the router starts for a bound item; `None` when it starts none, as when the owner's recorded intent
+    /// sends the item another way.
+    pub persona_of: &'a dyn Fn(&str) -> Option<String>,
 }
 
 impl StandingOrders<'_> {
@@ -259,20 +265,23 @@ impl StandingOrders<'_> {
             _ => None,
         });
         match item {
-            Some(item) => {
-                let role = self.role(&item);
-                if self.live_planners.contains(&role) {
+            Some(item) => match self.role(&item) {
+                Some(role) if self.live_planners.contains(&role) => {
                     Standing::Idle(Idle::PlannerLive(item))
-                } else {
-                    Standing::Start { item }
                 }
-            }
+                Some(_) => Standing::Start { item },
+                None => Standing::Idle(Idle::NotRouted(item)),
+            },
             None => Standing::Hold { stamp, number },
         }
     }
 
-    fn role(&self, item: &str) -> String {
-        format!("head:planner-{}", head_name(self.project_handle, item))
+    fn role(&self, item: &str) -> Option<String> {
+        let persona = (self.persona_of)(item)?;
+        Some(format!(
+            "head:{persona}-{}",
+            head_name(self.project_handle, item)
+        ))
     }
 }
 
@@ -280,9 +289,9 @@ impl Source for StandingOrders<'_> {
     fn records(&self) -> Result<Vec<Record>, SourceError> {
         Ok(match self.verdict() {
             Standing::Start { item } => vec![Record {
-                needs: Some(Need {
+                needs: self.role(&item).map(|reference| Need {
                     kind: NeedKind::Role,
-                    reference: self.role(&item),
+                    reference,
                     // One planner round: a planner that ends without landing a plan is judged, not restarted.
                     max_rounds: Some(1),
                 }),
@@ -291,6 +300,7 @@ impl Source for StandingOrders<'_> {
                 waiting_on: None,
                 hold: None,
                 outcome: None,
+                reason: None,
             }],
             Standing::Hold { stamp, number } => vec![Record {
                 item: format!(
@@ -302,6 +312,7 @@ impl Source for StandingOrders<'_> {
                 needs: None,
                 hold: None,
                 outcome: None,
+                reason: None,
             }],
             Standing::Idle(_) => vec![],
         })

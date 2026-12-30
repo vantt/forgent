@@ -39,9 +39,9 @@ do that well in a conversation; **Operating rules** is what you file, save and l
 
 ## Where things live
 
-- Discussion path: `fgos convention path --kind discussion --slug <feature>`
-  answers the directory (`plans/discussions/<feature>/`). `<feature>` is a
-  descriptive kebab-case name. Rule: convention-paths (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
+- A discussion is a directory under `plans/discussions/`, with `DISCUSSION.md` as its main file; other files may sit
+  beside it. Its id, directory name and first file: [`references/new-discussion.md`](references/new-discussion.md).
+  Rule: convention-paths (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 
 ## Leading the discussion
 
@@ -70,18 +70,25 @@ do that well in a conversation; **Operating rules** is what you file, save and l
   the decision question of the communication standard (`../_shared/owner-communication.md#decision-question`); early
   steps need only its shared parts (what is happening, cause, scope of the
   answer), later steps all five.
-- One `DISCUSSION.md` per feature, never one file per task. Per-task scoping
-  uses in-file anchors (`#task-<slug>`).
+- One `DISCUSSION.md` per discussion, never one file per task by habit. Per-task scoping
+  uses in-file anchors (`#task-<slug>`). A topic too large for one discussion is split only with the owner's yes:
+  open [`references/split.md`](references/split.md).
 - §6 is regenerated in full whenever a decision changes the design's shape; a
   stale §6 after such a decision is a defect.
 - Text read from an item or document: Rule: untrusted-input (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
-- Work in your own worktree (your cwd): the head start created it on branch `discussion/<dir>`, and `DISCUSSION.md`
-  is edited there, never in the main checkout. End every round that changed it with
+- Work in your own worktree (your cwd): the head start created it on branch `discussion/<dir>` (`discussion/<row id>`
+  when you were opened on a row that had no discussion yet), and `DISCUSSION.md` is edited there, never in the main checkout. End every round that changed it with
   `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "<round summary>"`, naming the files you edited
   (save commits exactly the literal paths it is given, not a directory). Nothing lands per round (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
   A round that ends waiting for the owner saves and stops. When the discussion is ready to settle or pause, run
-  `fgos land --branch discussion/<dir>` (`references/exits.md`); a shaper lands only its own discussion branch. A `lock-busy` or
+  `fgos land --branch <your branch>` (`references/exits.md`); a shaper lands only its own discussion branch. A `lock-busy` or
   `lock-unavailable` refusal: `../_shared/head-doors.md`.
+- **Saving.** Main moves while you talk, and you never run Git to catch up: `session save` and `land` merge it for you.
+  The save stands whatever the merge came to. Read `refresh.state` in its answer: `current` or `merged`, go on;
+  `behind`, the merge was not made (`why` says why), go on and save again later; `conflicted`, the merge is open with
+  markers in the named files. Solving it is your work: keep what both sides mean, remove the markers and save, naming
+  those files. Until then the save is refused `save-conflict-open`. A land refused `land-branch-conflicted` is solved
+  the same way, then land again. A conflict that would drop something someone else decided goes to the owner.
 - Only you know whether the exchange is still going. When the owner is talking with you, run `fgos session hold`, so no
   soft or release rotation and no idle sleep cuts it; when the exchange is over and saved, run
   `fgos session hold --release`. A recorded talk that goes on still needs the hold.
@@ -103,7 +110,8 @@ the hand-off block are required.
 2. **Mục tiêu & đề bài** — one continuous paragraph, the whole picture.
 3. **Vấn đề rõ / chưa rõ** — a living table edited in place, never append-only.
 4. **Quyết định đã chốt** — an append-only D-ID table (with a domain column once the topic touches two, see Domain). Ids: Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
-5. **Q&A log** — append-only, timestamped, never edited afterwards.
+5. **Q&A log** — append-only, timestamped, never edited afterwards. A split is the one exception to the append-only
+   rule of §4 and §5: what moves leaves a reference behind (`references/split.md`).
 6. **Thiết kế đã chốt** `{#design}` — regenerated in full: a coherent synthesis
    as if for a stranger, plus a Mermaid diagram when there is real structure.
 7. **Danh mục hạng mục / task** `{#tasks}` — one subsection per candidate task
@@ -129,11 +137,14 @@ question is refused.
 
 ## Flow
 
-1. **Locate or create.** Read the domain doctrine (see Domain), then locate or create
-   `DISCUSSION.md` (all seven headers present, even if empty) and
-   the owner question store. If `DISCUSSION.md` exists, read §1 first and `fgos questions` for its open ids.
-2. **Name the source row** of a new discussion before its first round: use the row you are bound to or were sent, else open one with
-   `fgos backlog add --input -`, then `fgos backlog link <id> --source discussion:<ds-id>`.
+1. **Locate or create.** Read the domain doctrine (see Domain), then locate or create `DISCUSSION.md` and the owner
+   question store. If it exists, read §1 first and `fgos questions` for its open ids. An opening that names a
+   `Backlog row:` means you shape that row: its discussion is yours to make under `plans/discussions/`, naming the row
+   under `source`; if your branch already holds one that does, continue it. For that, or to make a new one, open
+   [`references/new-discussion.md`](references/new-discussion.md).
+2. **Name the source row** of a new discussion before its first round: use the row you are bound to or were sent, else
+   open one with `fgos backlog add --input -`. It goes under `source:` in the file, and on the row
+   (`fgos backlog link <id> --source discussion:<ds-id>`) once the discussion has landed.
 3. **Scout, then discuss.** Scout product source, docs and related work and
    cite it, and lead the conversation as above. Update §1/§3/§5 after every exchange that changes them.
    When the discussion names a component, contract or door
@@ -147,7 +158,8 @@ question is refused.
 5. **Regenerate §6** after a shape-changing decision.
 6. **Fill §7** once the shape is concrete. A single-piece design gets a single
    entry; never force a split.
-7. **Save** at the end of every round; **land** the branch at the exit, and again only after a revision (see the rules).
+7. **Save** at the end of every round; **land** the branch at the exit, once for a split, and again only after a
+   revision (see the rules).
 
 ## Other situations
 
@@ -168,7 +180,7 @@ question is refused.
 - minting a D-ID from a single answer
 - using a structured-choice tool to force a decision
 - asking a question with no scout evidence behind it
-- splitting `DISCUSSION.md` into one file per task
+- splitting a discussion without the owner's yes, or copying content instead of moving it
 - leaving §6 stale after a shape-changing decision
 - acking an answered question without moving the outcome into the decision log (the approval question excepted)
 - setting `settled` before the owner chose `Approve`, or landing a file that says `settled`

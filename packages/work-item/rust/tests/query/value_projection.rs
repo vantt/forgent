@@ -89,6 +89,7 @@ fn facts_event(
     Event::FactsSet(FactsSet {
         host: None,
         prefer_host: None,
+        intent: None,
         id: id.into(),
         title: None,
         domain: None,

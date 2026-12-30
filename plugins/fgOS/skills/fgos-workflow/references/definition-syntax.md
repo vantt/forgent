@@ -34,6 +34,7 @@ release's for the same id.
 | `output` | non-empty list of `{ artifact, status }`, or `{ items: discoveredFrom }` for items found while running |
 | `runner` | `{ kind: role \| case, ref, maxRounds? }`: a head persona, or the capability a case runs |
 | `person` | `during` (the phase is worked on together with a person) or `after` (its result waits for a person); left out, the phase uses only the machine. Keep it at the top level: inside `runner` it is refused |
+| `land` | `{ scope: [own, "new:<directory>"] }`, a non-empty list: what the branch of a `role` runner may land. `own` is the directory the head is bound to; `new:` adds directories the branch itself makes directly under a plain relative `<directory>` outside `.fgos`. Left out, it is `own`. The role's `writes` in the permission table is the ceiling: an entry outside it refuses the land `land-scope-over-ceiling`. Meaning and refusals: `docs/platform/workflow/spec.md` |
 
 The guide keys of the next sections sit at the top level, or together under `guide:`.
 
@@ -99,3 +100,16 @@ workflowFor:
 
 A row holds `should`, `mayInstead`, `reason`, `listedRoutesOnly`; a route is a workflow of that domain or `none`.
 A bad row is refused when the table loads.
+
+`onIntent`, a top-level table of the same file (a route row takes no new key), says where the owner's intent sends an
+item in place of the row above at the same state. Keyed by work type, else `*`, then by `<artifact>:<status>`, then by
+intent word; each value is a workflow of the domain, never `none`:
+
+```yaml
+onIntent:
+  "*":
+    "item:init": { discuss: <domain>/<name>, investigate: <domain>/<name>, plan: <domain>/<name> }
+```
+
+A work type has no table of its own unless it needs one; `onIntent` is not a work type name. How the router orders
+fences, intent and rows: `docs/platform/workflow/spec.md`.

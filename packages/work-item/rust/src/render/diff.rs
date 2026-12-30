@@ -133,6 +133,7 @@ fn touched(event: &Event, target: &str, scope: Scope) -> Vec<String> {
                 ("parkReason", e.park_reason.is_some()),
                 ("notBefore", e.not_before.is_some()),
                 ("waitingOn", e.waiting_on.is_some()),
+                ("intent", e.intent.is_some()),
             ] {
                 if set {
                     v.push(name.to_string());
@@ -229,9 +230,10 @@ fn check(
         check_shape(&change.field, change.now.as_ref())?;
     }
     match (scope, change.field.as_str()) {
-        (Scope::Item, "id" | "created" | "createdBy" | "workflow" | "workflowDigest") => {
-            Err(refuse_by_hand(&change.field))
-        }
+        (
+            Scope::Item,
+            "id" | "created" | "createdBy" | "workflow" | "workflowDigest" | "intent",
+        ) => Err(refuse_by_hand(&change.field)),
         (Scope::Item, "status") => {
             // The file shows the layer-b name when the item has one; the table is over layer a.
             let item = &view.items[target];

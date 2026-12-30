@@ -1,7 +1,8 @@
 ---
 id: p-oeoxkrbqg6
 title: A shaper or planner can split a too-large topic into smaller items and discussions, moving the discussed content, only when the owner asks or agrees
-status: proposed
+status: done
+statusC: done
 area: workflow
 workType: task
 source:

@@ -1578,6 +1578,30 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
     )
 }
 
+/// Gives the scene's project the coding route table and the Workflows it routes into, as an installed release does:
+/// the seam, the fast lane and the standing order ask them which head runs a thing.
+fn give_coding_routes(scene: &Scene) {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+    let domain = scene.project().join("domains/coding");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    for file in ["registry.yaml", "compiled.json"] {
+        fs::copy(shipped.join(file), domain.join(file)).unwrap();
+    }
+    for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+        fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+    }
+}
+
+/// [`give_coding_routes`] as a commit of the scene's trunk, so the main checkout stays clean.
+fn commit_coding_routes(scene: &Scene) {
+    give_coding_routes(scene);
+    git(&scene.project(), &["add", "-f", "domains/coding"]);
+    git(
+        &scene.project(),
+        &["commit", "-q", "-m", "the coding route table"],
+    );
+}
+
 fn add_backlog_row_text(scene: &Scene, title: &str, why: &str, done_when: &str) -> String {
     let domain = scene.project().join("domains/coding");
     fs::create_dir_all(&domain).unwrap();
@@ -1656,6 +1680,7 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "--status",
         "running",
     ]);
+    commit_coding_routes(&scene);
     let first = add_backlog_row(&scene, "Fix one hunk");
     let second = add_backlog_row(&scene, "Fix another hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
@@ -1786,6 +1811,7 @@ fn fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_pl
     let scene = Scene::new("fast-lane-intake", WATCHER_CONFIG);
     release(&scene.root, STUB_CODING);
     let _heads = scene.serve_heads();
+    commit_coding_routes(&scene);
     let live = add_backlog_row_text(
         &scene,
         "Prove it live",
@@ -1857,6 +1883,7 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
     let heads = scene.serve_heads();
     // A repeated call resumes a running plan whose lead is gone, so the lead must stay.
     heads.keep_briefed_heads_running();
+    commit_coding_routes(&scene);
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let args = ["supervisor", "fast-lane", row.as_str(), "--json"];
@@ -5111,6 +5138,7 @@ fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_star
         "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5231,6 +5259,7 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
         "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5371,6 +5400,7 @@ fn a_waiting_planners_draft_plan_named_by_a_standing_order_gets_no_second_start(
         ),
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5423,6 +5453,7 @@ fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
         "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5498,6 +5529,7 @@ fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_le
     );
     let scene = Scene::new("fast-lane-refused", &config);
     // No `serve_heads`: the lead persona is not there, so the start is refused after the claim.
+    commit_coding_routes(&scene);
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let held = scene.data(&["supervisor", "fast-lane", &row, "--json"]);
@@ -6390,16 +6422,7 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             .join(".fgos/runtime/session-rotation/shaper-demo-ds-ffffffffff-loom");
         fs::create_dir_all(&placed).unwrap();
         fs::write(placed.join("placement.json"), "{}").unwrap();
-        // The seam reads the coding route table and the Workflows it routes into.
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
-        let domain = scene.project().join("domains/coding");
-        fs::create_dir_all(domain.join("workflows")).unwrap();
-        for file in ["registry.yaml", "compiled.json"] {
-            fs::copy(shipped.join(file), domain.join(file)).unwrap();
-        }
-        for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
-            fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
-        }
+        give_coding_routes(&scene);
         // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
         scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);
         git(&scene.project(), &["push", "-q", "origin", "main"]);

@@ -195,7 +195,29 @@ pub fn submit_routed(
         outbox,
         channel_name,
         (None, None),
-        route,
+        (route, None),
+        body,
+        now_ms,
+    )
+}
+
+/// [`submit_routed`] for a caller that bounds the item's life: it is worth delivering for `lifetime_ms`, never longer
+/// than the channel's `deadlineMs`, which the other doors give it.
+pub fn submit_lasting(
+    open_lock: &Path,
+    outbox: &Outbox,
+    channel_name: &str,
+    route: Route<'_>,
+    lifetime_ms: u64,
+    body: Value,
+    now_ms: u64,
+) -> Result<String, Refusal> {
+    send(
+        open_lock,
+        outbox,
+        channel_name,
+        (None, None),
+        (route, Some(lifetime_ms)),
         body,
         now_ms,
     )
@@ -217,7 +239,7 @@ pub fn submit_event(
         outbox,
         event.channel(),
         (Some(name), level),
-        route,
+        (route, None),
         body,
         now_ms,
     )
@@ -228,7 +250,7 @@ fn send(
     outbox: &Outbox,
     channel_name: &str,
     (name, level): (Option<&str>, Option<&str>),
-    route: Route<'_>,
+    (route, lifetime_ms): (Route<'_>, Option<u64>),
     body: Value,
     now_ms: u64,
 ) -> Result<String, Refusal> {
@@ -262,7 +284,8 @@ fn send(
         catch_up: route.catch_up,
         cancels: None,
         created_at_ms: now_ms,
-        deadline_ms: now_ms.saturating_add(row.deadline_ms),
+        deadline_ms: now_ms
+            .saturating_add(lifetime_ms.map_or(row.deadline_ms, |ms| ms.min(row.deadline_ms))),
         body,
     })?;
     Ok(id)

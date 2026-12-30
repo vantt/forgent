@@ -137,17 +137,19 @@ impl Seam<'_> {
             return Ok(None);
         };
         let (record, artifact) = record_of(key);
-        let work_type = self
+        let fed = self
             .fed
             .iter()
             .find(|fed| fed.item == key.item && fed.facts.item == record)
-            .map(|fed| fed.facts.work_type.clone());
+            .map(|fed| &fed.facts);
         let input = &entry.workflow["input"];
         let facts = ItemFacts {
             item: record.to_owned(),
-            work_type: work_type.unwrap_or_default(),
+            work_type: fed.map(|f| f.work_type.clone()).unwrap_or_default(),
             artifact: artifact.to_owned(),
             status: input["status"].as_str().unwrap_or_default().to_owned(),
+            intent: fed.and_then(|f| f.intent.clone()),
+            missing_input: fed.and_then(|f| f.missing_input.clone()),
             ceiling: None,
         };
         let mut read = phase_of(&facts, &routes.routes, &routes.catalog);

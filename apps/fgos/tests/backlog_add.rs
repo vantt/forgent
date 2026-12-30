@@ -37,6 +37,8 @@ mod store_host;
 mod strategic_themes;
 #[path = "../src/wiring/value_signals.rs"]
 mod value_signals;
+#[path = "../src/wiring/workflow_laws.rs"]
+mod workflow_laws;
 
 use fgos_agent_context_engine::store::EmbedderChoice;
 use portfolio::{AddCaller, AddRefusal, AdvisedRow, BacklogAddEnv, NearRows, RowNear, RowSearch};

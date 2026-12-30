@@ -454,6 +454,7 @@ impl Questions<'_> {
                                 self.facts,
                                 self.checkout,
                                 &question.asked.origin,
+                                &caller.roles,
                             )
                     })
             }

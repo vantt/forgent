@@ -59,6 +59,7 @@ impl Source for Plans<'_> {
                     }),
                     hold: all_parked(p).then(|| "all-parked".to_owned()),
                     outcome: None,
+                    reason: None,
                 }
             })
             .collect())
@@ -115,6 +116,7 @@ impl Source for Questions<'_> {
                 }),
                 hold: None,
                 outcome: None,
+                reason: None,
             }]
         } else {
             vec![]
