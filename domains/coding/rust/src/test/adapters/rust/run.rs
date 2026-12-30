@@ -785,6 +785,25 @@ pub(super) fn run_cargo(
             );
             code = 1;
         }
+        // The run is known to have run everything only when the build's own list was taken and each test of it
+        // answered: a runner that stops early leaves tests unrun, and a green second run of the named ones says
+        // nothing of them.
+        let whole = listed.as_ref().is_some_and(|units| {
+            units.iter().all(|unit| {
+                let tests = unit.tests.iter().flatten().filter(|test| !test.ignored);
+                tests.into_iter().all(|test| {
+                    results
+                        .iter()
+                        .any(|r| r.test.suite == unit.name && r.test.name == test.name)
+                })
+            })
+        });
+        if code != 0 && !failed.is_empty() && !whole {
+            stays.push(unnamed(
+                None,
+                "not every test of the build is known to have run",
+            ));
+        }
         if code != 0 && failed.is_empty() {
             without_name.push(unnamed(
                 None,
@@ -813,7 +832,7 @@ pub(super) fn run_cargo(
                 }
                 status
             });
-            if rerun.as_ref().is_some_and(|r| r["status"] == 0) {
+            if whole && rerun.as_ref().is_some_and(|r| r["status"] == 0) {
                 if stays.is_empty() {
                     code = 0;
                 }
@@ -1100,7 +1119,7 @@ fn without(args: &[String], options: &[&str], valued: &[&str]) -> Vec<String> {
 }
 
 /// What only `nextest run` takes; `nextest list` refuses it.
-const RUN_ONLY: [&str; 12] = [
+const RUN_ONLY: [&str; 14] = [
     "--fail-fast",
     "--ff",
     "--no-fail-fast",
@@ -1113,8 +1132,10 @@ const RUN_ONLY: [&str; 12] = [
     "--failure-output",
     "--status-level",
     "--final-status-level",
+    "--no-tests",
+    "--flaky-result",
 ];
-const RUN_ONLY_VALUED: [&str; 7] = [
+const RUN_ONLY_VALUED: [&str; 10] = [
     "--max-fail",
     "--test-threads",
     "-j",
@@ -1122,6 +1143,9 @@ const RUN_ONLY_VALUED: [&str; 7] = [
     "--success-output",
     "--failure-output",
     "--status-level",
+    "--final-status-level",
+    "--no-tests",
+    "--flaky-result",
 ];
 
 /// The tests of the built binaries as `cargo nextest` lists them, with the words that ran them, and the binaries a

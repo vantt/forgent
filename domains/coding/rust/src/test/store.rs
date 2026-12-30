@@ -346,26 +346,31 @@ pub fn compiled(main: &Path) -> Result<BTreeMap<String, Vec<String>>, String> {
         .collect())
 }
 
-/// The inputs of every complete list kept of one unit.
-pub fn proven_inputs(main: &Path, adapter: &str, unit: &str) -> Result<Vec<Vec<String>>, String> {
-    let lists = lists_of(
-        main,
-        "SELECT DISTINCT u.unit, i.entries FROM units u JOIN lists i ON i.id = u.inputs
-         WHERE u.adapter = ?1 AND u.unit = ?2 AND u.complete",
-        params![adapter, unit],
-    )?;
-    Ok(lists.into_iter().map(|(_, list)| list).collect())
+/// A complete list once kept of a unit, and the context it was proven in.
+#[derive(Debug)]
+pub struct Proof {
+    pub unit: String,
+    pub context: String,
+    pub inputs: Vec<String>,
 }
 
-/// The inputs of every complete list kept of any unit of `adapter`.
-pub fn proven(main: &Path, adapter: &str) -> Result<Vec<Vec<String>>, String> {
-    let lists = lists_of(
-        main,
-        "SELECT DISTINCT u.unit, i.entries FROM units u JOIN lists i ON i.id = u.inputs
-         WHERE u.adapter = ?1 AND u.complete",
-        params![adapter],
-    )?;
-    Ok(lists.into_iter().map(|(_, list)| list).collect())
+/// Every proof kept of the units of `adapter`, of every run and branch.
+pub fn proofs(main: &Path, adapter: &str) -> Result<Vec<Proof>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT DISTINCT u.unit, u.context, i.entries FROM units u JOIN lists i ON i.id = u.inputs
+             WHERE u.adapter = ?1 AND u.complete AND u.context IS NOT NULL",
+        )?;
+        let rows = query.query_map(params![adapter], |row| {
+            let inputs: String = row.get(2)?;
+            Ok(Proof {
+                unit: row.get(0)?,
+                context: row.get(1)?,
+                inputs: serde_json::from_str(&inputs).unwrap_or_default(),
+            })
+        })?;
+        rows.collect()
+    })
 }
 
 /// Whether a result of this fingerprint was ever red or flaky.

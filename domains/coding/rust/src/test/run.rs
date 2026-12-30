@@ -18,8 +18,8 @@ use super::adapters::node::{
 use super::adapters::rust::{require_artifacts, ID as CARGO_SIDE};
 use super::changes::commit_and_tree;
 use super::depmap::{self, DepMap, DEP_MAP_PATH};
-use super::fingerprint::Stand;
-use super::keep;
+use super::fingerprint::{Files, Stand};
+use super::keep::{self, Asked};
 use super::outcome;
 use super::plan::{audit, render_audit, render_text, Checkout, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
@@ -723,14 +723,15 @@ pub fn run(
     Ok(interrupted().unwrap_or(status))
 }
 
-/// The listed tests of one job that its outcome does not answer, and whether that was compared with a full list. A
-/// run that cannot name everything it ran calls nothing missing.
-/// Whether `name` asks for the test a result calls `ran`; a printed mark such as ` - should panic` is not part of it.
+/// Whether `name` asks for the test a result calls `ran`; a printed mark after it is no part of it.
 fn named_by(name: &str, ran: &str) -> bool {
-    name.strip_prefix(ran)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(" - "))
+    name.strip_prefix(ran).is_some_and(|mark| {
+        ["", " - should panic", " - compile fail", " - compile"].contains(&mark)
+    })
 }
 
+/// The listed tests of one job that its outcome does not answer, and whether that was compared with a full list. A
+/// run that cannot name everything it ran calls nothing missing.
 fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdentity>, bool) {
     // The caller's runner arguments may leave tests out.
     if !args.rest.is_empty() {
@@ -831,8 +832,13 @@ fn run_body(
     let agents_start = (ports.agents)();
     let pressure_start = (ports.pressure)();
     let ran_from = Instant::now();
-    let since = std::time::SystemTime::now();
     let before = Stand::read(&ports.root);
+    let build_output: Vec<&str> = ports
+        .adapters
+        .iter()
+        .flat_map(|a| a.build_output().iter().copied())
+        .collect();
+    let files = Files::read(&ports.root, &build_output);
     // What needs no build runs first, so no build seat is held over it.
     jobs.sort_by_key(|job| job.builds);
     let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
@@ -840,7 +846,7 @@ fn run_body(
     let mut judged = true;
     let mut seat: Option<Hold> = None;
     let mut build_wait = None;
-    let mut asked: Vec<(String, Vec<String>)> = Vec::new();
+    let mut asked: Vec<Asked> = Vec::new();
     for job in &jobs {
         if job.builds && interrupted().is_some() {
             continue;
@@ -863,7 +869,11 @@ fn run_body(
             }
         }
         let names: Vec<String> = job.listed.iter().map(|u| u.name.clone()).collect();
-        asked.push((job.adapter.clone(), names.clone()));
+        asked.push(Asked {
+            adapter: job.adapter.clone(),
+            units: job.units.clone(),
+            listed: names.clone(),
+        });
         let mut outcome = adapter::named(ports.adapters, &job.adapter)
             .expect("a job is made from an adapter")
             .run(&RunRequest {
@@ -963,7 +973,7 @@ fn run_body(
             interrupted: interrupted().is_some(),
             filtered: !args.only_tests.is_empty() || !args.rest.is_empty(),
             before,
-            since,
+            files,
         });
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {

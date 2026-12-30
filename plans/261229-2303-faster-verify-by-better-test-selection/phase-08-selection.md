@@ -39,6 +39,19 @@ As in the phase table.
 7. Delete `depmap.rs`, `refresh`, `--record`, the `test-deps-map` lock row and their tests, and correct the one-door
    declarations by hand. Say which test now owns each behaviour.
 
+## What the fingerprint does not see
+
+The would-skip report of criterion 9 states this beside its numbers, because a fingerprint that is equal does not
+prove that nothing changed:
+
+- the environment: only the variables an adapter names count (compiler, Cargo and nextest settings, `NODE_OPTIONS`,
+  `NODE_ENV`); a variable a test or a declared script reads is not seen;
+- declared adapters: only the programs their `list` and `run` commands start are stamped, not what those start;
+- files outside the project: only traced Rust binaries are checked for them, not Node or declared tests;
+- a binary that aborts only under the trace: without strace the same abort is a plain red, so the verdict depends on
+  the machine;
+- a change made under a run is seen on disk inside the project (and in installed Node modules), not outside it.
+
 ## Verification
 
 `cargo test -p fgos-coding --test all selection`, `cargo test -p fgos-holder-lock`, then `fgos coding test run --base <plan branch>`. Pass: green with more than

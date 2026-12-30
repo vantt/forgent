@@ -5,7 +5,7 @@ use crate::support::{
     adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
 };
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::adapter::{Adapters, Inputs, RunOutcome, RunRequest};
+use fgos_coding::test::adapter::{Adapters, AffectedUnits, Inputs, RunOutcome, RunRequest};
 use fgos_coding::test::adapters::rust::{
     compile_cache_with, rust_reach, rust_reach_from, sccache_version, strace_usable,
     workspace_crates, Crate,
@@ -350,12 +350,14 @@ fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_ba
 #[test]
 fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_leaves_doctests_to_cargo(
 ) {
-    let root = temp("junit-runner");
-    write(&root, "Cargo.toml", "[workspace]\n");
+    if !lists_with_nextest() {
+        return;
+    }
+    let root = listed_one("junit-runner");
     let report = root.join("junit.xml");
     let settings = TestSettings {
         rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
+            run: strings(&["cargo", "nextest", "run"]),
             report: report.display().to_string(),
         }),
         ..TestSettings::default()
@@ -365,14 +367,16 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         let mut call = vec![spec.program.clone()];
         call.extend(spec.args.clone());
         calls.borrow_mut().push(call);
-        if spec.program != "fake-runner" {
+        if !spec.args.iter().any(|a| a == "nextest") {
             return 0;
         }
         let again = spec.args.iter().any(|a| a == "--exact");
         let red = if again { "" } else { "<failure/>" };
         fs::write(
             &report,
-            format!("<testsuite><testcase name=\"m::t\">{red}</testcase></testsuite>"),
+            format!(
+                "<testsuite><testcase name=\"m::t\" classname=\"one\">{red}</testcase></testsuite>"
+            ),
         )
         .unwrap();
         if again {
@@ -400,8 +404,17 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
     assert_eq!(
         *calls.borrow(),
         [
-            strings(&["fake-runner", "run", "--workspace"]),
-            strings(&["fake-runner", "run", "--workspace", "--", "--exact", "m::t"]),
+            strings(&["cargo", "nextest", "run", "--no-fail-fast", "--workspace"]),
+            strings(&[
+                "cargo",
+                "nextest",
+                "run",
+                "--no-fail-fast",
+                "--workspace",
+                "--",
+                "--exact",
+                "m::t"
+            ]),
             strings(&["cargo", "test", "--no-fail-fast", "--doc", "--workspace"]),
         ]
     );
@@ -621,15 +634,38 @@ struct Red {
     doctest: (i32, &'static str),
 }
 
+/// A crate `one` at a fresh root, holding the test `m::t`: what `cargo nextest list` answers for it.
+fn listed_one(label: &str) -> PathBuf {
+    let root = temp(label);
+    write(
+        &root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+    );
+    member(&root, "crates/m", "one", "");
+    write(
+        &root,
+        "crates/m/src/lib.rs",
+        "mod m {\n    #[test]\n    fn t() {}\n}\n",
+    );
+    root
+}
+
 /// The exit and the report line of one red run through the Rust adapter whose rerun of `m::t` is green.
 fn line_of_red(red: Red) -> (i32, Value) {
-    let root = temp("cargo-unexplained");
-    write(&root, "Cargo.toml", "[workspace]\n");
+    let root = match red.nextest {
+        true => listed_one("cargo-listed"),
+        false => {
+            let root = temp("cargo-unexplained");
+            write(&root, "Cargo.toml", "[workspace]\n");
+            root
+        }
+    };
     let junit = root.join("junit.xml");
     let settings = TestSettings {
         rust_junit: red.junit.then(|| fgos_coding::settings::JunitRunner {
             run: if red.nextest {
-                strings(&["cargo-nextest", "nextest", "run"])
+                strings(&["cargo", "nextest", "run"])
             } else {
                 strings(&["fake-runner", "run"])
             },
@@ -652,7 +688,7 @@ fn line_of_red(red: Red) -> (i32, Value) {
         let again = *calls.borrow() > 1;
         if red.junit {
             let failure = if again { "" } else { "<failure/>" };
-            let case = format!("<testcase name=\"m::t\">{failure}</testcase>");
+            let case = format!("<testcase name=\"m::t\" classname=\"one\">{failure}</testcase>");
             fs::write(&junit, format!("<testsuite>{case}</testsuite>")).unwrap();
         } else if !again {
             fs::write(spec.stderr_copy.as_ref().unwrap(), &red.cargo_said).unwrap();
@@ -717,6 +753,9 @@ fn a_killed_child_or_an_unexplained_exit_stays_red_after_a_green_rerun_of_the_na
 
 #[test]
 fn a_named_red_explains_any_exit_up_to_125_of_a_junit_runner_and_only_100_of_nextest() {
+    if !lists_with_nextest() {
+        return;
+    }
     let of = |nextest, first| {
         line_of_red(Red {
             junit: true,
@@ -725,14 +764,16 @@ fn a_named_red_explains_any_exit_up_to_125_of_a_junit_runner_and_only_100_of_nex
             cargo_said: String::new(),
             doctest: (0, "test result: ok. 1 passed;\n"),
         })
-        .0
     };
-    assert_eq!(of(false, 1), 0);
-    assert_eq!(of(false, 125), 0);
-    assert_eq!(of(false, 126), 126);
-    assert_eq!(of(false, 137), 137);
-    assert_eq!(of(true, 100), 0);
-    assert_eq!(of(true, 101), 101);
+    // Another runner than nextest gives no list of its tests, so a green second run clears nothing of it; the named
+    // test is still the whole red of an exit up to 125.
+    for first in [1, 125, 126, 137] {
+        let (status, line) = of(false, first);
+        assert_eq!(status, first);
+        assert_eq!(line["namesAreWholeFailure"], false, "{line}");
+    }
+    assert_eq!(of(true, 100).0, 0);
+    assert_eq!(of(true, 101).0, 101);
 }
 
 #[test]
@@ -752,10 +793,13 @@ fn red_doctests_do_not_replace_the_exit_code_of_a_runner_that_is_already_red() {
 
 #[test]
 fn a_flaky_junit_run_still_says_whether_its_red_doctests_are_named() {
+    if !lists_with_nextest() {
+        return;
+    }
     let of = |printed| {
         line_of_red(Red {
             junit: true,
-            nextest: false,
+            nextest: true,
             first: 100,
             cargo_said: String::new(),
             doctest: (101, printed),
@@ -1669,4 +1713,169 @@ fn result_store_a_cargo_profile_of_the_environment_is_part_of_the_fingerprint() 
         row.context.unwrap()
     };
     assert_ne!(context("0"), context("1"));
+}
+
+/// The settings of a JUnit runner of these words.
+fn junit_settings(runner: &[&str], report: &str) -> TestSettings {
+    TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(runner),
+            report: report.to_owned(),
+        }),
+        ..TestSettings::default()
+    }
+}
+
+#[test]
+fn outcomes_a_green_second_run_clears_no_red_of_a_run_whose_test_list_is_not_known() {
+    // Words that run nextest in ways its list cannot be taken: the run may have stopped at the first red.
+    for runner in [
+        &["env", "cargo", "nextest", "run"][..],
+        &["cargo", "nextest", "r"],
+    ] {
+        let root = temp("cut-short");
+        write(&root, "Cargo.toml", "[workspace]\n");
+        let report = root.join("junit.xml");
+        let settings = junit_settings(runner, &report.display().to_string());
+        let spawn = |spec: &ChildSpec| {
+            if !spec.args.iter().any(|a| a == "nextest") {
+                return 0;
+            }
+            let rerun = spec.args.iter().any(|a| a == "--exact");
+            let failure = if rerun { "" } else { "<failure/>" };
+            let case = format!("<testcase name=\"m::t\">{failure}</testcase>");
+            fs::write(&report, format!("<testsuite>{case}</testsuite>")).unwrap();
+            if rerun {
+                0
+            } else {
+                100
+            }
+        };
+        let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            adapters: &adapters(&["rust"]),
+        };
+        let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+        assert_ne!(status, 0, "{runner:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+const NEXTEST_JUNIT: &str = "[profile.default.junit]\npath = \"junit.xml\"\n";
+
+#[test]
+fn outcomes_a_flaky_test_of_a_fully_listed_nextest_run_is_still_cleared() {
+    if !lists_with_nextest() {
+        return;
+    }
+    let lib = "#[test]\nfn once() {\n    let seen = concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../.fgos/seen\");\n    \
+               if !std::path::Path::new(seen).exists() {\n        std::fs::create_dir_all(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../.fgos\")).unwrap();\n        \
+               std::fs::write(seen, \"\").unwrap();\n        panic!();\n    }\n}\n";
+    let (root, _) = locked_fixture("once", lib, &[(".config/nextest.toml", NEXTEST_JUNIT)]);
+    let settings = junit_settings(&["cargo", "nextest", "run"], "nextest/default/junit.xml");
+    assert_eq!(run_real(&root, &settings, &[]).0, 0);
+}
+
+#[test]
+fn result_store_options_only_a_nextest_run_takes_do_not_stop_the_list() {
+    if !lists_with_nextest() || !traces() {
+        return;
+    }
+    let (root, id) = locked_fixture(
+        "options",
+        "#[test]\nfn one() {}\n",
+        &[(".config/nextest.toml", NEXTEST_JUNIT)],
+    );
+    let runner = [
+        "cargo",
+        "nextest",
+        "run",
+        "--final-status-level",
+        "all",
+        "--no-tests",
+        "pass",
+    ];
+    let settings = junit_settings(&runner, "nextest/default/junit.xml");
+    let (complete, rows) = kept_after_green(&root, &id, &settings);
+    assert!(complete, "{rows:?}");
+}
+
+#[test]
+fn result_store_a_narrowed_run_that_dies_unnamed_spoils_only_the_units_it_ran() {
+    if !traces() {
+        return;
+    }
+    let (root, id) = fixture("asked");
+    let (a, b) = (format!("{id}-a"), format!("{id}-b"));
+    for (dir, name) in [("crates/a", &a), ("crates/b", &b)] {
+        member(&root, dir, name, "");
+        write(&root, &format!("{dir}/src/lib.rs"), "#[test]\nfn t() {}\n");
+    }
+    lock_and_commit(&root);
+    assert_eq!(run_real(&root, &TestSettings::default(), &[]).0, 0);
+    let mut plan = light_plan(&[]);
+    plan.crates = Some(AffectedUnits {
+        artifacts: vec![a.clone()],
+        tests: vec![a.clone()],
+    });
+    let spawn = |_: &ChildSpec| 101;
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        adapters: &adapters(&["rust"]),
+    };
+    let status = run(&plan, &args(false, &[]), &TestSettings::default(), &ports).unwrap();
+    assert_ne!(status, 0);
+    let db = rusqlite::Connection::open(root.join(STORE_PATH)).unwrap();
+    let spoiled = |unit: &str| -> i64 {
+        db.query_row(
+            "SELECT count(*) FROM units u JOIN reds r ON r.fingerprint = u.fingerprint WHERE u.unit = ?1",
+            [unit],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert!(spoiled(&a) > 0);
+    assert_eq!(spoiled(&b), 0);
+}
+
+#[test]
+fn result_store_what_a_test_asks_of_the_machine_outside_the_project_leaves_no_complete_list() {
+    if !traces() {
+        return;
+    }
+    let outside = temp("machine").join("held");
+    fs::create_dir_all(&outside).unwrap();
+    let var = PathBuf::from(format!("/var/tmp/fgos-p07-{}", std::process::id()));
+    fs::write(&var, "x").unwrap();
+    let asks = [
+        // Not there now, and it may be later.
+        format!(
+            "assert!(!std::path::Path::new({:?}).exists());",
+            outside.join("flag")
+        ),
+        format!("std::fs::read_dir({outside:?}).unwrap().count();"),
+        format!("std::fs::read({var:?}).unwrap();"),
+        "let _ = std::fs::read(\"/etc/hostname\");".to_owned(),
+    ];
+    for (at, ask) in asks.iter().enumerate() {
+        let lib = format!("#[test]\nfn t() {{ {ask} }}\n");
+        let (root, id) = locked_fixture(&format!("asks{at}"), &lib, &[]);
+        let (complete, rows) = kept_after_green(&root, &id, &TestSettings::default());
+        assert!(!complete, "{ask}: {rows:?}");
+    }
+    let _ = fs::remove_file(&var);
 }

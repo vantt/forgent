@@ -25,7 +25,7 @@ use crate::test::changes::text_at_revision;
 use crate::test::outcome::TestResult;
 use crate::test::run::{ChildSpec, Refusal};
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -366,6 +366,8 @@ pub(crate) fn cargo_tests_ran(stdout: &str) -> Option<u64> {
 pub(crate) struct RustAdapter {
     /// The crate graph reader, `cargo metadata` outside tests.
     graph: fn(&Path) -> Result<Vec<Crate>, String>,
+    /// What it answered, asked once.
+    crates: OnceCell<Result<Vec<Crate>, String>>,
     /// What this adapter's runs recorded, by test binary.
     recorded: RefCell<BTreeMap<String, inputs::Recorded>>,
     /// The lists of binaries whose run proves none: they may add tests only.
@@ -374,10 +376,25 @@ pub(crate) struct RustAdapter {
 
 impl Default for RustAdapter {
     fn default() -> Self {
+        RustAdapter::reading(workspace_crates)
+    }
+}
+
+impl RustAdapter {
+    fn reading(graph: fn(&Path) -> Result<Vec<Crate>, String>) -> Self {
         RustAdapter {
-            graph: workspace_crates,
+            graph,
+            crates: OnceCell::new(),
             recorded: RefCell::default(),
             partial: RefCell::default(),
+        }
+    }
+
+    /// The crate graph of the one checkout this process runs in.
+    fn crates(&self, root: &Path) -> Result<&[Crate], String> {
+        match self.crates.get_or_init(|| (self.graph)(root)) {
+            Ok(crates) => Ok(crates),
+            Err(why) => Err(why.clone()),
         }
     }
 }
@@ -445,7 +462,7 @@ impl Adapter for RustAdapter {
 
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
         let crates = match has_workspace(request.root) {
-            true => (self.graph)(request.root).unwrap_or_default(),
+            true => self.crates(request.root).unwrap_or_default().to_vec(),
             false => Vec::new(),
         };
         let args = cargo_args(request.units, request.only_tests);
@@ -522,7 +539,7 @@ impl Adapter for RustAdapter {
         name: &str,
         compiled: &BTreeMap<String, Vec<String>>,
     ) -> Option<Vec<String>> {
-        let crates = (self.graph)(root).ok()?;
+        let crates = self.crates(root).ok()?;
         let mut names: BTreeSet<&str> = match name {
             "workspace" => crates.iter().map(|c| c.name.as_str()).collect(),
             name => BTreeSet::from([name]),
@@ -556,7 +573,8 @@ impl Adapter for RustAdapter {
     }
 
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
-        let reach = rust_reach_from(request.paths, request.root, &self.graph, request.base);
+        let graph = |root: &Path| self.crates(root).map(<[Crate]>::to_vec);
+        let reach = rust_reach_from(request.paths, request.root, &graph, request.base);
         Reach::Units {
             units: reach.crates,
             why: reach.why,
@@ -579,7 +597,7 @@ impl Adapter for RustAdapter {
             return None;
         }
         // An unreadable graph already reads as the whole workspace.
-        let prefixes = source_prefixes(&(self.graph)(root).ok()?);
+        let prefixes = source_prefixes(self.crates(root).ok()?);
         let has_manifest = |path: &str| {
             let package: Vec<&str> = path.split('/').take(2).collect();
             let package = format!("{}/", package.join("/"));
@@ -634,6 +652,20 @@ fn libtest_name(printed: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crate_graph_is_read_once_however_many_lists_name_a_crate() {
+        static READ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let adapter = RustAdapter::reading(|_| {
+            READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(graph())
+        });
+        let compiled = BTreeMap::from([("rust:git".to_owned(), Vec::new())]);
+        for _ in 0..3 {
+            assert!(adapter.expand(Path::new("."), "git", &compiled).is_some());
+        }
+        assert_eq!(READ.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
 
     fn krate(name: &str, dir: &str, deps: &[&str], dev: &[&str]) -> Crate {
         Crate {

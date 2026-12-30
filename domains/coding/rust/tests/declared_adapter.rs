@@ -79,7 +79,7 @@ impl Project {
 
     /// The check report of the runs so far.
     pub(crate) fn report(&self) -> Value {
-        let text = fs::read_to_string(self.base.join("report")).expect("REPORT");
+        let text = fs::read_to_string(self.base.join("report")).unwrap();
         serde_json::from_str(text.lines().last().unwrap()).unwrap()
     }
 

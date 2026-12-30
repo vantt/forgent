@@ -712,3 +712,51 @@ fn result_store_a_lock_that_is_never_given_up_is_waited_for_once_a_run() {
         from.elapsed()
     );
 }
+
+#[test]
+fn result_store_an_ignored_input_removed_replaced_or_repointed_during_the_run_leaves_no_complete_list(
+) {
+    let ignoring = |project: &Project, names: &str| {
+        fs::write(
+            project.root.join(".gitignore"),
+            format!(".fgos/runtime/\nrunner.log\n{names}"),
+        )
+        .unwrap();
+        project.git(&["commit", "-qam", "ignore"]);
+    };
+    let write = |project: &Project, at: &str| {
+        let file = project.root.join(at);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "good\n").unwrap();
+    };
+    let removed = kept_over("rm local.txt; ", "local.txt", |project| {
+        ignoring(project, "local.txt\n");
+        write(project, "local.txt");
+    });
+    assert!(!removed.complete, "removed: {removed:?}");
+    let replaced = kept_over("mv data old; mv new data; ", "data/x", |project| {
+        ignoring(project, "data\nnew\nold\n");
+        write(project, "data/x");
+        write(project, "new/x");
+    });
+    assert!(!replaced.complete, "replaced: {replaced:?}");
+    let repointed = kept_over("ln -sfn b cfg; ", "cfg", |project| {
+        ignoring(project, "a\nb\ncfg\n");
+        write(project, "a");
+        write(project, "b");
+        std::os::unix::fs::symlink("a", project.root.join("cfg")).unwrap();
+    });
+    assert!(!repointed.complete, "repointed: {repointed:?}");
+}
+
+#[test]
+fn outcomes_a_named_test_is_not_answered_by_one_its_name_only_begins_with() {
+    let project = Project::new(LIST, RUN, "");
+    let mut command = project.command(&["test", "run"]);
+    command.envs([(
+        "FGOS_TEST_ONLY_NAMES",
+        r#"["adds_numbers","adds_numbers - of two kinds"]"#,
+    )]);
+    let output = command.output().unwrap();
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+}

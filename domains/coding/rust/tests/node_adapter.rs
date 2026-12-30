@@ -613,7 +613,10 @@ fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_conten
 
 #[test]
 fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
-    let root = temp("installed-modules");
+    let above = temp("installed-modules");
+    let root = above.join("project");
+    fs::create_dir_all(&root).unwrap();
+    let rewrites = std::cell::Cell::new(false);
     let write = |path: &str, text: &str| {
         let file = root.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -636,6 +639,9 @@ fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
         assert!(status.success());
     }
     let spawn = |spec: &ChildSpec| {
+        if rewrites.get() {
+            fs::write(root.join("node_modules/dep/i.js"), "export const v = 333\n").unwrap();
+        }
         let case = [(T1, "a", "passed")];
         fs::write(env_of(spec, JUNIT_ENV).unwrap(), junit(&case)).unwrap();
         let record = record_line(T1, &[T1], &[]);
@@ -661,7 +667,7 @@ fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
         let plan = light_plan(&[T1]);
         assert_eq!(run(&plan, &args(false, &[]), &settings, &ports), Ok(0));
         let kept = fgos_coding::test::store::kept(&root, Some("node")).unwrap();
-        kept.last().unwrap().context.clone().unwrap()
+        kept.last().unwrap().context.clone()
     };
     write("node_modules/dep/i.js", "export const v = 1\n");
     let first = context();

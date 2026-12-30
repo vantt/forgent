@@ -84,7 +84,7 @@ impl Drop for Scratch {
 
 /// What a Node run is made of: the runner's words, the runner itself and `node`. `None` when `node` does not say its
 /// version or the runner is nowhere to be found.
-fn identity(request: &RunRequest<'_>) -> Option<RunIdentity> {
+fn identity(request: &RunRequest<'_>, modules: Option<String>) -> Option<RunIdentity> {
     let command: Vec<String> = request
         .settings
         .node_run
@@ -98,7 +98,7 @@ fn identity(request: &RunRequest<'_>) -> Option<RunIdentity> {
         tools: vec![
             runner,
             said_by(request.root, "node", &["--version"])?,
-            installed(request.root)?,
+            modules?,
         ],
         env: ["NODE_OPTIONS", "NODE_ENV"]
             .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
@@ -116,6 +116,13 @@ fn installed(root: &Path) -> Option<String> {
     let mut out = BTreeSet::new();
     let mut seen = BTreeSet::new();
     let mut waiting = vec![(root.to_path_buf(), false)];
+    // A module is looked for in every directory above too.
+    let above = std::fs::canonicalize(root).ok()?;
+    let above = above
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("node_modules"));
+    waiting.extend(above.filter(|dir| dir.is_dir()).map(|dir| (dir, true)));
     while let Some((dir, inside)) = waiting.pop() {
         if !seen.insert(std::fs::canonicalize(&dir).ok()?) {
             continue;
@@ -237,6 +244,7 @@ pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutco
     let mut env = report_env(request, &failed_log, &junit);
     env.push((DEP_RECORD_ENV.to_owned(), record_file.display().to_string()));
     env.push((REPORT_ENV.to_owned(), node_report.display().to_string()));
+    let modules = installed(request.root);
     let started = Instant::now();
     let code = (request.spawn)(&runner_spec(request.settings, args, env, request.root));
     let count = match read_report(&node_report) {
@@ -270,7 +278,9 @@ pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutco
             partial: said.partial,
             seconds,
             rerun,
-            identity: identity(request),
+            // The same modules before and after, or what the tests loaded is not known.
+            identity: identity(request, modules.clone())
+                .filter(|_| installed(request.root) == modules),
             ..RunOutcome::default()
         },
         recorded,

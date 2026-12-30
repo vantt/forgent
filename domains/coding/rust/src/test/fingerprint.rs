@@ -132,6 +132,141 @@ fn executable(path: &Path) -> bool {
     }
 }
 
+/// What tells one file, link or directory from what stood under its name before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Mark {
+    /// A directory is told by what it holds.
+    Dir,
+    /// Size, inode and change time: a link's own, then those of what it leads to.
+    File(String),
+}
+
+fn mark_of(meta: &std::fs::Metadata) -> String {
+    #[cfg(unix)]
+    let inode = std::os::unix::fs::MetadataExt::ino(meta);
+    #[cfg(not(unix))]
+    let inode = 0u64;
+    let at = changed_at(meta).and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok());
+    format!(
+        "{}:{inode}:{}",
+        meta.len(),
+        at.map_or(0, |at| at.as_nanos())
+    )
+}
+
+/// Every file of a checkout as it stands on disk, those git does not answer for included.
+pub(crate) struct Files(BTreeMap<String, Mark>);
+
+/// A path that stands differently in two readings.
+pub(crate) struct Difference {
+    path: String,
+    /// The name appeared, went or became another kind of thing.
+    named: bool,
+}
+
+impl Files {
+    pub(crate) fn read(root: &Path, build_output: &[&'static str]) -> Option<Files> {
+        let skip: Vec<&str> = SKIP.iter().chain(build_output).copied().collect();
+        let mut out = BTreeMap::new();
+        walk(
+            root,
+            "",
+            &skip,
+            &mut BTreeSet::new(),
+            &mut |path, is_dir| {
+                let full = root.join(path);
+                let Ok(own) = std::fs::symlink_metadata(&full) else {
+                    return;
+                };
+                let mark = if own.is_symlink() {
+                    let target = std::fs::read_link(&full).unwrap_or_default();
+                    let behind = std::fs::metadata(&full)
+                        .ok()
+                        .filter(|_| !is_dir)
+                        .map(|meta| mark_of(&meta));
+                    Mark::File(format!(
+                        "{}>{}>{behind:?}",
+                        mark_of(&own),
+                        target.to_string_lossy()
+                    ))
+                } else if is_dir {
+                    Mark::Dir
+                } else {
+                    Mark::File(mark_of(&own))
+                };
+                out.insert(path.to_owned(), mark);
+            },
+        )?;
+        Some(Files(out))
+    }
+
+    pub(crate) fn differences(&self, later: &Files) -> Vec<Difference> {
+        let paths: BTreeSet<&String> = self.0.keys().chain(later.0.keys()).collect();
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                let (before, after) = (self.0.get(path), later.0.get(path));
+                (before != after).then(|| Difference {
+                    path: path.clone(),
+                    named: !matches!((before, after), (Some(Mark::File(_)), Some(Mark::File(_)))),
+                })
+            })
+            .collect()
+    }
+}
+
+impl Difference {
+    /// Whether it changes what `entry` says. A plain directory is told by the names it holds.
+    pub(crate) fn touches(&self, entry: &str) -> bool {
+        if entry == "./" {
+            return self.named;
+        }
+        if entry.contains('*') || entry.ends_with('/') {
+            return covers(entry, &self.path);
+        }
+        self.path == entry
+            || self.named
+                && self
+                    .path
+                    .strip_prefix(entry)
+                    .and_then(|below| below.strip_prefix('/'))
+                    .is_some_and(|name| !name.contains('/'))
+    }
+}
+
+/// Hands `found` every path below `dir` and whether it is a directory, links to directories followed; `inside` holds
+/// the directories on the way, so a link back to one of them ends there.
+fn walk(
+    root: &Path,
+    dir: &str,
+    skip: &[&str],
+    inside: &mut BTreeSet<PathBuf>,
+    found: &mut dyn FnMut(&str, bool),
+) -> Option<()> {
+    let full = root.join(dir);
+    let real = std::fs::canonicalize(&full).ok()?;
+    if !inside.insert(real.clone()) {
+        return Some(());
+    }
+    for entry in std::fs::read_dir(&full).ok()? {
+        let name = entry.ok()?.file_name().into_string().ok()?;
+        let path = match dir {
+            "" => name.clone(),
+            _ => format!("{dir}/{name}"),
+        };
+        if skipped(&path, &name, skip) {
+            continue;
+        }
+        let is_dir = std::fs::metadata(root.join(&path)).is_ok_and(|m| m.is_dir());
+        found(&path, is_dir);
+        if is_dir {
+            walk(root, &path, skip, inside, found)?;
+        }
+    }
+    inside.remove(&real);
+    Some(())
+}
+
 /// Where a checkout stands: its commit and the state of each path that differs from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stand {
@@ -189,8 +324,6 @@ pub struct WorkTree {
     skip: Vec<&'static str>,
     /// The repository names its objects with sha256.
     long_ids: bool,
-    /// Whether an entry holds a file written since the run began that git does not answer for.
-    written: RefCell<BTreeMap<String, bool>>,
 }
 
 impl WorkTree {
@@ -204,7 +337,6 @@ impl WorkTree {
             canonical: OnceCell::new(),
             skip: SKIP.iter().chain(build_output).copied().collect(),
             long_ids: stand.commit.len() == 64,
-            written: RefCell::default(),
         })
     }
 
@@ -236,8 +368,8 @@ impl WorkTree {
             return known.clone();
         }
         let mut out = Vec::new();
-        let whole = self
-            .walk(dir, &mut BTreeSet::new(), &mut out)
+        let found = &mut |path: &str, is_dir| out.push((path.to_owned(), is_dir));
+        let whole = walk(&self.root, dir, &self.skip, &mut BTreeSet::new(), found)
             .map(|()| out)
             .map(|mut out| {
                 out.sort();
@@ -247,87 +379,6 @@ impl WorkTree {
             .borrow_mut()
             .insert(dir.to_owned(), whole.clone());
         whole
-    }
-
-    /// Adds what is below `dir`, links to directories followed; `inside` holds the directories on the way, so a link
-    /// back to one of them ends there.
-    fn walk(
-        &self,
-        dir: &str,
-        inside: &mut BTreeSet<PathBuf>,
-        out: &mut Vec<(String, bool)>,
-    ) -> Option<()> {
-        let full = self.root.join(dir);
-        let real = std::fs::canonicalize(&full).ok()?;
-        if !inside.insert(real.clone()) {
-            return Some(());
-        }
-        for entry in std::fs::read_dir(&full).ok()? {
-            let name = entry.ok()?.file_name().into_string().ok()?;
-            let path = match dir {
-                "" => name.clone(),
-                _ => format!("{dir}/{name}"),
-            };
-            if skipped(&path, &name, &self.skip) {
-                continue;
-            }
-            let is_dir = std::fs::metadata(self.root.join(&path)).is_ok_and(|m| m.is_dir());
-            out.push((path.clone(), is_dir));
-            if is_dir {
-                self.walk(&path, inside, out)?;
-            }
-        }
-        inside.remove(&real);
-        Some(())
-    }
-
-    /// Whether `entry` holds a file written since `since`, whatever git says of it. Where only names count, a file
-    /// made since then does.
-    pub(crate) fn written_since(&self, entry: &str, since: SystemTime) -> bool {
-        if let Some(known) = self.written.borrow().get(entry) {
-            return *known;
-        }
-        // File times come from a coarser clock than `since`.
-        let since = since - Duration::from_millis(10);
-        let new = |path: &str, names_only: bool| {
-            let Ok(meta) = std::fs::metadata(self.root.join(path)) else {
-                return false;
-            };
-            let at = match names_only {
-                true => meta.created().ok().or_else(|| changed_at(&meta)),
-                false => changed_at(&meta),
-            };
-            meta.is_file() && at.is_some_and(|at| at >= since)
-        };
-        let any = |dir: &str, names_only: bool, holds: &dyn Fn(&str) -> bool| {
-            self.below(dir).is_some_and(|below| {
-                below
-                    .iter()
-                    .any(|(path, is_dir)| !is_dir && holds(path) && new(path, names_only))
-            })
-        };
-        let path = entry.trim_end_matches('/');
-        let found = if entry == "./" {
-            any("", true, &|_| true)
-        } else if entry.contains('*') {
-            let glob = if entry == "**/" { "**" } else { entry };
-            let start = fgos_write_scope::prefix(glob)
-                .trim_end_matches('/')
-                .to_owned();
-            let globs = [glob.to_owned()];
-            (start.is_empty() || self.root.join(&start).is_dir())
-                && any(&start, false, &|path| matches(path, &globs))
-        } else if self.root.join(path).is_dir() {
-            let direct = |child: &str| !child[path.len() + 1..].contains('/');
-            match entry.ends_with('/') {
-                true => any(path, false, &|_| true),
-                false => any(path, true, &direct),
-            }
-        } else {
-            new(path, false)
-        };
-        self.written.borrow_mut().insert(entry.to_owned(), found);
-        found
     }
 
     /// Whether `path` stays inside the project.

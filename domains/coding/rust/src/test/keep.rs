@@ -3,14 +3,23 @@
 //! not change while it ran. Whatever fails here is one printed line and changes no answer of the run.
 
 use super::adapter::{self, Adapter, Inputs, RunOutcome, UnitRecord};
-use super::fingerprint::{self, Stand, WorkTree};
+use super::fingerprint::{self, Difference, Files, Stand, WorkTree};
 use super::outcome::{Status, TestResult};
-use super::store::{self, RunRow, UnitRow, UnitStatus};
+use super::store::{self, Proof, RunRow, UnitRow, UnitStatus};
 use crate::settings::{machine_settings, MachineSettings, TestSettings};
 use fgos_host_runtime::verify_contract::TestIdentity;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::SystemTime;
+
+/// What one adapter was to run.
+pub(crate) struct Asked {
+    pub adapter: String,
+    /// The units chosen; `None` is all of them.
+    pub units: Option<Vec<String>>,
+    /// The units listed before the run.
+    pub listed: Vec<String>,
+}
 
 /// One run to keep.
 pub(crate) struct Ran<'a> {
@@ -19,36 +28,40 @@ pub(crate) struct Ran<'a> {
     pub settings: &'a TestSettings,
     pub adapters: &'a [Box<dyn Adapter>],
     pub outcomes: &'a [(String, RunOutcome)],
-    /// The units each adapter was asked to run, where they are listed before the run.
-    pub asked: &'a [(String, Vec<String>)],
+    /// What each adapter was to run.
+    pub asked: &'a [Asked],
     /// The listed tests no result answers.
     pub missing: &'a [TestIdentity],
     /// A signal ended the run: its reds are no word about any test.
     pub interrupted: bool,
     /// The caller narrowed the run by name or by runner arguments.
     pub filtered: bool,
-    /// Where the checkout stood before the first child, and when that was.
+    /// Where the checkout stood before the first child, and its files then.
     pub before: Option<Stand>,
-    pub since: SystemTime,
+    pub files: Option<Files>,
 }
 
 /// The checkout at the end of the run.
 struct Checked {
     tree: WorkTree,
-    since: SystemTime,
     state: String,
     /// The paths that changed during the run; `None`: any may have.
     changed: Option<BTreeSet<String>>,
+    /// The same of the files on disk, those git does not answer for included.
+    touched: Option<Vec<Difference>>,
 }
 
 impl Checked {
     fn held(&self, inputs: &[String]) -> bool {
-        self.changed.as_ref().is_some_and(|changed| {
-            !inputs.iter().any(|entry| {
-                changed.iter().any(|path| fingerprint::covers(entry, path))
-                    || self.tree.written_since(entry, self.since)
+        self.changed
+            .as_ref()
+            .zip(self.touched.as_ref())
+            .is_some_and(|(changed, touched)| {
+                !inputs.iter().any(|entry| {
+                    changed.iter().any(|path| fingerprint::covers(entry, path))
+                        || touched.iter().any(|difference| difference.touches(entry))
+                })
             })
-        })
     }
 }
 
@@ -89,20 +102,21 @@ fn unit_status(results: &[&TestResult], missing: bool, red: bool) -> Option<Unit
     }
 }
 
-/// The fingerprints these lists have now.
-fn red_as_of(
-    checked: &Checked,
-    context: &str,
-    lists: Vec<Vec<String>>,
-) -> impl Iterator<Item = String> {
-    let digests: Vec<String> = lists
-        .iter()
-        .filter_map(|list| checked.tree.digest(list))
-        .collect();
-    let context = context.to_owned();
-    digests
-        .into_iter()
-        .map(move |digest| fingerprint::fingerprint(&context, &digest))
+/// Whether the kept unit `unit` is the chosen one or a part of it.
+fn within(unit: &str, chosen: &str) -> bool {
+    unit.strip_prefix(chosen)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+}
+
+/// The fingerprints these proofs have now, each under its own context.
+fn red_as_of<'a>(
+    checked: &'a Checked,
+    proofs: impl Iterator<Item = &'a Proof> + 'a,
+) -> impl Iterator<Item = String> + 'a {
+    proofs.filter_map(|proof| {
+        let digest = checked.tree.digest(&proof.inputs)?;
+        Some(fingerprint::fingerprint(&proof.context, &digest))
+    })
 }
 
 pub(crate) fn keep(ran: &Ran<'_>) {
@@ -122,9 +136,13 @@ pub(crate) fn keep(ran: &Ran<'_>) {
     let checked = ran.before.as_ref().zip(after).and_then(|(before, after)| {
         Some(Checked {
             tree: WorkTree::read(ran.root, &after, &build_output)?,
-            since: ran.since,
             state: after.digest(),
             changed: before.changed(&after),
+            touched: ran
+                .files
+                .as_ref()
+                .zip(Files::read(ran.root, &build_output))
+                .map(|(before, after)| before.differences(&after)),
         })
     });
     let mut row = RunRow {
@@ -173,7 +191,10 @@ pub(crate) fn keep(ran: &Ran<'_>) {
         for result in &outcome.results {
             results.entry(&result.test.suite).or_default().push(result);
         }
+        let proofs = store::or_said(ran.main, store::proofs(ran.main, name));
         let tests = records.iter().filter(|r| !r.compile);
+        let asked = ran.asked.iter().find(|a| a.adapter == *name);
+        let chosen = asked.and_then(|a| a.units.as_deref());
         let units: BTreeSet<&str> = results
             .keys()
             .copied()
@@ -181,10 +202,12 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             .chain(outcome.unnamed.iter().filter_map(|u| u.unit.as_deref()))
             // A red nothing names leaves no result to know the asked units by.
             .chain(
-                ran.asked
-                    .iter()
-                    .filter(|(adapter, _)| spoils_all && adapter == name)
-                    .flat_map(|(_, units)| units.iter().map(String::as_str)),
+                asked
+                    .filter(|_| spoils_all)
+                    .map(|a| a.units.as_deref().unwrap_or(&a.listed))
+                    .into_iter()
+                    .flatten()
+                    .map(String::as_str),
             )
             .chain(
                 ran.missing
@@ -248,17 +271,21 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             );
             if red_unit || spoils_all {
                 row.reds.extend(kept.fingerprint.clone());
-                if let (Some(checked), Some(context)) = (&checked, &context) {
-                    let mut lists =
-                        store::or_said(ran.main, store::proven_inputs(ran.main, name, unit));
+                if let Some(checked) = &checked {
+                    let own = proofs.iter().filter(|p| p.unit == unit);
+                    row.reds.extend(red_as_of(checked, own));
                     // A red that left no result may still have inputs the adapter knows without one.
                     let adapter = adapter::named(ran.adapters, name);
-                    if let Some(Inputs::Known(list)) =
-                        adapter.map(|a| a.inputs(ran.root, unit, ran.settings))
-                    {
-                        lists.extend(spelled_out(ran, &list, &compiled));
+                    if let (Some(context), Some(Inputs::Known(list))) = (
+                        &context,
+                        adapter.map(|a| a.inputs(ran.root, unit, ran.settings)),
+                    ) {
+                        let digest = spelled_out(ran, &list, &compiled)
+                            .and_then(|list| checked.tree.digest(&list));
+                        row.reds.extend(
+                            digest.map(|digest| fingerprint::fingerprint(context, &digest)),
+                        );
                     }
-                    row.reds.extend(red_as_of(checked, context, lists));
                 }
             }
             row.units.push(kept);
@@ -269,9 +296,13 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             kept.complete = record.complete && kept.inputs_digest.is_some();
             row.units.push(kept);
         }
-        if let (true, Some(checked), Some(context)) = (spoils_all, &checked, &context) {
-            let lists = store::or_said(ran.main, store::proven(ran.main, name));
-            row.reds.extend(red_as_of(checked, context, lists));
+        if let (true, Some(checked)) = (spoils_all, &checked) {
+            // Everything this adapter ever proved, for a run of everything; else only what the run was to run.
+            let run_to = proofs.iter().filter(|proof| match chosen {
+                Some(chosen) => chosen.iter().any(|c| within(&proof.unit, c)),
+                None => !ran.filtered,
+            });
+            row.reds.extend(red_as_of(checked, run_to));
         }
         row.tests.extend(outcome.results.iter().cloned());
         row.untraced.extend(outcome.run_untraced.iter().cloned());
