@@ -350,6 +350,21 @@ pub(crate) fn stamp(path: &Path) -> Option<String> {
     Some(format!("{}:{}", meta.len(), at.as_nanos()))
 }
 
+/// The stamp of the program `word` starts, looked for the way a child run in `root` finds it. It is not run.
+pub(crate) fn program_stamp(root: &Path, word: &str) -> Option<String> {
+    let found = match word.contains(std::path::is_separator) {
+        true => Some(root.join(word)),
+        false => fgos_process::spawn::resolve_program_in(
+            word,
+            &std::env::var("PATH").unwrap_or_default(),
+            &std::env::var("PATHEXT").unwrap_or_default(),
+            cfg!(windows),
+            true,
+        ),
+    };
+    stamp(&found?)
+}
+
 /// The fgOS build that runs, by the size and time of its executable.
 fn release() -> Option<String> {
     stamp(&std::env::current_exe().ok()?)

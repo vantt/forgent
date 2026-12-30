@@ -92,22 +92,9 @@ fn identity(request: &RunRequest<'_>) -> Option<RunIdentity> {
         .chain(request.rest)
         .cloned()
         .collect();
-    let program = command.first()?;
-    let found = match program.contains(std::path::is_separator) {
-        true => Some(request.root.join(program)),
-        false => fgos_process::spawn::resolve_program_in(
-            program,
-            &std::env::var("PATH").unwrap_or_default(),
-            &std::env::var("PATHEXT").unwrap_or_default(),
-            cfg!(windows),
-            true,
-        ),
-    };
+    let runner = fingerprint::program_stamp(request.root, command.first()?)?;
     Some(RunIdentity {
-        tools: vec![
-            fingerprint::stamp(&found?)?,
-            said_by(request.root, "node", &["--version"])?,
-        ],
+        tools: vec![runner, said_by(request.root, "node", &["--version"])?],
         env: ["NODE_OPTIONS", "NODE_ENV"]
             .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
             .to_vec(),

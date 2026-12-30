@@ -64,7 +64,7 @@ pub struct RunIdentity {
 }
 
 /// The first line a tool prints about itself, run in `root`.
-pub(crate) fn said_by(root: &Path, program: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn said_by(root: &Path, program: &'static str, args: &[&str]) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command
         .args(args)

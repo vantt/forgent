@@ -1061,14 +1061,11 @@ fn identity(
     ];
     if let Some(runner) = &settings.rust_junit {
         let program = runner.run.first()?;
+        tools.push(fingerprint::program_stamp(root, program)?);
         // A cargo subcommand is a program of its own and says its own version.
-        let subcommand = runner.run.get(1).filter(|_| program.ends_with("cargo"));
-        let args: Vec<&str> = subcommand
-            .map(String::as_str)
-            .into_iter()
-            .chain(["--version"])
-            .collect();
-        tools.push(said_by(root, program, &args)?);
+        if let Some(subcommand) = runner.run.get(1).filter(|_| program.ends_with("cargo")) {
+            tools.push(said_by(root, "cargo", &[subcommand, "--version"])?);
+        }
     }
     let env = [
         "RUSTFLAGS",
