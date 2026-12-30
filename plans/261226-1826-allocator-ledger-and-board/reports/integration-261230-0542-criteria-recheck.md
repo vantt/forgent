@@ -21,3 +21,8 @@ Left open, not ours: `docs/how-to/install-fgos-in-a-project-and-use-doctor.md` l
 
 Not checked: real data, two real hosts, a real activation. That is phase 17. Main was 213 commits ahead of the branch on 2026-12-30, so
 the branch is merged and verified again before the land.
+
+## At the next merge of main
+
+Asked by the supervisor on 2026-12-30, optional: run the whole `land.regenerate.run` command inside one confined unit (`fgos run --writes`, in
+this plan's own worktree), as the live proof of row `p-dra7cdpg2c`. Report the unit run id, any refusal, and `git status` right after.

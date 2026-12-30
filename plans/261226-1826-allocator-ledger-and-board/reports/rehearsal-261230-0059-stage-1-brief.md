@@ -56,3 +56,45 @@ Write one report, `/home/vantt/projects/forgent/plans/261226-1826-allocator-ledg
 - every correction made to the recipe, and what was not checked.
 
 Then tell the owner the first line of the report. No secret or credential goes in the report or the outputs.
+
+# Continue in the virtual machine (lead, 2026-12-30, after three attempts)
+
+Read `rehearsal-261230-0717-stage-1-result.md` first. This section goes before anything above it that says otherwise.
+
+**Why a virtual machine.** Activation scans the processes of the machine and refuses inside a separate process space, so the recipe's
+`box` can never activate here. In the virtual machine there is no other fgOS process, no credential and, booted offline, no network.
+The build of `a4cc901b24` in `$S/rel` stays valid: do not build again.
+
+**What you may reuse.** Everything in `/var/tmp/allocator-rehearsal` (`$S`) and the worktree made for it. Change 4 above no longer holds. Delete nothing.
+
+**The refused command.** The delete guard refused `sh -c` with a script it could not read. Its own header
+(`packages/git/rust/src/delete_guard.rs`) says a false refusal costs a rephrased command, so rephrase it: plain commands, literal paths, no
+`sh -c` on the host, no wait loop, run from `$S` and not from the main checkout. That holds for this guard, in this form, only. A refusal that
+names a real deletion or a path outside `$S`, or any other hook, still stops the run. Put no deletion in a script file either.
+
+## Steps, each its own command, from `/var/tmp/allocator-rehearsal`
+
+1. `/var/tmp/allocator-rehearsal/vm/boot.sh offline`
+2. `/var/tmp/allocator-rehearsal/vm/vm.sh cloud-init status --wait`; run it again by hand until it answers.
+3. `/var/tmp/allocator-rehearsal/vm/vm.sh mkdir -p -m 700 /var/tmp/allocator-rehearsal`
+4. Copy `bin shims rel prev origin.git vm/setup-in-vm.sh` with `rsync -a` over ssh (key, port and known hosts as in `vm.sh`) to
+   `vantt@127.0.0.1:/var/tmp/allocator-rehearsal/`. Never `--delete`. Do not copy the private key, `old` or `new`.
+5. `/var/tmp/allocator-rehearsal/vm/vm.sh bash /var/tmp/allocator-rehearsal/setup-in-vm.sh`. It clones both copies, defines `box` without
+   `bwrap`, and proves the guard. Go on only when the shims are the only agents found, `/home/vantt` holds no agent credential
+   (`.ssh` with `authorized_keys` alone is right), `origin` is `$S/origin.git`, and `network-exit` is not 0.
+6. The rest of the recipe, inside the machine, from "Two copies of the same facts" on: write it as script files in `$S/vm`, copy them in, run
+   them with `vm.sh bash <file>`. Use `fgctl stage`, then `fgctl init --override-pin`, as in the second attempt. Then the way back, the
+   three keeper runs as is, the three with higher limits, and the addition above.
+7. Copy the machine's `$S/out` and `started.log` back to `$S/out/vm/`, then power the machine off with `vm.sh sudo poweroff`.
+
+## What differs in the machine, and must be said in the report
+
+- It is a machine of its own, not fg-server2. Work pinned to or claimed by fg-server or fg-server2 shows as elsewhere in both copies: compare
+  what is unpinned and unclaimed. If the board answers `older-machine` or holds everything for that reason, write the count and the
+  presence it read; that is a result, not a fault of the copy.
+- The step time is that of 12 virtual cores: report it as such. If it is over 15 s, also give the time of the other keeper steps.
+- The copies hold the committed configuration. The real one differs in one line that matters, `supervisor.maxLeads` 2 for 1, which the run
+  with higher limits covers.
+
+If activation is refused in the machine too, stop and write the refusal whole. Append to the same result report; its first line states
+the present result.
