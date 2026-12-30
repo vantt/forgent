@@ -28,6 +28,8 @@ struct World {
     launched: RefCell<Vec<Value>>,
     /// The rigor each seat was asked at, in order.
     bound: RefCell<Vec<String>>,
+    /// The claims and worktrees asked for, in order.
+    asked: RefCell<Vec<String>>,
 }
 
 impl World {
@@ -76,6 +78,7 @@ impl StartPorts for World {
                     dir: name.into(),
                     path: format!("plans/{name}/plan.md"),
                     domain: None,
+                    row: None,
                 }))
             }
         };
@@ -84,12 +87,19 @@ impl StartPorts for World {
             dir: t["dir"].as_str().unwrap_or_default().into(),
             path: t["path"].as_str().unwrap_or_default().into(),
             domain: None,
+            row: t["row"].as_str().map(str::to_owned),
         }))
     }
     fn choose_domain(&self, _: &Task) -> Option<String> {
         self.text("chooseDomain").map(str::to_owned)
     }
-    fn claim_head(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
+    fn claim_head(&self, task: &Task, _: &str) -> Result<(), HeadRefusal> {
+        self.asked.borrow_mut().push(format!(
+            "claim {} {} row={}",
+            task.kind,
+            task.dir,
+            task.row.as_deref().unwrap_or("-")
+        ));
         self.refuse("claim")
     }
     fn origin_claim(&self, _: &str) -> Result<Option<start::OriginClaim>, String> {
@@ -110,8 +120,16 @@ impl StartPorts for World {
             m[1].as_str().unwrap_or("box1").into(),
         ))
     }
-    fn ensure_worktree(&self, _: &Path, _: &str) -> Result<(), HeadRefusal> {
-        self.refuse("worktree")
+    fn ensure_worktree(
+        &self,
+        path: &Path,
+        branch: &str,
+        _: Option<&start::Usable<'_>>,
+    ) -> Result<Vec<String>, HeadRefusal> {
+        self.asked
+            .borrow_mut()
+            .push(format!("worktree {} {branch}", path.display()));
+        self.refuse("worktree").map(|()| Vec::new())
     }
     fn pin(&self, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("pin")
@@ -311,6 +329,7 @@ fn a_shapers_successor_starts_although_its_settled_discussion_takes_no_claim() {
         opened: Default::default(),
         launched: Default::default(),
         bound: Default::default(),
+        asked: Default::default(),
     };
     let args = start::StartArgs {
         persona: "shaper".into(),
@@ -321,6 +340,65 @@ fn a_shapers_successor_starts_although_its_settled_discussion_takes_no_claim() {
     let place = |gen| start::place_head(&root, &args, gen, None, false, &world);
     assert_eq!(place(None).unwrap_err().code, "discussion-not-open");
     place(Some(2)).expect("the successor is placed");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// Why no existing test proves it: a plain restart goes through neither the generation a rotation gives nor the slept
+// record a wake reads. The task's own resolution from the claim is `head_claim`'s proof.
+#[test]
+fn a_rotation_and_a_wake_of_a_row_head_give_the_worktree_branch_claims_and_opening_of_its_start() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("head-session-row-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let row = "p-aaaaaaaaaa";
+    for (task, tree) in [
+        (
+            json!({ "kind": "backlog", "dir": row, "path": "plans/backlog/x.md", "row": row }),
+            row,
+        ),
+        (
+            json!({ "kind": "discussion", "dir": "ds-aaaaaaaaaa-d", "row": row,
+                "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" }),
+            "ds-aaaaaaaaaa-d",
+        ),
+    ] {
+        let args = StartArgs {
+            persona: "shaper".into(),
+            name: format!("t-{row}"),
+            ..Default::default()
+        };
+        let slept = json!({});
+        let placed = |gen, wake_from: Option<&Value>| {
+            let world = World {
+                w: json!({ "task": task }),
+                ends: Default::default(),
+                opened: Default::default(),
+                launched: Default::default(),
+                bound: Default::default(),
+                asked: Default::default(),
+            };
+            start::place_head(&project, &args, gen, wake_from, false, &world).unwrap();
+            let payloads = world.opened.borrow()[0]["payloads"].clone();
+            (world.asked.into_inner(), payloads)
+        };
+        let started = placed(None, None);
+        let kind = task["kind"].as_str().unwrap();
+        let dir = task["dir"].as_str().unwrap();
+        assert_eq!(
+            started.0,
+            [
+                format!("claim {kind} {dir} row={row}"),
+                format!(
+                    "worktree {} discussion/{tree}",
+                    root.join("project-worktrees").join(tree).display()
+                ),
+            ]
+        );
+        assert_eq!(placed(Some(2), None), started, "rotation");
+        assert_eq!(placed(None, Some(&slept)), started, "wake");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -339,6 +417,7 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
             opened: RefCell::new(Vec::new()),
             launched: RefCell::new(Vec::new()),
             bound: RefCell::new(Vec::new()),
+            asked: Default::default(),
         };
         let a = &v["args"];
         let answered = match v["verb"].as_str().unwrap() {
@@ -466,6 +545,7 @@ fn a_waking_head_refused_a_seat_launches_once_and_the_next_start_still_resumes()
         opened: RefCell::new(Vec::new()),
         launched: RefCell::new(Vec::new()),
         bound: RefCell::new(Vec::new()),
+        asked: Default::default(),
     };
     let full = world(w.clone());
     let refused = start::start(&root, &args, &full).unwrap_err();
@@ -522,6 +602,7 @@ fn domain_fact_for(answer: Option<&str>) -> Value {
         opened: RefCell::new(Vec::new()),
         launched: RefCell::new(Vec::new()),
         bound: RefCell::new(Vec::new()),
+        asked: Default::default(),
     };
     let args = StartArgs {
         persona: "lead".into(),

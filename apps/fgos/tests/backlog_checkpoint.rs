@@ -42,12 +42,17 @@ mod presence;
 mod store_host;
 
 #[allow(dead_code)]
+#[path = "../src/wiring/branch_refresh.rs"]
+mod branch_refresh;
+#[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]
 mod session_write_publish;
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
 #[path = "../src/wiring/value_signals.rs"]
 mod value_signals;
+#[path = "../src/wiring/workflow_laws.rs"]
+mod workflow_laws;
 
 use std::fs;
 use std::path::Path;

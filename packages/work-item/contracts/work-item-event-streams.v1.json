@@ -110,7 +110,7 @@
       "folds": [
         {
           "name": "view",
-          "ruleVersion": 2,
+          "ruleVersion": 3,
           "fields": [
             {
               "name": "kind",

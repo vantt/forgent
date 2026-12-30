@@ -74,8 +74,23 @@ impl World {
             lead_load: self.lead_load,
             max_leads: self.max_leads,
             project_handle: "demo",
+            persona_of: &|item| (item != ROUTED_AWAY.get()).then(|| "planner".to_owned()),
         }
     }
+}
+
+thread_local! {
+    /// The item the router of this test sends elsewhere; empty: none.
+    static ROUTED_AWAY: Cell<&'static str> = const { Cell::new("") };
+}
+
+// Why no existing test proves it: every other case routes each bound item to the planner.
+#[test]
+fn a_step_whose_item_the_router_starts_no_head_for_starts_nothing() {
+    let w = World::new();
+    ROUTED_AWAY.set(ROW_A);
+    assert_eq!(w.verdict(), Standing::Idle(Idle::NotRouted(ROW_A.into())));
+    assert!(w.source().records().unwrap().is_empty());
 }
 
 fn start(item: &str) -> Standing {

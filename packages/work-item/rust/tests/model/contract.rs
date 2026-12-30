@@ -27,7 +27,7 @@ fn contract_refusals() -> Vec<Value> {
 #[test]
 fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_the_doors() {
     // The door decides these from the claim ref on origin and from reverse load, outside the model.
-    const DOOR_OWNED: [&str; 9] = [
+    const DOOR_OWNED: [&str; 13] = [
         "both-sides-changed",
         "claim-lost",
         "held-claimed",
@@ -35,6 +35,10 @@ fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_th
         "holder-fresh",
         "host-change-refused",
         "host-invalid",
+        "intent-item-only",
+        "intent-needs-done-when",
+        "intent-owner-only",
+        "intent-unknown",
         "item-pinned",
         "presence-unavailable",
     ];
@@ -146,6 +150,45 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
             "{c} not built above"
         );
     }
+}
+
+#[test]
+fn every_intent_word_reaches_a_root_stage() {
+    let v = vocabulary();
+    let reached: Vec<(&str, &str)> = v
+        .intents
+        .iter()
+        .map(|(word, stage)| (word.as_str(), stage.as_str()))
+        .collect();
+    assert_eq!(
+        reached,
+        [
+            ("discuss", "shape"),
+            ("investigate", "discover"),
+            ("plan", "plan")
+        ]
+    );
+    assert!(reached.iter().all(|(_, s)| v.stage_index(s).is_some()));
+}
+
+#[test]
+fn a_facts_event_with_an_intent_is_read_by_the_event_shape_without_the_field() {
+    // The shape a release older than the field reads a facts event by.
+    #[derive(serde::Deserialize)]
+    struct Before {
+        id: String,
+        title: Option<String>,
+        #[serde(flatten)]
+        envelope: fgos_work_item::model::event::Envelope,
+    }
+    let doc = json!({"kind": "work-item.facts-set", "id": "p-aaaaaaaa", "intent": {"word": "discuss", "by": "owner"},
+                     "writer": {"handle": "a", "machine": "m"}, "baseVersion": "", "idempotencyKey": "k",
+                     "at": "2026-12-10T00:00:00Z"});
+    let read: Before = serde_json::from_value(doc.clone()).unwrap();
+    assert_eq!((read.id.as_str(), read.title), ("p-aaaaaaaa", None));
+    assert_eq!(read.envelope.idempotency_key, "k");
+    let event: Event = serde_json::from_value(doc.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&event).unwrap(), doc, "round trip");
 }
 
 #[test]

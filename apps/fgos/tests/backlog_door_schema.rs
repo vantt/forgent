@@ -190,6 +190,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
             ]),
             "set" => paths.extend([
                 (HOST, "check_ready"),
+                (HOST, "serve_call"),
                 (DOOR, "set_artifact"),
                 (DOOR, "set_artifact_hosts"),
                 (DOOR, "check_hosts"),

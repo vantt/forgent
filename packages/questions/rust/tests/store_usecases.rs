@@ -4,7 +4,9 @@
 mod store_support;
 use fgos_questions::record::Boundary;
 use fgos_questions::store::{LoggedEvent, State};
-use fgos_questions::usecase::{apply_due_defaults, shown_label, shown_options, ClickRoute, Which};
+use fgos_questions::usecase::{
+    apply_due_defaults, shown_label, shown_options, ClickRoute, Questions, Which,
+};
 use serde_json::{json, Value};
 use store_support::*;
 
@@ -786,6 +788,40 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
         (recorded["by"].as_str(), recorded["via"].as_str()),
         (Some("owner"), Some("shaper"))
     );
+}
+
+// Why no existing test proves it: a head on a backlog row sits on the row's branch, which names no discussion.
+#[test]
+fn a_shaper_on_a_rows_branch_records_the_answer_for_the_discussion_it_claims_and_no_other() {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let branch = "discussion/p-aaaaaaaaaa";
+    let claiming = Claiming(OnBranch(branch), "ds-aaaaaaaaaa-d");
+    let mut shaper = head("m-1/sh", "head:shaper-x");
+    shaper.persona = Some("shaper".into());
+    let who = Fixed(Ok(shaper));
+    let questions = Questions {
+        facts: &claiming,
+        ..wired(&log, &who, &checkout)
+    };
+    let ask = |reference: &str| questions.ask(&input(reference)).unwrap().value;
+    let (own, foreign) = (ask("discussion:d#Q1"), ask("discussion:other#Q1"));
+    let answer = |id: &str| {
+        questions
+            .answer(id, Some("A"), None, Some("shaper"), None)
+            .map(drop)
+            .map_err(|refusal| refusal.code)
+    };
+    assert_eq!(answer(&foreign), Err("answer-not-owner".into()));
+    // A branch alone names no discussion of the head's: without its claim the question is not its own.
+    let unclaimed = OnBranch(branch);
+    assert_eq!(
+        wired_on(&log, &who, &checkout, &unclaimed)
+            .answer(&own, Some("A"), None, Some("shaper"), None)
+            .map(drop)
+            .map_err(|refusal| refusal.code),
+        Err("answer-not-owner".into())
+    );
+    assert_eq!(answer(&own), Ok(()));
 }
 
 #[test]

@@ -67,7 +67,9 @@ If your start carries a `Where the talk stood` section, your first reply says wh
    the row's `area` and, for an owner expedite only, `priority: "P0"` (P1-P3 are retired and refused `priority-retired`).
    `area` is a free label; for a code row, pick the component with `fgos coding authority locate "<sentence>"`. It opens
    the row and returns its id and domain. When it returns a `question` (unclear intent, or `domainUnsure`), ask the
-   owner that one line and wait; park nothing else behind it.
+   owner that one line and wait; park nothing else behind it. When it returns an `intent`, record it on the row with
+   `fgos backlog set <id> --intent discuss|investigate|plan`, only for the owner's own word ("The owner's intent" below,
+   its older-release check first).
 2. **The row** (supervision spec §4.3). The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
    stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, records the row's facts as
    one `created` event and the row's prose file as a pending portfolio file: nothing is committed and
@@ -86,7 +88,9 @@ If your start carries a `Where the talk stood` section, your first reply says wh
    | State of the topic | Route |
    |---|---|
    | status question | answer inline from `fgos backlog show <id>` for a row, or the artifact's address for a plan or discussion |
-   | needs more than 1-2 rounds or detail reading | `fgos session start shaper --name <slug>` (the domain's shaper when it has one, else the core shaper using `fgos-shaping`), then mail `head:shaper-<slug>` the id of the row of step 2: the discussion it opens names that row as its source |
+   | the owner wants to talk it through | `fgos session start shaper --name <row id>`, for a `proposed` row, else `row-not-ready`: the shaper makes its own discussion, so mail it nothing to start it. It opens only where the route table of the row's domain has an `onIntent` entry at `item:init` for its work type that leads to a shaper workflow (today `coding`, the domain of a row that names none); any other row is refused `discussion-not-found`, so tell the owner no shaper opens on it. See "The owner's intent" below |
+   | needs more than 1-2 rounds or detail reading, and the owner has not said so | say in one line that you would open a shaper on it; their yes is the row above. Else report the row and leave it to the machine pass |
+   | a discussion already open or paused | `fgos session start shaper --name <ds-id>` |
    | one row naming one behaviour, with no new verb, contract, config key, grant, law or pending owner decision | `fgos supervisor fast-lane <row>`: it renders a one-phase plan and admits it when a lead slot is free. The door and the lead judge smallness mechanically, so a refusal (`row-not-open`, `row-already-planned`, `row-area-missing`, `row-area-unknown`: set the row's area to a model row; `row-needs-live-proof`, `fast-lane-not-small`: the row needs a live head or names a guarded or too many files) or a later `fast-lane-escalated` is routine: the row goes the planner route below |
    | a clear row with a `Done when` | a planner input: it needs no shaper; report the status |
    | `discussion: settled` | nothing to raise or wake; report the status |
@@ -100,6 +104,22 @@ If your start carries a `Where the talk stood` section, your first reply says wh
    that must be signed or kept: mail it as `../_shared/head-mail.md` says. Replies and mail sent to you arrive
    through the mailbox hook.
 4. **Order.** Order the topics by the product priority (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json). A real tie goes to the owner as a question.
+
+## The owner's intent
+
+When the owner says what they want done with a row (talk it through, find the cause, plan it), that is their intent:
+`discuss`, `investigate` or `plan`. Record it on the row with `fgos backlog set <row> --intent <word>`; it sends the row
+there in place of the default, and raises its ceiling that far.
+
+- Only the owner's own word. Never an intent you infer from the difficulty, the risk or your own wish to move it: a row
+  with no intent is judged by the machine pass, which is the normal road.
+- Starting a shaper on a row yourself records `discuss` for you, as the owner's intent. So start one on a row only when
+  the owner asked for the talk or said yes to it. For the other words, run `--intent` yourself.
+- `plan` needs the row to carry a `Done when` (`intent-needs-done-when`). A plan or discussion address takes no intent
+  (`intent-item-only`).
+- An older release does not know the intent, and its keeper would still run discovery on the row. When
+  `fgos identity presence` shows another machine `fresh` and you cannot tell that it runs a release with `--intent`, ask
+  the owner one line before you write one or start a shaper on a row.
 
 ## A file the owner names that you cannot reach
 

@@ -14,6 +14,7 @@ use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
 use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
+use fgos_supervision::portfolio::{body_has_heading, split_frontmatter, ROW_INPUT};
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::kept::view_from_rows;
 use fgos_work_item::model::view::short_address;
@@ -31,8 +32,8 @@ use super::backlog_door::{
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
-    citing_of, model_search, AddCaller, AddRefusal, BacklogAddEnv, DoorCall, NewBacklogRow,
-    RowSearch,
+    citing_of, model_search, relays_owner, AddCaller, AddRefusal, BacklogAddEnv, DoorCall,
+    NewBacklogRow, RowSearch,
 };
 use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
 use super::strategic_themes;
@@ -398,8 +399,8 @@ const NAMED_ERRORS: usize = 5;
 pub(super) const APPROVAL_STAGE: &str = "approve-end-state";
 const APPROVE: &str = "Approve";
 
-/// Whether `status` on `address` is an end state only the owner's approval opens for a planner or a shaper: a plan
-/// going `ready`, a discussion going `settled`. A phase address is not one.
+/// Whether `status` on `address` is an end state only the owner's approval opens for a head [`needs_owner`] answers
+/// for: a plan going `ready`, a discussion going `settled`. A phase address is not one.
 pub fn needs_approval(address: &str, status: &str) -> bool {
     !address.contains('#')
         && ((address.starts_with("plan:") && status == "ready")
@@ -438,12 +439,97 @@ fn resolved_address(root: &Path, caller: &AddCaller, address: &str) -> String {
     }
 }
 
-/// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
-/// did not resolve (the host runs a head's call with `FGOS_HEAD_ROLE` set), which could be either.
-pub(crate) fn needs_owner(caller: &AddCaller) -> bool {
-    matches!(caller.persona.as_str(), "planner" | "shaper")
-        || (caller.persona == "agent"
-            && std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty()))
+/// Whether this caller must hold the owner's approval. A head asks the workflows of the main checkout of `root`
+/// (`workflow_laws::needs_owner`); a head call whose persona did not resolve (the host runs a head's call with
+/// `FGOS_HEAD_ROLE` set) could be any head, so it always does. A caller that is no head never does.
+pub(crate) fn needs_owner(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+) -> bool {
+    match caller.persona.as_str() {
+        "agent" => std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty()),
+        "reader" => false,
+        persona => super::workflow_laws::needs_owner(&main_root(root), payload_root, persona),
+    }
+}
+
+/// Whether this call carries the owner's own word: a person at a terminal (no agent process, no head behind the
+/// call), or the caller that relays the owner.
+fn owners_word(caller: &AddCaller) -> bool {
+    relays_owner(caller)
+        || (!caller.is_agent
+            && caller.persona == "agent"
+            && std::env::var_os("FGOS_HEAD_ROLE").is_none_or(|role| role.is_empty()))
+}
+
+/// Why row `id` cannot enter the workflow the owner's intent `word` leads to in the row's own domain and work type:
+/// the workflow takes a settled discussion, which a bare row stands in for only with the heading a claim of the row
+/// asks for. `None` when nothing is missing, or no route of that word can be read here (the router then refuses or
+/// judges it). The one judgement for every entry, the door among them.
+pub(super) fn intent_missing_input(
+    main: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    id: &str,
+    word: &str,
+) -> Result<Option<String>, Refusal> {
+    let view = view(main, "intent-input")?;
+    let Some(item) = view.items.get(id) else {
+        return Ok(None);
+    };
+    let domain = match item.domain.as_str() {
+        "" => fgos_work_item::render::DEFAULT_DOMAIN,
+        domain => domain,
+    };
+    let Ok((routes, catalog)) = super::workflow_laws::domain_routes(main, payload_root, domain)
+    else {
+        return Ok(None);
+    };
+    let takes_a_settled_discussion =
+        fgos_workflow::definition::intent_for(&routes, &item.work_type, "item", "init")
+            .and_then(|words| words.get(word))
+            .and_then(Value::as_str)
+            .is_some_and(|id| {
+                catalog.iter().any(|entry| {
+                    entry.id == id
+                        && entry.workflow["runner"]["kind"] == "role"
+                        && entry.workflow["input"]["artifact"] == "discussion"
+                        && entry.workflow["input"]["status"] == "settled"
+                })
+            });
+    if !takes_a_settled_discussion || has_done_when(main, id)? {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "the owner's intent \"{word}\" needs the row's `{}` heading",
+        ROW_INPUT.needs_heading.unwrap_or_default()
+    )))
+}
+
+/// Whether the file of row `id`, landed or still pending, carries the heading a planner's claim of a row needs.
+fn has_done_when(main: &Path, id: &str) -> Result<bool, Refusal> {
+    let Some(heading) = ROW_INPUT.needs_heading else {
+        return Ok(true);
+    };
+    let has = |text: &str| {
+        split_frontmatter(text).is_some_and(|(_, body)| body_has_heading(body, heading))
+    };
+    // The row's file by its name, as the claim finds it; a row not yet landed waits in the pending files.
+    let prefix = format!("plans/backlog/{id}-");
+    let pending = PendingFileStore::under(main)
+        .list()
+        .map_err(|detail| Refusal::new("input-invalid").with("detail", detail))?;
+    if let Some(file) = pending.iter().find(|f| f.path.starts_with(&prefix)) {
+        return Ok(std::str::from_utf8(&file.bytes).is_ok_and(has));
+    }
+    Ok(std::fs::read_dir(main.join("plans/backlog"))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok())
+        .any(|entry| {
+            format!("plans/backlog/{}", entry.file_name().to_string_lossy()).starts_with(&prefix)
+                && std::fs::read_to_string(entry.path()).is_ok_and(|text| has(&text))
+        }))
 }
 
 /// When `address` last left an end state (a reopening), in epoch milliseconds: an approval asked before it is spent.
@@ -629,6 +715,81 @@ fn approval_questions<'a>(fold: &'a Fold, address: &str, names: &[String]) -> Ve
     found
 }
 
+/// The discussions `holder` held when it took `row` and each one it claimed since, released ones included: the door
+/// gives a discussion's claim back in the same write that ends it, so only the record's events still say whose it was.
+/// Claiming again a row never released (a claim origin lost) keeps what was counted.
+pub(super) fn discussions_claimed_since(
+    main: &Path,
+    row: &str,
+    holder: &str,
+    writer: &str,
+) -> Result<Vec<String>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{row}: {}", refusal_text(&why)))?;
+    let mut live = std::collections::BTreeSet::<String>::new();
+    let mut claimed = std::collections::BTreeSet::<String>::new();
+    let mut row_held = false;
+    for (_, event) in events {
+        match event {
+            Event::ArtifactClaimSet(claim) if claim.artifact == row => {
+                if claim.holder != holder {
+                    row_held = false;
+                } else if !row_held {
+                    row_held = true;
+                    claimed = live.clone();
+                }
+            }
+            Event::ArtifactClaimSet(claim)
+                if claim.holder == holder && claim.artifact.starts_with("discussion:") =>
+            {
+                live.insert(claim.artifact.clone());
+                if row_held {
+                    claimed.insert(claim.artifact);
+                }
+            }
+            Event::ArtifactClaimReleased(release) if release.holder == holder => {
+                if release.artifact == row {
+                    row_held = false;
+                } else {
+                    live.remove(&release.artifact);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(claimed.into_iter().collect())
+}
+
+/// The discussions whose latest claim in the record is `holder`'s on `machine`, released ones included: the door gives
+/// a claim back in the same write that settles or pauses a discussion, so only the record's events still say whose it
+/// was.
+// The test crates that mount the backlog door include this file without the heads that ask.
+#[allow(dead_code)]
+pub(super) fn discussions_last_claimed_by(
+    main: &Path,
+    holder: &str,
+    machine: &str,
+    writer: &str,
+) -> Result<Vec<String>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{holder}: {}", refusal_text(&why)))?;
+    let mut last = std::collections::BTreeMap::<String, bool>::new();
+    for (_, event) in events {
+        if let Event::ArtifactClaimSet(claim) = event {
+            if claim.artifact.starts_with("discussion:") {
+                let mine = claim.holder == holder && claim.host == machine;
+                last.insert(claim.artifact, mine);
+            }
+        }
+    }
+    Ok(last
+        .into_iter()
+        .filter_map(|(address, mine)| mine.then_some(address))
+        .collect())
+}
+
 /// When `address` was last reopened, read from the record.
 fn reopened_at(main: &Path, address: &str, writer: &str) -> Result<Option<i64>, String> {
     let events = StoreItemLog::open_if_present(main, writer)
@@ -721,13 +882,14 @@ fn fast_plan(main: &Path, dir: &str) -> bool {
 }
 
 /// The checks a `set` into an end state passes before the write lock opens, so a refused one writes nothing. First
-/// the owner's approval (`end-state-not-approved`, for a planner or a shaper; for a plan that is not `lane: fast`
-/// the approval states the run frame). Then, for `set plan:<dir> --status
+/// the owner's approval (`end-state-not-approved`, for a head [`needs_owner`] answers for; for a plan that is not
+/// `lane: fast` the approval states the run frame). Then, for `set plan:<dir> --status
 /// ready`, the coding pack judges the main checkout's plan as `ready` (the record holds the status, so its file may
 /// still say `draft`): a plan that fails, or a pack that cannot answer, is refused `plan-contract-failed`. Any other
 /// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
 fn check_ready(
     root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
     call: &DoorCall,
     caller: &AddCaller,
 ) -> Result<Option<PlanCheck>, AddRefusal> {
@@ -741,7 +903,7 @@ fn check_ready(
         return Ok(None);
     }
     let main = main_root(root);
-    if needs_owner(caller) {
+    if needs_owner(&main, payload_root, caller) {
         let frame = first
             .strip_prefix("plan:")
             .is_some_and(|dir| !fast_plan(&main, dir));
@@ -1443,7 +1605,7 @@ fn serve_call(
         }
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
-    let checked = check_ready(root, call, caller)?;
+    let checked = check_ready(root, payload_root, call, caller)?;
     let mut answer = with_door(
         root,
         payload_root,
@@ -1453,6 +1615,9 @@ fn serve_call(
         |door, record| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
+                    if call.intent.is_some() {
+                        return Err(Refusal::new("intent-item-only").with("ref", first));
+                    }
                     // The status write and the pin write are two events; each carries its own key.
                     let mut answer = None;
                     if let Some(status) = call.status.as_deref() {
@@ -1508,6 +1673,15 @@ fn serve_call(
                         waiting_on: call.waiting_on.clone(),
                         value: call.value.clone(),
                         hosts: call.hosts.clone(),
+                        intent: call.intent.clone(),
+                        intent_by_owner: owners_word(caller),
+                        intent_input_missing: match call.intent.as_deref() {
+                            Some(word) => {
+                                intent_missing_input(&main_root(root), payload_root, first, word)?
+                                    .is_some()
+                            }
+                            None => false,
+                        },
                     },
                     &opts,
                 ),

@@ -492,7 +492,9 @@ mod seam {
     use std::path::PathBuf;
 
     use fgos_workflow::definition::{route_table, workflow_catalog, CatalogEntry};
-    use fgos_workflow::records::{ItemFacts, Next, NEXT_WORKFLOW};
+    use fgos_workflow::records::{
+        choice_of_item, phase_of, Intent, ItemFacts, Next, NEXT_WORKFLOW,
+    };
 
     /// The record the seam makes for an item, `None` for none (stopped or nothing to choose).
     fn records_of_item(
@@ -521,6 +523,7 @@ mod seam {
             artifact: artifact.into(),
             status: status.into(),
             ceiling: ceiling.map(str::to_string),
+            ..Default::default()
         }
     }
 
@@ -650,7 +653,7 @@ mod seam {
     }
 
     #[test]
-    fn the_project_records_carry_each_seam_item_after_the_case_records() {
+    fn the_project_records_carry_each_seam_item_with_the_routers_reason_after_the_case_records() {
         use fgos_workflow::records::{workflow_records, Seam};
         let (catalog, routes) = sample();
         let tmp = tempfile::tempdir().unwrap();
@@ -669,8 +672,190 @@ mod seam {
         let answer = workflow_records(tmp.path(), Some(&seam)).unwrap();
         assert_eq!(
             answer,
-            json!({ "records": [{ "item": "x", "step": "sample/deliver", "needs": { "kind": "role", "ref": "lead" } }], "closedItems": [], "stoppedAtCeiling": ["y"] })
+            json!({ "records": [{ "item": "x", "step": "sample/deliver", "needs": { "kind": "role", "ref": "lead" }, "reason": "a ready plan is delivered" }], "closedItems": [], "stoppedAtCeiling": ["y"] })
         );
+    }
+
+    // Why no existing test proves it: the seam tests read what the keeper starts; this is what a head someone starts
+    // directly is told it runs.
+    #[test]
+    fn a_direct_start_is_told_the_workflow_the_owners_intent_or_the_items_state_leads_its_head_to()
+    {
+        use fgos_workflow::records::{workflow_run_by, Intent};
+        let (catalog, routes) = coding();
+        let run_by = |f: &ItemFacts, persona: &str| {
+            workflow_run_by(f, &routes, &catalog, persona).map(str::to_owned)
+        };
+        let row = |word: Option<&str>, by_owner: bool| ItemFacts {
+            item: "p".into(),
+            artifact: "item".into(),
+            status: "init".into(),
+            intent: word.map(|word| Intent {
+                word: word.into(),
+                by_owner,
+            }),
+            ..ItemFacts::default()
+        };
+        assert_eq!(run_by(&row(None, false), "planner"), None);
+        assert_eq!(run_by(&row(None, false), "shaper"), None);
+        assert_eq!(
+            run_by(&row(Some("discuss"), true), "shaper"),
+            Some("coding/shape".to_owned())
+        );
+        assert_eq!(run_by(&row(Some("discuss"), true), "planner"), None);
+        assert_eq!(run_by(&row(Some("discuss"), false), "shaper"), None);
+        assert_eq!(
+            run_by(&row(Some("plan"), true), "planner"),
+            Some("coding/plan".to_owned())
+        );
+        let unready = ItemFacts {
+            missing_input: Some("no heading".into()),
+            ..row(Some("plan"), true)
+        };
+        assert_eq!(run_by(&unready, "planner"), None);
+        let capped = ItemFacts {
+            ceiling: Some("discover".into()),
+            ..row(Some("plan"), true)
+        };
+        assert_eq!(run_by(&capped, "planner"), None);
+    }
+
+    /// The coding domain's route table and workflows, compiled from their sources into a scratch root.
+    fn coding() -> (Vec<CatalogEntry>, Value) {
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../domains/coding");
+        let root = tempfile::tempdir().unwrap();
+        let domain = root.path().join("domains/coding");
+        std::fs::create_dir_all(domain.join("workflows")).unwrap();
+        std::fs::copy(repo.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
+        for file in std::fs::read_dir(repo.join("workflows")).unwrap() {
+            let file = file.unwrap();
+            let to = domain.join("workflows").join(file.file_name());
+            std::fs::copy(file.path(), to).unwrap();
+        }
+        fgos_workflow::definition::compile::compile_fixture(root.path()).unwrap();
+        let catalog = workflow_catalog(None, root.path(), None).unwrap();
+        let routes = route_table(&domain, &catalog).unwrap();
+        (catalog, routes)
+    }
+
+    fn wanted(work_type: &str, at: &str, word: &str, by_owner: bool) -> ItemFacts {
+        let (artifact, status) = at.split_once(':').unwrap();
+        ItemFacts {
+            intent: Some(Intent {
+                word: word.into(),
+                by_owner,
+            }),
+            ..facts(work_type, artifact, status, None)
+        }
+    }
+
+    fn head(step: &str, role: &str) -> Option<Value> {
+        Some(json!({ "item": "x", "step": step, "needs":
+            { "kind": "role", "ref": role, "maxRounds": 1 } }))
+    }
+
+    #[test]
+    fn with_no_intent_every_row_of_the_coding_route_table_answers_as_before() {
+        let (catalog, routes) = coding();
+        let case = |step: &str, role: &str| {
+            Some(json!({ "item": "x", "step": step, "needs":
+                { "kind": "capability", "ref": role, "maxRounds": 3 } }))
+        };
+        let judgement = Some(json!({ "item": "x", "step": NEXT_WORKFLOW }));
+        for (work_type, at, want) in [
+            (
+                "feature",
+                "item:init",
+                case("coding/discover", "coding:discover"),
+            ),
+            (
+                "bug",
+                "item:init",
+                case("coding/investigate", "coding:investigate"),
+            ),
+            ("feature", "discussion:open", head("coding/shape", "shaper")),
+            (
+                "feature",
+                "discussion:settled",
+                head("coding/plan", "planner"),
+            ),
+            (
+                "feature",
+                "plan:ready",
+                Some(
+                    json!({ "item": "x", "step": "coding/deliver", "needs": { "kind": "role", "ref": "lead" } }),
+                ),
+            ),
+            (
+                "fast",
+                "plan:ready",
+                Some(
+                    json!({ "item": "x", "step": "coding/fix-fast", "needs": { "kind": "role", "ref": "lead" } }),
+                ),
+            ),
+            ("feature", "plan:done", judgement.clone()),
+            ("feature", "learning:recorded", judgement),
+        ] {
+            let (artifact, status) = at.split_once(':').unwrap();
+            let got = records_of_item(&facts(work_type, artifact, status, None), &routes, &catalog);
+            assert_eq!(got, want, "{work_type} at {at}");
+        }
+    }
+
+    #[test]
+    fn the_owners_intent_names_the_workflow_and_nobody_elses_does() {
+        let (catalog, routes) = coding();
+        let chosen = |facts: &ItemFacts| records_of_item(facts, &routes, &catalog);
+        for work_type in ["feature", "bug"] {
+            assert_eq!(
+                chosen(&wanted(work_type, "item:init", "discuss", true)),
+                head("coding/shape", "shaper"),
+                "{work_type}"
+            );
+        }
+        assert_eq!(
+            chosen(&wanted("feature", "item:init", "discuss", false)).unwrap()["step"],
+            json!("coding/discover")
+        );
+        assert_eq!(
+            chosen(&wanted("feature", "item:init", "plan", true)),
+            head("coding/plan", "planner")
+        );
+        assert_eq!(
+            chosen(&wanted("feature", "discussion:open", "plan", true)),
+            head("coding/shape", "shaper"),
+            "a state with no intent row takes its route row"
+        );
+        assert_eq!(
+            chosen(&wanted("feature", "item:init", "sing", true)),
+            Some(json!({ "item": "x", "step": NEXT_WORKFLOW })),
+            "a word the row lacks is never guessed"
+        );
+        let read = phase_of(
+            &wanted("feature", "item:init", "discuss", true),
+            &routes,
+            &catalog,
+        );
+        assert_eq!(read.phase.as_deref(), Some("coding/shape"));
+    }
+
+    #[test]
+    fn the_fences_stop_the_owners_intent_and_say_why_beside_the_record() {
+        let (catalog, routes) = coding();
+        let mut capped = wanted("feature", "item:init", "plan", true);
+        capped.ceiling = Some("shape".into());
+        let choice = choice_of_item(&capped, &routes, &catalog);
+        assert_eq!(choice.next, Next::StoppedAtCeiling);
+        assert!(choice.reason.unwrap().contains("past the ceiling"));
+
+        let mut unready = wanted("feature", "item:init", "plan", true);
+        unready.missing_input = Some("the row has no Done when".into());
+        let choice = choice_of_item(&unready, &routes, &catalog);
+        assert_eq!(
+            choice.next,
+            Next::Record(json!({ "item": "x", "step": NEXT_WORKFLOW }))
+        );
+        assert_eq!(choice.reason.as_deref(), Some("the row has no Done when"));
     }
 
     #[test]
@@ -708,7 +893,7 @@ mod seam {
     #[test]
     fn the_phase_read_answers_each_phase_of_two_unlike_chains_with_its_person_its_distance_and_what_follows(
     ) {
-        use fgos_workflow::records::{phase_of, Person};
+        use fgos_workflow::records::Person;
         let (catalog, routes) = sample();
         type Seen<'a> = (Option<&'a str>, Option<Person>, usize, &'a [&'a str], bool);
         let check = |work_type: &str, at: &str, ceiling: Option<&str>, want: Seen| {

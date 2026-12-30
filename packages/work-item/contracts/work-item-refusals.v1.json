@@ -163,6 +163,34 @@
       "carries": ["ceiling"]
     },
     {
+      "code": "intent-owner-only",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "--intent is given by a caller that is neither a person nor the secretary passing on the owner's word. Nothing is written.",
+      "carries": ["id"]
+    },
+    {
+      "code": "intent-unknown",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "The --intent word is not in the intents of work-item-vocabulary.v2.json.",
+      "carries": ["intent"]
+    },
+    {
+      "code": "intent-needs-done-when",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "--intent plan on a row whose file has no Done when section: a planner could not claim the row.",
+      "carries": ["id"]
+    },
+    {
+      "code": "intent-item-only",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "--intent is given with a plan or discussion address. Nothing is written.",
+      "carries": ["ref"]
+    },
+    {
       "code": "not-a-goal",
       "category": "validation",
       "verbs": ["set"],

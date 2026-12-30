@@ -108,6 +108,149 @@ fn project(root: &Path) -> (PathBuf, PathBuf) {
     (project, state)
 }
 
+const DISCUSSION: &str = "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md";
+
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// A project with a bare origin whose `origin/main` this checkout last saw BEFORE the discussion reached main:
+/// `published` says whether origin holds the discussion by now.
+fn discussion_project(root: &Path, published: bool) -> (PathBuf, PathBuf) {
+    let (project, state) = project(root);
+    use std::os::unix::fs::PermissionsExt;
+    let origin = root.join("origin.git");
+    git(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "--initial-branch=main",
+            "origin.git",
+        ],
+    );
+    git(&project, &["config", "user.name", "Fixture"]);
+    git(
+        &project,
+        &["config", "user.email", "fixture@example.invalid"],
+    );
+    fs::write(project.join(".gitignore"), ".fgos/runtime/\n.fgos/locks/\n").unwrap();
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-qm", "base"]);
+    let base = git(&project, &["rev-parse", "HEAD"]);
+    git(
+        &project,
+        &["remote", "add", "origin", origin.to_str().unwrap()],
+    );
+    git(&project, &["push", "-q", "-u", "origin", "main"]);
+    git(&project, &["remote", "set-head", "origin", "main"]);
+    fs::create_dir_all(project.join(DISCUSSION).parent().unwrap()).unwrap();
+    fs::write(
+        project.join(DISCUSSION),
+        "---\nstatus: open\n---\n\n# Topic\n",
+    )
+    .unwrap();
+    if published {
+        git(&project, &["add", "plans"]);
+        git(&project, &["commit", "-qm", "discussion"]);
+        git(&project, &["push", "-q", "origin", "main"]);
+        git(&project, &["update-ref", "refs/remotes/origin/main", &base]);
+    }
+    fs::set_permissions(project.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
+    (project, state)
+}
+
+// The claim a start takes, asked below the start itself: a start runs only in an unconfined session.
+#[test]
+fn a_shapers_discussion_is_claimed_through_the_hosts_own_claim_door() {
+    let world = World::new("claim", true);
+    let claimed = world.ok(
+        "asker",
+        &[
+            "internal",
+            "claim-head",
+            "--discussion",
+            "ds-aaaaaaaaaa-topic",
+            "--head",
+            "head:shaper-t-topic",
+            "--json",
+        ],
+    );
+    assert_eq!(claimed["claim"], "claimed");
+    assert!(world
+        .holder("ds-aaaaaaaaaa-topic")
+        .contains("head:shaper-t-topic"));
+    let _ = fs::remove_dir_all(&world.root);
+}
+
+#[test]
+fn a_shapers_branch_holds_a_discussion_that_only_just_reached_origin_and_lands_without_add_add() {
+    let world = World::new("stale", true);
+    let (root, project) = (world.root.clone(), world.project.clone());
+    // The start goes on to launch a head, which this fixture has no runner for; the worktree is made before that.
+    let said = world.start("asker", "t-topic");
+    let tree = root.join("project-worktrees/ds-aaaaaaaaaa-topic");
+    assert!(tree.join(DISCUSSION).is_file(), "{said}");
+
+    // The head writes its round and the branch is merged into what origin holds: no add/add.
+    let text = fs::read_to_string(tree.join(DISCUSSION)).unwrap();
+    fs::write(tree.join(DISCUSSION), format!("{text}\nround one\n")).unwrap();
+    git(&tree, &["commit", "-qam", "round"]);
+    git(&project, &["fetch", "-q", "origin"]);
+    git(
+        &project,
+        &["merge", "-q", "--no-edit", "discussion/ds-aaaaaaaaaa-topic"],
+    );
+    let landed = fs::read_to_string(project.join(DISCUSSION)).unwrap();
+    assert!(landed.contains("round one"), "{landed}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_shaper_whose_discussion_the_trunk_does_not_hold_is_refused_and_leaves_no_worktree() {
+    let world = World::new("missing", false);
+    let (root, project) = (world.root.clone(), world.project.clone());
+    let said = world.start("asker", "t-topic");
+    assert!(said.contains("head-discussion-missing"), "{said}");
+    assert!(said.contains(DISCUSSION), "{said}");
+    assert!(
+        said.contains(&git(&project, &["rev-parse", "origin/main"])),
+        "{said}"
+    );
+    assert!(!root.join("project-worktrees/ds-aaaaaaaaaa-topic").exists());
+    assert_eq!(git(&project, &["branch", "--list", "discussion/*"]), "");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_session_start_brings_a_branch_that_lacks_the_discussion_up_to_the_trunk_first() {
+    let world = World::new("existing", true);
+    let (root, project) = (world.root.clone(), world.project.clone());
+    // A branch cut before the discussion reached main.
+    git(
+        &project,
+        &["branch", "discussion/ds-aaaaaaaaaa-topic", "origin/main"],
+    );
+    let said = world.start("asker", "t-topic");
+    let tree = root.join("project-worktrees/ds-aaaaaaaaaa-topic");
+    assert!(tree.join(DISCUSSION).is_file(), "{said}");
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn session_list_is_answered_by_the_host_and_shows_a_slept_head_as_sleeping_with_its_wake_instant() {
     let root = scratch("list");
@@ -373,4 +516,482 @@ fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_publ
         )
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+pub(crate) const ROW: &str = "p-aaaaaaaaaa";
+
+/// [`discussion_project`] on a machine that can claim: its own id, signing key and private store directories. Its
+/// HOME holds no runner config, so a start ends at the launch with everything before it done.
+pub(crate) struct World {
+    pub(crate) root: PathBuf,
+    pub(crate) project: PathBuf,
+    pub(crate) state: PathBuf,
+}
+
+impl World {
+    pub(crate) fn new(tag: &str, published: bool) -> Self {
+        let root = scratch(tag);
+        let (project, state) = discussion_project(&root, published);
+        fs::create_dir_all(root.join("home")).unwrap();
+        fgos_identity::machine::mint_here(&state).unwrap();
+        fgos_identity::signing::mint_key(&state).unwrap();
+        hold_repository(&project);
+        Self {
+            root,
+            project,
+            state,
+        }
+    }
+
+    /// A world with one proposed row `ROW` that has no `Done when` and no discussion, landed and in the record.
+    pub(crate) fn with_row(tag: &str) -> Self {
+        let world = Self::new(tag, false);
+        fs::remove_dir_all(world.project.join("plans")).unwrap();
+        let row = format!("plans/backlog/{ROW}-a-row.md");
+        fs::create_dir_all(world.project.join("plans/backlog")).unwrap();
+        fs::write(
+            world.project.join(&row),
+            format!("---\nid: {ROW}\ntitle: A row\nstatus: proposed\narea: platform\ncreated: 2026-11-20\n---\n\n# Why\n\nbecause\n"),
+        )
+        .unwrap();
+        world.publish("a row");
+        world.ok("as-person", &["backlog", "import", &row, "--json"]);
+        world
+    }
+
+    /// A second machine on the same origin: its own clone, identity and private store.
+    pub(crate) fn clone_world(&self, tag: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch(tag);
+        let (project, state) = (root.join("project"), root.join("state"));
+        fs::create_dir_all(&state).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir_all(root.join("home")).unwrap();
+        let origin = self.root.join("origin.git").display().to_string();
+        git(&root, &["clone", "-q", &origin, "project"]);
+        git(&project, &["config", "user.name", "Fixture"]);
+        git(
+            &project,
+            &["config", "user.email", "fixture@example.invalid"],
+        );
+        fs::set_permissions(project.join(".git"), fs::Permissions::from_mode(0o700)).unwrap();
+        fgos_identity::machine::mint_here(&state).unwrap();
+        fgos_identity::signing::mint_key(&state).unwrap();
+        hold_repository(&project);
+        Self {
+            root,
+            project,
+            state,
+        }
+    }
+
+    /// A world whose trunk holds the discussions `dirs`, each naming the row.
+    fn named(tag: &str, dirs: &[&str]) -> Self {
+        let world = Self::with_row(tag);
+        for dir in dirs {
+            world.discussion(dir);
+        }
+        world
+    }
+
+    /// Commits the plan files of the checkout and lands them on origin.
+    pub(crate) fn publish(&self, message: &str) {
+        git(&self.project, &["add", "plans"]);
+        git(&self.project, &["commit", "-qm", message]);
+        git(&self.project, &["push", "-q", "origin", "main"]);
+    }
+
+    /// Lands discussion `dir` that names `ROW`.
+    pub(crate) fn discussion(&self, dir: &str) {
+        let file = self
+            .project
+            .join(format!("plans/discussions/{dir}/DISCUSSION.md"));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(
+            file,
+            format!("---\nstatus: open\nsource:\n  - {ROW}\n---\n\n# Topic\n"),
+        )
+        .unwrap();
+        self.publish("a discussion of the row");
+    }
+
+    /// Makes the session `writer` hold `role`, as a launched head's session does.
+    pub(crate) fn hold(&self, writer: &str, role: &str) {
+        let pid = std::process::id();
+        let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+            .unwrap()
+            .start_time;
+        fgos_identity::directory::register_writer(
+            &self.state,
+            None,
+            &fgos_identity::WriterKey {
+                source: "FGOS_SESSION_ID",
+                value: writer,
+            },
+            &fgos_identity::HeadRef { pid, start_time },
+            &[role.to_owned()],
+            false,
+            None,
+        )
+        .unwrap();
+    }
+
+    /// The manifest of the release the verbs run under: this checkout's payload.
+    fn manifest(&self) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let path = self.root.join("manifest.json");
+        if !path.exists() {
+            let mut manifest = json!({
+                "schemaVersion": 2,
+                "entries": { "fgos": "target/debug/fgos" },
+                "components": { "payload": { "root": ".", "digest": format!("sha256:{:x}", Sha256::digest(b"[]")) } },
+                "target": { "os": "linux", "arch": "x64" },
+                "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
+                "files": [],
+            });
+            let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
+            manifest["artifactDigest"] =
+                json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
+            fs::write(&path, manifest.to_string()).unwrap();
+        }
+        path
+    }
+
+    /// The variables a host process of the session `writer` runs under in this world.
+    pub(crate) fn vars(&self, writer: &str) -> Vec<(&'static str, PathBuf)> {
+        vec![
+            ("HOME", self.root.join("home")),
+            ("FGOS_STATE_ROOT", self.state.clone()),
+            (
+                "FGOS_ACTIVE_RELEASE_PATH",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            ),
+            ("FGOS_ACTIVE_MANIFEST_PATH", self.manifest()),
+            ("FGOS_SESSION_ID", PathBuf::from(writer)),
+            ("FGOS_HEAD_ROLE", PathBuf::new()),
+            ("HERDR_SOCKET_PATH", PathBuf::from("/nonexistent")),
+        ]
+    }
+
+    pub(crate) fn run(&self, writer: &str, args: &[&str]) -> Output {
+        let vars = self.vars(writer);
+        let vars: Vec<(&str, &str)> = vars
+            .iter()
+            .map(|(key, value)| (*key, value.to_str().unwrap()))
+            .collect();
+        fgos_with(&self.project, &self.state, args, &vars, None)
+    }
+
+    pub(crate) fn ok(&self, writer: &str, args: &[&str]) -> Value {
+        let out = self.run(writer, args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
+    }
+
+    /// `session start shaper --name <name>`, asked by `writer`.
+    fn start(&self, writer: &str, name: &str) -> String {
+        said(&self.run(writer, &["session", "start", "shaper", "--name", name]))
+    }
+
+    /// What a start of the head `role` on the row leaves, without the start itself: the row's claim on origin and the
+    /// head's worktree on the row's branch.
+    pub(crate) fn open_row(&self, role: &str) -> PathBuf {
+        let claim = [
+            "internal",
+            "claim-head",
+            "--row",
+            ROW,
+            "--head",
+            role,
+            "--json",
+        ];
+        self.ok("asker", &claim);
+        let tree = self.tree(ROW);
+        let branch = format!("discussion/{ROW}");
+        let at = tree.display().to_string();
+        git(
+            &self.project,
+            &["worktree", "add", "-q", "-b", &branch, &at],
+        );
+        tree
+    }
+
+    pub(crate) fn start_on_row(&self, writer: &str) -> String {
+        self.start(writer, &format!("t-{ROW}"))
+    }
+
+    pub(crate) fn tree(&self, dir: &str) -> PathBuf {
+        self.root.join("project-worktrees").join(dir)
+    }
+
+    /// What origin's claim ref of `address` says, empty when there is none.
+    pub(crate) fn holder(&self, address: &str) -> String {
+        git(
+            &self.root.join("origin.git"),
+            &[
+                "for-each-ref",
+                "--format=%(contents)",
+                &format!("refs/fgos/claims/discussion/{address}"),
+            ],
+        )
+    }
+
+    fn intent(&self) -> Value {
+        let shown = self.ok("as-person", &["backlog", "show", ROW, "--json"]);
+        shown.get("data").unwrap_or(&shown)["intent"].clone()
+    }
+}
+
+fn said(out: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+/// What an initialised repository holds before its first append.
+fn hold_repository(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let store = root.join(".git/fgos");
+    let locks = store.join("events/locks");
+    fs::create_dir_all(&locks).unwrap();
+    for private in [store.clone(), store.join("events"), locks] {
+        fs::set_permissions(private, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let fence = root.join(".fgos/locks/activation.lock");
+    fs::create_dir_all(&fence).unwrap();
+    fs::write(
+        fence.join("TOMBSTONE"),
+        r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+    )
+    .unwrap();
+}
+
+// Why no existing test proves it: a shaper was refused on a row, and only the start records what the owner asked.
+#[test]
+fn a_shaper_opens_on_a_row_and_only_a_caller_that_speaks_for_the_owner_records_discuss() {
+    for (persona, recorded) in [("supervisor", false), ("secretary", true)] {
+        let world = World::with_row(&format!("row-{persona}"));
+        world.hold("asker", &format!("head:{persona}-miu"));
+        let said = world.start_on_row("asker");
+        let tree = world.tree(ROW);
+        assert!(tree.is_dir(), "{persona}: {said}");
+        assert_eq!(
+            git(&tree, &["branch", "--show-current"]),
+            format!("discussion/{ROW}"),
+            "{said}"
+        );
+        assert!(tree.join("plans/discussions").is_dir(), "{said}");
+        assert!(
+            world.holder(ROW).contains(&format!("head:shaper-t-{ROW}")),
+            "{said}"
+        );
+        assert_eq!(
+            world.intent()["word"] == "discuss",
+            recorded,
+            "{persona}: {said}"
+        );
+        let _ = fs::remove_dir_all(&world.root);
+    }
+}
+
+// Why no existing test proves it: the binding is the claim's, which only a row's shaper has. A rotation and a wake
+// resolve the task as this restart does.
+#[test]
+fn a_restart_of_a_rows_shaper_keeps_its_worktree_and_unlanded_round_after_a_discussion_reaches_main(
+) {
+    let world = World::with_row("row-restart");
+    let first = world.start_on_row("asker");
+    let tree = world.tree(ROW);
+    assert!(tree.is_dir(), "{first}");
+    let round = tree.join("plans/discussions/ds-bbbbbbbbbb-own/DISCUSSION.md");
+    fs::create_dir_all(round.parent().unwrap()).unwrap();
+    fs::write(&round, "round one\n").unwrap();
+    git(&tree, &["add", "plans"]);
+    git(&tree, &["commit", "-qm", "round one"]);
+    // The head claims the discussion it made; it still holds the bare row's worktree.
+    world.ok(
+        "asker",
+        &[
+            "backlog",
+            "claim",
+            "discussion:ds-bbbbbbbbbb",
+            "--holder",
+            &format!("head:shaper-t-{ROW}"),
+            "--why",
+            "its own",
+            "--json",
+        ],
+    );
+    world.discussion("ds-cccccccccc-landed");
+
+    let again = world.start_on_row("asker");
+    assert!(!world.tree("ds-cccccccccc-landed").exists(), "{again}");
+    assert_eq!(
+        git(&tree, &["branch", "--show-current"]),
+        format!("discussion/{ROW}"),
+        "{again}"
+    );
+    assert_eq!(
+        fs::read_to_string(&round).unwrap(),
+        "round one\n",
+        "{again}"
+    );
+    let _ = fs::remove_dir_all(&world.root);
+}
+
+// Why no existing test proves it: the vectors drive a rotation and a wake over faked ports; this is the one wiring
+// proof that the host's own ports resolve them on a real worktree.
+#[test]
+fn a_rotation_and_a_wake_of_a_rows_shaper_keep_its_worktree_branch_and_saved_round() {
+    for wake in [false, true] {
+        let tag = if wake { "row-wake" } else { "row-rotate" };
+        let world = World::with_row(tag);
+        let name = format!("t-{ROW}");
+        let tree = world.open_row(&format!("head:shaper-{name}"));
+        let round = tree.join("plans/discussions/ds-bbbbbbbbbb-own/DISCUSSION.md");
+        fs::create_dir_all(round.parent().unwrap()).unwrap();
+        fs::write(&round, "round one\n").unwrap();
+        git(&tree, &["add", "plans"]);
+        git(&tree, &["commit", "-qm", "round one"]);
+        // What main gains is brought into the worktree the successor takes: it shows which one that was.
+        world.discussion("ds-cccccccccc-landed");
+
+        let lineage = world
+            .project
+            .join(format!(".fgos/runtime/session-rotation/shaper-{name}"));
+        fs::create_dir_all(&lineage).unwrap();
+        let mut record = json!({
+            "role": format!("head:shaper-{name}"), "persona": "shaper", "gen": 1,
+            "placement": { "host": "terminal", "key": "k1" }, "runDir": world.root.join("old-run"),
+        });
+        if wake {
+            record["retiredReason"] = json!("sleep");
+        }
+        fs::write(lineage.join("placement.json"), record.to_string()).unwrap();
+        let said = if wake {
+            world.start_on_row("asker")
+        } else {
+            world.hold("old-head", &format!("head:shaper-{name}"));
+            let request = world.root.join("rotate.json");
+            let asked = json!({ "persona": "shaper", "name": name, "reason": "manual", "projectRoot": world.project });
+            fs::write(&request, asked.to_string()).unwrap();
+            let request = request.display().to_string();
+            said(&world.run(
+                "asker",
+                &["internal", "session-rotate", "--request", &request],
+            ))
+        };
+
+        assert!(
+            tree.join("plans/discussions/ds-cccccccccc-landed/DISCUSSION.md")
+                .is_file(),
+            "{tag}: {said}"
+        );
+        assert_eq!(
+            git(&tree, &["branch", "--show-current"]),
+            format!("discussion/{ROW}"),
+            "{tag}: {said}"
+        );
+        assert_eq!(
+            fs::read_to_string(&round).unwrap(),
+            "round one\n",
+            "{tag}: {said}"
+        );
+        assert!(
+            !world.tree("ds-cccccccccc-landed").exists(),
+            "{tag}: {said}"
+        );
+        let _ = fs::remove_dir_all(&world.root);
+    }
+}
+
+// Why no existing test proves it: the one above the router keeps every work type on the same words.
+#[test]
+fn a_rows_own_work_type_decides_whether_a_shaper_opens_on_it_and_no_word_is_recorded_when_not() {
+    let world = World::with_row("row-type");
+    let registry = include_str!("../../../domains/coding/registry.yaml");
+    let every = "onIntent:\n  \"*\":\n";
+    assert!(registry.contains(every));
+    // The imported row is a `feature`: its own entry sends the owner's intent elsewhere than `*` does.
+    let own = "onIntent:\n  feature:\n    \"item:init\":\n      investigate: coding/investigate\n  \"*\":\n";
+    let domain = world.project.join("domains/coding");
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+    for sub in ["workflows", "task-specs"] {
+        fs::create_dir_all(domain.join(sub)).unwrap();
+        for entry in fs::read_dir(shipped.join(sub)).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                fs::copy(entry.path(), domain.join(sub).join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    fs::write(domain.join("registry.yaml"), registry.replace(every, own)).unwrap();
+    fgos_workflow::definition::compile::compile_fixture(&world.project).unwrap();
+    let claim = |world: &World| {
+        said(&world.run(
+            "asker",
+            &[
+                "internal",
+                "claim-head",
+                "--row",
+                ROW,
+                "--head",
+                "head:shaper-t",
+                "--json",
+            ],
+        ))
+    };
+    let refused = claim(&world);
+    assert!(refused.contains("claim-usage"), "{refused}");
+    assert_eq!(world.holder(ROW), "", "{refused}");
+    // The same row once it takes the words of every work type: the head opens on it.
+    fs::remove_dir_all(&domain).unwrap();
+    let taken = claim(&world);
+    assert!(world.holder(ROW).contains("head:shaper-t"), "{taken}");
+    let _ = fs::remove_dir_all(&world.root);
+}
+
+// Why no existing test proves it: which discussion a row nobody holds goes to is new.
+#[test]
+fn a_row_nobody_holds_goes_to_the_discussion_that_names_it_and_two_or_a_settled_one_are_refused() {
+    let world = World::named("row-open", &["ds-cccccccccc-one"]);
+    for _ in 0..2 {
+        // A restart stays in the discussion's worktree although it now holds the row too.
+        let said = world.start_on_row("asker");
+        assert!(world.tree("ds-cccccccccc-one").is_dir(), "{said}");
+        assert!(!world.tree(ROW).exists(), "{said}");
+        for address in ["ds-cccccccccc-one", ROW] {
+            assert!(
+                world.holder(address).contains("head:shaper-"),
+                "{address}: {said}"
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(&world.root);
+
+    let world = World::named("row-two", &["ds-cccccccccc-one", "ds-dddddddddd-two"]);
+    let said = world.start_on_row("asker");
+    assert!(said.contains("task-ambiguous"), "{said}");
+    assert!(!world.tree(ROW).exists(), "{said}");
+    let _ = fs::remove_dir_all(&world.root);
+
+    let world = World::named("row-settled", &["ds-cccccccccc-one"]);
+    world.ok(
+        "as-person",
+        &[
+            "backlog",
+            "set",
+            "discussion:ds-cccccccccc",
+            "--status",
+            "settled",
+            "--json",
+        ],
+    );
+    let said = world.start_on_row("asker");
+    assert!(said.contains("discussion-not-open"), "{said}");
+    assert!(!world.tree(ROW).exists(), "{said}");
+    assert_eq!(world.holder(ROW), "", "{said}");
+    let _ = fs::remove_dir_all(&world.root);
 }

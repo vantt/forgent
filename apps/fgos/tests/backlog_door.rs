@@ -33,6 +33,8 @@ mod store_host;
 mod strategic_themes;
 #[path = "../src/wiring/value_signals.rs"]
 mod value_signals;
+#[path = "../src/wiring/workflow_laws.rs"]
+mod workflow_laws;
 
 use backlog_door::{
     CompiledRegistry, Door, GitClaims, LensInputs, LensQuery, LinkOp, NewRow, SetItem, SystemClock,
@@ -1489,6 +1491,7 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
             not_before: None,
             waiting_on: None,
             value: None,
+            intent: None,
             envelope: fgos_work_item::model::event::Envelope {
                 writer: fgos_work_item::model::event::Writer {
                     kind: None,
@@ -2702,9 +2705,25 @@ fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_name
     assert_eq!(refused.code, "claim-not-held", "{refused:?}");
 }
 
+/// This repository as the running release: its compiled workflows are the shipped form.
+fn repo_payload_root() -> Result<PathBuf, String> {
+    fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).map_err(|e| e.to_string())
+}
+
 /// The door's `set --status` as a head of `persona` calls it, over the scene's Store.
 fn set_status(
     scene: &Scene,
+    persona: &str,
+    address: &str,
+    status: &str,
+) -> Result<Value, portfolio::AddRefusal> {
+    set_status_from(scene, repo_payload_root, persona, address, status)
+}
+
+/// [`set_status`] on the release `payload_root` answers.
+fn set_status_from(
+    scene: &Scene,
+    payload_root: fn() -> Result<PathBuf, String>,
     persona: &str,
     address: &str,
     status: &str,
@@ -2722,7 +2741,7 @@ fn set_status(
         status: Some(status.into()),
         ..Default::default()
     };
-    backlog_host::run_call(&scene.project, unverified_payload_root, &call, &caller)
+    backlog_host::run_call(&scene.project, payload_root, &call, &caller)
 }
 
 /// How one approval question stands: what it asks about, when it was asked, and the answer it got, if any.
@@ -3033,6 +3052,164 @@ fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_dir
         );
         set_status(&scene, "shaper", address, "settled").unwrap();
     }
+}
+
+const LAW_SOURCE: &str = "domains/coding/workflows/shape.yaml";
+const LAW_COMPILED: &str = "domains/coding/compiled.json";
+
+/// Compiles the scene project's workflows against this repository as the release, `question` allowing what loosens.
+fn compile_project(scene: &Scene, question: &str) {
+    use fgos_workflow::definition::compile::{compile, Compile};
+    let payload = repo_payload_root().unwrap();
+    compile(&Compile {
+        root: &scene.project,
+        main_root: &scene.project,
+        payload: Some(&payload),
+        source_checkout: false,
+        check: false,
+        loosened_by: Some(question),
+        approve: &|_, _| Ok(()),
+        resolves: &|_| Ok(()),
+        only: None,
+    })
+    .unwrap();
+}
+
+/// Recompiles `source` as if no loosening had been recorded yet, naming `question`.
+fn compile_again(scene: &Scene, source: &str, question: &str) {
+    fs::remove_file(scene.project.join(LAW_COMPILED)).unwrap();
+    fs::write(scene.project.join(LAW_SOURCE), source).unwrap();
+    compile_project(scene, question);
+}
+
+/// Which of `personas` may settle the open discussion with no approval question of its own.
+fn settles(
+    scene: &Scene,
+    payload_root: fn() -> Result<PathBuf, String>,
+    personas: &[&str],
+) -> Vec<bool> {
+    const ADDRESS: &str = "discussion:ds-aaaaaaaaaa";
+    personas
+        .iter()
+        .map(|persona| {
+            set_status(scene, "lead", ADDRESS, "open").unwrap();
+            match set_status_from(scene, payload_root, persona, ADDRESS, "settled") {
+                Ok(_) => true,
+                Err(refused) => {
+                    assert_eq!(
+                        refused.code, "end-state-not-approved",
+                        "{persona}: {refused:?}"
+                    );
+                    false
+                }
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn who_needs_the_owner_is_read_from_the_workflows_and_any_doubt_about_them_refuses_every_head() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVER_FROM_WORKFLOW";
+    if in_child_process(
+        "who_needs_the_owner_is_read_from_the_workflows_and_any_doubt_about_them_refuses_every_head",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("approver-from-workflow");
+    const HEADS: [&str; 4] = ["planner", "shaper", "secretary", "supervisor"];
+    // A caller that is no head, the keeper among them.
+    const NO_HEAD: [&str; 1] = ["agent"];
+    let shipped_law = [false, false, true, true];
+    let doubt = [false; 4];
+    assert_eq!(settles(&scene, repo_payload_root, &HEADS), shipped_law);
+
+    let shipped = fs::read_to_string(repo_payload_root().unwrap().join(LAW_SOURCE)).unwrap();
+    let source = scene.project.join(LAW_SOURCE);
+    let compiled = scene.project.join(LAW_COMPILED);
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(&source, &shipped).unwrap();
+    compile_project(&scene, "q-none");
+    assert_eq!(settles(&scene, repo_payload_root, &HEADS), shipped_law);
+    let good = fs::read_to_string(&compiled).unwrap();
+
+    let hand_edited = good.replace(r#""acceptedBy": "owner""#, r#""acceptedBy": "reviewer""#);
+    assert_ne!(hand_edited, good);
+    let stale = shipped.replace("acceptedBy: owner", "acceptedBy: reviewer");
+    assert_ne!(stale, shipped);
+    for (how, compiled_bytes, source_text) in [
+        ("hand-edited", Some(hand_edited.as_str()), &shipped),
+        ("behind its source", Some(good.as_str()), &stale),
+        ("missing", None, &shipped),
+        ("unreadable", Some("not json"), &shipped),
+    ] {
+        fs::write(&source, source_text).unwrap();
+        match compiled_bytes {
+            Some(bytes) => fs::write(&compiled, bytes).unwrap(),
+            None => fs::remove_file(&compiled).unwrap(),
+        }
+        assert_eq!(settles(&scene, repo_payload_root, &HEADS), doubt, "{how}");
+        assert_eq!(
+            settles(&scene, repo_payload_root, &NO_HEAD),
+            [true],
+            "{how}"
+        );
+    }
+    fs::write(&source, &shipped).unwrap();
+    fs::write(&compiled, &good).unwrap();
+    assert_eq!(settles(&scene, unverified_payload_root, &HEADS), doubt);
+    assert_eq!(settles(&scene, unverified_payload_root, &NO_HEAD), [true]);
+
+    // The same binary, another `acceptedBy`: it opens the gate only with the owner's recorded Approve.
+    let loosen = |id, asked_at, answer| {
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference: "plan:261201-0000-loosen",
+                asked_at,
+                allows: "a weaker approver",
+                answer,
+            },
+        )
+    };
+    // Until the record's question is approved, the weaker form is a doubt for every head.
+    compile_again(&scene, &stale, "q-absent");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "no such question"
+    );
+    loosen("q-open", "2100-01-01T00:00:00Z", None);
+    compile_again(&scene, &stale, "q-open");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "unanswered"
+    );
+    loosen(
+        "q-rejected",
+        "2100-01-02T00:00:00Z",
+        Some((Some("Change"), None, None)),
+    );
+    compile_again(&scene, &stale, "q-rejected");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "rejected"
+    );
+    loosen(
+        "q-yes",
+        "2100-01-03T00:00:00Z",
+        Some((Some("Approve"), None, None)),
+    );
+    compile_again(&scene, &stale, "q-yes");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        [false, true, true, true],
+        "only the persona the record names is released"
+    );
 }
 
 /// A `domains/<domain>/compiled.json` under `root` as the compiler writes one: its work types under the
@@ -4508,4 +4685,193 @@ fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
     );
     let refused = reader.read_holder("discussion:forged").unwrap_err();
     assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
+}
+
+#[test]
+fn an_owners_intent_is_recorded_first_and_raises_the_ceiling_to_its_stage_but_never_lowers_it() {
+    let scene = Scene::new("intent-ceiling");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let id = "p-aaaaaaaaaa";
+    door.add(&row(id), &WriteOpts::default()).unwrap();
+    let intend = |word: &str, ceiling: Option<&str>| {
+        door.set(
+            id,
+            &SetItem {
+                intent: Some(word.into()),
+                intent_by_owner: true,
+                ceiling: ceiling.map(str::to_owned),
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+    };
+    let held = || {
+        let view = door.view().unwrap();
+        let item = &view.items[id];
+        (
+            item.intent.as_ref().map(|i| format!("{} {}", i.word, i.by)),
+            item.ceiling.clone(),
+        )
+    };
+    let expect = |word: &str, ceiling: &str| (Some(format!("{word} owner")), Some(ceiling.into()));
+
+    // Absent: raised to the word's stage, after the intent is written.
+    let answer = intend("discuss", None).unwrap();
+    assert_eq!(answer["versions"].as_array().unwrap().len(), 2, "{answer}");
+    assert_eq!(held(), expect("discuss", "shape"));
+    let events = scene.log.0.lock().unwrap().clone();
+    assert!(
+        matches!(&events[events.len() - 2].1, Event::FactsSet(f) if f.intent.is_some())
+            && matches!(&events[events.len() - 1].1, Event::CeilingSet(_))
+    );
+    // Lower: raised. Higher: kept.
+    intend("plan", None).unwrap();
+    assert_eq!(held(), expect("plan", "plan"));
+    let answer = intend("investigate", None).unwrap();
+    assert_eq!(answer["versions"].as_array().unwrap().len(), 1, "{answer}");
+    assert_eq!(held(), expect("investigate", "plan"));
+    // A lower ceiling named in the same call does not undercut the word's stage.
+    intend("plan", Some("discover")).unwrap();
+    assert_eq!(held(), expect("plan", "plan"));
+    // Nor does it lower a higher ceiling already held, even when it names the word's own stage.
+    intend("discuss", Some("shape")).unwrap();
+    assert_eq!(held(), expect("discuss", "plan"));
+    // A ceiling that names no stage is refused, never replaced by the word's stage.
+    let before = door.view().unwrap().version(id).to_owned();
+    assert_eq!(
+        intend("plan", Some("nowhere")).unwrap_err().code,
+        "invalid-ceiling"
+    );
+    assert_eq!(door.view().unwrap().version(id), before);
+    intend("plan", None).unwrap();
+    // An empty word clears the intent and leaves the ceiling.
+    intend("", None).unwrap();
+    assert_eq!(held(), (None, Some("plan".into())));
+
+    let before = door.view().unwrap().version(id).to_owned();
+    assert_eq!(intend("ship", None).unwrap_err().code, "intent-unknown");
+    let refused = door
+        .set(
+            id,
+            &SetItem {
+                intent: Some("plan".into()),
+                intent_by_owner: true,
+                intent_input_missing: true,
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, "intent-needs-done-when");
+    assert_eq!(door.view().unwrap().version(id), before);
+}
+
+#[test]
+fn only_a_person_or_the_secretary_writes_an_intent_and_a_refused_call_writes_nothing() {
+    const NAME: &str =
+        "only_a_person_or_the_secretary_writes_an_intent_and_a_refused_call_writes_nothing";
+    if in_child_process(NAME, "FGOS_TEST_INTENT_CALLERS") {
+        return;
+    }
+    // A person's terminal has no head behind it, whatever started this test run.
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let talk = Talk::new("intent-callers");
+    let id = "p-aaaaaaaaaa";
+    let bare = "p-bbbbbbbbbb";
+    let file = |id: &str, body: &str| {
+        let path = format!("plans/backlog/{id}-a-row.md");
+        let text = format!(
+            "---\nid: {id}\ntitle: Row {id}\nstatus: proposed\narea: platform\ncreated: 2026-11-20\n---\n\n{body}"
+        );
+        fs::create_dir_all(talk.scene.project.join("plans/backlog")).unwrap();
+        fs::write(talk.scene.project.join(&path), text).unwrap();
+        path
+    };
+    let paths = [
+        file(id, "# Why\n\nbecause\n\n# Done when\n\ndone\n"),
+        file(bare, "# Why\n\nbecause\n"),
+    ];
+    let call = |persona: &str, is_agent: bool, call: portfolio::DoorCall| {
+        let caller = portfolio::AddCaller {
+            persona: persona.into(),
+            handle: "sam".into(),
+            writer: "host-writer".into(),
+            machine: "m1".into(),
+            is_agent,
+        };
+        let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        backlog_host::run_call_with_state_root(
+            &talk.scene.project,
+            payload,
+            &call,
+            &caller,
+            &talk.state,
+        )
+        .map_err(|refusal| refusal.code)
+    };
+    for path in paths {
+        let import = portfolio::DoorCall {
+            sub: "import".into(),
+            positional: vec![path],
+            ..Default::default()
+        };
+        call("secretary", true, import).unwrap();
+    }
+    let set = |target: &str, word: &str| portfolio::DoorCall {
+        sub: "set".into(),
+        positional: vec![target.into()],
+        intent: Some(word.into()),
+        ..Default::default()
+    };
+    let show = |target: &str| {
+        let show = portfolio::DoorCall {
+            sub: "show".into(),
+            positional: vec![target.into()],
+            ..Default::default()
+        };
+        call("reader", false, show).unwrap()
+    };
+
+    let untouched = show(id)["version"].clone();
+    for (persona, is_agent) in [
+        ("lead", true),
+        ("planner", true),
+        ("shaper", true),
+        ("supervisor", true),
+        ("agent", true),
+        ("planner", false),
+    ] {
+        assert_eq!(
+            call(persona, is_agent, set(id, "discuss")).unwrap_err(),
+            "intent-owner-only",
+            "{persona}"
+        );
+    }
+    let shown = show(id);
+    assert_eq!(shown["version"], untouched, "nothing is written: {shown}");
+    assert_eq!(shown.get("intent"), None, "{shown}");
+
+    call("agent", false, set(id, "discuss")).unwrap();
+    assert_eq!(show(id)["intent"]["word"], "discuss");
+    call("secretary", true, set(id, "plan")).unwrap();
+    let shown = show(id);
+    assert_eq!(shown["intent"]["word"], "plan", "{shown}");
+    assert_eq!(shown["intent"]["by"], "owner", "{shown}");
+    assert_eq!(shown["ceiling"], "plan", "{shown}");
+
+    assert_eq!(
+        call("secretary", true, set(bare, "plan")).unwrap_err(),
+        "intent-needs-done-when"
+    );
+    assert_eq!(show(bare).get("intent"), None);
+    assert_eq!(
+        call("secretary", true, set(SHORT_TALK, "discuss")).unwrap_err(),
+        "intent-item-only"
+    );
 }
