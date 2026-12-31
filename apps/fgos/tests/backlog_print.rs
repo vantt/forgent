@@ -452,13 +452,6 @@ mod linux {
                     "*' update-ref --no-deref -d refs/fgos/git-operations/land-'*'/source/'*"
                         .to_owned()
                 }
-                At::RefMoved => "*' update-ref --no-deref refs/heads/trunk '*".to_owned(),
-                At::CheckoutWritten => "*' read-tree -m -u '*".to_owned(),
-            };
-            // `read-tree` also runs in the land's candidate checkout: only the main one counts.
-            let tree = match at {
-                At::CheckoutWritten => format!("*' --work-tree={} '*", self.project.display()),
-                _ => "*".to_owned(),
             };
             let kill = format!("kill -9 \"$(cat '{pid}')\"; rm -f '{pid}'");
             let stop = match at {
@@ -468,8 +461,7 @@ mod linux {
             let script = [
                 "#!/bin/sh".to_owned(),
                 format!("if [ -f '{pid}' ]; then"),
-                format!("  case \" $* \" in {wanted})"),
-                format!("    case \" $* \" in {tree}) {stop} ;; esac ;;"),
+                format!("  case \" $* \" in {wanted}) {stop} ;;"),
                 "  esac".to_owned(),
                 "fi".to_owned(),
                 format!("exec '{real}' \"$@\""),
@@ -537,17 +529,10 @@ mod linux {
         Pushed,
         /// The release of the land session, once it has dropped its first pin.
         Releasing,
-        /// The `update-ref` by which the print's own sync step moves the local trunk to an earlier print, once it
-        /// has run and before the main checkout's files are written.
-        RefMoved,
-        /// The `read-tree` of that sync step, once it has run.
-        CheckoutWritten,
     }
 
     /// A print stopped after any step, or during its land, leaves `git status` of the main checkout as it was, and
-    /// both another writer's land and the next print still run. The two `catch-up` stops are inside the ordinary sync
-    /// step of a print whose local trunk is behind: that chain publishes nothing of the print's own, so the next land
-    /// of any writer settles it, and `git status` is as it was once that land has run.
+    /// both another writer's land and the next print still run.
     fn stopped_at_each_step() {
         for (label, stop) in [
             ("worktree", Stop::After("Worktree")),
@@ -557,17 +542,9 @@ mod linux {
             ("pushed", Stop::Git(At::Pushed)),
             ("releasing", Stop::Git(At::Releasing)),
             ("released", Stop::After("Landed")),
-            ("catch-up-ref-moved", Stop::Git(At::RefMoved)),
-            ("catch-up-checkout-written", Stop::Git(At::CheckoutWritten)),
         ] {
             eprintln!("stopped: {label}");
             let scene = Scene::new(label);
-            let catching_up = matches!(stop, Stop::Git(At::RefMoved | At::CheckoutWritten));
-            if catching_up {
-                // An earlier complete print: the next one starts by catching the local trunk up.
-                scene.close(OTHER_ROW);
-                assert!(matches!(scene.print(), Printed::Landed(_)), "{label}");
-            }
             scene.close(ROW);
             let before = scene.status();
             let tip = scene.origin_tip();
@@ -592,9 +569,7 @@ mod linux {
             );
             // The push the dead print left behind finishes on its own.
             std::thread::sleep(Duration::from_millis(500));
-            if !catching_up {
-                assert_eq!(scene.status(), before, "{label}: after the stop");
-            }
+            assert_eq!(scene.status(), before, "{label}: after the stop");
             assert_eq!(
                 scene.origin_tip() != tip,
                 matches!(
@@ -612,9 +587,7 @@ mod linux {
                 Some("notes")
             );
 
-            if !catching_up {
-                scene.close(OTHER_ROW);
-            }
+            scene.close(OTHER_ROW);
             let printed = scene.ran("print");
             assert!(printed.contains("Landed"), "{label}: {printed}");
             assert_eq!(scene.status(), before, "{label}: after the next print");
@@ -630,7 +603,8 @@ mod linux {
     }
 
     /// A complete print leaves the local trunk and the main checkout where they were. The next print reads origin,
-    /// so it has nothing to print, and the next land catches the checkout up and lands.
+    /// so it has nothing to print; one with something to print is dropped while the trunk is behind, moving
+    /// nothing. The next land catches the checkout up and lands, and the print after it lands.
     fn a_print_leaves_the_checkout_to_the_next_land() {
         let scene = Scene::new("behind");
         scene.close(ROW);
@@ -645,6 +619,17 @@ mod linux {
         assert_eq!(scene.print(), Printed::NothingToPrint);
         assert_eq!(scene.origin_tip(), printed);
 
+        scene.close(OTHER_ROW);
+        let dropped = scene.print();
+        assert!(
+            matches!(&dropped, Printed::Dropped(why) if why.contains("land-target-behind")),
+            "{dropped:?}"
+        );
+        assert_eq!(scene.origin_tip(), printed);
+        assert_eq!(git(&scene.project, &["rev-parse", "HEAD"]), head);
+        assert_eq!(scene.status(), "");
+        scene.assert_no_leftovers();
+
         scene.branch("feature", &[("plans/x/notes.md", Some("notes\n"))]);
         scene.ran("land:feature");
         assert_eq!(
@@ -654,6 +639,8 @@ mod linux {
         assert_eq!(scene.status(), "");
         assert!(!scene.project.join(open_path(ROW)).exists());
         assert!(scene.project.join(archive_path(ROW)).exists());
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        assert!(scene.origin_file(&archive_path(OTHER_ROW)).is_some());
     }
 
     /// A clone whose record does not cover the marker on origin prints nothing; once it has synced it does not

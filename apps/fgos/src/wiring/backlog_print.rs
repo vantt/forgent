@@ -1,8 +1,8 @@
 //! `fgos backlog print` (reachable only from its tests until the verb exists): main's dated copy of the backlog,
 //! rendered in a private worktree on `backlog-print/<machine>` cut from origin's tip and landed by the ordinary
-//! squash branch land. The land stops once origin holds the commit: the print moves neither the local trunk nor the
-//! main checkout to what it printed, so the local side is behind until the next catch-up (a land's sync step or
-//! the keeper's).
+//! squash branch land. The print never moves the local trunk or the main checkout: its land stops once origin holds
+//! the commit, so the local side is behind until the next catch-up (a land's sync step or the keeper's), and a
+//! print that finds it behind drops and leaves the work to a later one.
 //!
 //! One print, under the lock `work-item-print` (rank 17, below the merge slot because it is held across the land):
 //!
@@ -65,7 +65,7 @@ pub enum Printed {
     OlderRecord,
     /// Another print holds the lock.
     Busy,
-    /// The trunk moved on the same paths under the land: the next print does it.
+    /// The land found the local trunk behind origin, or the trunk moved on the same paths: a later print does it.
     Dropped(String),
 }
 
@@ -537,8 +537,8 @@ fn land(main: &Path, branch: &str, base: &Oid) -> Result<Printed, CategorisedRef
     match landed {
         Ok(answer) => Ok(Printed::Landed(answer)),
         Err(why) => match reached.refusal.as_ref().map(|r| r.code.as_str()) {
-            // The trunk moved on the same paths: by other bytes, or into a textual conflict.
-            Some("land-base-overlap" | "land-conflict-aborted") => {
+            // The local trunk is behind, or the trunk moved on the same paths (other bytes, or a textual conflict).
+            Some("land-target-behind" | "land-base-overlap" | "land-conflict-aborted") => {
                 Ok(Printed::Dropped(why.message))
             }
             _ => Err(why),
@@ -565,7 +565,7 @@ pub(crate) fn land_print(
         message: "chore(backlog): print".to_owned(),
         squash: true,
         // A print stopped between a ref move and its record would leave a land only its own writer may recover,
-        // so the print never moves the local trunk: the ordinary catch-up brings it.
+        // so the print never moves the local trunk, not even to catch it up: the ordinary catch-up does.
         leave_local_behind: true,
         ..LandCommand::default()
     };

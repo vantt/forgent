@@ -58,10 +58,10 @@ pub struct LandCommand {
     pub target: Option<String>,
     pub message: String,
     pub squash: bool,
-    /// A branch land ends once origin holds the candidate: the local target and the main checkout are not moved,
-    /// no publish is attempted, the session is released as an abandoned one is and the merge slot is freed. The
-    /// land is delivered with the local target behind, which the ordinary catch-up closes. A paths land does not
-    /// read it.
+    /// A branch land never moves the local target or the main checkout: a local target behind origin refuses
+    /// `land-target-behind`, and the land ends once origin holds the candidate, with no publish attempted, the
+    /// session released as an abandoned one is and the merge slot freed. It is delivered with the local target
+    /// behind, which the ordinary catch-up closes. A paths land does not read it.
     pub leave_local_behind: bool,
 }
 
@@ -457,7 +457,7 @@ pub fn land_paths_held(
 pub fn sync_held(ports: &LandPorts<'_>, held: &HeldSlot) -> Result<(), LandRefusal> {
     let lander = Lander::new(ports);
     lander
-        .sync_target(held.target(), &|| held.lend())
+        .sync_target(held.target(), &|| held.lend(), true)
         .map_err(|refusal| lander.say_state(refusal))
 }
 
@@ -1000,14 +1000,16 @@ impl Lander<'_> {
         &self,
         branch: &str,
         held: &dyn Fn() -> Held<'h>,
+        may_move: bool,
     ) -> Result<(), LandRefusal> {
-        in_step("sync", self.fetch_and_fast_forward(branch, held))
+        in_step("sync", self.fetch_and_fast_forward(branch, held, may_move))
     }
 
     fn fetch_and_fast_forward<'h>(
         &self,
         branch: &str,
         held: &dyn Fn() -> Held<'h>,
+        may_move: bool,
     ) -> Result<(), LandRefusal> {
         let p = self.ports;
         let tracking = format!("refs/remotes/{}/{}", p.remote.name, branch);
@@ -1065,6 +1067,17 @@ impl Lander<'_> {
                 .ancestry(p.repo, &local_tip, &remote_tip)
                 .map_err(from_git)?
             {
+                if !may_move {
+                    return Err(refuse(
+                        "land-target-behind",
+                        format!(
+                            "local {dest} at {} is behind the remote tip {}, and this land does not move it; land \
+                             again once it has caught up",
+                            local_tip.as_str(),
+                            remote_tip.as_str()
+                        ),
+                    ));
+                }
                 self.may_move_target();
                 p.git
                     .catch_up_main_checkout_settling(
@@ -1710,8 +1723,9 @@ impl Lander<'_> {
         // No merge slot is held yet, so none is lent: a dead writer's chain this catch-up settles
         // runs under the slot the settle takes itself, and a busy slot keeps the original refusal.
         self.progress("sync");
-        self.hold
-            .outside_step("sync", || self.sync_target(target_branch, &|| Ok(vec![])))?;
+        self.hold.outside_step("sync", || {
+            self.sync_target(target_branch, &|| Ok(vec![]), !command.leave_local_behind)
+        })?;
         let source = self
             .resolve(&format!(
                 "refs/heads/{}",
@@ -2431,7 +2445,7 @@ impl Lander<'_> {
         held: &dyn Fn() -> Held<'h>,
         retries: u32,
     ) -> Result<Option<LandOutcome>, LandRefusal> {
-        self.sync_target(target, held)?;
+        self.sync_target(target, held, true)?;
         let tip = self
             .resolve(dest)?
             .ok_or_else(|| refuse("land-target-unknown", format!("{dest} is absent")))?;

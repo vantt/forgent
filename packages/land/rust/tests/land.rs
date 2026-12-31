@@ -468,7 +468,20 @@ fn a_land_that_leaves_the_local_target_behind_ends_once_origin_holds_the_commit(
     assert!(out.branch_kept.is_some());
     assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
 
+    // Still behind, a second such land does not catch up: it refuses and moves neither side.
     f.topic("next", &[("b", "incoming\n")]);
+    let refusal = f
+        .land(&LandCommand {
+            leave_local_behind: true,
+            squash: true,
+            ..branch("next")
+        })
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-target-behind", "{}", refusal.detail);
+    assert_eq!(f.local_tip(), before);
+    assert_eq!(f.remote_tip(), candidate);
+    assert_eq!(git(&f.main, &["status", "--porcelain", "-uno"]), "");
+
     let out = f.land(&branch("next")).unwrap();
     assert_eq!(f.local_tip(), f.remote_tip());
     assert_eq!(out.main_sha, f.remote_tip());
