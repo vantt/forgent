@@ -1,13 +1,11 @@
 ---
 id: ds-xvbzxso6sc
 title: "Three kinds of project knowledge: contributions, current truth, and documents for a reader"
-status: open
+status: settled
 domain: coding
 source:
   - p-xfmgdaml2u
 created: 2026-12-30
-planner: head:shaper-ds-xvbzxso6sc
-host: fg-server-sqs7es
 ---
 
 discussion: open
