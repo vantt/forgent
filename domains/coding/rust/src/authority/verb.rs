@@ -26,6 +26,7 @@ use super::model_dir::{main_checkout, model_dir};
 use super::render::{build_holder_view_preview, check_views, write_views, ViewRef};
 use super::rows::TrackedRows;
 use crate::host::HostApprovals;
+use crate::plan::port::show_item;
 use fgos_git::invocation_root::{read_repo_facts, RepoFacts};
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::VerbAnswer;
@@ -614,7 +615,17 @@ fn judge_diff(
         }
         None => Some(model),
     };
-    let backlog = TrackedRows::new(&request.tree);
+    // A row with no file on this branch is asked of the record, through the host.
+    let main = main_checkout(&request.root)?;
+    let on_record = |id: &str| {
+        let release_root = fgos_holder_lock::state_root::release_root();
+        // A project with no fgOS host has no record: its files are the only rows there are.
+        let Ok(host) = crate::host::host_bin(&main, &release_root) else {
+            return Ok(false);
+        };
+        show_item(&Ok(host), &request.root, id, "id").map(|row| row.is_some())
+    };
+    let backlog = TrackedRows::new(&request.tree, &on_record);
     let report = check_diff(&DiffInput {
         head_model: model,
         base_model,

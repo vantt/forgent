@@ -7,9 +7,9 @@ use std::sync::OnceLock;
 
 use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
 
+use fgos_work_item::model::item::LiveWiden;
 use fgos_work_item::model::view::{same_artifact, short_address};
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
-use serde::{Deserialize, Serialize};
 
 /// One backlog item a refusal names and the rule it broke.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -309,6 +309,26 @@ fn is_ended(status: &str) -> bool {
 
 /// Reads one plan from the text of its `plan.md`. `dir` is the plan's directory name.
 pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
+    read_plan_as(dir, text, None)
+}
+
+/// [`read_plan`] under the work-item record, with [`plan_on_record`] laid over it: the recorded status, not the
+/// file's, says whether the status is known and whether the phase table is read strictly.
+pub fn read_plan_on_record(
+    dir: &str,
+    text: &str,
+    artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
+) -> Result<Plan, PlanRefusal> {
+    let recorded = artifacts
+        .get(&format!("plan:{dir}"))
+        .and_then(|f| f.status.as_deref());
+    Ok(plan_on_record(
+        read_plan_as(dir, text, recorded)?,
+        artifacts,
+    ))
+}
+
+fn read_plan_as(dir: &str, text: &str, recorded: Option<&str>) -> Result<Plan, PlanRefusal> {
     let (front, body) = split_frontmatter(text)
         .ok_or_else(|| PlanRefusal::FrontmatterMissing(format!("{dir}: no frontmatter block")))?;
     let doc = parse(front.as_bytes(), Profile::Tool, dir)
@@ -352,7 +372,7 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         }
     }
     let vocab = vocabulary();
-    let status = scalar("status");
+    let status = recorded.map_or_else(|| scalar("status"), str::to_owned);
     if !vocab.statuses.contains(&status) {
         return Err(PlanRefusal::StatusUnknown(format!("{dir}: {status:?}")));
     }
@@ -394,23 +414,6 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         prefer_host: None,
         lane,
         phases,
-    })
-}
-
-/// A refused plan needs admission judgement only when its frontmatter identifies it as ready.
-/// Old, ended and unreadable documents carry no evidence of admission duty.
-pub fn refused_ready_plan(text: &str) -> bool {
-    let Some((front, _)) = split_frontmatter(text) else {
-        return false;
-    };
-    let Ok(doc) = parse(front.as_bytes(), Profile::Tool, "plan.md") else {
-        return false;
-    };
-    let Value::Map(entries) = doc.value() else {
-        return false;
-    };
-    entries.iter().any(|(key, value)| {
-        key == "status" && matches!(value, Value::Str(status) if status == "ready")
     })
 }
 
@@ -582,6 +585,8 @@ pub struct ArtifactFacts {
     pub prefer: Option<String>,
     /// The park the record holds of a parked phase (`set --status parked --reason --lifts`).
     pub parked: Option<Parked>,
+    /// The widens of the plan that stand in the record.
+    pub widens: Vec<LiveWiden>,
 }
 
 /// The port to the one work-item door: every supervision reader of a plan's or discussion's status and claim, and
@@ -649,6 +654,16 @@ pub fn plan_on_record(
         }
         // A park is an event of the record, never a line of a file.
         phase.parked = facts.and_then(|f| f.parked.clone());
+    }
+    // A widen is a fact of the record: every reader sees the footprint with it, on every machine.
+    if let Some(facts) = artifacts.get(&format!("plan:{}", plan.dir)) {
+        let paths = facts.widens.iter().map(|w| w.path.as_str());
+        plan.footprint = effective_footprint(&plan.footprint, paths);
+        for phase in &mut plan.phases {
+            let of_phase = facts.widens.iter().filter(|w| w.phase == phase.id);
+            phase.footprint =
+                effective_footprint(&phase.footprint, of_phase.map(|w| w.path.as_str()));
+        }
     }
     plan
 }
@@ -963,19 +978,56 @@ pub fn widened_text<S: AsRef<str>>(
     paths: &[S],
     criterion: u32,
 ) -> Result<Widened, WidenRefusal> {
-    widen_text(text, phase_id, paths, criterion, true, None)
+    widen_text(text, phase_id, paths, criterion, true, None, None)
 }
 
-/// [`widened_text`] judged by the plan status the work-item record holds, when it holds one: the record is the
-/// authority, and `plan.md` says `draft` until a checkpoint renders the status a plan was set running with.
+/// [`widened_text`] judged by the plan and phase statuses the work-item record holds, where it holds one: the record
+/// is the authority, and nothing prints those statuses into `plan.md`.
 pub fn widened_text_on_record<S: AsRef<str>>(
     text: &str,
     phase_id: &str,
     paths: &[S],
     criterion: u32,
     recorded_status: Option<&str>,
+    recorded_phase: Option<&str>,
 ) -> Result<Widened, WidenRefusal> {
-    widen_text(text, phase_id, paths, criterion, true, recorded_status)
+    widen_text(
+        text,
+        phase_id,
+        paths,
+        criterion,
+        true,
+        recorded_status,
+        recorded_phase,
+    )
+}
+
+/// `plan.md` as the widens that stand make it, for a rule that reads the text of a plan (the fast lane's smallness),
+/// judged by the plan status the record holds where it holds one. A widen whose phase row is gone adds nothing; one
+/// that cannot be written in for any other reason refuses, so none is left out unsaid.
+pub fn text_with_widens(
+    text: &str,
+    widens: &[LiveWiden],
+    recorded_status: Option<&str>,
+) -> Result<String, WidenRefusal> {
+    let mut current = text.to_owned();
+    for widen in widens {
+        let path = [widen.path.as_str()];
+        match widen_text(
+            &current,
+            &widen.phase,
+            &path,
+            0,
+            false,
+            recorded_status,
+            None,
+        ) {
+            Ok(widened) => current = widened.text.unwrap_or(current),
+            Err(WidenRefusal::PhaseNotFound(_)) => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(current)
 }
 
 /// The edit of [`widened_text`]. With `recheck` false the widen is one already recorded: it passed the plan
@@ -988,6 +1040,7 @@ fn widen_text<S: AsRef<str>>(
     criterion: u32,
     recheck: bool,
     recorded_status: Option<&str>,
+    recorded_phase: Option<&str>,
 ) -> Result<Widened, WidenRefusal> {
     let (front, body) = split_frontmatter(text)
         .ok_or_else(|| WidenRefusal::FrontmatterMissing("no frontmatter block".to_owned()))?;
@@ -1019,10 +1072,10 @@ fn widen_text<S: AsRef<str>>(
         .iter()
         .find(|p| p.id == phase_id)
         .ok_or_else(|| WidenRefusal::PhaseNotFound(phase_id.to_owned()))?;
-    if recheck && (phase.status == "done" || phase.status == "withdrawn") {
+    let phase_status = recorded_phase.unwrap_or(&phase.status);
+    if recheck && (phase_status == "done" || phase_status == "withdrawn") {
         return Err(WidenRefusal::PhaseNotFound(format!(
-            "{phase_id} is {}",
-            phase.status
+            "{phase_id} is {phase_status}"
         )));
     }
 
@@ -1150,7 +1203,7 @@ fn widen_text<S: AsRef<str>>(
 
     read_phase_table("plan.md", &new_body)
         .map_err(|e| WidenRefusal::RereadFailed(format!("{phase_id}: {e}")))?;
-    read_plan("plan.md", &full_text)
+    read_plan_as("plan.md", &full_text, recorded_status)
         .map_err(|e| WidenRefusal::RereadFailed(format!("{phase_id}: {e}")))?;
 
     Ok(Widened {
@@ -1161,71 +1214,21 @@ fn widen_text<S: AsRef<str>>(
     })
 }
 
-/// One recorded widen of a plan phase: the canonical paths it added and the criterion that asked for them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PendingWiden {
-    pub phase: String,
-    pub paths: Vec<String>,
-    pub criterion: u32,
-}
-
-/// A plan's effective footprint: the `plan.md` footprint plus the paths of its pending widens that the footprint
-/// does not already cover. This is the one place the two are joined; admission overlap, the plans view, the
-/// footprint a lead's land and run are held to, and the footprint the phase's land writes back all read it.
-pub fn effective_footprint(plan_footprint: &[String], pending: &[PendingWiden]) -> Vec<String> {
+/// A plan's effective footprint: the `plan.md` footprint plus the widened paths the footprint does not already
+/// cover. This is the one place the two are joined; [`plan_on_record`] applies it for every reader.
+pub fn effective_footprint<'a>(
+    plan_footprint: &[String],
+    widened: impl IntoIterator<Item = &'a str>,
+) -> Vec<String> {
     let mut footprint = plan_footprint.to_vec();
-    for path in pending.iter().flat_map(|w| &w.paths) {
-        let canon = fgos_write_scope::canonicalize(path).unwrap_or_else(|_| path.clone());
+    for path in widened {
+        let canon = fgos_write_scope::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let covered = fgos_write_scope::matches(canon.as_bytes(), &footprint).unwrap_or(false);
         if !covered {
             footprint.push(canon);
         }
     }
     footprint
-}
-
-/// The outcome of applying pending widens to a plan text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingApplied {
-    /// The plan text with every applicable widen written into the frontmatter and the phase row.
-    pub text: String,
-    /// The widens whose paths are now in `text` (they are settled once the text is published).
-    pub applied: Vec<PendingWiden>,
-    /// The widens `text` cannot take any more (the phase row is gone, the text is unreadable): each with the
-    /// refusal code. They are settled with the rest, because they can never apply.
-    pub dropped: Vec<(PendingWiden, &'static str)>,
-}
-
-/// Writes the pending widens of one plan into its text, oldest first, through the same edit a direct widen makes.
-/// A recorded widen is applied without re-checking the plan or phase status, so it survives the land that marks
-/// its phase done; only a widen whose phase row is gone is dropped.
-pub fn text_with_pending(text: &str, pending: &[PendingWiden]) -> PendingApplied {
-    let mut current = text.to_owned();
-    let mut applied = Vec::new();
-    let mut dropped = Vec::new();
-    for widen in pending {
-        match widen_text(
-            &current,
-            &widen.phase,
-            &widen.paths,
-            widen.criterion,
-            false,
-            None,
-        ) {
-            Ok(widened) => {
-                if let Some(next) = widened.text {
-                    current = next;
-                }
-                applied.push(widen.clone());
-            }
-            Err(why) => dropped.push((widen.clone(), why.code())),
-        }
-    }
-    PendingApplied {
-        text: current,
-        applied,
-        dropped,
-    }
 }
 
 fn find_acceptance_criterion(body: &str, criterion: u32) -> Result<String, WidenRefusal> {

@@ -32,16 +32,17 @@ pub struct RecordClaim {
 /// How many records are asked for side by side.
 const RECORDS_AT_ONCE: usize = 4;
 
-/// `fgos backlog show plan:<name>`: `None` when the host answers that the record has no such item.
-fn show_record(
+/// `fgos backlog show <address>`: the facts answered under the member `named` (what tells the answer is that kind of
+/// record), `None` when the host answers that the record has no such item.
+pub(crate) fn show_item(
     host: &Result<PathBuf, String>,
     root: &Path,
-    name: &str,
-) -> Result<Option<Record>, String> {
-    let address = format!("plan:{name}");
+    address: &str,
+    named: &str,
+) -> Result<Option<serde_json::Value>, String> {
     let asked = format!("fgos backlog show {address}");
     let host = host.as_ref().map_err(Clone::clone)?;
-    let output = crate::host::ask(host, &["backlog", "show", &address, "--json"], root)
+    let output = crate::host::ask(host, &["backlog", "show", address, "--json"], root)
         .map_err(|e| format!("{asked} could not run: {e}"))?;
     let said = || {
         let text = format!(
@@ -60,10 +61,24 @@ fn show_record(
     }
     crate::host::answer_data(&output.stdout)
         .ok()
-        .filter(|data| data["address"].is_string())
-        .and_then(|data| serde_json::from_value(data).ok())
+        .filter(|data| data[named].is_string())
         .map(Some)
         .ok_or_else(|| format!("{asked} gave no record: {}", said()))
+}
+
+fn show_record(
+    host: &Result<PathBuf, String>,
+    root: &Path,
+    name: &str,
+) -> Result<Option<Record>, String> {
+    let address = format!("plan:{name}");
+    as_record(&address, show_item(host, root, &address, "address")?)
+}
+
+fn as_record(address: &str, item: Option<serde_json::Value>) -> Result<Option<Record>, String> {
+    item.map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| format!("fgos backlog show {address} gave no record: {e}"))
 }
 
 /// One finding of the resource referee.
@@ -129,6 +144,9 @@ pub trait PlanPort {
             .map(|name| (name.clone(), self.record(name)))
             .collect()
     }
+    /// The status the record holds of backlog row `id` (its layer-b word when it has one); `None` when the record
+    /// does not know the row.
+    fn row_status(&self, id: &str) -> Result<Option<String>, String>;
     /// The machines Identity knows: this machine and every machine whose key it pinned.
     fn machines(&self) -> Result<BTreeSet<String>, String>;
     /// `verify.regenerate.files`; empty when unset.
@@ -192,6 +210,11 @@ impl HostPort {
             )
         };
         crate::host::answer_data(&output.stdout).map_err(|_| said())
+    }
+
+    /// [`show_item`] through this port's host.
+    fn show(&self, address: &str, named: &str) -> Result<Option<serde_json::Value>, String> {
+        show_item(&self.host, &self.root, address, named)
     }
 
     fn verdict(&self, args: &[&str], cwd: &Path) -> Result<Verdict, String> {
@@ -267,7 +290,8 @@ impl PlanPort for HostPort {
     }
 
     fn record(&self, name: &str) -> Result<Option<Record>, String> {
-        show_record(&self.host, &self.root, name)
+        let address = format!("plan:{name}");
+        as_record(&address, self.show(&address, "address")?)
     }
 
     fn records(&self, names: &[String]) -> BTreeMap<String, Result<Option<Record>, String>> {
@@ -290,6 +314,15 @@ impl PlanPort for HostPort {
             });
         }
         records
+    }
+
+    fn row_status(&self, id: &str) -> Result<Option<String>, String> {
+        Ok(self.show(id, "id")?.and_then(|row| {
+            row["status_b"]
+                .as_str()
+                .or_else(|| row["status"].as_str())
+                .map(str::to_owned)
+        }))
     }
 
     fn machines(&self) -> Result<BTreeSet<String>, String> {

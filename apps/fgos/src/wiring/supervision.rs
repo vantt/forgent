@@ -25,8 +25,8 @@ use fgos_run_supervisor::machine_capacity::{self, LevelRecord, Sample, SamplePre
 use fgos_supervision::machine_level::{
     self, Level, LevelInput, LevelReason, StandardRun, Thresholds,
 };
-use fgos_supervision::pending::PendingStore;
-use fgos_supervision::portfolio::{self, PendingWiden, Plan};
+use fgos_supervision::pending;
+use fgos_supervision::portfolio::{self, Plan};
 use fgos_supervision::queue::{
     event_id, for_supervisor, Queue, QueueError, Raised, RaisedEvent, RELEASE_FAILED_KIND,
     RELEASE_REQUEST_KIND,
@@ -36,6 +36,7 @@ use fgos_supervision::{
     keep, keeper, keeper_history, moot, park, sources, standing_order_source, supervisor, wake,
     watcher,
 };
+use fgos_work_item::model::event::{Widen, WidenOp};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -1027,23 +1028,17 @@ impl HostPortfolio {
                 );
                 continue;
             };
-            match portfolio::read_plan(dir, &text) {
-                Ok(plan) => {
-                    let mut plan = portfolio::plan_on_record(plan, &record);
+            // The record lays its status, claim and widens over the file: admission overlap and every other
+            // reader of a plan's footprint see the effective one.
+            match portfolio::read_plan_on_record(dir, &text, &record) {
+                Ok(mut plan) => {
                     self.judge_preference(&mut plan);
-                    // Admission overlap and every other reader of a plan's footprint see the effective one.
-                    plan.footprint = portfolio::effective_footprint(
-                        &plan.footprint,
-                        &pending_store(&self.root).read(dir)?,
-                    );
                     plans.push(plan);
                 }
                 Err(why) => refused.push(json!({
                     "dir": dir, "code": why.code(), "detail": why.to_string(),
-                    "needsJudgement": match record.get(&format!("plan:{dir}")).and_then(|f| f.status.as_deref()) {
-                        Some(status) => status == "ready",
-                        None => portfolio::refused_ready_plan(&text),
-                    }
+                    "needsJudgement": record.get(&format!("plan:{dir}"))
+                        .and_then(|f| f.status.as_deref()) == Some("ready"),
                 })),
             }
         }
@@ -1716,6 +1711,40 @@ impl DoorRecord {
     }
 }
 
+/// One artifact of the record as the facts `plan_on_record` lays over a plan file: the one mapping every reader
+/// uses.
+pub(super) fn artifact_facts(
+    artifact: fgos_work_item::model::item::Artifact,
+) -> portfolio::ArtifactFacts {
+    let claim = artifact.claim;
+    let parked = artifact.lifts.map(|lifts| portfolio::Parked {
+        reason: artifact.reason.unwrap_or_default(),
+        lifts,
+    });
+    portfolio::ArtifactFacts {
+        status: artifact.status,
+        holder: claim.as_ref().map(|c| c.holder.clone()),
+        host: claim.as_ref().map(|c| c.host.clone()),
+        pin: artifact.host,
+        prefer: artifact.prefer_host,
+        parked,
+        widens: artifact.widens,
+    }
+}
+
+/// The plan and discussion facts of the record of the clone `root` is in, by address; empty outside a repository.
+pub(super) fn facts_on_record(
+    root: &Path,
+    reader: &str,
+) -> Result<BTreeMap<String, portfolio::ArtifactFacts>, String> {
+    let view = super::backlog_host::view(root, reader).map_err(|r| r.code.to_string())?;
+    Ok(view
+        .artifacts
+        .into_iter()
+        .map(|(address, artifact)| (address, artifact_facts(artifact)))
+        .collect())
+}
+
 /// The rows of the record that carry a pin or a preference, as facts under their ids: a plan inherits them through
 /// the rows it cites under `source` (`portfolio::plan_on_record`).
 fn pinned_rows(
@@ -1754,9 +1783,7 @@ impl portfolio::ArtifactRecord for DoorRecord {
             serde_json::from_value(all).map_err(|e| format!("record-unreadable: {e}"))?;
         Ok(artifacts
             .into_iter()
-            .map(|(address, artifact)| {
-                (address, super::backlog_checkpoint::artifact_facts(artifact))
-            })
+            .map(|(address, artifact)| (address, artifact_facts(artifact)))
             .chain(pinned_rows(&self.root, &self.caller))
             .collect())
     }
@@ -3369,6 +3396,7 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise, kept: &RefCell<Vec<keep::Ke
     let mut steps: Vec<SweepStep<'_>> = vec![
         ("catch-up", Box::new(|| tidy::catch_up(&main, kept))),
         ("cases", Box::new(|| tidy::cases(&main, kept))),
+        ("plan-rows", Box::new(|| tidy::rows(&main, raise, kept))),
         ("addon", Box::new(|| addon::addon(&main, kept))),
         ("candidates", Box::new(|| sweep_candidates(&main))),
         ("check-checkouts", Box::new(|| sweep_check_checkouts(&main))),
@@ -5361,16 +5389,6 @@ struct StandingFacts {
 
 const STANDING_ORDERS_PATH: &str = "plans/standing-orders.md";
 
-/// The `status:` of a backlog row's frontmatter.
-fn row_status(text: &str) -> Option<String> {
-    let mut lines = text.lines();
-    (lines.next()? == "---").then_some(())?;
-    lines
-        .take_while(|l| *l != "---")
-        .find_map(|l| l.strip_prefix("status:"))
-        .map(|v| v.trim().trim_matches(['"', '\'']).to_owned())
-}
-
 /// Whether the owner has a question of `role` still unanswered. A store that cannot be read says no.
 fn has_open_question(root: &Path, role: &str) -> bool {
     super::backlog_host::owner_questions(root).is_ok_and(|fold| {
@@ -5482,39 +5500,17 @@ fn read_standing_facts(
         .remove(0)
         .unwrap_or_default();
     let wanted = standing_order_source::named_rows(&order);
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    // A row's status is the record's, never the line of a printed file.
+    let mut rows = BTreeMap::new();
     if !wanted.is_empty() {
-        let mut cursor = None;
-        loop {
-            let page = driver
-                .list_tree(&repo, &tip, b"plans/backlog/", cursor, 10_000)
-                .map_err(|e| fail(e.cause))?;
-            for entry in &page.entries {
-                let path = String::from_utf8_lossy(&entry.path).into_owned();
-                if let Some(id) = wanted
-                    .iter()
-                    .find(|id| path.starts_with(&format!("plans/backlog/{id}-")))
-                {
-                    files.push((id.clone(), entry.path.clone()));
-                }
-            }
-            match page.next_cursor {
-                Some(next) if !page.complete => cursor = Some(next),
-                _ => break,
+        let mut view = super::backlog_host::view(root, "standing-order")
+            .map_err(|r| fail(format!("work-item-unreadable:{}", r.code)))?;
+        for id in wanted {
+            if let Some(item) = view.items.remove(&id) {
+                rows.insert(id, item.status_b.unwrap_or(item.status));
             }
         }
     }
-    let paths: Vec<Vec<u8>> = files.iter().map(|(_, p)| p.clone()).collect();
-    let rows = files
-        .iter()
-        .zip(blob(&paths)?)
-        .map(|((id, _), text)| {
-            (
-                id.clone(),
-                text.as_deref().and_then(row_status).unwrap_or_default(),
-            )
-        })
-        .collect();
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
     })
@@ -5552,8 +5548,16 @@ fn trunk_settled(root: &Path) -> Result<(String, Vec<String>), sources::SourceEr
     let history = fgos_supervision::discussion_source::GitDiscussionHistory::open(root, None)
         .map_err(sources::SourceError)?
         .ok_or_else(|| sources::SourceError("not-a-repository".into()))?;
+    let view = super::backlog_host::view(root, "supervision-settled")
+        .map_err(|r| sources::SourceError(format!("work-item-unreadable:{}", r.code)))?;
     let settled = fgos_supervision::discussion_source::DiscussionSource::new(history)
-        .settled()
+        .settled_on_record(|dir| {
+            let short = super::portfolio::discussion_id(dir).map(|id| format!("discussion:{id}"));
+            short
+                .into_iter()
+                .chain([format!("discussion:{dir}")])
+                .find_map(|address| view.artifacts.get(&address)?.status.clone())
+        })
         .map_err(sources::SourceError)?;
     Ok((handle, settled))
 }
@@ -7205,47 +7209,117 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         Err(e) => return Err(refused("admission-path-unreadable", e)),
     };
 
-    // A widen waits as a pending record until its phase lands, so the text it is judged against is the plan
-    // with the widens already waiting written in: a path they cover is `unchanged`, as it would be once landed.
-    let store = pending_store(&main);
-    let (waiting, warnings) = store
-        .read_with_warnings(&command.dir)
-        .map_err(|e| refused("pending-widen-unreadable", e))?;
-    let with_waiting = portfolio::text_with_pending(&original, &waiting).text;
-    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
+    let warnings = record_waiting_widens(&main);
+    // The widen is written on the plan version it was judged on: one that moved meanwhile is judged again, so two
+    // widens at once cannot together make what the judge refuses.
+    let mut again = 0;
+    let judged = loop {
+        // Read before the record the judge reads: a write between the two leaves this version behind, never ahead.
+        let version = super::backlog_host::view(&main, "widen-judge")
+            .map_err(|r| refused("portfolio-unreadable", r.code))?
+            .version(&format!("plan:{}", command.dir))
+            .to_owned();
+        let judged = judge_widen(&main, command, &original)?;
+        if judged.widened.added.is_empty() {
+            break judged;
+        }
+        // No plan commit: the widened paths are a fact of the record, where every footprint reader on every
+        // machine finds them.
+        let widen = Widen {
+            op: WidenOp::Add,
+            phase: command.phase.clone(),
+            paths: judged.widened.added.clone(),
+            reason: format!("{WIDEN_REASON}{}", command.criterion),
+        };
+        if record_widen(&main, &command.dir, widen, Some(version))? {
+            break judged;
+        }
+        again += 1;
+        if again == WIDEN_JUDGEMENTS {
+            return Err(refused(
+                fgos_work_item::model::refusal::code::STALE_BASE_VERSION,
+                format!("{}: the plan moved under every judgement", command.dir),
+            ));
+        }
+    };
+    let JudgedWiden {
+        widened,
+        overlaps,
+        checked,
+    } = judged;
+
+    let mut answer = json!({
+        "plan": command.dir,
+        "phase": command.phase,
+        "criterion": command.criterion,
+        "added": widened.added,
+        "unchanged": widened.unchanged,
+        "overlaps": overlaps,
+        "pending": !widened.added.is_empty(),
+        "commit": Value::Null,
+        "warnings": warnings,
+    });
+    // A fast plan widened under a release that ships no coding pack was not checked, and the answer says so.
+    if checked == Some(super::backlog_host::PlanCheck::NotShipped) {
+        answer["planCheck"] = Value::from("not-shipped");
+    }
+    Ok(answer)
+}
+
+/// How often one widen is judged while other writes keep moving its plan.
+const WIDEN_JUDGEMENTS: u32 = 8;
+
+/// A widen that passed its judge, and what the answer says about it.
+struct JudgedWiden {
+    widened: portfolio::Widened,
+    overlaps: Vec<Value>,
+    checked: Option<super::backlog_host::PlanCheck>,
+}
+
+/// Judges `command` against the record as it stands now and `original`, the plan file of the main checkout.
+fn judge_widen(
+    main: &Path,
+    command: &WidenCommand,
+    original: &str,
+) -> Result<JudgedWiden, CategorisedRefusal> {
+    // A widen is a fact of the record and `plan.md` never carries it, so the text a widen is judged against is the
+    // plan with the standing widens written in: a path they cover is `unchanged`.
+    let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(main))
         .map_err(|e| refused("portfolio-unreadable", e))?;
+    let address = format!("plan:{}", command.dir);
+    let facts = record.get(&address);
+    let with_waiting = portfolio::text_with_widens(
+        original,
+        facts.map(|f| f.widens.as_slice()).unwrap_or_default(),
+        facts.and_then(|f| f.status.as_deref()),
+    )
+    .map_err(|why| refused(why.code(), why))?;
     let widened = portfolio::widened_text_on_record(
         &with_waiting,
         &command.phase,
         &command.paths,
         command.criterion,
+        facts.and_then(|f| f.status.as_deref()),
         record
-            .get(&format!("plan:{}", command.dir))
-            .and_then(|facts| facts.status.as_deref()),
+            .get(&format!("{address}#phase-{}", command.phase))
+            .and_then(|f| f.status.as_deref()),
     )
     .map_err(|why| refused(why.code(), why))?;
 
-    let host = HostPortfolio { root: main.clone() };
+    let host = HostPortfolio {
+        root: main.to_path_buf(),
+    };
     let (mut all_plans, _, unreadable) =
         wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
 
     let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
-    let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
+    let candidate_plan = portfolio::read_plan_on_record(&command.dir, candidate_text, &record)
         .map_err(|why| refused(why.code(), why))?;
-    let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
     // The plan as it stands with the waiting widens: a new break is told from one the plan already had.
-    let standing_plan = portfolio::plan_on_record(
-        portfolio::read_plan(&command.dir, &with_waiting)
-            .map_err(|why| refused(why.code(), why))?,
-        &record,
-    );
-    let checked = super::backlog_checkpoint::widen_refusal(
-        &main,
-        &standing_plan,
-        &candidate_plan,
-        candidate_text,
-    )
-    .map_err(|why| refused(why.code(), why))?;
+    let standing_plan = portfolio::read_plan_on_record(&command.dir, &with_waiting, &record)
+        .map_err(|why| refused(why.code(), why))?;
+    let checked = widen_refusal(main, &standing_plan, &candidate_plan, candidate_text)
+        .map_err(|why| refused(why.code(), why))?;
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice
     // against every other active plan is the overlap list.
     all_plans.retain(|p| p.dir != candidate_plan.dir);
@@ -7259,49 +7333,118 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         .map_err(|e| refused(e.code, e.detail))?,
     );
     let overlaps = portfolio::plan_overlaps(&verdict, &candidate_plan, &all_plans, &|_| true);
-    let overlaps_json = overlaps
+    let overlaps = overlaps
         .into_iter()
         .map(|(p, paths)| json!({ "plan": p, "paths": paths }))
         .collect::<Vec<_>>();
-
-    // No plan commit: the widened paths are recorded once, where every footprint reader on this machine finds them,
-    // and the phase's own land writes them into plan.md inside its commit.
-    let pending = !widened.added.is_empty();
-    if pending {
-        store
-            .record(
-                &command.dir,
-                &PendingWiden {
-                    phase: command.phase.clone(),
-                    paths: widened.added.clone(),
-                    criterion: command.criterion,
-                },
-            )
-            .map_err(|e| refused("pending-widen-write-failed", e))?;
-    }
-
-    let mut answer = json!({
-        "plan": command.dir,
-        "phase": command.phase,
-        "criterion": command.criterion,
-        "added": widened.added,
-        "unchanged": widened.unchanged,
-        "overlaps": overlaps_json,
-        "pending": pending,
-        "commit": Value::Null,
-        "warnings": warnings,
-    });
-    // A fast plan widened under a release that ships no coding pack was not checked, and the answer says so.
-    if checked == Some(super::backlog_host::PlanCheck::NotShipped) {
-        answer["planCheck"] = Value::from("not-shipped");
-    }
-    Ok(answer)
+    Ok(JudgedWiden {
+        widened,
+        overlaps,
+        checked,
+    })
 }
 
-/// `supervisor widen --withdraw`: takes `command.paths` back out of the pending widens of the phase, under the
-/// checkpoint mutex (which a checkpoint holds from its read to its clear), so a withdraw never answers
-/// success while a checkpoint lands the path. It reads no plan file and checks no plan status: a closed plan's
-/// leftover widen is withdrawn the same way.
+/// The reason a widen is recorded with: the criterion that asked for it follows.
+const WIDEN_REASON: &str = "criterion ";
+
+/// Records `widen` on the plan `dir` through the work-item door, as the calling head. With `base`, a plan that
+/// moved past that version is not written and answers `false`.
+fn record_widen(
+    main: &Path,
+    dir: &str,
+    widen: Widen,
+    base: Option<String>,
+) -> Result<bool, CategorisedRefusal> {
+    let caller = super::portfolio::resolve_caller().map_err(|e| refused(&e.code, e.detail))?;
+    let judged = base.is_some();
+    match super::backlog_host::record_widen(
+        main,
+        crate::active_payload_root,
+        &caller,
+        &format!("plan:{dir}"),
+        widen,
+        base,
+    ) {
+        Ok(_) => Ok(true),
+        Err(e) if judged && e.code == fgos_work_item::model::refusal::code::STALE_BASE_VERSION => {
+            Ok(false)
+        }
+        Err(e) => Err(refused(&e.code, e.detail)),
+    }
+}
+
+/// Records each widen an earlier release left as a file, then removes the file. One that cannot be recorded keeps
+/// its file and is named: its paths are in no footprint until it is.
+fn record_waiting_widens(main: &Path) -> Vec<String> {
+    let (waiting, mut warnings) = match pending::waiting_widens(main) {
+        Ok(read) => read,
+        Err(why) => return vec![why],
+    };
+    for entry in waiting {
+        let widen = Widen {
+            op: WidenOp::Add,
+            phase: entry.widen.phase.clone(),
+            paths: entry.widen.paths.clone(),
+            reason: format!("{WIDEN_REASON}{}", entry.widen.criterion),
+        };
+        let taken = record_widen(main, &entry.plan, widen, None)
+            .map_err(|r| format!("{}: {}", r.category, r.message))
+            .and_then(|_| pending::remove_waiting(&entry));
+        if let Err(why) = taken {
+            warnings.push(format!(
+                "pending-widen-not-recorded: {}: {why}",
+                entry.file.display()
+            ));
+        }
+    }
+    warnings
+}
+
+/// The one judge of a widen against its plan's own rules, asked at the widen: a fast-lane plan must stay small
+/// (`fast-lane-not-small`, the rule of the pack whose plan model covers the file, asked over `after_text`, the
+/// widened `plan.md`), and no unfinished phase may gain a blocking finding of the resource referee that `before`
+/// did not have (`widen-breaks-plan`). A pack that cannot answer refuses the widen, and a release whose packs
+/// declare no covering model checks nothing. `Ok` is the pack's verdict on a fast plan (`NotShipped` when nothing
+/// checked it), `None` for any other plan.
+fn widen_refusal(
+    main: &Path,
+    before: &Plan,
+    after: &Plan,
+    after_text: &str,
+) -> Result<Option<super::backlog_host::PlanCheck>, portfolio::WidenRefusal> {
+    let mut checked = None;
+    if after.is_fast() {
+        let dir = main.join("plans").join(&after.dir);
+        let args = [
+            &*dir.to_string_lossy(),
+            "--only",
+            "fast-lane",
+            "--input",
+            "-",
+        ];
+        let file = format!("plans/{}/plan.md", after.dir);
+        match super::backlog_host::plan_check(&file, &args, Some(after_text.as_bytes()), main) {
+            Ok(super::backlog_host::PlanCheck::Failed(errors)) => {
+                return Err(portfolio::WidenRefusal::FastLaneNotSmall(
+                    errors.into_iter().next().unwrap_or_default(),
+                ));
+            }
+            Ok(verdict) => checked = Some(verdict),
+            Err(why) => return Err(portfolio::WidenRefusal::RereadFailed(why)),
+        }
+    }
+    match fgos_supervision::portfolio_verdict::new_blocking_findings(before, after) {
+        Ok(found) if found.is_empty() => Ok(checked),
+        Ok(found) => Err(portfolio::WidenRefusal::BreaksPlan(found.join("; "))),
+        Err(why) => Err(portfolio::WidenRefusal::BreaksPlan(format!(
+            "{}: {}",
+            why.code, why.detail
+        ))),
+    }
+}
+
+/// `supervisor widen --withdraw`: takes `command.paths` back out of the standing widens of the phase. It reads no
+/// plan file and checks no plan status: a closed plan's leftover widen is withdrawn the same way.
 fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRefusal> {
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
@@ -7314,27 +7457,39 @@ fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, Categorise
             paths.push(path);
         }
     }
-    let _held =
-        super::backlog_host::hold_checkpoint(&main).map_err(|e| refused(&e.code, e.detail))?;
-    let store = pending_store(&main);
-    let withdrawn = store
-        .withdraw(&command.dir, &command.phase, &paths)
-        .map_err(|why| {
-            let code = why
-                .split(':')
-                .next()
-                .unwrap_or("pending-widen-unreadable")
-                .to_owned();
-            refused(&code, why)
-        })?;
-    let (left, warnings) = store
-        .read_with_warnings(&command.dir)
-        .map_err(|e| refused("pending-widen-unreadable", e))?;
+    let warnings = record_waiting_widens(&main);
+    let live =
+        super::backlog_host::live_widens(&main, "widen-withdraw", &format!("plan:{}", command.dir))
+            .map_err(|r| refused("portfolio-unreadable", r.code))?;
+    let named = |path: &String, widen: &fgos_work_item::model::item::LiveWiden| {
+        widen.phase == command.phase && widen.path == *path
+    };
+    if let Some(missing) = paths.iter().find(|p| !live.iter().any(|w| named(p, w))) {
+        return Err(refused(
+            "pending-widen-not-found",
+            format!(
+                "pending-widen-not-found: {missing} is not pending in phase {} of {}",
+                command.phase, command.dir
+            ),
+        ));
+    }
+    record_widen(
+        &main,
+        &command.dir,
+        Widen {
+            op: WidenOp::Withdraw,
+            phase: command.phase.clone(),
+            paths: paths.clone(),
+            reason: "withdrawn".to_owned(),
+        },
+        None,
+    )?;
+    let left = live.iter().any(|w| !paths.iter().any(|p| named(p, w)));
     Ok(json!({
         "plan": command.dir,
         "phase": command.phase,
-        "withdrawn": withdrawn,
-        "pending": !left.is_empty(),
+        "withdrawn": paths,
+        "pending": left,
         "warnings": warnings,
     }))
 }
@@ -7829,9 +7984,14 @@ fn row_markdown(main: &Path, row_id: &str) -> Option<String> {
 }
 
 /// `supervisor footprint`: a plan's effective footprint, the one a lead's land and run are held to. The plan comes
-/// from the trunk tip and the pending widens from the store, joined by `portfolio::effective_footprint` in the
-/// portfolio reader, so this answer is never computed twice.
+/// from the trunk tip with the widens of the record laid over it by the portfolio reader, so this answer is never
+/// computed twice.
 fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let mut warnings = record_waiting_widens(&main);
     let plans = HostPortfolio {
         root: root.to_path_buf(),
     }
@@ -7843,10 +8003,24 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
             format!("{dir}: no readable plan at the trunk tip"),
         )
     })?;
-    let (pending, warnings) = pending_store(root)
-        .read_with_warnings(dir)
-        .map_err(|e| refused("pending-widen-unreadable", e))?;
-    let mut warnings = warnings;
+    let live = super::backlog_host::live_widens(&main, "footprint-reader", &format!("plan:{dir}"))
+        .map_err(|r| refused("portfolio-unreadable", r.code))?;
+    // The standing widens, one entry per phase and criterion.
+    let mut pending: Vec<(String, u32, Vec<String>)> = Vec::new();
+    for widen in live {
+        let criterion = widen
+            .reason
+            .strip_prefix(WIDEN_REASON)
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        match pending
+            .iter_mut()
+            .find(|(phase, of, _)| *phase == widen.phase && *of == criterion)
+        {
+            Some((_, _, paths)) => paths.push(widen.path),
+            None => pending.push((widen.phase, criterion, vec![widen.path])),
+        }
+    }
     // The frame approved for the plan, which the head relay holds its lead's `workflow start` to: the fast lane's by
     // admission, any other plan's by the owner's approval question. A store that cannot be read approves nothing.
     let frame = if plan.is_fast() {
@@ -7856,10 +8030,6 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
             "mutatingDispatches": frame.mutating_dispatches,
         }))
     } else {
-        let main = fgos_git::main_checkout_root(root)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| root.to_path_buf());
         match super::backlog_host::approved_frame(&main, dir, "footprint-reader") {
             Ok(approved) => approved.map(|(question, frame)| {
                 json!({
@@ -7881,23 +8051,14 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
         "plan": dir,
         "footprint": plan.footprint,
         "warnings": warnings,
-        "pending": pending.iter().map(|w| json!({
-            "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
+        "pending": pending.iter().map(|(phase, criterion, paths)| json!({
+            "phase": phase, "paths": paths, "criterion": criterion,
         })).collect::<Vec<_>>(),
     });
     if let Some(frame) = frame {
         answer["frameCeiling"] = frame;
     }
     Ok(answer)
-}
-
-/// The pending-widen store of the project this root belongs to: the main checkout's, shared by every worktree.
-fn pending_store(root: &Path) -> PendingStore {
-    let main = fgos_git::main_checkout_root(root)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| root.to_path_buf());
-    PendingStore::under(&main)
 }
 
 fn run_slots(root: &Path) -> Value {
@@ -11765,6 +11926,103 @@ mod tests {
         assert_eq!(parked.reason, "waits on the owner");
         assert_eq!(parked.lifts, "q-abc123");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // No other test reads which of the refused plans the wake is told to judge.
+    #[test]
+    fn only_a_refused_plan_the_record_holds_ready_needs_admission_judgement() {
+        let root = scratch_root("refused-judgement");
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "fgos.machineid", "m1"]);
+        let locks = root.join(".git/fgos/events/locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        // Two ways a plan is refused (its text cannot be read, its contract is broken), each once for a plan the
+        // record holds ready and once for one it does not; the files claim the opposite of the record.
+        let oversize = "x".repeat(300 * 1024);
+        for (dir, text) in [
+            (
+                "p-ready-broken",
+                "---\nstatus: draft\nfootprint: invalid\n---\n",
+            ),
+            (
+                "p-running-broken",
+                "---\nstatus: ready\nfootprint: invalid\n---\n",
+            ),
+            ("p-ready-unreadable", oversize.as_str()),
+            ("p-running-unreadable", oversize.as_str()),
+        ] {
+            let path = root.join("plans").join(dir);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join("plan.md"), text).unwrap();
+        }
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "plans"]);
+        for (dir, status) in [
+            ("p-ready-broken", "ready"),
+            ("p-running-broken", "running"),
+            ("p-ready-unreadable", "ready"),
+            ("p-running-unreadable", "running"),
+        ] {
+            record_plan_status(&root, dir, status);
+        }
+        let (plans, refused, judgement) =
+            wake::Portfolio::read_all(&HostPortfolio { root: root.clone() }).unwrap();
+        assert!(plans.is_empty(), "{plans:?}");
+        assert_eq!(refused.len(), 4, "{refused:?}");
+        assert_eq!(judgement, ["p-ready-broken", "p-ready-unreadable"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn record_plan_status(root: &std::path::Path, dir: &str, status: &str) {
+        use fgos_work_item::model::event::{ArtifactStatusSet, Envelope, Event, Writer};
+        use fgos_work_item::ItemLog;
+        let log =
+            crate::wiring::backlog_host::StoreItemLog::open(root, "fixture").expect("a record");
+        log.append(&Event::ArtifactStatusSet(ArtifactStatusSet {
+            artifact: format!("plan:{dir}"),
+            status: status.to_owned(),
+            reason: None,
+            lifts: None,
+            envelope: Envelope {
+                writer: Writer {
+                    kind: Some("session".to_owned()),
+                    session_id: None,
+                    handle: "fixture".to_owned(),
+                    roles: Vec::new(),
+                    persona: None,
+                    pane: None,
+                    machine: "m1".to_owned(),
+                    author: None,
+                    commit: None,
+                },
+                base_version: String::new(),
+                idempotency_key: format!("status-{dir}"),
+                at: "2026-12-12T00:00:00Z".to_owned(),
+                claim_epoch: None,
+            },
+        }))
+        .expect("the plan's status recorded");
     }
 
     // Head tickets are written by the head request socket, which exists on Unix only (named gap: backlog row

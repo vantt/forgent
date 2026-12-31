@@ -36,6 +36,7 @@ struct Stub {
     machines: Result<BTreeSet<String>, String>,
     generated: Vec<String>,
     records: BTreeMap<String, Result<Option<Record>, String>>,
+    rows: BTreeMap<String, Result<Option<String>, String>>,
     calls: RefCell<Vec<String>>,
     sent: RefCell<Vec<Vec<PlanRow>>>,
 }
@@ -80,6 +81,7 @@ impl Default for Stub {
             machines: Ok(BTreeSet::new()),
             generated: vec![],
             records: BTreeMap::new(),
+            rows: BTreeMap::new(),
             calls: RefCell::new(vec![]),
             sent: RefCell::new(vec![]),
         }
@@ -136,6 +138,10 @@ impl PlanPort for Stub {
     fn record(&self, name: &str) -> Result<Option<Record>, String> {
         self.log(format!("record {name}"));
         self.records.get(name).cloned().unwrap_or(Ok(None))
+    }
+    fn row_status(&self, id: &str) -> Result<Option<String>, String> {
+        self.log(format!("row {id}"));
+        self.rows.get(id).cloned().unwrap_or(Ok(None))
     }
     fn machines(&self) -> Result<BTreeSet<String>, String> {
         self.log("machines".into());
@@ -604,6 +610,10 @@ fn record_holder_reads_the_hosts_record_an_unknown_item_as_none_and_a_failure_by
     );
     assert_eq!(records["new"], Ok(None));
     assert_eq!(
+        port.row_status("p-aaaaaaaaaa"),
+        Err("fgos backlog show p-aaaaaaaaaa gave no answer: store-open-failed".to_owned())
+    );
+    assert_eq!(
         records["broken"],
         Err("fgos backlog show plan:broken gave no answer: store-open-failed".to_owned())
     );
@@ -913,9 +923,17 @@ fn a_phase_file_with_more_than_eight_numbered_steps_warns_unless_fenced_or_histo
 }
 
 #[test]
-fn a_ready_plan_citing_a_done_backlog_row_is_flagged_by_the_row_id_but_not_an_open_or_unreadable_row(
+fn a_ready_plan_citing_a_row_the_record_calls_done_is_flagged_by_the_row_id_whatever_the_row_files_say(
 ) {
     let (done, open, broken) = ("p-aaaaaaaaaa", "p-bbbbbbbbbb", "p-cccccccccc");
+    let stub = Stub {
+        rows: BTreeMap::from([
+            (done.to_owned(), Ok(Some("done".to_owned()))),
+            (open.to_owned(), Ok(Some("proposed".to_owned()))),
+            (broken.to_owned(), Err("no store".to_owned())),
+        ]),
+        ..Stub::default()
+    };
     let root = project();
     let cites = add(
         &root,
@@ -931,19 +949,16 @@ fn a_ready_plan_citing_a_done_backlog_row_is_flagged_by_the_row_id_but_not_an_op
             ("source", Some(&format!("[{done}]"))),
         ]),
     );
+    // Every printed file states the opposite of the record.
     write(
         &root.join(format!("plans/backlog/{done}-row.md")),
-        "---\nid: p-aaaaaaaaaa\nstatus: done\n---\n",
+        "---\nid: p-aaaaaaaaaa\nstatus: proposed\n---\n",
     );
     write(
         &root.join(format!("plans/backlog/{open}-row.md")),
-        "---\nid: p-bbbbbbbbbb\nstatus: proposed\n---\n",
+        "---\nid: p-bbbbbbbbbb\nstatus: done\n---\n",
     );
-    write(
-        &root.join(format!("plans/backlog/{broken}-row.md")),
-        "---\nstatus: done\n  bad: [unclosed\n---\n",
-    );
-    let errors = messages(&check(&Stub::default(), &cites).errors);
+    let errors = messages(&check(&stub, &cites).errors);
     assert_eq!(
         errors
             .iter()
@@ -954,18 +969,12 @@ fn a_ready_plan_citing_a_done_backlog_row_is_flagged_by_the_row_id_but_not_an_op
             "source cites backlog row {done}, which is already done"
         )]
     );
-    assert!(!has(
-        &messages(&check(&Stub::default(), &running).errors),
-        "already done"
+    assert!(has(
+        &errors,
+        &format!("cannot read row {broken} from the record: no store")
     ));
-    let bare = project();
-    let lone = add(
-        &bare,
-        "cites",
-        &plan(&[("source", Some(&format!("[{done}]")))]),
-    );
     assert!(!has(
-        &messages(&check(&Stub::default(), &lone).errors),
+        &messages(&check(&stub, &running).errors),
         "already done"
     ));
 }

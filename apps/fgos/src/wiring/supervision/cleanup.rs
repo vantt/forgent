@@ -585,6 +585,19 @@ mod tests {
         assert_eq!((built.get(), asked.get()), (1, 2));
     }
 
+    // Why no existing test proves it: no project state a test can make leaves the plans unreadable and the record
+    // readable, so the failed read is passed in here.
+    #[test]
+    fn a_hold_list_that_cannot_be_read_keeps_everything() {
+        let unreadable = || Err("plans unreadable".to_owned());
+        let free = || Ok(Vec::new());
+        let judged = |all: HoldRead, again: HoldRead| {
+            Holds::default().unheld(&[Some("scratch")], "held", all, again)
+        };
+        assert_eq!(judged(&unreadable, &free), Err(HOLDS_UNREADABLE.to_owned()));
+        assert_eq!(judged(&free, &unreadable), Err(HOLDS_UNREADABLE.to_owned()));
+    }
+
     // Why no existing test proves it: the worktree scan passes the full ref, and no case had a branch that is
     // only the slug.
     #[test]

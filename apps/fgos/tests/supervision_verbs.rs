@@ -58,6 +58,7 @@ out="$(dirname "$0")/.."
 : > "$out/argv"
 for a in "$@"; do printf '%s\n' "$a" >> "$out/argv"; done
 cat > "$out/stdin"
+if [ -f "$out/hook" ]; then . "$out/hook"; fi
 cat "$out/answer"
 exit "$(cat "$out/code")"
 "#;
@@ -3594,6 +3595,68 @@ lead: lead:S6A\n\
     assert_eq!(unchecked["data"]["planCheck"], "not-shipped", "{unchecked}");
 }
 
+// No other test makes two widens read the record before either writes.
+#[test]
+fn of_two_widens_at_once_the_later_writer_is_judged_again_over_the_earlier_one() {
+    let scene = Scene::new("widen-race", WATCHER_CONFIG);
+    release(&scene.root, STUB_CODING);
+    let fast =
+        two_phase_plan("running").replacen("status: running", "lane: fast\nstatus: running", 1);
+    commit_plan(&scene, &fast);
+    let release = scene.root.join("release");
+    let passed = serde_json::json!({ "data": { "ok": true, "plans": [] } });
+    fs::write(release.join("answer"), passed.to_string()).unwrap();
+    fs::write(release.join("code"), "0").unwrap();
+    let refused = serde_json::json!({ "data": { "ok": false, "plans": [{ "dir": PLAN, "errors":
+        [{ "code": "fast-lane-not-small", "message": "both widens together" }] }] } });
+    fs::write(release.join("refused"), refused.to_string()).unwrap();
+    // The first check waits; a later one refuses a plan that holds both paths.
+    fs::write(
+        release.join("hook"),
+        r#"if [ ! -f "$out/reached" ]; then
+  : > "$out/reached"
+  n=0
+  while [ ! -f "$out/go" ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+elif grep -q lib/one.rs "$out/stdin" && grep -q lib/two.rs "$out/stdin"; then
+  cat "$out/refused"
+  exit 1
+fi
+"#,
+    )
+    .unwrap();
+    let first = scene
+        .command(&widen_args(&["lib/one.rs"], &["--criterion", "1"]))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..600 {
+        if release.join("reached").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(
+        release.join("reached").exists(),
+        "the first widen was never judged"
+    );
+    let second = scene.run(&widen_args(&["lib/two.rs"], &["--criterion", "1"]));
+    fs::write(release.join("go"), "").unwrap();
+    let first = first.wait_with_output().unwrap();
+
+    assert!(second.status.success(), "{}", text(&second));
+    assert!(!first.status.success(), "{}", text(&first));
+    assert!(
+        text(&first).contains("both widens together"),
+        "{}",
+        text(&first)
+    );
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    let listed = footprint["footprint"].to_string();
+    assert!(listed.contains("lib/two.rs"), "{footprint}");
+    assert!(!listed.contains("lib/one.rs"), "{footprint}");
+}
+
 /// A fake request socket: answers the first request with `reply` and returns the request it read.
 fn fake_socket(path: &Path, reply: Value) -> std::thread::JoinHandle<Value> {
     let listener = UnixListener::bind(path).unwrap();
@@ -5819,6 +5882,115 @@ fn add_plans(scene: &Scene, plans: &[(&str, &str)]) {
     }
 }
 
+// An earlier release's widen file is recorded once by the first footprint that finds it. No other test starts from one.
+#[test]
+fn a_widen_still_waiting_as_a_file_is_recorded_once_and_its_file_removed() {
+    let scene = Scene::new("widen-file", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
+    let waiting = scene
+        .project()
+        .join(format!(".fgos/runtime/pending-widens/{PLAN}"));
+    fs::create_dir_all(&waiting).unwrap();
+    fs::write(
+        waiting.join("1.json"),
+        r#"{"phase":"1","paths":["lib/old.rs"],"criterion":2}"#,
+    )
+    .unwrap();
+
+    let first = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    let second = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+
+    assert!(!waiting.exists(), "{first}");
+    assert_eq!(
+        first["pending"],
+        serde_json::json!([{ "phase": "1", "criterion": 2, "paths": ["lib/old.rs"] }]),
+        "{first}"
+    );
+    assert_eq!(second["pending"], first["pending"], "{second}");
+}
+
+// The keeper's repeat of a close: no other test leaves a `done` plan with rows still open.
+#[test]
+fn a_keeper_run_closes_the_rows_a_done_plan_left_open_and_a_paused_one_holds_up_no_other() {
+    let scene = Scene::new("keeper-rows", WATCHER_CONFIG);
+    let paused = add_backlog_row(&scene, "Paused row");
+    let open = add_backlog_row(&scene, "Open row");
+    let project = scene.project();
+    git(&project, &["add", "-f", "domains/coding/compiled.json"]);
+    git(&project, &["commit", "-q", "-m", "coding domain"]);
+    scene.data(&["backlog", "set", &paused, "--status", "todo"]);
+    scene.data(&[
+        "backlog", "set", &paused, "--status", "blocked", "--reason", "waits",
+    ]);
+    scene.data(&["backlog", "set", &open, "--status", "todo"]);
+    // The plan is recorded `done` while it cites no row, then cites both: `done` with rows open, as a row's close
+    // that lost to another machine's write leaves it.
+    let address = format!("plan:{PLAN}");
+    scene.data(&["backlog", "set", &address, "--status", "ready"]);
+    scene.data(&["backlog", "set", &address, "--status", "done"]);
+    let file = project.join(format!("plans/{PLAN}/plan.md"));
+    let text = fs::read_to_string(&file).unwrap().replace(
+        "created: 2026-01-01",
+        &format!("created: 2026-12-31\nsource:\n  - {paused}\n  - {open}"),
+    );
+    fs::write(&file, text).unwrap();
+    git(&project, &["add", "-f", "plans"]);
+    git(&project, &["commit", "-q", "-m", "a plan citing two rows"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    // The main checkout is not origin's tip: what its file keeps open decides nothing.
+    let stale = fs::read_to_string(&file).unwrap().replace(
+        "created: 2026-12-31",
+        &format!("created: 2026-12-31\nkeepOpen:\n  - {paused}\n  - {open}"),
+    );
+    fs::write(&file, stale).unwrap();
+
+    let report = keep(&scene);
+
+    let status = |id: &str| scene.data(&["backlog", "show", id, "--json"])["status"].clone();
+    assert_eq!(status(&open), "done", "{report}");
+    assert_eq!(status(&paused), "blocked", "{report}");
+    let queue = queue_text(&scene);
+    assert!(
+        queue.contains(&paused) && queue.contains("blocked"),
+        "{queue}"
+    );
+}
+
+// Criterion 3. No other test reads one portfolio with every status in its files made wrong.
+#[test]
+fn wrong_statuses_in_files() {
+    let scene = Scene::new("wrong-status", WATCHER_CONFIG);
+    seed_ready_plan(&scene);
+    let project = scene.project();
+    let answers = || {
+        let plans = scene.data(&["supervisor", "plans", "--json"]);
+        let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+        let verdict = scene.data(&["resource-check", "--portfolio", "--json"]);
+        (plans, footprint["footprint"].clone(), verdict)
+    };
+    let right = answers();
+    let file = project.join(format!("plans/{PLAN}/plan.md"));
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(
+        &file,
+        text.replace("status: ready", "status: done")
+            .replace("| ready |", "| done |"),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "plans"]);
+    git(&project, &["commit", "-q", "-m", "every status wrong"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+
+    let wrong = answers();
+
+    assert_eq!(wrong.0, right.0, "the plans admission reads");
+    assert_eq!(wrong.1, right.1, "the footprint");
+    assert_eq!(wrong.2["verdict"], right.2["verdict"], "{}", wrong.2);
+    assert_eq!(wrong.2["findings"], right.2["findings"], "{}", wrong.2);
+    // A claim of a plan whose file says `done` is taken as one of the ready plan the record holds.
+    claim_plan(&scene, PLAN);
+}
+
 fn claim_plan(scene: &Scene, dir: &str) {
     let base = git(&scene.project(), &["rev-parse", "main"]);
     scene.data(&[
@@ -6015,10 +6187,9 @@ fn a_keeper_run_keeps_the_case_of_a_done_plan_open_until_its_attempt_settles() {
 }
 
 // Why no existing test proves it: the scan's proof covers what is offered; this owns the hold asked again at removal,
-// the unreadable hold list and the record the run leaves of what it did not touch.
+// and the record the run leaves of what it did not touch.
 #[test]
-fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_list_covers_and_records_it(
-) {
+fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_covers_and_records_it() {
     let scene = Scene::new("keeper-holds", WATCHER_CONFIG);
     let project = scene.project();
     let done = "260101-0001-done";
@@ -6130,20 +6301,6 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
         "--reason",
         "closed",
     ]);
-    // A file where a plan's pending-widen directory belongs: the portfolio, so the hold list, cannot be read.
-    let pending = project.join(".fgos/runtime/pending-widens");
-    fs::create_dir_all(&pending).unwrap();
-    fs::write(pending.join(done), "not a directory").unwrap();
-    let report = keep(&scene);
-    assert!(worktrees.join(&delivered).is_dir(), "{report}");
-    assert_eq!(
-        code_of(&report, &delivered).as_deref(),
-        Some("holds-unreadable"),
-        "{report}"
-    );
-    assert!(branch_there(), "{report}");
-
-    fs::remove_file(pending.join(done)).unwrap();
     let report = keep(&scene);
     assert!(!worktrees.join(&delivered).exists(), "{report}");
     for (name, _) in by_branch {
