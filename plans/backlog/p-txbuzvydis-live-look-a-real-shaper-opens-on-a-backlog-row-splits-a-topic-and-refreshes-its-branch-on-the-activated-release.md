@@ -5,7 +5,7 @@ status: proposed
 area: supervision
 workType: task
 discoveredFrom: p-oeoxkrbqg6
-notBefore: 2026-12-31T10:00:00Z
+notBefore: 2027-01-07T10:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-30
 createdBy: lead:fgos-swur@fg-server2

@@ -1,7 +1,8 @@
 ---
 id: p-6kxvo44tjb
 title: Measure whether the registration mark slows fgos doc locate by more than 0.5 s
-status: proposed
+status: done
+statusC: done
 area: documentation
 workType: task
 discoveredFrom: p-nqu7y7rr3j
