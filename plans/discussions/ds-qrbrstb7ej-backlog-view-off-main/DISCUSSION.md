@@ -12,10 +12,22 @@ discussion: open
 
 # Đưa bản in backlog ra khỏi main
 
+## Hand-off
+
+Chỉ có hiệu lực sau khi owner chọn `Approve`.
+
+- **Kết quả:** một agent bất kỳ, trên máy bất kỳ, từ trong sandbox của nó, tự đóng việc của mình bằng ghi kho; không việc nào chờ một tệp in. Main vẫn có bản in để ai không dùng fgOS đọc được.
+- **Ràng buộc:** D1 đến D4. Quy trình ở văn bản hướng dẫn, code chỉ cho công cụ và giữ điều không được sai. Đổi một đường thì chuyển mọi nơi gọi và xoá đường cũ trong cùng đợt (L10).
+- **Không làm ở đây:** tự gộp thay đổi giữa hai máy (`p-4cstmijshx`); thiết kế lại supervision (`p-zhrxtog5j2`); quyền tự mở đường nhanh; gộp hai lần duyệt; worktree riêng cho planner; hàng đợi ở cửa lệnh.
+- **Tiêu chí:** cuối §7. **Việc theo bước:** §7, thứ tự 0, 1, 2, 3; bước 0 đứng riêng được.
+- **Planner phải chứng minh sớm:** in ở worktree riêng của keeper rồi đưa lên bằng land thường (chưa thử); danh sách đủ các skill và script còn đọc `plans/backlog.md`.
+- **Khó quay lại nhất:** chuyển chữ của khoảng 2.080 việc vào kho. Tệp cũ còn trong lịch sử git; so khớp chữ trong kho với tệp trước khi đổi cách in.
+- **Câu hỏi còn mở chặn thiết kế:** không có. **Mảng:** coding. **Nguồn:** `p-e5hfbk7yuj`.
+
 ## 1. Trạng thái hiện tại
 
-Vòng 12 (2026-12-31). Soát tổng thể xong ([kết quả và cách xử lý](review-agent-flow.md)): thiết kế ổn cho phạm vi của nó, nhưng một mình nó chưa đủ làm luồng mượt. Đã nhận 10 điểm sửa vào §6. D1 đến D4 giữ nguyên.
-Chờ owner: hai hướng ngoài phạm vi thiết kế này (agent tự mở đường nhanh cho việc nhỏ; gộp hai lần duyệt).
+Vòng 13 (2026-12-31). Thiết kế đủ để hỏi duyệt; D1 đến D4 giữ nguyên, 10 điểm sửa từ [soát tổng thể](review-agent-flow.md) đã vào §6 và tiêu chí. Chờ owner duyệt.
+Hai hướng ngoài phạm vi, owner chưa trả lời, không chặn: agent tự mở đường nhanh cho việc nhỏ; gộp hai lần duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -107,10 +119,11 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 - 2026-12-31, vòng 10. Owner hỏi verb nào đang in và đưa lên main, `session write` làm gì; rồi: "đúng backlog set đang quá hạn chế". Ghi dòng 14, 15.
 - 2026-12-31, vòng 11. Owner: "đồng ý. tuy nhiên anh cần holistic review xem đã ổn chưa, mục đích bớt quan liêu, flow mượt mà, gì mà agent làm việc mà cứ phải đi vái lạy van xin và vào vèo đủ cửa, chặn qua chặn lại mắt mệt." Ghi D2 đến D4, viết lại §6.
 - 2026-12-31, vòng 12. Người soát độc lập trả lời; shaper kiểm lại và nhận 10 điểm, bác 1.
+- 2026-12-31, vòng 13. Phiên mới tiếp tục. Shaper viết phần bàn giao, thêm tiêu chí 10 đến 13 theo 10 điểm đã nhận, chuẩn bị hỏi duyệt.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Theo D1 đến D4; đang được soát tổng thể.
+Theo D1 đến D4, đã sửa theo soát tổng thể.
 
 **Nguyên tắc.** Mỗi thông tin có một bản gốc; mỗi tệp có một bên ghi tại một lúc; lúc đồng bộ do nhu cầu dùng quyết định.
 
@@ -148,7 +161,7 @@ flowchart LR
 
 ### Bước 0: ngừng in tình hình đang chạy vào tệp có người viết {#task-stop-second-writer}
 
-Mục tiêu: checkpoint thôi ghi `lead`, `planner`, `host`, trạng thái đang chạy, bảng phase vào `plan.md` và `DISCUSSION.md`. Quyết định: D4. Đứng riêng được.
+Mục tiêu: checkpoint thôi ghi `lead`, `planner`, `host`, trạng thái đang chạy, bảng phase vào `plan.md` và `DISCUSSION.md`. Cùng thay đổi đó, kiểm plan (`domains/coding/rust/src/plan/rules.rs`) đọc người giữ từ kho, nếu không mọi plan đang chạy sẽ bị báo lỗi. Quyết định: D4. Đứng riêng được.
 
 ### Bước 1: quyết định đọc từ kho {#task-decide-from-record}
 
@@ -156,7 +169,7 @@ Mục tiêu: dòng 3, 8, 10 của §3. Sau bước này không việc nào phả
 
 ### Bước 2: chữ mô tả vào kho {#task-text-in-record}
 
-Mục tiêu: D2, dòng 1 và 14 của §3; chuyển chữ của khoảng 2.080 việc vào kho một lần. Cần bước 1 trước. Quyết định: D1, D2.
+Mục tiêu: D2, dòng 1 và 14 của §3; chuyển chữ của khoảng 2.080 việc vào kho một lần. Cùng thay đổi đó, `plans/backlog/*` rời quyền ghi của sandbox để không có hai bên ghi chữ. Cần bước 1 trước. Quyết định: D1, D2.
 
 ### Bước 3: bản chụp thay checkpoint {#task-snapshot}
 
@@ -173,4 +186,8 @@ Mục tiêu: `print` thay checkpoint, quy trình duyệt land một lần, xoá 
 7. `[core]` Bản clone không có fgOS đọc được bảng backlog, chữ của từng việc, trạng thái plan và giờ in.
 8. `[core]` Không còn mã, quyền hay hướng dẫn nào gọi `fgos backlog checkpoint`.
 9. `[core]` Bản chụp không làm land của một nhánh đang sửa `plan.md` hoặc `DISCUSSION.md` bị từ chối `land-base-overlap`.
-10. `[core][live-proof: supervisor]` Trong 7 ngày sau khi kích hoạt: tối đa 6 bản chụp mỗi ngày mỗi máy, khoá main p50 không quá 6 giây mỗi bản.
+10. `[core]` Plan đang chạy mà `plan.md` không có dòng `lead` vẫn qua kiểm plan.
+11. `[core]` Hai máy cùng nối ghi chú vào một việc thì cả hai ghi chú còn; sửa chữ thì đọc lại được bản trước.
+12. `[core]` Discussion vừa tạo, chưa lên main, máy kia đọc được trạng thái, việc gốc và người giữ.
+13. `[core]` Hỏi duyệt discussion được khi nhánh chưa lên main; sau `Approve` chỉ land một lần, và trộn main vào nhánh không làm mất hiệu lực duyệt.
+14. `[core][live-proof: supervisor]` Trong 7 ngày sau khi kích hoạt: tối đa 6 bản chụp mỗi ngày mỗi máy, khoá main p50 không quá 6 giây mỗi bản.
