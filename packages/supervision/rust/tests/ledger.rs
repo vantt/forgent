@@ -601,7 +601,7 @@ fn random_history(seed: u64) -> Vec<Written> {
     let mut log: Vec<Written> = Vec::new();
     let mut knows: [BTreeSet<usize>; 4] = Default::default();
     let mut seqs: BTreeMap<usize, u64> = BTreeMap::new();
-    let ahead = if seed % 3 == 0 { 30 * DAY } else { 0 };
+    let ahead = if seed.is_multiple_of(3) { 30 * DAY } else { 0 };
     let skew = [DAY, 0, DAY + ahead, DAY];
     let fork = 3 + random.below(10);
     let mut writers = 3;
