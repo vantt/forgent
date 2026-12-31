@@ -1936,21 +1936,24 @@ fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other
     refused("p-aaaaaaaaaa", "row-not-found");
     refused("not-a-row-id", "claim-usage");
 
-    // A row without its `Done when` heading is not ready, whatever its status.
-    let headless = add_backlog_row(&scene, "Headless row");
-    let file = fs::read_dir(scene.project().join("plans/backlog"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|p| {
-            p.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with(&format!("{headless}-"))
-        })
-        .expect("the row file is in the checkout");
-    let body = fs::read_to_string(&file).unwrap();
-    fs::write(&file, body.replace("Done when", "Finished when")).unwrap();
-    refused(&headless, "row-not-ready");
+    // A row without its `Done when` heading is not ready, whatever its status. The door only adds a row with that
+    // heading, so this is a row not copied into the record: its text is its file.
+    let headless = "p-bbbbbbbbbb";
+    let file = scene
+        .project()
+        .join(format!("plans/backlog/{headless}-headless-row.md"));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(
+        &file,
+        format!(
+            "---\nid: {headless}\ntitle: Headless row\nstatus: proposed\n---\n\n\
+             # Why\n\nbecause\n\n# Finished when\n\ndone\n"
+        ),
+    )
+    .unwrap();
+    refused(headless, "row-not-ready");
+    // The rows below are added through the door, which must meet a checkout with no stray file.
+    fs::remove_file(&file).unwrap();
 
     // A proposed row with the heading is claimed, and a second claim by the same planner is ours.
     let proposed = add_backlog_row(&scene, "Proposed row");

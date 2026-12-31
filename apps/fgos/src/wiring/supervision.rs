@@ -7634,8 +7634,8 @@ fn check_row_size(
 }
 
 /// `supervisor fast-lane <row>`: under one machine-local lock from the first catch-up to the lead start, read the row
-/// through the work-item door and its Why and Done when from its file, refuse a row the fast lane does not take
-/// (`fast_lane::check`) or resume the `ready` plan an earlier call left (`fast_lane::resumable`), decide admission
+/// through the work-item door and its Why and Done when from the record ([`fast_lane_text`]), refuse a row the fast
+/// lane does not take (`fast_lane::check`) or resume the `ready` plan an earlier call left (`fast_lane::resumable`), decide admission
 /// for the one plan with the wake door's own decision (`wake::ready_plan_hold`), land the rendered `ready` plan
 /// record in one paths land, then run `fast_lane::finish`: record `ready`, origin check, claim, lead start.
 fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal> {
@@ -7660,12 +7660,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         }
     })?;
     let text_of = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
-    let markdown = row_markdown(&main, row_id);
-    let section = |heading: &str| {
-        markdown
-            .as_deref()
-            .and_then(|m| fast_lane::row_section(m, heading))
-    };
+    let (why, done_when) = fast_lane_text(&main, row_id, &text_of("title"))?;
     let status = text_of("status");
     let row = fast_lane::Row {
         id: row_id.to_owned(),
@@ -7676,10 +7671,8 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
             status
         },
         area: item["area"].as_str().map(str::to_owned),
-        why: section("Why").unwrap_or_else(|| text_of("title")),
-        done_when: section("Done when").unwrap_or_else(|| {
-            format!("The behaviour row `{row_id}` names holds and is covered by its owning test.")
-        }),
+        why,
+        done_when,
     };
 
     let host = HostPortfolio { root: main.clone() };
@@ -7969,18 +7962,26 @@ fn take_fast_lane_lock(main: &Path) -> Result<fgos_holder_lock::Handle, Categori
     }
 }
 
-/// The markdown of a backlog row in the main checkout (`plans/backlog/<id>-*.md`); `None` when the row has no file.
-fn row_markdown(main: &Path, row_id: &str) -> Option<String> {
-    let prefix = format!("{row_id}-");
-    std::fs::read_dir(main.join("plans").join("backlog"))
-        .ok()?
-        .filter_map(Result::ok)
-        .find(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            name.starts_with(&prefix) && name.ends_with(".md")
-        })
-        .and_then(|e| std::fs::read_to_string(e.path()).ok())
+/// The Why and Done when the fast lane judges and renders: the row's own sections, read as every decision reads a row's
+/// text ([`backlog_host::row_body`](super::backlog_host::row_body)). The stock text stands in only for a section the
+/// row does not have; a text that cannot be read refuses with the reader's code.
+fn fast_lane_text(
+    main: &Path,
+    row_id: &str,
+    title: &str,
+) -> Result<(String, String), CategorisedRefusal> {
+    let body = super::backlog_host::row_body(main, "fast-lane", row_id)
+        .map_err(|why| refused(&why.code, super::backlog_door::refusal_text(&why)))?;
+    let section = |heading: &str| {
+        body.as_deref()
+            .and_then(|body| fgos_supervision::fast_lane::row_section(body, heading))
+    };
+    Ok((
+        section("Why").unwrap_or_else(|| title.to_owned()),
+        section("Done when").unwrap_or_else(|| {
+            format!("The behaviour row `{row_id}` names holds and is covered by its owning test.")
+        }),
+    ))
 }
 
 /// `supervisor footprint`: a plan's effective footprint, the one a lead's land and run are held to. The plan comes
@@ -9997,6 +9998,22 @@ mod tests {
     }
 
     use super::*;
+
+    // The fast lane's refusals judge the row's own words, and a recorded row has no file to take them from. No other
+    // test reads the fast lane's text without the whole verb.
+    #[test]
+    fn the_fast_lane_takes_a_recorded_rows_own_why_and_done_when_with_no_row_file() {
+        let Some(machines) = crate::wiring::record_fixture::machines(
+            module_path!(),
+            "the_fast_lane_takes_a_recorded_rows_own_why_and_done_when_with_no_row_file",
+        ) else {
+            return;
+        };
+        machines.add_row("p-aaaaaaaaaa", "A recorded row");
+        let (why, done_when) =
+            fast_lane_text(&machines.project, "p-aaaaaaaaaa", "A recorded row").unwrap();
+        assert_eq!((why.as_str(), done_when.as_str()), ("because", "done"));
+    }
 
     fn plan_fixture(dir: &str, status: &str, source: &[&str]) -> Plan {
         Plan {
