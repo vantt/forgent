@@ -682,6 +682,21 @@ impl World {
         fgos_with(&self.project, &self.state, args, &vars, None)
     }
 
+    /// `args` as the owner types them at a terminal: a person writes, and no agent CLI is above the call.
+    pub(crate) fn ok_as_owner(&self, args: &[&str]) -> Value {
+        let mut sh = Command::new("sh");
+        sh.current_dir(&self.project)
+            .env("FGOS_STATE_HOME", &self.state)
+            .env_remove("FGOS_HEAD_PERSONA")
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+            .env_remove("FGOS_CONFINED")
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .envs(self.vars("as-person"));
+        let out = crate::human_gate_verb::run_orphaned(sh, &self.root, &fgos_bin(), args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
+    }
+
     pub(crate) fn ok(&self, writer: &str, args: &[&str]) -> Value {
         let out = self.run(writer, args);
         assert!(out.status.success(), "{args:?}: {}", said(&out));

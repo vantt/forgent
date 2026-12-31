@@ -10,6 +10,7 @@ pub mod layer;
 pub mod lifts;
 pub mod refusal;
 pub mod stage;
+pub mod text;
 pub mod transition;
 pub mod value;
 pub mod view;

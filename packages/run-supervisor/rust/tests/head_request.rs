@@ -1384,10 +1384,13 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
 
 /// A lead's request socket over a project that is a git repository with one linked worktree beside it.
 fn serve_lead(name: &str, recipe: &Value) -> (Served, PathBuf) {
-    let body = release_host(recipe, "free");
+    serve_lead_hosting(name, &release_host(recipe, "free"))
+}
+
+fn serve_lead_hosting(name: &str, body: &str) -> (Served, PathBuf) {
     let served = serve_config(
         name,
-        &body,
+        body,
         Ok(true),
         Identity::default(),
         &[],
@@ -1519,6 +1522,37 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
         &json!({"worktree": worktree.to_string_lossy()}),
     );
     assert_eq!(again["code"], "ticket-used", "{again}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_slow_check_checkout_creation_still_reaches_the_checks_while_other_host_calls_keep_the_verb_timeout(
+) {
+    let recipe = json!({"reversible": false, "checks": [["true"]], "apply": ["true"]});
+    // The fixture's verb timeout is 5 s: the creation outlasts it, the removal never answers.
+    let body = format!(
+        "case \"$*\" in \"worktree create\"*) sleep 7;; \"worktree remove\"*) exec sleep 60;; esac\n{}",
+        release_host(&recipe, "free")
+    );
+    let (served, worktree) = serve_lead_hosting("release-check-slow-checkout", &body);
+    check_request(
+        &served.socket,
+        "slow1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/slow1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert_eq!(settled["result"]["green"], true, "{settled}");
+    let note = settled["result"]["note"].as_str().unwrap_or_default();
+    assert!(
+        note.contains("fgos worktree remove: the host gave no answer within 5 s"),
+        "{settled}"
+    );
+    assert!(note.contains("run the request again"), "{settled}");
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -4086,7 +4120,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
 
         let state = main.join("state");
         fgos_identity::machine::mint_here(&state).unwrap();
-        let mut envelope = session_envelope(&worktree, &host);
+        let mut envelope = session_envelope(&worktree, host);
         envelope["session"]["projectRoot"] = json!(main);
         envelope["session"]["role"] = json!(role);
         envelope["session"]["persona"] = json!(persona);
@@ -4325,7 +4359,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             }
         }
         // A test reads no file of the store: the host, asked from the project's root, answers what it kept.
-        let asked = std::process::Command::new(&host)
+        let asked = std::process::Command::new(host)
             .args(["supervisor", "queue", "--json"])
             .current_dir(&project)
             .envs([("HOME", &home), ("FGOS_STATE_ROOT", &state)])

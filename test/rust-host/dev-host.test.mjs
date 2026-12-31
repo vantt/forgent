@@ -45,8 +45,20 @@ const REFUSED_HOOK = ['hook', 'legacy-probe'];
 // A call that holds the host alive until its stdin closes.
 const STDIN_HELD_CALL = ['hook', 'dispatch-decide'];
 
+// The addon the substituted Cargo hands the launcher: the checkout's real one without its debug symbols, made once.
+// Every launcher run stages, copies and hashes it, and unstripped it is over 100 MB each time.
+let smallAddon = null;
+function devAddon() {
+  if (smallAddon) return smallAddon;
+  const source = ensureGitAddon().addon;
+  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-dev-host-addon-')), 'fgos.node');
+  const stripped = spawnSync('strip', ['-S', '-x', '-o', copy, source], { encoding: 'utf8' });
+  assert.equal(stripped.status, 0, `${stripped.error ?? ''}\n${stripped.stderr}`);
+  return (smallAddon = copy);
+}
+
 function fixture() {
-  const addon = ensureGitAddon().addon;
+  const addon = devAddon();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-dev-host-'));
   const checkout = path.join(root, 'checkout');
   const workspace = path.join(root, 'workspace');

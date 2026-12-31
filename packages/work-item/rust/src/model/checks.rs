@@ -2,6 +2,7 @@
 //! domain, workType and ceiling of a new or edited item. Each refusal uses a code of `work-item-refusals.v1.json`.
 
 use super::edges::{ordering_graph, ordering_kind, Edge};
+use super::event::NEVER_BASE;
 use super::refusal::{code, Refusal};
 use super::stage::check_ceiling;
 use super::view::View;
@@ -19,9 +20,10 @@ pub fn check_base_version(view: &View, target: &str, base_version: &str) -> Resu
     }
 }
 
-/// An idempotency key already recorded for the target is a replay.
+/// An idempotency key already recorded for the target is a replay. The word `never` is taken on every target: a key
+/// becomes the version, and no version may equal the base of the appends.
 pub fn check_idempotency(view: &View, target: &str, key: &str) -> Result<(), Refusal> {
-    if view.key_seen(target, key) {
+    if key == NEVER_BASE || view.key_seen(target, key) {
         Err(Refusal::new(code::REPLAYED_KEY).with("idempotencyKey", key))
     } else {
         Ok(())

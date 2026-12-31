@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync, spawn, execFileSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 import { lockIsFree } from '../helpers/hold-lock-in-child.mjs';
+import { linkReleaseTree, replaceFile } from '../helpers/link-release-tree.mjs';
 
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { canonicalJson, computeArtifactDigest } from '../../scripts/lib/release-artifact.mjs';
@@ -34,13 +37,22 @@ function runFgctl(args, { cwd, stateHome, env = {} } = {}) {
   });
 }
 
+// Archives are gzipped at the fastest level: the cases read what an archive holds, not how small it is, and the
+// default levels spend most of this file's time compressing a release of over 150 MB.
+async function createTarGz(archivePath, dir) {
+  const tar = spawn('tar', ['-cf', '-', '-C', dir, '.'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const exited = new Promise((resolve, reject) => tar.on('error', reject).on('close', resolve));
+  await pipeline(tar.stdout, createGzip({ level: 1 }), fs.createWriteStream(archivePath));
+  assert.equal(await exited, 0, 'tar fixture failed');
+}
+
 function createTraversalTarGz({ archivePath, payloadDir }) {
   const python = spawnSync('python3', [
     '-c',
     `
 import sys, tarfile
 archive, payload = sys.argv[1], sys.argv[2]
-with tarfile.open(archive, 'w:gz') as tar:
+with tarfile.open(archive, 'w:gz', compresslevel=1) as tar:
     tar.add(payload, arcname='.')
     info = tarfile.TarInfo('../../archive-traversal-sentinel')
     data = b'evil'
@@ -115,7 +127,7 @@ test('R6 & R9: Corrupting one byte before staging triggers quarantine and puts n
 
   try {
     // Copy fixture to candidate dir
-    cpSyncRecursive(fixtureReleaseDir, corruptCandidateDir);
+    linkReleaseTree(fixtureReleaseDir, corruptCandidateDir);
 
     // Corrupt one byte in a file listed in manifest
     const targetFile = path.join(corruptCandidateDir, 'bin', 'fgos');
@@ -123,7 +135,7 @@ test('R6 & R9: Corrupting one byte before staging triggers quarantine and puts n
     const originalContent = fs.readFileSync(targetFile);
     const corruptedContent = Buffer.from(originalContent);
     corruptedContent[0] ^= 0xff; // Flip first byte
-    fs.writeFileSync(targetFile, corruptedContent);
+    replaceFile(targetFile, corruptedContent);
 
     // Run stage
     const res = runFgctl(['stage', '--from', corruptCandidateDir], { stateHome });
@@ -211,15 +223,14 @@ test('R6 & R9: Re-staging an already-staged digest is a no-op (manifest mtime un
   }
 });
 
-test('R7: Staging from a .tar.gz archive extracts with pure Rust and stages successfully', () => {
+test('R7: Staging from a .tar.gz archive extracts with pure Rust and stages successfully', async () => {
   const stateHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-targz-stage-'));
   const tarTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-targz-archive-'));
   const archivePath = path.join(tarTemp, 'release.tar.gz');
 
   try {
     // Create archive from fixtureReleaseDir
-    const tarFlags = process.platform === 'win32' ? ['--force-local', '-czf'] : ['-czf'];
-    execFileSync('tar', [...tarFlags, archivePath, '-C', fixtureReleaseDir, '.']);
+    await createTarGz(archivePath, fixtureReleaseDir);
     assert.ok(fs.existsSync(archivePath));
 
     const res = runFgctl(['stage', '--from', archivePath], { stateHome });
@@ -241,7 +252,7 @@ test('R7: A .tar.gz with a path-traversing member alongside a valid release is r
   const archivePath = path.join(tarTemp, 'release.tar.gz');
 
   try {
-    cpSyncRecursive(fixtureReleaseDir, payloadDir);
+    linkReleaseTree(fixtureReleaseDir, payloadDir);
     fs.writeFileSync(path.join(payloadDir, '__extra_sentinel__.txt'), 'evil');
 
     createTraversalTarGz({ archivePath, payloadDir });
@@ -271,18 +282,17 @@ test('R7: A .tar.gz with a path-traversing member alongside a valid release is r
   }
 });
 
-test('R7: A .tar.gz with a symlink member alongside a valid release is refused, nothing published', () => {
+test('R7: A .tar.gz with a symlink member alongside a valid release is refused, nothing published', async () => {
   const stateHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-targz-symlink-'));
   const tarTemp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-targz-symlink-archive-'));
   const payloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-targz-symlink-payload-'));
   const archivePath = path.join(tarTemp, 'release.tar.gz');
 
   try {
-    cpSyncRecursive(fixtureReleaseDir, payloadDir);
+    linkReleaseTree(fixtureReleaseDir, payloadDir);
     fs.symlinkSync('/etc/hostname', path.join(payloadDir, '__evil_link__'));
 
-    const tarFlags = process.platform === 'win32' ? ['--force-local', '-czf'] : ['-czf'];
-    execFileSync('tar', [...tarFlags, archivePath, '-C', payloadDir, '.']);
+    await createTarGz(archivePath, payloadDir);
     assert.ok(fs.existsSync(archivePath));
 
     const res = runFgctl(['stage', '--from', archivePath], { stateHome });
@@ -305,7 +315,7 @@ test("L1: ./bin/fgos and bin/fgos are treated as a collision, not two different 
   const candidateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-dot-segment-candidate-'));
 
   try {
-    cpSyncRecursive(fixtureReleaseDir, candidateDir);
+    linkReleaseTree(fixtureReleaseDir, candidateDir);
     const manifestPath = path.join(candidateDir, 'manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
@@ -316,7 +326,7 @@ test("L1: ./bin/fgos and bin/fgos are treated as a collision, not two different 
     const manifestCopy = { ...manifest };
     delete manifestCopy.artifactDigest;
     manifest.artifactDigest = computeArtifactDigest(manifestCopy);
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    replaceFile(manifestPath, JSON.stringify(manifest, null, 2));
 
     const res = runFgctl(['stage', '--from', candidateDir], { stateHome });
     assert.notEqual(res.status, 0, 'A manifest with a ./bin/fgos dot-segment path must be refused');
@@ -337,7 +347,7 @@ test('P6 HIGH regression: staging a candidate with an in-root directory symlink 
   const candidateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-in-root-symlink-candidate-'));
 
   try {
-    cpSyncRecursive(fixtureReleaseDir, candidateDir);
+    linkReleaseTree(fixtureReleaseDir, candidateDir);
     fs.symlinkSync(path.join(candidateDir, 'bin'), path.join(candidateDir, 'link'));
 
     const manifestPath = path.join(candidateDir, 'manifest.json');
@@ -351,7 +361,7 @@ test('P6 HIGH regression: staging a candidate with an in-root directory symlink 
     const manifestCopy = { ...manifest };
     delete manifestCopy.artifactDigest;
     manifest.artifactDigest = computeArtifactDigest(manifestCopy);
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    replaceFile(manifestPath, JSON.stringify(manifest, null, 2));
 
     const res = runFgctl(['stage', '--from', candidateDir], { stateHome });
     assert.notEqual(res.status, 0, 'Candidate with in-root directory symlink must be refused');
@@ -376,7 +386,7 @@ test('Proof gap closure: staging a candidate with mismatched components.payload.
   const candidateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-legacy-digest-gap-candidate-'));
 
   try {
-    cpSyncRecursive(fixtureReleaseDir, candidateDir);
+    linkReleaseTree(fixtureReleaseDir, candidateDir);
     const manifestPath = path.join(candidateDir, 'manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
@@ -385,7 +395,7 @@ test('Proof gap closure: staging a candidate with mismatched components.payload.
     const manifestCopy = { ...manifest };
     delete manifestCopy.artifactDigest;
     manifest.artifactDigest = computeArtifactDigest(manifestCopy);
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    replaceFile(manifestPath, JSON.stringify(manifest, null, 2));
 
     const res = runFgctl(['stage', '--from', candidateDir], { stateHome });
     assert.notEqual(res.status, 0, 'Candidate with mismatched payload.digest must be refused');
@@ -404,21 +414,6 @@ test('Proof gap closure: staging a candidate with mismatched components.payload.
     fs.rmSync(candidateDir, { recursive: true, force: true });
   }
 });
-
-function cpSyncRecursive(src, dst) {
-  fs.mkdirSync(dst, { recursive: true });
-  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
-    const srcPath = path.join(src, ent.name);
-    const dstPath = path.join(dst, ent.name);
-    if (ent.isDirectory()) {
-      cpSyncRecursive(srcPath, dstPath);
-    } else {
-      fs.copyFileSync(srcPath, dstPath);
-      const stat = fs.statSync(srcPath);
-      fs.chmodSync(dstPath, stat.mode);
-    }
-  }
-}
 
 function waitForProcess(proc) {
   return new Promise((resolve) => {

@@ -10,8 +10,8 @@ pub mod index;
 pub mod item;
 
 pub use artifact::{
-    artifact_fields, artifact_fields_of_text, phase_rows, render_artifact, render_artifact_keeping,
-    PhaseRow, Scope,
+    artifact_fields, artifact_fields_of_text, is_end_status, phase_rows, render_artifact, PhaseRow,
+    Scope,
 };
 pub use blob::blob_sha;
 pub use diff::{classify, diff, Change, Classified, Verdict};
