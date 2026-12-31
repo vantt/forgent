@@ -362,7 +362,7 @@ pub struct Bus {
     counts: BTreeMap<String, Count>,
     projects: Vec<Project>,
     peers: BTreeMap<String, Peer>,
-    /// Which run of its program each linked machine is in.
+    /// When each linked machine opened its link.
     up: BTreeMap<String, u64>,
     sent: BTreeMap<(String, String), Sent>,
     /// At most [`PEER_QUEUE`] of one peer and project; one over it is sent once.
@@ -766,16 +766,19 @@ impl Bus {
         actions
     }
 
-    /// The run of its program the linked `machine` is in, absent while there is no link. Another run is the link coming
-    /// up again, though it may never have been seen down: what was on the way to the run before it may be lost, so it
-    /// no longer holds a place in a send window.
-    pub fn link(&mut self, machine: &str, run: Option<u64>, now_ms: u64) -> Vec<Action> {
+    /// When the linked `machine` opened its link, absent while there is no link. Another instant is the link coming up
+    /// again (the peer restarted), though it may never have been seen down: what was on the way to the link before it
+    /// may be lost, so it no longer holds a place in a send window.
+    pub fn link(&mut self, machine: &str, opened: Option<u64>, now_ms: u64) -> Vec<Action> {
         let mut actions = Vec::new();
-        let up = run.is_some();
-        let (changed, gone) = match run {
-            Some(run) => {
-                let before = self.up.insert(machine.to_owned(), run);
-                (before != Some(run), before.is_some_and(|held| held != run))
+        let up = opened.is_some();
+        let (changed, gone) = match opened {
+            Some(opened) => {
+                let before = self.up.insert(machine.to_owned(), opened);
+                (
+                    before != opened.into(),
+                    before.is_some_and(|held| held != opened),
+                )
             }
             None => {
                 self.carries.remove(machine);

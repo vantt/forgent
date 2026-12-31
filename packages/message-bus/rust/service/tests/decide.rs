@@ -545,7 +545,7 @@ fn a_project_catching_up_keeps_a_send_window_and_holds_up_no_other_project() {
 }
 
 #[test]
-fn a_place_in_the_send_window_frees_at_the_deadline_or_once_the_run_it_was_sent_to_is_gone() {
+fn a_place_in_the_send_window_frees_at_the_deadline_or_once_the_link_it_was_sent_over_is_gone() {
     // A peer that restarted, or whose link is lost, confirms nothing it was sent before.
     for gone in [Some(2), None] {
         let mut bus = event_bus(&[("/a", "a")]);
