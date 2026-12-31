@@ -56,6 +56,7 @@ pub fn created(id: &str, title: &str, status: &str) -> Created {
         origin: None,
         created: "2026-12-10".into(),
         created_by: None,
+        text: None,
         envelope: envelope(&format!("create-{id}")),
     }
 }

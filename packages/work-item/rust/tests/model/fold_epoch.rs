@@ -108,6 +108,9 @@ fn a_row_and_a_plan_take_set_and_cleared_pin_and_preference_from_their_events() 
             waiting_on: None,
             value: None,
             intent: None,
+            text: None,
+            note_append: None,
+            copied: false,
             envelope: envelope("", key),
         })
     };
@@ -116,6 +119,7 @@ fn a_row_and_a_plan_take_set_and_cleared_pin_and_preference_from_their_events() 
             artifact: PLAN.into(),
             host: host.map(|h| h.map(str::to_owned)),
             prefer_host: prefer.map(|h| h.map(str::to_owned)),
+            widen: None,
             envelope: envelope("", key),
         })
     };

@@ -150,4 +150,15 @@ pub struct Artifact {
         skip_serializing_if = "Option::is_none"
     )]
     pub prefer_host: Option<String>,
+    /// The paths a plan's phases hold beyond their footprint: every add not withdrawn since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widens: Vec<LiveWiden>,
+}
+
+/// One live widened path of a phase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveWiden {
+    pub phase: String,
+    pub path: String,
+    pub reason: String,
 }

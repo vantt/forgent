@@ -76,6 +76,7 @@ fn created(id: &str, work_type: &str, key: u64, envelope: Envelope) -> Event {
         origin: None,
         created: format!("2026-12-{:02}", 1 + key % 9),
         created_by: None,
+        text: None,
         envelope,
     }))
 }
@@ -90,6 +91,9 @@ fn facts_event(
         host: None,
         prefer_host: None,
         intent: None,
+        text: None,
+        note_append: None,
+        copied: false,
         id: id.into(),
         title: None,
         domain: None,
