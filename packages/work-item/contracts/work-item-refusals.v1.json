@@ -31,6 +31,41 @@
       "carries": ["id"]
     },
     {
+      "code": "plan-rows-not-closable",
+      "category": "conflict",
+      "verbs": ["set"],
+      "when": "set plan:<dir> --status done met a cited row that cannot close: the status table has no way from its status to done, or the record does not hold it. Nothing is written. rows lists every such row with its code and the command that settles it.",
+      "carries": ["ref", "rows"]
+    },
+    {
+      "code": "plan-not-on-trunk",
+      "category": "not-found",
+      "verbs": ["set"],
+      "when": "set plan:<dir> --status done found no plans/<dir>/plan.md at the trunk tip it read (origin's, else the last fetched one). Land the plan first.",
+      "carries": ["path", "tip"]
+    },
+    {
+      "code": "plan-source-invalid",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "The plan.md on the trunk has no readable frontmatter, its source is not a list of strings, or an entry is shaped like a backlog id and is none.",
+      "carries": ["path", "detail"]
+    },
+    {
+      "code": "plan-keep-open-invalid",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "keepOpen of the plan.md on the trunk is not a list of strings, or names an entry that is not a backlog id of the plan's own source.",
+      "carries": ["path", "detail"]
+    },
+    {
+      "code": "trunk-unreadable",
+      "category": "unexpected",
+      "verbs": ["set"],
+      "when": "The trunk tip a close reads the plan from could not be read from the repository, or the repository has a remote and neither a fetched nor a last fetched tip of origin is known.",
+      "carries": ["detail"]
+    },
+    {
       "code": "unknown-layer-c",
       "category": "validation",
       "verbs": ["add", "set", "import"],

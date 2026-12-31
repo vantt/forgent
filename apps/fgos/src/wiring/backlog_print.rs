@@ -485,7 +485,7 @@ fn render(
         .iter()
         .filter_map(|(id, path)| Some((id.clone(), path.strip_prefix("plans/")?.to_owned())))
         .collect();
-    let (discussions, plans) = portfolio::citing_of(checkout);
+    let (discussions, plans) = portfolio::citing_of(checkout, &view);
     let index = render_index(&view, &paths, &discussions, &plans, &order)
         .map_err(|why| refused("print-index-failed", format!("{why:?}")))?;
     if writes.is_empty() && without_marker(on_trunk) == index {

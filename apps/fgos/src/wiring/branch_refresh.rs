@@ -347,6 +347,15 @@ struct Pending {
 
 /// Fetches the trunk's remote-tracking ref of `root` through the Git door, as `writer`, and names it.
 pub fn fetch_trunk(root: &Path, writer: &str, budget: Option<Duration>) -> Result<RefName, String> {
+    fetch_trunk_answered(root, writer, budget).map(|(tracking, _)| tracking)
+}
+
+/// [`fetch_trunk`], with whether origin acknowledged the fetch: an unreachable origin may be no error here.
+fn fetch_trunk_answered(
+    root: &Path,
+    writer: &str,
+    budget: Option<Duration>,
+) -> Result<(RefName, bool), String> {
     let (mut driver, repo) = GitDriver::open_at(root)
         .map_err(|e| e.cause)?
         .ok_or_else(|| "not a repository".to_owned())?;
@@ -373,8 +382,48 @@ pub fn fetch_trunk(root: &Path, writer: &str, budget: Option<Duration>) -> Resul
             writer,
             &operation_id("fetch"),
         )
-        .map(|_| tracking)
+        .map(|receipt| {
+            let answered = matches!(receipt.remote, fgos_git::Remote::Acknowledged);
+            (tracking, answered)
+        })
         .map_err(|e| e.cause)
+}
+
+/// The commit to read the trunk at: origin's tip, fetched now; else the last one fetched, saying so. A repository
+/// with a remote and no known tip of origin is refused: its local commits are nobody else's. Only one with no remote
+/// at all is read at its local trunk, which the answer says.
+pub fn trunk_commit(
+    root: &Path,
+    writer: &str,
+    budget: Option<Duration>,
+) -> Result<(Oid, Option<String>), String> {
+    let (driver, repo) = GitDriver::open_at(root)
+        .map_err(|e| e.cause)?
+        .ok_or_else(|| "not a repository".to_owned())?;
+    let remote = driver.has_remote(&repo).map_err(|e| e.cause)?;
+    let unfetched = match remote.then(|| fetch_trunk_answered(root, writer, budget)) {
+        None | Some(Ok((_, true))) => None,
+        Some(Ok((_, false))) => Some("origin did not answer the fetch".to_owned()),
+        Some(Err(why)) => Some(why),
+    };
+    let branch = trunk_branch(&driver, &repo)?;
+    if !remote {
+        let oid = tip(&driver, &repo, &format!("refs/heads/{branch}"))
+            .ok_or_else(|| "the trunk has no commit".to_owned())?;
+        return Ok((oid, Some("no remote: read at the local trunk".to_owned())));
+    }
+    match tip(&driver, &repo, &format!("refs/remotes/origin/{branch}")) {
+        Some(oid) => Ok((
+            oid,
+            unfetched.map(|why| {
+                format!("origin could not be reached ({why}): read at the last fetched tip")
+            }),
+        )),
+        None => {
+            let why = unfetched.map_or_else(String::new, |why| format!(" ({why})"));
+            Err(format!("origin's tip of {branch} is not known{why}"))
+        }
+    }
 }
 
 fn trunk_branch(driver: &GitDriver, repo: &RepoHandle) -> Result<String, String> {

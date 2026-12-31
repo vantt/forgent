@@ -178,6 +178,19 @@ impl View {
         self.version(target) != before
     }
 
+    /// Applies `events` in order, each judged as [`Self::apply_converging`] judges it, or none of them: the view is
+    /// left as it was when any one would be dropped.
+    pub fn apply_all_converging(&mut self, events: &[Event]) -> bool {
+        let mut next = self.clone();
+        for event in events {
+            if !next.apply_converging(next.sequence + 1, event) {
+                return false;
+            }
+        }
+        *self = next;
+        true
+    }
+
     /// The target's version: the key of the last accepted event on it, empty before the first.
     pub fn version(&self, target: &str) -> &str {
         self.versions.get(target).map_or("", String::as_str)

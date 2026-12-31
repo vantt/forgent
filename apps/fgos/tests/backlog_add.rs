@@ -15,6 +15,9 @@ mod backlog_door;
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
 #[allow(dead_code)]
+#[path = "../src/wiring/branch_refresh.rs"]
+mod branch_refresh;
+#[allow(dead_code)]
 #[path = "../src/wiring/discovered_work.rs"]
 mod discovered_work;
 #[allow(dead_code)]

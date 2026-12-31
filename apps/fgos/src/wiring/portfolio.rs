@@ -1016,10 +1016,12 @@ pub fn citing_plan_of_text(dir: &str, text: &str) -> Option<fgos_work_item::rend
     })
 }
 
-/// The discussions and plans of the checkout that may cite items, as their files say: the one reader of those
-/// files for the index render (`session_write_publish`) and `fgos backlog set`.
+/// The discussions and plans of the checkout that may cite items: what their files say, with the status the record
+/// holds laid over it, so a file's status counts only for an artifact `recorded` does not know. The one reader of
+/// those files for the index render and `fgos backlog set`.
 pub fn citing_of(
     root: &Path,
+    recorded: &fgos_work_item::model::view::View,
 ) -> (
     Vec<fgos_work_item::render::CitingDiscussion>,
     Vec<fgos_work_item::render::CitingPlan>,
@@ -1072,6 +1074,18 @@ pub fn citing_of(
             {
                 plans.push(plan);
             }
+        }
+    }
+    for plan in &mut plans {
+        let address = format!("plan:{}", plan.dir);
+        if let Some(status) = recorded.artifact(&address).and_then(|a| a.status.as_ref()) {
+            plan.status.clone_from(status);
+        }
+    }
+    for discussion in &mut discussions {
+        let address = format!("discussion:{}", discussion.id);
+        if let Some(status) = recorded.artifact(&address).and_then(|a| a.status.as_ref()) {
+            discussion.status.clone_from(status);
         }
     }
     (discussions, plans)

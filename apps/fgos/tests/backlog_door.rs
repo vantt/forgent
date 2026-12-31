@@ -14,6 +14,9 @@ mod backlog_door;
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
 #[allow(dead_code)]
+#[path = "../src/wiring/branch_refresh.rs"]
+mod branch_refresh;
+#[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]
@@ -43,6 +46,7 @@ use backlog_door::{
 use fgos_host_runtime::contracts::CategorisedRefusal;
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::value::{Fact, ValueFacts};
+use fgos_work_item::model::view::View;
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, Event, ItemLog, Refusal};
 use serde_json::Value;
 use std::fs;
@@ -74,6 +78,18 @@ fn git(dir: &Path, args: &[&str]) -> String {
 struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
 
 impl ItemLog for MemoryLog {
+    fn append_all_onto(&self, view: &mut View, list: &[Event]) -> Result<bool, Refusal> {
+        let mut events = self.0.lock().unwrap();
+        *view = View::fold_converging(events.clone());
+        if !view.apply_all_converging(list) {
+            return Ok(false);
+        }
+        for event in list {
+            let sequence = events.len() as u64 + 1;
+            events.push((sequence, event.clone()));
+        }
+        Ok(true)
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         let mut events = self.0.lock().unwrap();
         let sequence = events.len() as u64 + 1;
@@ -398,6 +414,9 @@ fn backlog_door_view_of(log: &MemoryLog) -> fgos_work_item::model::view::View {
 struct ReorderingLog(Arc<Mutex<Vec<Event>>>);
 
 impl ItemLog for ReorderingLog {
+    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, Refusal> {
+        Err(Refusal::new("store-append-failed"))
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         self.0.lock().unwrap().push(event.clone());
         Ok(())
@@ -720,6 +739,9 @@ struct FailingLog {
 }
 
 impl ItemLog for FailingLog {
+    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, Refusal> {
+        Err(Refusal::new("store-append-failed"))
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         let mut armed = self.lets_through.lock().unwrap();
         match *armed {
@@ -1156,6 +1178,9 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
 struct OneAppendLog(MemoryLog);
 
 impl ItemLog for OneAppendLog {
+    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, Refusal> {
+        Err(Refusal::new("store-append-failed"))
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         if !self.0.read_since(0)?.is_empty() {
             return Err(Refusal::new("store-append-failed"));
@@ -3382,7 +3407,7 @@ fn keep_open_of(label: &str, front: &str) -> (Vec<String>, Vec<String>) {
         format!("---\ncontract: plan-v1\nstatus: done\n{front}---\n\n# Closer\n"),
     )
     .unwrap();
-    let (_, plans) = portfolio::citing_of(&dir);
+    let (_, plans) = portfolio::citing_of(&dir, &View::default());
     assert_eq!(plans.len(), 1);
     let _ = fs::remove_dir_all(&dir);
     (plans[0].source.clone(), plans[0].keep_open.clone())
@@ -4877,4 +4902,723 @@ fn only_a_person_or_the_secretary_writes_an_intent_and_a_refused_call_writes_not
         call("secretary", true, set(SHORT_TALK, "discuss")).unwrap_err(),
         "intent-item-only"
     );
+}
+
+// ---- closing a plan with its rows ------------------------------------------------------------------------------
+// Why no existing test proves these: the single row's `done` is proved above; no test wrote a plan's end with its rows.
+
+const CLOSING: &str = "261231-0000-closing";
+const ROW_A: &str = "p-aaaaaaaaaa";
+const ROW_B: &str = "p-bbbbbbbbbb";
+
+/// The caller of a close on the scene's machine: the lead that holds the plan.
+fn closer() -> portfolio::AddCaller {
+    portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: true,
+    }
+}
+
+/// A scene with a Store, a shipped payload and the backlog rows `rows`.
+fn closing_scene(label: &str, rows: &[&str]) -> Scene {
+    let scene = Scene::with_store(label);
+    SHIPPED_PAYLOAD
+        .set(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .unwrap();
+    for id in rows {
+        let row = portfolio::NewBacklogRow {
+            id: (*id).into(),
+            title: format!("Row {id}"),
+            priority: "P2".into(),
+            area: "supervision".into(),
+            path: format!("plans/backlog/{id}-row.md"),
+            prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+            discovered_from: None,
+            value: None,
+            work_type: None,
+        };
+        backlog_host::record_row(&scene.project, shipped_payload_root, &row, &closer()).unwrap();
+    }
+    scene
+}
+
+/// Writes `plans/<CLOSING>/plan.md` with `front` and publishes it on origin's trunk.
+fn publish_plan(scene: &Scene, front: &str) {
+    publish_plan_at(scene, CLOSING, front);
+}
+
+fn publish_plan_at(scene: &Scene, plan: &str, front: &str) {
+    let dir = scene.project.join("plans").join(plan);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("plan.md"),
+        format!("---\ncontract: plan-v1\nstatus: running\n{front}---\n\n# Closing\n"),
+    )
+    .unwrap();
+    git(&scene.project, &["add", "plans"]);
+    git(&scene.project, &["commit", "-qm", "plan"]);
+    git(&scene.project, &["push", "-q", "origin", "trunk"]);
+}
+
+fn door_call(scene: &Scene, call: portfolio::DoorCall) -> Result<Value, portfolio::AddRefusal> {
+    backlog_host::run_call_with_state_root(
+        &scene.project,
+        shipped_payload_root,
+        &call,
+        &closer(),
+        &machine_state(&scene.base, "m1"),
+    )
+}
+
+fn set_call(address: &str, status: &str) -> portfolio::DoorCall {
+    portfolio::DoorCall {
+        sub: "set".into(),
+        positional: vec![address.into()],
+        status: Some(status.into()),
+        ..Default::default()
+    }
+}
+
+fn close(scene: &Scene) -> Result<Value, portfolio::AddRefusal> {
+    door_call(scene, set_call(&format!("plan:{CLOSING}"), "done"))
+}
+
+fn claim_closing(scene: &Scene) {
+    door_call(
+        scene,
+        portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![format!("plan:{CLOSING}")],
+            holder: Some("lead:S1".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+}
+
+/// Origin's claim ref of the closing plan, empty when there is none.
+fn closing_ref(scene: &Scene) -> String {
+    git(
+        &scene.remote,
+        &["for-each-ref", &format!("refs/fgos/claims/plan/{CLOSING}")],
+    )
+}
+
+fn record_view(scene: &Scene) -> View {
+    backlog_host::view(&scene.project, "reader").unwrap()
+}
+
+fn row_status(scene: &Scene, id: &str) -> String {
+    record_view(scene).items[id].status.clone()
+}
+
+fn plan_on(view: &View) -> Option<String> {
+    view.artifacts
+        .get(&format!("plan:{CLOSING}"))
+        .and_then(|a| a.status.clone())
+}
+
+#[test]
+fn close_plan_writes_the_status_every_cited_row_and_the_claim_release_together() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_ALL";
+    if in_child_process(
+        "close_plan_writes_the_status_every_cited_row_and_the_claim_release_together",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-all", &[ROW_A, ROW_B]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n  - {ROW_B}\n"));
+    claim_closing(&scene);
+
+    let answer = close(&scene).unwrap();
+
+    assert_eq!(
+        answer["closed"],
+        serde_json::json!([ROW_A, ROW_B]),
+        "{answer}"
+    );
+    assert_eq!(
+        answer.get("planRead"),
+        None,
+        "read at origin's tip: {answer}"
+    );
+    assert_eq!(answer.get("claimRefLeft"), None, "{answer}");
+    let view = record_view(&scene);
+    assert_eq!(plan_on(&view).as_deref(), Some("done"));
+    assert!(view.claim_of(&format!("plan:{CLOSING}")).is_none());
+    for id in [ROW_A, ROW_B] {
+        assert_eq!(view.items[id].status, "done");
+        assert_eq!(
+            view.items[id].reason.as_deref(),
+            Some(format!("closed by plan:{CLOSING}").as_str())
+        );
+    }
+    assert_eq!(closing_ref(&scene), "", "the ref goes after the append");
+    let again = close(&scene).unwrap_err();
+    assert_eq!(again.code, "nothing-to-set", "{again:?}");
+}
+
+#[test]
+fn close_plan_one_row_that_cannot_close_refuses_every_row_and_writes_nothing() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_REFUSED";
+    if in_child_process(
+        "close_plan_one_row_that_cannot_close_refuses_every_row_and_writes_nothing",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-refused", &[ROW_A, ROW_B]);
+    for status in ["todo", "blocked"] {
+        door_call(&scene, set_call(ROW_B, status)).unwrap();
+    }
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_A}\n  - {ROW_B}\n  - p-cccccccccc\n"),
+    );
+    let before = recorded(&scene);
+
+    let refused = close(&scene).unwrap_err();
+
+    assert_eq!(refused.code, "plan-rows-not-closable", "{refused:?}");
+    for named in [
+        ROW_B,
+        &format!("fgos backlog set {ROW_B} --status todo"),
+        "p-cccccccccc",
+        "keepOpen",
+    ] {
+        assert!(
+            refused.detail.contains(named),
+            "{named}: {}",
+            refused.detail
+        );
+    }
+    assert_eq!(recorded(&scene), before, "nothing is written");
+    assert_eq!(row_status(&scene, ROW_A), "backlog");
+    assert_eq!(plan_on(&record_view(&scene)), None);
+}
+
+#[test]
+fn close_plan_refused_leaves_the_claim_and_its_ref_on_origin() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_REFUSED_CLAIM";
+    if in_child_process(
+        "close_plan_refused_leaves_the_claim_and_its_ref_on_origin",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-refused-claim", &[ROW_A]);
+    for status in ["todo", "blocked"] {
+        door_call(&scene, set_call(ROW_A, status)).unwrap();
+    }
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    claim_closing(&scene);
+    let held = closing_ref(&scene);
+    assert!(!held.is_empty());
+
+    close(&scene).unwrap_err();
+
+    assert_eq!(closing_ref(&scene), held);
+    assert!(record_view(&scene)
+        .claim_of(&format!("plan:{CLOSING}"))
+        .is_some());
+}
+
+#[test]
+fn close_plan_leaves_a_keep_open_row_open() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_KEEP_OPEN";
+    if in_child_process("close_plan_leaves_a_keep_open_row_open", CHILD) {
+        return;
+    }
+    let scene = closing_scene("close-keep", &[ROW_A, ROW_B]);
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_A}\n  - {ROW_B}\nkeepOpen:\n  - {ROW_B}\n"),
+    );
+
+    let answer = close(&scene).unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A]), "{answer}");
+    assert_eq!(row_status(&scene, ROW_B), "backlog");
+}
+
+#[test]
+fn close_plan_reads_origins_tip_and_no_working_file_of_main() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_TIP";
+    if in_child_process(
+        "close_plan_reads_origins_tip_and_no_working_file_of_main",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-tip", &[ROW_A, ROW_B]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    // An uncommitted edit of the working file, which still says `running`, is no part of the plan.
+    fs::write(
+        scene.project.join(format!("plans/{CLOSING}/plan.md")),
+        format!("---\nstatus: running\nsource:\n  - {ROW_B}\n---\n"),
+    )
+    .unwrap();
+
+    let answer = close(&scene).unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A]), "{answer}");
+    assert_eq!(row_status(&scene, ROW_B), "backlog");
+}
+
+#[test]
+fn close_plan_without_origin_reads_the_last_fetched_tip_and_says_so() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_OFFLINE";
+    if in_child_process(
+        "close_plan_without_origin_reads_the_last_fetched_tip_and_says_so",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-offline", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    git(&scene.project, &["fetch", "-q", "origin"]);
+    fs::rename(&scene.remote, scene.base.join("gone.git")).unwrap();
+
+    let answer = close(&scene).unwrap();
+
+    assert!(
+        answer["planRead"]
+            .as_str()
+            .is_some_and(|note| note.contains("last fetched tip")),
+        "{answer}"
+    );
+    assert_eq!(row_status(&scene, ROW_A), "done");
+}
+
+#[test]
+fn close_plan_refuses_a_plan_the_trunk_does_not_hold() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_ABSENT";
+    if in_child_process("close_plan_refuses_a_plan_the_trunk_does_not_hold", CHILD) {
+        return;
+    }
+    let scene = closing_scene("close-absent", &[]);
+    let before = recorded(&scene);
+    let refused = close(&scene).unwrap_err();
+    assert_eq!(refused.code, "plan-not-on-trunk", "{refused:?}");
+    assert_eq!(recorded(&scene), before);
+}
+
+#[test]
+fn close_plan_repeated_under_one_key_answers_the_first_result() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_KEY";
+    if in_child_process(
+        "close_plan_repeated_under_one_key_answers_the_first_result",
+        CHILD,
+    ) {
+        return;
+    }
+    const OTHER: &str = "261231-0002-other";
+    let scene = closing_scene("close-key", &[ROW_A, ROW_B]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    publish_plan_at(&scene, OTHER, &format!("source:\n  - {ROW_B}\n"));
+    claim_closing(&scene);
+    let keyed = |plan: &str, key: &str| portfolio::DoorCall {
+        key: Some(key.into()),
+        ..set_call(&format!("plan:{plan}"), "done")
+    };
+
+    let first = door_call(&scene, keyed(CLOSING, "close-1")).unwrap();
+    let written = recorded(&scene);
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+    assert_eq!(recorded(&scene), written);
+
+    // The same key on another plan is that plan's own close.
+    let other = door_call(&scene, keyed(OTHER, "close-1")).unwrap();
+    assert_eq!(other["closed"], serde_json::json!([ROW_B]), "{other}");
+    assert_eq!(row_status(&scene, ROW_B), "done");
+    assert_eq!(door_call(&scene, keyed(OTHER, "close-1")).unwrap(), other);
+
+    // A close that only releases a claim is found by its key too.
+    claim_closing(&scene);
+    let released = door_call(&scene, keyed(CLOSING, "close-2")).unwrap();
+    assert_eq!(released["closed"], serde_json::json!([]), "{released}");
+    assert_eq!(
+        door_call(&scene, keyed(CLOSING, "close-2")).unwrap(),
+        released
+    );
+
+    // What the plan's file became afterwards does not change the answer.
+    publish_plan(&scene, "source: [\n");
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+    git(&scene.project, &["rm", "-qr", &format!("plans/{CLOSING}")]);
+    git(&scene.project, &["commit", "-qm", "plan removed"]);
+    git(&scene.project, &["push", "-q", "origin", "trunk"]);
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+}
+
+// Why no existing test proves it: the offline test above has a fetched tip to fall back on.
+#[test]
+fn close_plan_refuses_where_a_remote_is_configured_and_no_tip_of_origin_is_known() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_NO_TIP";
+    if in_child_process(
+        "close_plan_refuses_where_a_remote_is_configured_and_no_tip_of_origin_is_known",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-no-tip", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    claim_closing(&scene);
+    git(
+        &scene.project,
+        &["update-ref", "-d", "refs/remotes/origin/trunk"],
+    );
+    fs::rename(&scene.remote, scene.base.join("gone.git")).unwrap();
+    let before = recorded(&scene);
+
+    // Whatever the remote is called, its tip is what counts, and none is known.
+    for (from, to) in [("origin", "upstream"), ("upstream", "origin")] {
+        let refused = close(&scene).unwrap_err();
+        assert_eq!(refused.code, "trunk-unreadable", "{refused:?}");
+        assert!(refused.detail.contains("is not known"), "{refused:?}");
+        git(&scene.project, &["remote", "rename", from, to]);
+    }
+    assert_eq!(recorded(&scene), before, "nothing is written");
+    assert!(record_view(&scene)
+        .claim_of(&format!("plan:{CLOSING}"))
+        .is_some());
+}
+
+#[test]
+fn close_plan_reads_the_local_trunk_of_a_repository_with_no_remote() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_NO_REMOTE";
+    if in_child_process(
+        "close_plan_reads_the_local_trunk_of_a_repository_with_no_remote",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-no-remote", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    git(&scene.project, &["remote", "remove", "origin"]);
+
+    let answer = close(&scene).unwrap();
+
+    assert!(
+        answer["planRead"]
+            .as_str()
+            .is_some_and(|note| note.contains("local trunk")),
+        "{answer}"
+    );
+    assert_eq!(row_status(&scene, ROW_A), "done");
+}
+
+#[test]
+fn close_plan_refuses_a_malformed_source_and_closes_no_row_the_other_shapes_name() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_SOURCES";
+    if in_child_process(
+        "close_plan_refuses_a_malformed_source_and_closes_no_row_the_other_shapes_name",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-sources", &[ROW_A, ROW_B]);
+    door_call(&scene, set_call(ROW_A, "wontfix")).unwrap();
+    let before = recorded(&scene);
+    publish_plan(&scene, &format!("source:\n  - {ROW_B}\n  - p-short\n"));
+    let refused = close(&scene).unwrap_err();
+    assert_eq!(refused.code, "plan-source-invalid", "{refused:?}");
+    assert!(refused.detail.contains("p-short"), "{refused:?}");
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_B}\nkeepOpen:\n  - p-cccccccccc\n"),
+    );
+    let refused = close(&scene).unwrap_err();
+    assert_eq!(refused.code, "plan-keep-open-invalid", "{refused:?}");
+
+    // A legacy id the record lacks but the trunk has a file of must be imported first.
+    fs::create_dir_all(scene.project.join("plans/backlog")).unwrap();
+    let legacy = "plans/backlog/p-0123abcd-legacy.md";
+    fs::write(
+        scene.project.join(legacy),
+        "---\nid: p-0123abcd\nstatus: proposed\n---\n",
+    )
+    .unwrap();
+    publish_plan(&scene, &format!("source:\n  - {ROW_B}\n  - p-0123abcd\n"));
+    let refused = close(&scene).unwrap_err();
+    assert!(
+        refused
+            .detail
+            .contains(&format!("fgos backlog import {legacy}")),
+        "{refused:?}"
+    );
+    assert_eq!(recorded(&scene), before);
+
+    // `p-aaaaaaaa` is a legacy shape that prefixes row A's file: with no file of its own it names nothing.
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_A}\n  - {ROW_B}\n  - pbi-12\n  - p-aaaaaaaa\n"),
+    );
+    let answer = close(&scene).unwrap();
+    assert_eq!(answer["closed"], serde_json::json!([ROW_B]), "{answer}");
+    assert_eq!(row_status(&scene, ROW_A), "wontfix");
+}
+
+// Why no existing test proves it: the plan-closed tests above have only the file's word for the plan's status.
+#[test]
+fn close_plan_status_in_the_record_wins_over_the_file_for_a_single_rows_done() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_RECORD_WINS";
+    if in_child_process(
+        "close_plan_status_in_the_record_wins_over_the_file_for_a_single_rows_done",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-record", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    let file = scene.project.join(format!("plans/{CLOSING}/plan.md"));
+    let says_done = fs::read_to_string(&file)
+        .unwrap()
+        .replace("status: running", "status: done");
+    fs::write(&file, &says_done).unwrap();
+    door_call(&scene, set_call(&format!("plan:{CLOSING}"), "draft")).unwrap();
+
+    let refused = door_call(&scene, set_call(ROW_A, "done")).unwrap_err();
+
+    assert!(refused.detail.contains("plan-closed"), "{refused:?}");
+}
+
+// Step 7 of the phase: what the next one reaches the record through.
+#[test]
+fn close_plan_leftovers_and_widens_are_listed_for_a_done_plan() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_DOORS";
+    if in_child_process(
+        "close_plan_leftovers_and_widens_are_listed_for_a_done_plan",
+        CHILD,
+    ) {
+        return;
+    }
+    use fgos_work_item::model::event::{Widen, WidenOp};
+    let scene = closing_scene("close-doors", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    let address = format!("plan:{CLOSING}");
+    let widen = |op, paths: &[&str]| {
+        backlog_host::record_widen(
+            &scene.project,
+            shipped_payload_root,
+            &closer(),
+            &address,
+            Widen {
+                op,
+                phase: "1".into(),
+                paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+                reason: "needed".into(),
+            },
+        )
+        .unwrap();
+    };
+    widen(WidenOp::Add, &["a.rs", "b.rs"]);
+    widen(WidenOp::Withdraw, &["a.rs"]);
+    let live = backlog_host::live_widens(&scene.project, "reader", &address).unwrap();
+    assert_eq!(
+        live.iter().map(|w| w.path.as_str()).collect::<Vec<_>>(),
+        ["b.rs"]
+    );
+
+    let left = || backlog_host::rows_left_open(&scene.project, "m1/sam", CLOSING).unwrap();
+    assert!(left().is_empty(), "a plan that is not done leaves nothing");
+    // A `done` written with no row of it, as a landed file's import writes it.
+    let log = backlog_host::StoreItemLog::open(&scene.project, "m1/sam").unwrap();
+    let envelope = fgos_work_item::model::event::Envelope {
+        writer: fgos_work_item::model::event::Writer {
+            kind: Some("agent".into()),
+            session_id: None,
+            handle: "sam".into(),
+            roles: vec!["lead".into()],
+            persona: None,
+            pane: None,
+            machine: "m1".into(),
+            author: None,
+            commit: None,
+        },
+        base_version: record_view(&scene).version(&address).to_owned(),
+        idempotency_key: "bare-done".into(),
+        at: SystemClock.now(),
+        claim_epoch: None,
+    };
+    log.append(&Event::ArtifactStatusSet(
+        fgos_work_item::model::event::ArtifactStatusSet {
+            artifact: address.clone(),
+            status: "done".into(),
+            reason: None,
+            lifts: None,
+            envelope,
+        },
+    ))
+    .unwrap();
+    assert_eq!(left(), [ROW_A]);
+    let answer = close(&scene).unwrap();
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A]), "{answer}");
+    assert_eq!(answer["versions"], serde_json::json!([]), "{answer}");
+    assert!(left().is_empty());
+}
+
+// ---- the races of a close, over the crate's own port ------------------------------------------------------------
+
+type Write = Box<dyn FnOnce(&MemoryLog) + Send>;
+
+/// A log where another writer's `before` lands between the judge and the append, once.
+struct RacingLog {
+    log: MemoryLog,
+    before: Mutex<Option<Write>>,
+}
+
+impl ItemLog for RacingLog {
+    fn append(&self, event: &Event) -> Result<(), Refusal> {
+        self.log.append(event)
+    }
+    fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
+        self.log.read_since(sequence)
+    }
+    fn append_all_onto(&self, view: &mut View, events: &[Event]) -> Result<bool, Refusal> {
+        if let Some(write) = self.before.lock().unwrap().take() {
+            write(&self.log);
+        }
+        self.log.append_all_onto(view, events)
+    }
+}
+
+/// Runs `serve` with the door of `scene` over `log`.
+fn with_log_door<T>(scene: &Scene, log: &dyn ItemLog, serve: impl FnOnce(&Door) -> T) -> T {
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", true), scene.claims());
+    serve(&Door {
+        log,
+        caller: &caller,
+        registry: &scene.registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    })
+}
+
+fn close_over(scene: &Scene, log: &dyn ItemLog) -> Result<Value, Refusal> {
+    close_over_with(scene, log, &WriteOpts::default())
+}
+
+fn close_over_with(scene: &Scene, log: &dyn ItemLog, opts: &WriteOpts) -> Result<Value, Refusal> {
+    let cited = [ROW_A, ROW_B].map(|id| backlog_door::CitedRow {
+        id: id.into(),
+        minted: true,
+        file: None,
+    });
+    let address = format!("plan:{CLOSING}");
+    with_log_door(scene, log, |door| {
+        door.close_plan(&address, &cited, None, opts)
+    })
+}
+
+fn two_rows(label: &str) -> Scene {
+    let scene = Scene::new(label);
+    with_log_door(&scene, &scene.log, |door| {
+        for id in [ROW_A, ROW_B] {
+            door.add(&row(id), &WriteOpts::default()).unwrap();
+        }
+    });
+    scene
+}
+
+fn move_row(scene: &Scene, log: &dyn ItemLog, id: &str, status: &str) {
+    let what = SetItem {
+        status: Some(status.into()),
+        ..SetItem::default()
+    };
+    with_log_door(scene, log, |door| {
+        door.set(id, &what, &WriteOpts::default()).unwrap();
+    });
+}
+
+/// The rows of `scene` with a write of row A's status landing between the close's check and its append.
+fn racing(scene: &Scene, statuses: &'static [&'static str]) -> RacingLog {
+    let root = scene.project.clone();
+    let write: Write = Box::new(move |log| {
+        let pending = PendingFileStore::under(&root);
+        let (caller, claims) = (who("m2", false), MemoryClaims::default());
+        let registry = CompiledRegistry {
+            root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        };
+        let other = Door {
+            log,
+            caller: &caller,
+            registry: &registry,
+            clock: &SystemClock,
+            claims: &claims,
+            pending: &pending,
+        };
+        for status in statuses {
+            let what = SetItem {
+                status: Some((*status).into()),
+                ..SetItem::default()
+            };
+            other.set(ROW_A, &what, &WriteOpts::default()).unwrap();
+        }
+    });
+    RacingLog {
+        log: scene.log.clone(),
+        before: Mutex::new(Some(write)),
+    }
+}
+
+#[test]
+fn close_plan_judges_again_when_another_write_lands_between_its_check_and_its_append() {
+    let scene = two_rows("close-race");
+    let answer = close_over(&scene, &racing(&scene, &["todo"])).unwrap();
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A, ROW_B]));
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_A].status, "done");
+    assert_eq!(view.items[ROW_B].status, "done");
+}
+
+#[test]
+fn close_plan_writes_nothing_when_the_other_write_left_a_row_unclosable() {
+    let scene = two_rows("close-race-blocked");
+    let refused = close_over(&scene, &racing(&scene, &["todo", "blocked"])).unwrap_err();
+    assert_eq!(refused.code, "plan-rows-not-closable");
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_B].status, "backlog");
+    assert_eq!(plan_on(&view), None);
+}
+
+// The other machine wrote before our append and its event arrives after it: it sorts first, so the fold drops our
+// row's `done` while the plan's stands.
+#[test]
+fn close_plan_repeated_closes_the_row_whose_done_lost_to_the_other_machine() {
+    let scene = two_rows("close-lost");
+    let theirs = MemoryLog(Arc::new(Mutex::new(scene.log.0.lock().unwrap().clone())));
+    let known = theirs.read_since(0).unwrap().len();
+    move_row(&scene, &theirs, ROW_B, "todo");
+    close_over(&scene, &scene.log).unwrap();
+    {
+        let arrived = theirs.read_since(known as u64).unwrap();
+        let mut ours = scene.log.0.lock().unwrap();
+        for (at, entry) in arrived.into_iter().enumerate() {
+            ours.insert(known + at, entry);
+        }
+        for (at, entry) in ours.iter_mut().enumerate() {
+            entry.0 = at as u64 + 1;
+        }
+    }
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_B].status, "todo", "our done lost");
+    assert_eq!(plan_on(&view).as_deref(), Some("done"));
+
+    let keyed = WriteOpts {
+        key: Some("repair".into()),
+        ..WriteOpts::default()
+    };
+    let answer = close_over_with(&scene, &scene.log, &keyed).unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([ROW_B]), "{answer}");
+    assert_eq!(backlog_door_view_of(&scene.log).items[ROW_B].status, "done");
+    let again = close_over_with(&scene, &scene.log, &keyed).unwrap();
+    assert_eq!(again, answer, "a repeat of the repair finds it");
 }
