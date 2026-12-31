@@ -25,6 +25,10 @@ const VERSION: u32 = 1;
 /// confirm never resurrects a forgotten pin.
 const LOCK_NAME: &str = "identity-pins";
 const LOCK_WAIT_MS: u64 = 10_000;
+/// Turns [`record`] takes before it gives up on a pin name that the install
+/// finds taken and the read finds absent. A forget costs one turn; a name that
+/// stays so (a dangling link) is not a pin file.
+const RECORD_ATTEMPTS: u32 = 8;
 
 /// How far a pinned key is trusted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,8 +94,11 @@ pub fn directory(state_root: &Path) -> PathBuf {
 }
 
 fn read_file(path: &Path) -> Result<Pin, Refusal> {
-    let raw = fs::read_to_string(path)
-        .map_err(|e| refuse("pins-unreadable", format!("{}: {e}", path.display())))?;
+    parse(path, fs::read_to_string(path))
+}
+
+fn parse(path: &Path, read: io::Result<String>) -> Result<Pin, Refusal> {
+    let raw = read.map_err(|e| refuse("pins-unreadable", format!("{}: {e}", path.display())))?;
     serde_json::from_str::<Pin>(&raw)
         .ok()
         .filter(|pin| pin.v == VERSION && valid_machine_id(&pin.machine_id))
@@ -103,7 +110,8 @@ fn read_file(path: &Path) -> Result<Pin, Refusal> {
         })
 }
 
-/// Pins `pin` unless its machine already has one. A pin file that cannot be
+/// Pins `pin` unless its machine already has one, which is only read: no file
+/// is written or synced for a machine already pinned. A pin file that cannot be
 /// read refuses (fail closed): it is never replaced by a new sighting.
 pub fn record(state_root: &Path, pin: &Pin) -> Result<Recorded, Refusal> {
     if !valid_machine_id(&pin.machine_id) {
@@ -112,20 +120,33 @@ pub fn record(state_root: &Path, pin: &Pin) -> Result<Recorded, Refusal> {
     let dir = directory(state_root);
     fs::create_dir_all(&dir)
         .map_err(|e| refuse("pin-write-failed", format!("{}: {e}", dir.display())))?;
+    let path = dir.join(&pin.machine_id);
     let mut bytes = serde_json::to_vec(pin).expect("Pin always serializes");
     bytes.push(b'\n');
-    match fgos_durable_file::install_once_with_mode(&dir, &pin.machine_id, &bytes, 0o600) {
-        Ok(fgos_durable_file::Installed::Created) => Ok(Recorded::Created),
-        Ok(fgos_durable_file::Installed::AlreadyExists) => {
-            let existing = read_file(&dir.join(&pin.machine_id))?;
-            Ok(if existing.public_key == pin.public_key {
-                Recorded::Same(existing)
-            } else {
-                Recorded::Different(existing)
-            })
+    for _ in 0..RECORD_ATTEMPTS {
+        match fs::read_to_string(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            read => {
+                let existing = parse(&path, read)?;
+                return Ok(if existing.public_key == pin.public_key {
+                    Recorded::Same(existing)
+                } else {
+                    Recorded::Different(existing)
+                });
+            }
         }
-        Err(e) => Err(refuse("pin-write-failed", e.to_string())),
+        match fgos_durable_file::install_once_with_mode(&dir, &pin.machine_id, &bytes, 0o600) {
+            Ok(fgos_durable_file::Installed::Created) => return Ok(Recorded::Created),
+            // Another first sighting won: the next turn reads its pin, or pins
+            // again if a forget removed it in between.
+            Ok(fgos_durable_file::Installed::AlreadyExists) => {}
+            Err(e) => return Err(refuse("pin-write-failed", e.to_string())),
+        }
     }
+    Err(refuse(
+        "pins-unreadable",
+        format!("{} is taken but holds no pin file", path.display()),
+    ))
 }
 
 /// Every pin, by machine id.

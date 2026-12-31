@@ -3,10 +3,10 @@
 //! state root.
 
 use fgos_identity::pins::PinState;
-use fgos_identity::{pins, signing, Signature};
+use fgos_identity::{pins, signing, Pin, Recorded, Signature};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Barrier};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -59,6 +59,12 @@ fn refusal_of<T: std::fmt::Debug>(
 
 const BYTES: &[u8] = b"fgos-test/1\nhello";
 
+#[cfg(unix)]
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
 #[test]
 fn a_signature_verifies_pins_the_machine_once_and_a_flipped_byte_is_refused_without_pinning() {
     let signer = machine("alpha-aaaaaa");
@@ -83,7 +89,13 @@ fn a_signature_verifies_pins_the_machine_once_and_a_flipped_byte_is_refused_with
         Some(first.fingerprint.clone()),
         signing::key_fingerprint(&signer).unwrap()
     );
-    let second = signing::verify(&verifier, BYTES, &signature).unwrap();
+    // A pins directory that takes no new file: any write by the second sighting would fail it.
+    #[cfg(unix)]
+    set_mode(&pins::directory(&verifier), 0o500);
+    let second = signing::verify(&verifier, BYTES, &signature);
+    #[cfg(unix)]
+    set_mode(&pins::directory(&verifier), 0o700);
+    let second = second.expect("a second sighting writes nothing");
     assert!(!second.first_seen);
     assert_eq!(second.fingerprint, first.fingerprint);
 
@@ -101,9 +113,16 @@ fn a_different_key_for_a_pinned_machine_is_refused_until_the_pin_is_forgotten() 
     let old = signing::sign(&original, BYTES).unwrap();
     let new = signing::sign(&reinstalled, BYTES).unwrap();
     signing::verify(&verifier, BYTES, &old).unwrap();
+    let pin_file = pins::directory(&verifier).join("alpha-aaaaaa");
+    let pinned = fs::read(&pin_file).unwrap();
 
     let changed = refusal_of(signing::verify(&verifier, BYTES, &new));
     assert_eq!(changed.reason, "machine-key-changed");
+    assert_eq!(
+        fs::read(&pin_file).unwrap(),
+        pinned,
+        "a refusal keeps the pin"
+    );
     for key in [&old.public_key, &new.public_key] {
         assert!(
             changed.detail.contains(&signing::fingerprint(key).unwrap()),
@@ -169,6 +188,41 @@ fn racing_first_sightings_of_one_machine_settle_to_one_pin() {
         pins::list(&verifier).unwrap()[0].public_key,
         signers[winners[0]].public_key
     );
+}
+
+#[test]
+fn a_forget_racing_first_sightings_leads_to_a_new_first_sighting_never_an_error() {
+    let verifier = state_root();
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let sighters: Vec<_> = ["ssh-ed25519 one", "ssh-ed25519 two"]
+            .repeat(2)
+            .into_iter()
+            .map(|key| {
+                let verifier = &verifier;
+                scope.spawn(move || {
+                    let pin = Pin::new("alpha-aaaaaa", key, "print", "2026-01-01T00:00:00.000Z");
+                    for _ in 0..300 {
+                        match pins::record(verifier, &pin).expect("a forget is never an error") {
+                            Recorded::Created => {}
+                            Recorded::Same(found) => assert_eq!(found.public_key, key),
+                            Recorded::Different(found) => assert_ne!(found.public_key, key),
+                        }
+                    }
+                })
+            })
+            .collect();
+        scope.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                // Finding no pin is the ordinary outcome of most turns.
+                let _ = pins::forget(&verifier, "alpha-aaaaaa");
+            }
+        });
+        // Join every sighter before stopping the forgetter, so a failed one cannot leave it looping.
+        let ends: Vec<_> = sighters.into_iter().map(|t| t.join()).collect();
+        done.store(true, Ordering::Relaxed);
+        assert!(ends.iter().all(Result::is_ok));
+    });
 }
 
 #[test]
@@ -291,14 +345,38 @@ fn pins_list_by_machine_forget_one_and_refuse_what_they_do_not_hold() {
         "invalid-machine-id"
     );
 
-    fs::write(pins::directory(&verifier).join("alpha-aaaaaa"), "garbage").unwrap();
-    assert_eq!(refusal_of(pins::list(&verifier)).reason, "pins-unreadable");
+    let pin_file = pins::directory(&verifier).join("alpha-aaaaaa");
+    let other_version = fs::read_to_string(&pin_file)
+        .unwrap()
+        .replace("\"v\":1", "\"v\":2");
     let again = signing::sign(&machine("alpha-aaaaaa"), BYTES).unwrap();
-    assert_eq!(
-        refusal_of(signing::verify(&verifier, BYTES, &again)).reason,
-        "pins-unreadable",
-        "a broken pin is never replaced by a new sighting"
-    );
+    for broken in ["garbage", other_version.as_str()] {
+        fs::write(&pin_file, broken).unwrap();
+        assert_eq!(refusal_of(pins::list(&verifier)).reason, "pins-unreadable");
+        assert_eq!(
+            refusal_of(signing::verify(&verifier, BYTES, &again)).reason,
+            "pins-unreadable",
+            "a broken pin is never replaced by a new sighting"
+        );
+        assert_eq!(fs::read_to_string(&pin_file).unwrap(), broken);
+    }
+    #[cfg(unix)]
+    {
+        set_mode(&pin_file, 0o000);
+        let unreadable = signing::verify(&verifier, BYTES, &again);
+        set_mode(&pin_file, 0o600);
+        assert_eq!(refusal_of(unreadable).reason, "pins-unreadable");
+        assert_eq!(fs::read_to_string(&pin_file).unwrap(), other_version);
+
+        // A name that reads as absent yet cannot be installed over ends in a refusal.
+        fs::remove_file(&pin_file).unwrap();
+        std::os::unix::fs::symlink("nowhere", &pin_file).unwrap();
+        assert_eq!(
+            refusal_of(signing::verify(&verifier, BYTES, &again)).reason,
+            "pins-unreadable"
+        );
+        assert_eq!(fs::read_link(&pin_file).unwrap(), PathBuf::from("nowhere"));
+    }
 }
 
 #[test]
