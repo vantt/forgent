@@ -1,7 +1,8 @@
 ---
 id: p-zmt4sl2wmt
 title: fgos backlog checkpoint refuses drift-done-item-plan-running when the plan fact is done but its plan.md render still says running, so it cannot render away the drift it checks (work-item, P1)
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: work-item
 workType: task

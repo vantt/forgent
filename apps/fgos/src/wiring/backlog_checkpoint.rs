@@ -17,7 +17,9 @@
 //!    the row (the `plan-closed` condition), else through its file. A plan with a row that cannot close is held back:
 //!    its `done` is not rendered, and the row is named in the answer's warnings;
 //! 4. reverse load: the valid hand edits of rendered fields are imported, per file: an invalid one skips that file
-//!    (not rendered, not landed) and is named in `skipped`; a both-sides change becomes one owner question;
+//!    (not rendered, not landed) and is named in `skipped`; a both-sides change becomes one owner question. A plan
+//!    turning `done` whose `plan.md`, or the file of a row it cites, is skipped is held back as in step 3, and so is
+//!    any plan that would close a row a held plan cites;
 //! 5. render: the frontmatter of every target changed in the store since the last render, `plans/backlog.md`, the
 //!    archive moves and the pending row files;
 //! 6. land exactly the files written (and the uncommitted portfolio edits taken), then settle: replay the deferred
@@ -424,13 +426,24 @@ struct HeldPlan {
 }
 
 /// What one judging of the plans turning `done` gave: the rows the store closes after the publish (each with its
-/// plan), the rows closed through their file, the plans accepted and the plans held back.
+/// plan), the rows closed through their file, the plans accepted (with the rows of each) and the plans held back.
 #[derive(Default)]
 struct Judgement {
     closing: Vec<ClosingRow>,
     by_file: Vec<String>,
     accepted: Vec<String>,
+    accepted_rows: Vec<PlanCites>,
     held: Vec<HeldPlan>,
+}
+
+/// The rows of one accepted plan. `closing` and `by_file` list a row two plans share under the first alone; this lists
+/// it under each.
+struct PlanCites {
+    plan: String,
+    /// The backlog ids it cites and does not keep open, also those that need no closing.
+    cited: Vec<String>,
+    /// The ids it closes.
+    closes: Vec<String>,
 }
 
 /// One cited row, resolved to its file: the id, the file's path and the bytes it has once `done`.
@@ -781,8 +794,8 @@ fn render(
     let pending = (port.pending)()?;
     // A stale pending row is neither loaded, written nor committed, but the settle still clears it with the rest.
     let live = without_stale_rows(root, &pending)?;
-    // 2. Judge the plans turning done, load, and judge again without a plan the load could not close a row of: the
-    // rows and files then come out as if that plan had never turned `done`.
+    // 2. Judge the plans turning done, load, and judge again without a plan the load could not close a row of or
+    // skipped a file of: the rows and files then come out as if that plan had never turned `done`.
     let mut held: Vec<HeldPlan> = Vec::new();
     let (judgement, mut load) = loop {
         let mark = door.mark();
@@ -813,8 +826,8 @@ fn render(
             created: &created,
             reverse_only: false,
         })?;
-        match answer.unclosed.clone() {
-            None => break (judgement, answer),
+        let more = match answer.unclosed.clone() {
+            None => held_with_skipped(root, &judgement, &answer.skipped),
             Some(unclosed) => {
                 if held.iter().any(|h| h.plan == unclosed.plan) {
                     return Err(refusal(
@@ -825,16 +838,20 @@ fn render(
                         ),
                     ));
                 }
-                held = judgement.held;
-                held.push(HeldPlan {
+                vec![HeldPlan {
                     plan: unclosed.plan,
                     row: Some(unclosed.row),
                     reason: format!("{}: {}", unclosed.code, unclosed.detail),
-                });
-                if let Some(note) = door.rollback(mark) {
-                    return Err(refusal("checkpoint-restore-failed", note));
-                }
+                }]
             }
+        };
+        if more.is_empty() {
+            break (judgement, answer);
+        }
+        held = judgement.held;
+        held.extend(more);
+        if let Some(note) = door.rollback(mark) {
+            return Err(refusal("checkpoint-restore-failed", note));
         }
     };
     // A held plan's own uncommitted file says a `done` nobody judged: it stays as it is, unlanded.
@@ -950,6 +967,70 @@ fn item_id_at(root: &Path, item: &str) -> Option<String> {
     string_key_in(item, &bytes, "id")
 }
 
+/// The accepted plans this judging must also hold, because a plan and its rows land together or not at all: one whose
+/// `plan.md`, or the file of a row it cites, the load skipped; and one that would close a row a held plan names under
+/// `source` (`keepOpen` entries included, as the drift check of the index reads it), until nothing changes.
+fn held_with_skipped(root: &Path, judged: &Judgement, skipped: &[SkippedFile]) -> Vec<HeldPlan> {
+    let skipped_rows: Vec<(String, &SkippedFile)> = skipped
+        .iter()
+        .filter(|s| ITEM_DIRS.iter().any(|dir| s.path.starts_with(dir)))
+        .filter_map(|s| Some((item_id_at(root, &s.path)?, s)))
+        .collect();
+    let why = |s: &SkippedFile| format!("{}: {}", s.code, s.detail);
+    let mut more: Vec<HeldPlan> = Vec::new();
+    for accepted in &judged.accepted_rows {
+        let file = format!("plans/{}/plan.md", accepted.plan);
+        let found = match skipped.iter().find(|s| s.path == file) {
+            Some(s) => Some((None, why(s))),
+            None => skipped_rows
+                .iter()
+                .find(|(id, _)| accepted.cited.contains(id))
+                .map(|(id, s)| (Some(id.clone()), why(s))),
+        };
+        if let Some((row, reason)) = found {
+            more.push(HeldPlan {
+                plan: accepted.plan.clone(),
+                row,
+                reason,
+            });
+        }
+    }
+    let source_of = |dir: &str| -> Vec<String> {
+        std::fs::read_to_string(root.join(format!("plans/{dir}/plan.md")))
+            .ok()
+            .and_then(|text| portfolio::citing_plan_of_text(dir, &text))
+            .map(|plan| plan.source)
+            .unwrap_or_default()
+    };
+    let mut named: Vec<(String, Vec<String>)> = judged
+        .held
+        .iter()
+        .chain(&more)
+        .map(|h| (h.plan.clone(), source_of(&h.plan)))
+        .collect();
+    loop {
+        let next = judged
+            .accepted_rows
+            .iter()
+            .filter(|accepted| !named.iter().any(|(plan, _)| *plan == accepted.plan))
+            .find_map(|accepted| {
+                named.iter().find_map(|(holder, source)| {
+                    let row = accepted.closes.iter().find(|id| source.contains(id))?;
+                    Some(HeldPlan {
+                        plan: accepted.plan.clone(),
+                        row: Some(row.clone()),
+                        reason: format!("plan {holder}, which also cites it, is held back"),
+                    })
+                })
+            });
+        let Some(next) = next else {
+            return more;
+        };
+        named.push((next.plan.clone(), source_of(&next.plan)));
+        more.push(next);
+    }
+}
+
 /// The `plan.md` files among `committing` of the plans held back.
 fn held_plan_files(held: &[HeldPlan], committing: &[String]) -> Vec<String> {
     held.iter()
@@ -1042,12 +1123,21 @@ fn judge(
     };
     if !root.join(BACKLOG_ROOT).is_dir() {
         judged.accepted = turning.into_iter().map(|p| p.dir).collect();
+        judged.accepted_rows = judged
+            .accepted
+            .iter()
+            .map(|plan| PlanCites {
+                plan: plan.clone(),
+                cited: Vec::new(),
+                closes: Vec::new(),
+            })
+            .collect();
         return Ok(judged);
     }
-    let mut resolved: Vec<(String, Vec<ResolvedRow>)> = Vec::new();
+    let mut resolved: Vec<(String, Vec<String>, Vec<ResolvedRow>)> = Vec::new();
     for plan in &turning {
         match resolve_plan_rows(root, port, tip, committing, plan) {
-            Ok(rows) => resolved.push((plan.dir.clone(), rows)),
+            Ok((cited, rows)) => resolved.push((plan.dir.clone(), cited, rows)),
             Err((row, why)) => judged.held.push(HeldPlan {
                 plan: plan.dir.clone(),
                 row,
@@ -1058,7 +1148,7 @@ fn judge(
     // One question to the store for every plan at once.
     let asks: Vec<PlanRows> = resolved
         .iter()
-        .map(|(dir, rows)| PlanRows {
+        .map(|(dir, _, rows)| PlanRows {
             plan: dir.clone(),
             rows: rows.iter().map(|row| row.id.clone()).collect(),
         })
@@ -1081,7 +1171,7 @@ fn judge(
     };
     let mut by_file: Vec<(String, Vec<u8>)> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
-    for ((dir, rows), verdict) in resolved.into_iter().zip(answers.iter()) {
+    for ((dir, cited, rows), verdict) in resolved.into_iter().zip(answers.iter()) {
         if let Some(refused) = &verdict.refused {
             judged.held.push(HeldPlan {
                 plan: dir,
@@ -1090,6 +1180,11 @@ fn judge(
             });
             continue;
         }
+        judged.accepted_rows.push(PlanCites {
+            plan: dir.clone(),
+            cited,
+            closes: rows.iter().map(|row| row.id.clone()).collect(),
+        });
         for row in rows {
             if seen.contains(&row.id) {
                 continue;
@@ -1176,15 +1271,18 @@ fn string_list(
     }
 }
 
-/// The rows one plan turning `done` closes, resolved to their files: the backlog ids it cites under `source` and does
-/// not list under `keepOpen`. A failure names the plan and, once a row is the cause, the row.
+/// The ids one plan cites and does not keep open, and the rows among them it closes.
+type CitedRows = (Vec<String>, Vec<ResolvedRow>);
+
+/// The backlog ids one plan turning `done` cites under `source` and does not list under `keepOpen`, and the rows
+/// among them it closes, resolved to their files. A failure names the plan and, once a row is the cause, the row.
 fn resolve_plan_rows(
     root: &Path,
     port: &CheckpointPort<'_>,
     tip: &TipFiles<'_>,
     committing: &[String],
     plan: &TurningPlan,
-) -> Result<Vec<ResolvedRow>, (Option<String>, CheckpointRefusal)> {
+) -> Result<CitedRows, (Option<String>, CheckpointRefusal)> {
     let (file, bytes) = (&plan.file, &plan.bytes);
     let whole = |why: CheckpointRefusal| (None, why);
     let invalid = |why: String| refusal("checkpoint-plan-source-invalid", format!("{file}: {why}"));
@@ -1252,7 +1350,7 @@ fn resolve_plan_rows(
             rows.push(row);
         }
     }
-    Ok(rows)
+    Ok((ids.into_iter().map(|(id, _)| id).collect(), rows))
 }
 
 /// Whether `line` is a frontmatter fence (a reader: the checkpoint rewrites one line inside an existing block).

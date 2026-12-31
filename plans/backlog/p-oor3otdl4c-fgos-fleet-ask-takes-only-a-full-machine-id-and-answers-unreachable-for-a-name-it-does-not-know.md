@@ -4,6 +4,8 @@ title: fgos fleet ask takes only a full machine id and answers unreachable for a
 status: proposed
 area: fleet-coordination
 workType: bug
+source:
+  - discussion:ds-t4eq5lpzgu
 created: 2026-12-30
 createdBy: agent:claude-nq7s@fg-server2
 ---
