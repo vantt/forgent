@@ -68,7 +68,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 | 6 | In trạng thái, người giữ vào việc, plan, discussion | việc: bản in theo giờ; plan, discussion: trạng thái cuối theo land của tác giả |
 | 7 | Đưa tệp của việc mới lên main | chữ vào kho, tệp là bản in |
 | 8 | In bảng `plans/backlog.md` | giữ, theo giờ |
-| 9 | Chuyển việc đã đóng sang kho lưu trữ và sửa liên kết | **chưa quyết**: sửa liên kết cũng là ghi vào tệp của người khác |
+| 9 | Chuyển việc đã đóng sang thư mục lưu trữ | giữ (owner, vòng 9), làm trong bản in theo giờ. Spec và D32 của ds-3in4yb5thk nói có sửa liên kết, nhưng code chỉ chuyển tệp (`archive_moves`, `render/index.rs:170`), nên không chạm tệp của người khác; 287 trên 288 liên kết markdown từ `plans/` nằm trong plan đã `done` |
 | 10 | Commit và đẩy lên main | giữ, chỉ cho tệp in |
 | 11 | Ghi kết quả vào kho, xoá tệp chờ, cập nhật sổ in theo máy | bỏ gần hết |
 
@@ -98,6 +98,7 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 - 2026-12-31, vòng 6. Owner: "về thông tin của shaper, chưa thảo luận xong sao lại liên tục đưa lên main?" Shaper tra ra quy trình hỏi duyệt đòi land trước; ghi dòng 13.
 - 2026-12-31, vòng 7. Advisor thứ hai trả lời; shaper đếm lại và đổi thứ tự (land trước, ghi `settled` sau), bỏ ý in người giữ lúc land.
 - 2026-12-31, vòng 8. Owner: "Kiểm đi đã và lệnh backlog checkpoint hiện làm bao nhiêu việc?" Shaper kiểm quyền land của keeper và liệt kê 11 việc của checkpoint.
+- 2026-12-31, vòng 9. Owner: "anh vẫn muốn chuyển nha, cho gọn vì nó quá nhiều." Giữ D32 của ds-3in4yb5thk. Shaper sửa lời sai ở vòng 8: checkpoint không sửa liên kết. Owner hỏi có bỏ lệnh checkpoint không, cụ thể làm gì.
 
 ## 6. Thiết kế đã chốt {#design}
 
