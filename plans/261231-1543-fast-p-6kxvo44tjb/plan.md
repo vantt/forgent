@@ -2,9 +2,9 @@
 contract: plan-v1
 title: "Measure whether the registration mark slows fgos doc locate by more than 0.5 s"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 35532ae7dc71ced51b8830696e3f5a7cb702d08d
+lead: head:lead-forgent-261231-1543-fast-p-b3037
 host: fg-server-sqs7es
 source:
   - p-6kxvo44tjb
@@ -39,7 +39,7 @@ Criterion 5 (debt-ok) of plans/261230-1740-locate-marks-registered-units was not
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-6kxvo44tjb](phase-01-fast-lane.md) | - | `plans/261231-1543-fast-p-6kxvo44tjb/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-6kxvo44tjb](phase-01-fast-lane.md) | - | `plans/261231-1543-fast-p-6kxvo44tjb/**` | 1 | running |
 
 ## Unattended run
 
