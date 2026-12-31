@@ -369,6 +369,11 @@ fn admission_with_land<F: wal::FileSystem>(
                 e.operation_id = Some(op_id.clone());
                 return Err(e);
             }
+            // The writer may have finished since the scan above read its chain: it records the outcome before it
+            // lets the lock go.
+            if wal.inspect(op_id).is_ok_and(|now| now.outcome().is_some()) {
+                continue;
+            }
             return Err(pending(recovery("resource-recovery-required"), op_id));
         }
     }

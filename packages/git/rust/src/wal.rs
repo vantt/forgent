@@ -2387,7 +2387,13 @@ impl<F: FileSystem> Wal<F> {
                 found => found,
             };
         }
-        let installed = self.install(&dir, &record_name(0), &r, true)?;
+        // Taken before record zero can be read, so no reader of a pending intent finds its writer not live.
+        let taken = self.hold_operation(id);
+        let installed = self.install(&dir, &record_name(0), &r, true);
+        if taken && !matches!(installed, Ok(Installed::Created)) {
+            self.release_operation(id);
+        }
+        let installed = installed?;
         // A concurrent compactor may have removed record zero after our first
         // ledger read. Its durable binding wins even if we installed a name
         // through a still-open operation directory descriptor.
@@ -2399,7 +2405,6 @@ impl<F: FileSystem> Wal<F> {
         }
         match installed {
             Installed::Created => {
-                self.hold_operation(id);
                 self.record_writer_process(id);
                 Ok(Begin::Created(Chain { records: vec![r] }))
             }
@@ -2425,24 +2430,32 @@ impl<F: FileSystem> Wal<F> {
             ("operationId".to_owned(), id.to_owned()),
         ]))
     }
-    /// Take `git-operation` for a chain this Wal just created, in a scope of
+    /// Take `git-operation` for a chain this Wal is about to create, in a scope of
     /// its own (operations take worktree-admin and main-checkout after
     /// begin, which a caller's scope would refuse as out of order). Liveness
     /// is advisory: when the lock cannot be taken the operation proceeds and
     /// admission falls back to `resource-recovery-required`.
-    fn hold_operation(&self, id: &str) {
+    /// Whether this call took it.
+    fn hold_operation(&self, id: &str) -> bool {
         let Ok(mut scope) = fgos_holder_lock::LockScope::seeded(vec![]) else {
-            return;
+            return false;
         };
         let (Some(params), Ok(mut held)) = (self.operation_lock_params(id), self.op_locks.lock())
         else {
-            return;
+            return false;
         };
         if scope
             .acquire("git-operation", &params, fgos_holder_lock::Wait::Ms(0))
-            .is_ok()
+            .is_err()
         {
-            held.insert(id.to_owned(), scope);
+            return false;
+        }
+        held.insert(id.to_owned(), scope);
+        true
+    }
+    fn release_operation(&self, id: &str) {
+        if let Ok(mut held) = self.op_locks.lock() {
+            held.remove(id);
         }
     }
     /// Record the process that writes chain `id` (pid, start time, boot id) in
@@ -4343,6 +4356,31 @@ mod tests {
             pin: ObservedRef::Direct(i.next.clone()),
             intact: true,
         }
+    }
+    /// What another Wal answers about operation `op` each time a record of it has just been installed.
+    struct LiveAtInstall {
+        common: PathBuf,
+        seen: std::sync::Mutex<Vec<bool>>,
+    }
+    impl FileSystem for LiveAtInstall {
+        fn checkpoint(&self, step: &'static str) -> io::Result<()> {
+            if step == "record-install" {
+                let other = Wal::with_filesystem(&self.common, OsFileSystem).unwrap();
+                self.seen.lock().unwrap().push(other.operation_live("op"));
+            }
+            Ok(())
+        }
+    }
+    #[test]
+    fn a_chain_is_live_from_the_moment_its_intent_can_be_read() {
+        let t = Temp::new();
+        let filesystem = LiveAtInstall {
+            common: t.0.clone(),
+            seen: Default::default(),
+        };
+        let w = Wal::with_filesystem(&t.0, filesystem).unwrap();
+        begun(&w, "op");
+        assert_eq!(*w.fs.seen.lock().unwrap(), [true]);
     }
     #[test]
     fn remote_deletion_is_valid_only_for_one_bound_claim_release() {
