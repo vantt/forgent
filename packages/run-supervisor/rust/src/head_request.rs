@@ -4497,6 +4497,26 @@ fn reap_root(
     }
 }
 
+impl fgos_session_host::release::InputPorts for HostRelease {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        let answer =
+            self.host_json(&["config", "show", "--path", "checks.recordPaths", "--json"])?;
+        Ok(fgos_session_host::release::string_list(&answer))
+    }
+
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String> {
+        let failed = |e: fgos_git::OperationError| format!("git did not list the tree: {e:?}");
+        let (driver, repo) = fgos_git::GitDriver::open_at(&self.cfg.cwd)
+            .map_err(failed)?
+            .ok_or_else(|| "the project root is not a git repository".to_string())?;
+        let commit = driver
+            .resolve_commit_ref(&repo, commit)
+            .map_err(failed)?
+            .ok_or_else(|| format!("commit {commit} is not there"))?;
+        driver.tree_lines(&repo, &commit).map_err(failed)
+    }
+}
+
 /// The one check checkout both doors use.
 impl fgos_session_host::release::CheckoutPorts for HostRelease {
     /// A detached checkout of `tip` at `<parent of the project root>/<project name>-worktrees/release-check-<id>`
@@ -4636,14 +4656,14 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
     ) -> Option<fgos_session_host::release::Reused> {
         self.cfg
             .check_records
-            .find(&self.cfg.cwd, &key.tip, &key.checks, &key.env)
+            .find(&self.cfg.cwd, &key.inputs, &key.checks, &key.env)
             .map(|(machine, at)| fgos_session_host::release::Reused { machine, at })
     }
 
     fn record_green(&self, key: &fgos_session_host::release::CheckKey) {
         self.cfg
             .check_records
-            .record(&self.cfg.cwd, &key.tip, &key.checks, &key.env);
+            .record(&self.cfg.cwd, &key.inputs, &key.checks, &key.env);
     }
 }
 
