@@ -47,11 +47,11 @@ use fgos_supervision::portfolio::{
 };
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
-use fgos_work_item::model::view::{same_artifact, View};
+use fgos_work_item::model::view::View;
 use fgos_work_item::render::{
-    archive_moves, artifact_fields, artifact_fields_of_text, blob_sha, classify, diff, item_fields,
-    item_fields_of_text, patch_front, render_artifact_keeping, render_index, render_item_over,
-    Change, Classified, Field, Fields, Scope, Verdict,
+    archive_moves, artifact_fields, artifact_fields_of_text, blob_sha, classify, diff,
+    is_end_status, item_fields, item_fields_of_text, patch_front, render_artifact, render_index,
+    render_item_over, Change, Classified, Field, Fields, Scope, Verdict,
 };
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, ItemLog};
 use serde_json::{json, Value};
@@ -2475,20 +2475,11 @@ pub fn checkpoint_load(
         }
         // The last render: this machine's record, else the store's own render over the target tip file (never the raw
         // tip text itself, which would skip a hand edit already on the tip and let step 2 overwrite it).
-        let (last_text, since, tip_fields, claim_tip) = match ledger.renders.get(&target) {
+        let (last_text, since, tip_fields) = match ledger.renders.get(&target) {
             Some(last) => {
                 if blob_sha(&text) == last.sha {
                     continue;
                 }
-                // On an artifact the store holds no claim on, a claim field landed on the tip after this machine's
-                // last render (an ordinary commit that rewrote `base`, say) is the tip's, not this land's: read the
-                // tip's claim fields so the filter below drops it. A held claim stays checked against the tip.
-                let unclaimed = view.claim_of(&target).is_none();
-                let claim_tip = match scope {
-                    Scope::Plan | Scope::Discussion if unclaimed => base_cached(&path)?
-                        .and_then(|tip_text| fields_of_text(scope, &tip_text).ok()),
-                    _ => None,
-                };
                 (
                     last.text.clone(),
                     events
@@ -2497,7 +2488,6 @@ pub fn checkpoint_load(
                         .map(|(_, e)| e.clone())
                         .collect::<Vec<Event>>(),
                     None,
-                    claim_tip,
                 )
             }
             None => {
@@ -2510,13 +2500,7 @@ pub fn checkpoint_load(
                             .map_err(|e| from_record(&e))?
                             .text
                     }
-                    _ => render_artifact_keeping(
-                        &view,
-                        &target,
-                        &tip_text,
-                        never_claimed(&events, &target),
-                    )
-                    .map_err(|e| from_record(&e))?,
+                    _ => render_artifact(&view, &target, &tip_text).map_err(|e| from_record(&e))?,
                 };
                 if blob_sha(&text) == blob_sha(&store_render) {
                     continue;
@@ -2539,12 +2523,7 @@ pub fn checkpoint_load(
                     .skip(after_import)
                     .map(|(_, e)| e.clone())
                     .collect();
-                (
-                    store_render,
-                    since,
-                    Some(tip_fields.clone()),
-                    Some(tip_fields),
-                )
+                (store_render, since, Some(tip_fields))
             }
         };
         let changes = match diff(scope, &last_text, &text) {
@@ -2554,15 +2533,19 @@ pub fn checkpoint_load(
                 continue;
             }
         };
+        // A plan's or discussion's running facts live in the record: a line the file still carries for one is not
+        // an edit of it.
+        let tip_of_artifact = match scope {
+            Scope::Item => None,
+            Scope::Plan | Scope::Discussion => {
+                base_cached(&path)?.and_then(|tip_text| fields_of_text(scope, &tip_text).ok())
+            }
+        };
         let changes: Vec<Change> = changes
             .into_iter()
             .filter(|c| {
-                // A claim fact the landing file shares with the tip was not written by this land.
-                !(matches!(scope, Scope::Plan | Scope::Discussion)
-                    && matches!(c.field.as_str(), "lead" | "planner" | "host" | "base")
-                    && claim_tip
-                        .as_ref()
-                        .is_some_and(|tip| tip.get(&c.field) == c.now.as_ref()))
+                scope == Scope::Item
+                    || !stale_line(&view, &events, &target, scope, c, tip_of_artifact.as_ref())
             })
             .filter(|c| {
                 !(scope == Scope::Item
@@ -3135,8 +3118,7 @@ pub fn checkpoint_load(
         let Some(text) = read_file_if_present(&request.root.join(&path), &path)? else {
             continue;
         };
-        let out = render_artifact_keeping(&view, &address, &text, never_claimed(&events, &address))
-            .map_err(|e| from_record(&e))?;
+        let out = render_artifact(&view, &address, &text).map_err(|e| from_record(&e))?;
         let judged_here = address
             .strip_prefix("plan:")
             .is_some_and(|dir| request.judged.iter().any(|judged| judged == dir));
@@ -3222,7 +3204,7 @@ pub fn checkpoint_load(
 
 /// The warning for a landed file that would move a plan to `ready` or a discussion to `settled`, `None` for any
 /// other change. Those end states open downstream work and need the owner's approval, which only `fgos backlog set`
-/// checks, so the record never learns them from a file, whoever landed it; the render puts the file back.
+/// checks, so the record never learns them from a file, whoever landed it.
 fn unapproved_landing(view: &View, path: &str, address: &str, status: &str) -> Option<String> {
     let held = |(known, facts): (&String, &fgos_work_item::model::item::Artifact)| {
         super::backlog_host::same_artifact(known, address)
@@ -3485,13 +3467,39 @@ fn ask_owner(env: &CheckpointEnv<'_>, key: String, question: &OwnerQuestion) -> 
     ledger.save(env.main)
 }
 
-/// True when the record never set or released a claim for `address`: it does not own the file's claim lines yet.
-fn never_claimed(events: &[(u64, Event)], address: &str) -> bool {
-    !events.iter().any(|(_, e)| match e {
-        Event::ArtifactClaimSet(c) => same_artifact(&c.artifact, address),
-        Event::ArtifactClaimReleased(c) => same_artifact(&c.artifact, address),
-        _ => false,
-    })
+/// Whether `change`, a field of a plan or discussion file, is a line the record has moved past rather than an edit:
+/// the target tip already says it, so this land did not write it, and it is a claim fact, a running status the record
+/// holds another value for, or an end status the record held before and left (a resumed discussion still saying
+/// `paused`).
+fn stale_line(
+    view: &View,
+    events: &[(u64, Event)],
+    target: &str,
+    scope: Scope,
+    change: &Change,
+    tip: Option<&Fields>,
+) -> bool {
+    let field = change.field.as_str();
+    if tip.is_none_or(|tip| tip.get(field) != change.now.as_ref()) {
+        return false;
+    }
+    let address = match field.strip_prefix("phase:") {
+        Some(id) => format!("{target}#phase-{id}"),
+        None if field == "status" => target.to_owned(),
+        None => return true,
+    };
+    let held = view
+        .artifacts
+        .get(&address)
+        .and_then(|a| a.status.as_deref());
+    let Some((held, now)) = held.zip(change.now.as_ref().and_then(Field::text)) else {
+        return false;
+    };
+    held != now.trim()
+        && (!is_end_status(now)
+            || prior_field_snapshots(events, target, scope)
+                .iter()
+                .any(|fields| fields.get(field) == change.now.as_ref()))
 }
 
 fn fields_of_text(scope: Scope, text: &str) -> Result<Fields, fgos_work_item::render::ParseError> {
