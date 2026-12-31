@@ -16,9 +16,10 @@ The footprint of phase 6 in `plan.md`.
 ## Steps
 
 1. `backlog set <row>`: `--title`, `--area`, `--domain`; `--replace <why|done-when|notes>` with stdin JSON `{"old","new"}`; `--append-note` with stdin text; `--rewrite <section>` with stdin text. One text operation per call. Text never comes as an argument.
-2. `--replace`: `old` must occur exactly once in the current section; else refuse `text-moved` or `text-ambiguous`, write nothing and show the current section. `--append-note` takes no base. Text over 10 KB in a row adds a warning, never a refusal.
+2. `--replace`: `old` must occur exactly once in the current section; else refuse `text-moved` or `text-ambiguous`, write nothing and show the current section. `--append-note` takes no base. Text over 10 KB in a row adds a warning; `set` never refuses for size, and `add` keeps its cap of 8 KiB a section.
+   `show` names a change that was not applied and prints its text.
 3. `backlog add` writes the text in its `created` event and makes no pending file; `backlog show <id> [--section <name>] [--history]` reads text from the record.
-4. `backlog import --text [--check]`: the copy of Approach 7. Per row it answers `copied`, `already`, `unmatched` with the first differing line, or `broken`. `--check` writes nothing. A row whose record text exists is never replaced. Any `set` text command on a row with no
+4. `backlog import --text [--check]`: the copy of Approach 7, with the never-matching base of phase 2, so it pushes out no fact written at the same time. Per row it answers `copied`, `already`, `unmatched` with the first differing line, or `broken`. `--check` writes nothing. A row whose record text exists is never replaced. Any `set` text command on a row with no
    text copies that row first, in the same append.
 5. The claim of a row, the intent check and `backlog_row_path` read the record; the near-duplicate search, related rows and closed rows take their text from it too (the file only for a row not yet copied).
 6. `import <path>` of one hand-edited row file takes its text as well as its fields, and answers a verdict per section.

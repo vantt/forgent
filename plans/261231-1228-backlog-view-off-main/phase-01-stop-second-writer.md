@@ -1,6 +1,6 @@
 # Stop printing running facts into authored files
 
-Capability: `code:implement`. Decision D4. Criteria 10 and 9 (its first half) of [plan.md](plan.md). This phase lands by itself.
+Capability: `code:implement`. Decision D4. Criteria 10 and 9 (its first half) of [plan.md](plan.md). It does not land alone: other readers still take the status from the file until phase 5.
 
 ## Inputs
 
@@ -15,12 +15,12 @@ The footprint of phase 1 in `plan.md`.
 
 ## Steps
 
-1. Checkpoint: stop writing `lead`, `planner`, `host`, a running status and the phase-table status column into `plan.md` and `DISCUSSION.md`. Until phase 8 it still writes an **end** status (`done`, `withdrawn`, `settled`, `paused`)
+1. Checkpoint: stop writing `lead`, `planner`, `host`, the statuses `draft`, `ready`, `running` and `open`, and the phase-table status column into `plan.md` and `DISCUSSION.md`. Until phase 8 it still writes an **end** status (`done`, `withdrawn`, `settled`, `paused`)
    when the file does not say it, once. A line already in a file is left as it is; do not rewrite old files.
 2. The reverse load must not read a now-stale line of these files as a hand edit that changes the record. Test: a file that still says `lead: x` while the record names another holder imports nothing and raises no owner question.
 3. Plan check: take the status, the holder and the claim's `base` of a plan from the record through the host (`fgos backlog show plan:<dir> --json`) when the record knows the plan; the file's lines count only when it does not. A plan the record calls
    `running` with no claim is an error that says so. No `lead` line is asked for. `--as ready` keeps its meaning. A host that cannot answer fails the check by name.
-4. `--all` asks the host once for all plans, not once per plan.
+4. `--all` asks the host once, with `fgos supervisor plans --json`, which lists the live plans with status and holder; a plan it does not list has ended or was never recorded, and its file counts.
 5. Update the tests that assert the old lines; say in the commit which behaviour went away.
 
 ## Verify
@@ -32,7 +32,7 @@ cargo test -p fgos-coding --test all plan_check
 fgos coding test run --base <branch point>
 ```
 
-Pass: all green, `record_holder` among the tests that ran. Then the lead runs the pre-land verify and lands the plan branch.
+Pass: all green, `record_holder` among the tests that ran.
 
 ## Rollback
 

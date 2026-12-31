@@ -14,13 +14,13 @@ The footprint of phase 7 in `plan.md`.
 
 ## Steps
 
-1. An approval question asked from a worktree records the branch commit it is about. The ref check reads the document from that commit when main has none.
-2. `settled` is accepted when the owner approved, the document is on main, and what landed is what was approved: the discussion's directory at the approved commit equals the one that landed, apart from the status line and marker and a log entry that records the approval.
-   A merge of main into the branch changes neither. Any other difference is refused with the changed file and "ask again". Record both commits with the status, in its `reason`.
-3. A question with no recorded commit (asked before this change, or by a planner) is judged as today.
+1. An approval question asked from a worktree records, beside the branch and commit it already carries, a digest of the discussion's directory: every file, with the status line and the `discussion:` marker blanked. The other machine needs no commit it does not have. The ref check reads the document from the worktree when main has none.
+2. `settled` is accepted when the owner approved, the document is on main, and what landed is what was approved: the digest of the landed directory equals the recorded one. One extra log line of a fixed form (date, question id, `Approve`, nothing else) is ignored; free text there is a difference.
+   A merge of main that does not touch the directory changes nothing. Any difference is refused with the changed file and "ask again". Record the approved and the landed commit in the status `reason`.
+3. A question with no digest (asked before this change, or by a planner) is judged as today.
 4. A head that makes a discussion records it at once: status `open`, its source row link and its claim. `discussion_names` then finds a discussion that has no directory on main.
 5. `session finish` counts a landed, approved discussion as done without asking for a checkpoint.
-6. Tests: `approved_commit_*` (before the land, after a merge of main, a changed criterion, an old question) and `new_discussion_on_record` on two machines.
+6. Tests: `approved_commit_*` (before the land, after a merge of main, a changed criterion, free text in the log line, an old question, settled from the other machine) and `new_discussion_on_record` on two machines.
 
 ## Verify
 
