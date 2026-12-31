@@ -547,11 +547,75 @@ fn runner_installed(run: &[String]) -> bool {
         .any(|dir| dir.join(&file).is_file())
 }
 
-/// Where the runner writes its report: under the cargo target directory of this run.
-fn junit_path(root: &Path, report: &str) -> PathBuf {
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), |dir| root.join(PathBuf::from(dir)));
-    target.join(report)
+/// Why the declared runner cannot serve this checkout, when it is `nextest`: the workspace's nextest config names no
+/// JUnit file (the config naming the runner is the trusted main checkout's, the tree may be older), or the installed
+/// nextest refuses one of the flags.
+fn runner_unusable(run: &[String], root: &Path) -> Option<&'static str> {
+    if run.get(1).map(String::as_str) != Some("nextest") {
+        return None;
+    }
+    let profile = run
+        .iter()
+        .position(|a| a == "--profile" || a == "-P")
+        .and_then(|at| run.get(at + 1))
+        .map_or("default", String::as_str);
+    let config = std::fs::read_to_string(root.join(".config/nextest.toml")).unwrap_or_default();
+    if !run.iter().any(|a| a == "--config-file") && !writes_junit(&config, profile) {
+        return Some("cannot report: .config/nextest.toml names no JUnit path");
+    }
+    let accepted = std::process::Command::new(&run[0])
+        .args(&run[1..])
+        .arg("--help")
+        .current_dir(root)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    (!accepted).then_some("is refused by the installed nextest")
+}
+
+/// Whether a nextest config sets a JUnit path for `profile`, which also inherits the default profile's.
+fn writes_junit(config: &str, profile: &str) -> bool {
+    let mut section = "";
+    config.lines().map(str::trim).any(|line| {
+        if line.starts_with('[') {
+            section = line;
+            return false;
+        }
+        ["default", profile].iter().any(|p| {
+            (section == format!("[profile.{p}.junit]") && line.starts_with("path"))
+                || (section == format!("[profile.{p}]") && line.starts_with("junit"))
+        })
+    })
+}
+
+/// Whether nextest said it stopped before every chosen test ran (a signal, a global timeout, a first failure): its
+/// report lists only the tests that started. Its own lines start at the margin; a test's output is indented.
+fn cut_short(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
+        let line = without_colour(line);
+        (line.starts_with("warning: ") || line.starts_with("error: "))
+            && line.contains("not run due to")
+    })
+}
+
+fn without_colour(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            chars.by_ref().find(char::is_ascii_alphabetic);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Whether a failing name is a doctest's (`<file> - <item> (line <n>)`).
+fn is_doctest_name(name: &str) -> bool {
+    name.contains(" - ") && name.contains("(line ")
 }
 
 fn read_junit(path: &Path) -> Option<super::junit::Report> {
@@ -574,10 +638,13 @@ fn print_junit(report: Option<&super::junit::Report>) {
 }
 
 /// [`rerun_failed_targets`] for a runner that names tests, not targets: the failed tests once more, by exact name.
+/// `spawn` answers the status and the second report, `None` when it wrote none. A name is cleared only when that
+/// report shows it ran and passed (a runner may exit 0 having matched nothing), so the status recorded is red while
+/// any name is not.
 fn rerun_failed_names(
     failed: &[String],
     cargo_args: &[String],
-    spawn: &dyn Fn(Vec<String>) -> i32,
+    spawn: &dyn Fn(Vec<String>) -> (i32, Option<super::junit::Report>),
 ) -> Option<Value> {
     if failed.is_empty() || failed.len() > RERUN_LIMIT {
         return None;
@@ -595,15 +662,28 @@ fn rerun_failed_names(
         .chain(failed.iter().cloned())
         .collect();
     let started = Instant::now();
-    let status = spawn(args);
+    let (mut status, again) = spawn(args);
     let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+    let passed: Vec<&String> = failed
+        .iter()
+        .filter(|name| {
+            again
+                .as_ref()
+                .is_some_and(|r| r.passed.contains(name) && !r.failed.contains(name))
+        })
+        .collect();
+    if status == 0 && passed.len() < failed.len() {
+        eprintln!("coding test: the second run did not show every failed test passing: still red");
+        status = 1;
+    }
     let mut out = json!({"targets": failed, "status": status, "seconds": seconds});
-    if status == 0 {
+    if !passed.is_empty() {
+        let names: Vec<&str> = passed.iter().map(|name| name.as_str()).collect();
         eprintln!(
             "coding test: FLAKY: passed only on the second run: {}",
-            failed.join(", ")
+            names.join(", ")
         );
-        out["flaky"] = json!(failed);
+        out["flaky"] = json!(passed);
     }
     Some(out)
 }
@@ -1133,14 +1213,18 @@ fn run_body(
             ..settings.clone()
         };
         let junit = settings.rust_junit.as_ref().filter(|runner| {
-            let here = runner_installed(&runner.run);
-            if !here {
+            let why = if runner_installed(&runner.run) {
+                runner_unusable(&runner.run, &ports.root)
+            } else {
+                Some("is not installed")
+            };
+            if let Some(why) = why {
                 eprintln!(
-                    "coding test: {} is not installed -- running cargo test instead.",
+                    "coding test: {} {why} -- running cargo test instead.",
                     runner.run.join(" ")
                 );
             }
-            here
+            why.is_none()
         });
         let chosen = if junit.is_some() { settings } else { &plain };
         let cargo_spec_of =
@@ -1158,7 +1242,30 @@ fn run_body(
         let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
             cargo_spec_of(chosen, args, stderr_copy)
         };
-        let report = junit.map(|runner| junit_path(&ports.root, &runner.report));
+        // The doctests of the chosen packages, by `cargo test`, without name filters (see [`is_doctest_name`]):
+        // status, the targets cargo names as failed, and how many ran.
+        let doctests = || {
+            let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
+            let packages = shape.cargo_args.iter().take_while(|a| *a != "--").cloned();
+            let mut spec = cargo_spec_of(
+                &plain,
+                std::iter::once("--doc".to_owned())
+                    .chain(packages)
+                    .collect(),
+                Some(cargo_stderr.clone()),
+            );
+            spec.stdout_copy = Some(doc_stdout.clone());
+            let mut status = (ports.spawn)(&spec);
+            let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
+            let ran = cargo_tests_ran(&std::fs::read_to_string(&doc_stdout).unwrap_or_default());
+            let _ = std::fs::remove_file(&doc_stdout);
+            let _ = std::fs::remove_file(&cargo_stderr);
+            if said.contains("no library targets") {
+                status = 0;
+            }
+            (status, failed_cargo_targets(&said), ran)
+        };
+        let report = junit.map(|runner| ports.root.join(&runner.report));
         if let Some(path) = &report {
             let _ = std::fs::remove_file(path);
         }
@@ -1172,12 +1279,21 @@ fn run_body(
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
         load = Some(json!({"start": load_before, "end": fgos_process::facts::load_average_1m()}));
+        // Whether the run is red with no failing test or target to name.
+        let mut unnamed;
         let failed = if let Some(path) = &report {
+            let cut = cut_short(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
             let _ = std::fs::remove_file(&cargo_stderr);
             let _ = std::fs::remove_file(&cargo_stdout);
+            if cut {
+                eprintln!(
+                    "coding test: the run was cut short, so tests did not run: red, with no rerun."
+                );
+                code = code.max(1);
+            }
             let read = read_junit(path);
             print_junit(read.as_ref());
-            let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
+            let mut failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
             counts.push(read.as_ref().map(|r| r.ran));
             if read.is_none() && code == 0 {
                 eprintln!(
@@ -1186,41 +1302,32 @@ fn run_body(
                 );
                 code = 1;
             }
-            if code != 0 && interrupted().is_none() {
+            if code != 0 && !cut && interrupted().is_none() {
                 cargo_rerun = rerun_failed_names(&failed, &shape.cargo_args, &|args| {
                     let _ = std::fs::remove_file(path);
                     let status = (ports.spawn)(&cargo_spec(args, None));
-                    print_junit(read_junit(path).as_ref());
-                    status
+                    let again = read_junit(path);
+                    print_junit(again.as_ref());
+                    (status, again)
                 });
                 if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
                     code = 0;
                 }
             }
-            // The runner builds no doctests: they run beside it, by `cargo test`.
-            if args.only_tests.is_empty() && interrupted().is_none() {
-                let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
-                let mut spec = cargo_spec_of(
-                    &plain,
-                    vec!["--doc".to_owned(), "--workspace".to_owned()],
-                    Some(cargo_stderr.clone()),
-                );
-                spec.stdout_copy = Some(doc_stdout.clone());
-                let status = (ports.spawn)(&spec);
-                let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
-                counts.extend(
-                    cargo_tests_ran(&std::fs::read_to_string(&doc_stdout).unwrap_or_default())
-                        .map(Some),
-                );
-                let _ = std::fs::remove_file(&doc_stdout);
-                let _ = std::fs::remove_file(&cargo_stderr);
-                if status != 0 && !said.contains("no library targets") {
+            unnamed = cut || (code != 0 && failed.is_empty());
+            // The runner builds no doctests: they run beside it.
+            if interrupted().is_none() {
+                let (status, targets, ran) = doctests();
+                counts.extend(ran.map(Some));
+                if status != 0 {
                     code = status;
+                    unnamed |= targets.is_empty();
+                    failed.extend(targets);
                 }
             }
             failed
         } else {
-            let failed =
+            let mut failed =
                 failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
             let _ = std::fs::remove_file(&cargo_stderr);
             counts.push(cargo_tests_ran(
@@ -1235,9 +1342,19 @@ fn run_body(
                     code = 0;
                 }
             }
+            unnamed = code != 0 && failed.is_empty();
+            if args.only_tests.iter().any(|n| is_doctest_name(n)) && interrupted().is_none() {
+                let (status, targets, ran) = doctests();
+                counts.extend(ran.map(Some));
+                if status != 0 {
+                    code = status;
+                    unnamed |= targets.is_empty();
+                    failed.extend(targets);
+                }
+            }
             failed
         };
-        if code != 0 && failed.is_empty() {
+        if unnamed {
             report_unnamed_failure(CARGO_SIDE);
         }
         cargo_status = Some(code);

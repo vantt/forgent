@@ -348,10 +348,7 @@ mailbox:
     # @fgos:why [9514b261-1778-4cbd-a231-bec51e3e04d9] cross-machine mail live proof (owner: install through fg-server, guide 261030-0331)
     enabled: true
   # @fgos:doc Rules for mail that arrives from another machine.
-  remote:
-    # @fgos:doc Whether a message to another machine leaves its body out of the signed event: the body is written to this machine's mail-body ref and pushed before the event is recorded, and the event carries the body's hash and length (payload version 3). Turn it on only when every machine of the project runs a build that takes version 3 (fgos mailbox status names the versions each takes); an older receiver drops such mail. Default: false.
-    # @fgos:why [d1289d42-7a12-4c3e-a3bc-dc1d687aaf99] owner 2026-11-08: bật thường trực trên cả ba máy, dọn tay khi tắt; fg-server2, fg-server, design-lap đều chạy bản có 2d43cdf23
-    bodyRef: true
+  remote: {}
   # @fgos:doc Limits on waking a recipient.
   wake:
     # @fgos:doc Wake sends that took effect by one verified sender session on another machine to one recipient, never reset. In wakes. Smaller than the local cap because a confirmed machine key is all that stands behind it; a starting value, not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 5.
@@ -461,6 +458,13 @@ verify:
       weights: test/suite-baseline.json
     # @fgos:doc The Rust side of the project's tests.
     rust:
+      # @fgos:doc The test runner when results is junit, a list of words run with no shell; it gets the cargo package choice (-p <crate> or --workspace) and, for chosen tests, -- --exact <names>. Null: cargo test.
+      # @fgos:why owner 2026-12-31: option A of plan 261229-2303, the full Rust suite measured 1601 s under cargo test and about 570 s under nextest at 24
+      run: [cargo, nextest, run, --no-fail-fast, --no-tests=pass, --test-threads=24]
+      # @fgos:doc How the runner reports: libtest (cargo test's own lines) or junit (a JUnit XML file). With junit, doctests still run by cargo test, and a `cargo <name>` runner the machine lacks, or a nextest runner the checkout cannot use (no JUnit path in .config/nextest.toml, or a flag the installed nextest refuses), falls back to cargo test. Values: libtest | junit. Default: libtest.
+      results: junit
+      # @fgos:doc The JUnit file the runner writes, relative to the project root (nextest writes under <root>/target/nextest, even when cargo builds elsewhere). Null unless results is junit.
+      report: target/nextest/default/junit.xml
       # @fgos:doc Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package.
       artifacts:
         # @fgos:doc The cargo package that builds the artifact.
@@ -491,7 +495,7 @@ watcher:
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
-  # @fgos:why [116466] owner: start no new lead for now
+  # @fgos:why [967768] owner answer q-zyjkkxwsp4: the observer plan 261229-1144 is done, the extra lead slot goes back to 1
   maxLeads: 1
   # @fgos:doc Free-disk floor in GiB on each filesystem a start writes to (the project, the worktrees directory, a build directory, the checkout the agent works in): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
   # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
@@ -500,7 +504,7 @@ supervisor:
   # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: stop opening new discoveries while urgent work runs; remove this key to resume
   maxDiscoveries: 0
   # @fgos:doc Lead slots reserved for fast-lane plans (lane: fast, rendered by fgos supervisor fast-lane): a ready fast plan is admitted while fewer running fast plans hold the reserve, even at maxLeads, and a fast plan within the reserve does not count against maxLeads (owner question q-3lkrlgheaa, option A). 0 turns the reserve off. In plans. Minimum: 0. Default: 1.
-  # @fgos:why [116466] owner: start no new fast lead for now
+  # @fgos:why [2168885] owner answer q-2plpwqjuct: both test fixes are done, the fast-lane slot goes back to 0
   fastLaneLeads: 0
 # @fgos:doc When a long-running head session is rotated into a fresh one, and what the successor rereads.
 sessionRotation:
