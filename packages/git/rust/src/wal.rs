@@ -2320,6 +2320,10 @@ impl<F: FileSystem> Wal<F> {
     pub fn repository_identity(&self) -> &str {
         &self.identity
     }
+    /// Whether a record carrying `name` is this repository's: the journal's name or an earlier one of it.
+    pub(crate) fn accepts(&self, name: &str) -> bool {
+        self.accepted.iter().any(|known| known == name)
+    }
     fn operation(&self, id: &str, create: bool) -> WalResult<Directory> {
         if !valid_id(id) {
             return Err(corrupt("operation id"));

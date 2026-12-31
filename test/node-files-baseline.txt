@@ -11,7 +11,6 @@ scripts/check-locked-decisions-heading-drift.mjs
 scripts/check-undefined-names.mjs
 scripts/ci-asset-server.mjs
 scripts/convention-conformance.mjs
-scripts/doc-health.mjs
 scripts/explain-command-route.mjs
 scripts/fgos-session-start-hook.mjs
 scripts/git-addon.mjs
@@ -24,7 +23,6 @@ scripts/identity-ids-unique.mjs
 scripts/install-git-hooks.mjs
 scripts/lib/dev-host-manifest.mjs
 scripts/lib/domain-dirs.mjs
-scripts/lib/doc-links.mjs
 scripts/lib/fgos-write-witness.mjs
 scripts/lib/fs-safe.mjs # reason: moved from src/util/refuse-symlink.mjs and copied from src/util/unique-tmp-tag.mjs (HARDEN 5o), not new logic; repository tooling stops importing src/
 scripts/lib/full-suite-queue.mjs

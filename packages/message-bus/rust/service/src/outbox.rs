@@ -1,7 +1,8 @@
 //! The outbox of one project: one file per item under `<main checkout>/.fgos/runtime/message-bus/outbox/`. A sender
 //! writes, the bus lists and takes. Nothing is written while no bus accepts items, so nothing piles up.
 
-use crate::item::{channel, Item, Refusal, Service};
+use crate::declare::Declared;
+use crate::item::{channel, Delivery, Item, Refusal, Service};
 use fgos_holder_lock::port::{probe, Probe, Resource};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -80,9 +81,17 @@ impl Outbox {
         let mut held = self.list();
         held.retain(|entry| entry.channel() == Some(row.name.as_str()));
         while held.len() >= row.outbox_cap {
-            let oldest = held
-                .iter()
-                .position(Entry::is_cast)
+            // A merged channel gives up the older item of the same name first: the new one replaces what it said.
+            let same = (row.delivery == Delivery::Merge)
+                .then(|| {
+                    held.iter().position(|entry| {
+                        entry.is_cast()
+                            && read(&entry.path).is_some_and(|old| old.name == item.name)
+                    })
+                })
+                .flatten();
+            let oldest = same
+                .or_else(|| held.iter().position(Entry::is_cast))
                 .ok_or(Refusal::QueueFull)?;
             remove(&held.remove(oldest).path);
         }
@@ -181,6 +190,70 @@ pub fn submit_routed(
     body: Value,
     now_ms: u64,
 ) -> Result<String, Refusal> {
+    send(
+        open_lock,
+        outbox,
+        channel_name,
+        (None, None),
+        (route, None),
+        body,
+        now_ms,
+    )
+}
+
+/// [`submit_routed`] for a caller that bounds the item's life: it is worth delivering for `lifetime_ms`, never longer
+/// than the channel's `deadlineMs`, which the other doors give it.
+pub fn submit_lasting(
+    open_lock: &Path,
+    outbox: &Outbox,
+    channel_name: &str,
+    route: Route<'_>,
+    lifetime_ms: u64,
+    body: Value,
+    now_ms: u64,
+) -> Result<String, Refusal> {
+    send(
+        open_lock,
+        outbox,
+        channel_name,
+        (None, None),
+        (route, Some(lifetime_ms)),
+        body,
+        now_ms,
+    )
+}
+
+/// The door of an event: `name` must be one a producer declares, and goes on that declaration's channel.
+pub fn submit_event(
+    open_lock: &Path,
+    outbox: &Outbox,
+    declared: &Declared,
+    (name, level): (&str, Option<&str>),
+    route: Route<'_>,
+    body: Value,
+    now_ms: u64,
+) -> Result<String, Refusal> {
+    let event = declared.event(name).ok_or(Refusal::UndeclaredName)?;
+    send(
+        open_lock,
+        outbox,
+        event.channel(),
+        (Some(name), level),
+        (route, None),
+        body,
+        now_ms,
+    )
+}
+
+fn send(
+    open_lock: &Path,
+    outbox: &Outbox,
+    channel_name: &str,
+    (name, level): (Option<&str>, Option<&str>),
+    (route, lifetime_ms): (Route<'_>, Option<u64>),
+    body: Value,
+    now_ms: u64,
+) -> Result<String, Refusal> {
     let row = channel(channel_name).ok_or(Refusal::UnknownChannel)?;
     if serde_json::to_vec(&body).map_or(true, |bytes| bytes.len() > row.max_bytes) {
         return Err(Refusal::TooLarge);
@@ -199,6 +272,8 @@ pub fn submit_routed(
         SEQUENCE.fetch_add(1, Ordering::Relaxed)
     );
     outbox.write(&Item {
+        name: name.map(str::to_owned),
+        level: level.map(str::to_owned),
         v: 1,
         id: id.clone(),
         channel: row.name.clone(),
@@ -207,9 +282,45 @@ pub fn submit_routed(
         clone: route.clone.map(str::to_owned),
         to_clone: route.to_clone.map(str::to_owned),
         catch_up: route.catch_up,
+        cancels: None,
         created_at_ms: now_ms,
-        deadline_ms: now_ms.saturating_add(row.deadline_ms),
+        deadline_ms: now_ms
+            .saturating_add(lifetime_ms.map_or(row.deadline_ms, |ms| ms.min(row.deadline_ms))),
         body,
     })?;
     Ok(id)
+}
+
+/// Cancels the query or command `call_id` that this checkout offered on `channel_name`: its bus answers the call
+/// `cancelled` and tells the other one. A call already answered is left as it is.
+pub fn cancel(
+    open_lock: &Path,
+    outbox: &Outbox,
+    channel_name: &str,
+    call_id: &str,
+    now_ms: u64,
+) -> Result<(), Refusal> {
+    let row = channel(channel_name)
+        .filter(|row| row.replies())
+        .ok_or(Refusal::UnknownChannel)?;
+    let lock = Resource::new("message-bus-open", open_lock);
+    if !matches!(probe(&lock), Ok(Probe::Held)) {
+        return Err(Refusal::NotRunning);
+    }
+    outbox.write(&Item {
+        name: None,
+        level: None,
+        v: 1,
+        id: format!("cancel-{call_id}"),
+        channel: row.name.clone(),
+        to: None,
+        from: None,
+        clone: None,
+        to_clone: None,
+        catch_up: false,
+        cancels: Some(call_id.to_owned()),
+        created_at_ms: now_ms,
+        deadline_ms: now_ms.saturating_add(row.deadline_ms),
+        body: Value::Null,
+    })
 }

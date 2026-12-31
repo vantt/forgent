@@ -189,3 +189,32 @@ fn project_only_patch_checks_real_targets_before_writing() {
         );
     }
 }
+
+// The variables of the gate's build directories belong to a project's toolchain: the project file sets them.
+#[test]
+fn a_project_names_its_gate_build_directory_variables_and_the_global_file_cannot() {
+    use fgos_config::detect::NoDetectors;
+    use fgos_config::snapshot::{snapshot, SessionClass, SnapshotRequest};
+
+    let base = crate::common::temp("build-dir-env", "scope");
+    let (home, root) = (base.join("home/.fgos"), base.join("project"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(root.join(".fgos")).unwrap();
+    let set = "release:\n  buildDirEnv: [SHELL_CACHE]\n";
+    let ctx = fgos_config::machine::context(&NoDetectors).unwrap();
+    let read = |project: &str, global: &str| {
+        std::fs::write(root.join(".fgos/config.yaml"), project).unwrap();
+        std::fs::write(home.join("config.yaml"), global).unwrap();
+        let request = SnapshotRequest {
+            project_root: root.clone(),
+            trusted_root: root.clone(),
+            global_dir: home.clone(),
+            class: SessionClass::Unconfined,
+        };
+        snapshot(&ctx, &request).map(|snap| snap.value["release"]["buildDirEnv"].clone())
+    };
+    assert_eq!(read(set, "").unwrap(), json!(["SHELL_CACHE"]));
+    assert_eq!(read("", "").unwrap(), Value::Null);
+    assert!(read("", set).is_err());
+    let _ = std::fs::remove_dir_all(&base);
+}

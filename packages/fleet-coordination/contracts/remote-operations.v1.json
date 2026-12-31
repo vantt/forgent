@@ -1,0 +1,27 @@
+{
+  "contract": { "id": "fleet-coordination/remote-operations", "version": 1 },
+  "description": "The closed list of operations another of the owner's machines may call, and the shape of the request. An operation is declared by its owner in packages/<owner>/contracts/fleet-operations.v1.json; a declaration alone is not callable: its name must also be listed here, and a change of this list is a change of a trust boundary.",
+  "request": {
+    "description": "The body of one call item. A field not named here refuses the request. A body with an `answer` field is a reply, never a request.",
+    "fields": {
+      "op": "required string, the name of a listed operation",
+      "args": "required object holding exactly the fields the operation's declaration names, each a string of its closed type",
+      "requestedBy": "required string, the asker's role on the sending machine: at most 64 of letters, digits, `:`, `_` and `-`. A statement of the sender, kept in the record, never a grant"
+    }
+  },
+  "argTypes": {
+    "id": "a letter or digit, then at most 63 of letters, digits, `.`, `_` and `-`",
+    "enum": "one of the declaration's `values`",
+    "agentName": "1 to 32 of a-z, 0-9 and hyphen, the first not a hyphen"
+  },
+  "channels": { "query": "fleet-query", "command": "fleet-command" },
+  "operations": [
+    "distribution.running-builds",
+    "session-host.sessions",
+    "session-host.ticket",
+    "session-host.start",
+    "session-host.stop",
+    "supervision.room",
+    "supervision.open-plans"
+  ]
+}

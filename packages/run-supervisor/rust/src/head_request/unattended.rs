@@ -60,6 +60,7 @@ pub fn release_on_request(input: Unattended) -> Result<Served, String> {
         },
         log_file: dir.join(format!("{id}.log")),
         tried: Mutex::new(None),
+        seat: std::sync::atomic::AtomicU64::new(0),
     };
     let mut state = ports.state()?;
     // The lock is free, so a run still recorded as running died: its commit counts as failed, never retried blindly.

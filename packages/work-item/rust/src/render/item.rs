@@ -20,7 +20,7 @@ pub const DEFAULT_WORK_TYPE: &str = "feature";
 
 /// Fields an item file carries, in file order. The first seven in their legacy order keep today's layout; the
 /// store-owned facts a legacy file never had follow, `created` and `createdBy` stay last.
-pub const ITEM_KEYS: [&str; 26] = [
+pub const ITEM_KEYS: [&str; 27] = [
     "id",
     "title",
     "status",
@@ -42,6 +42,7 @@ pub const ITEM_KEYS: [&str; 26] = [
     "reviewed",
     "active",
     "ceiling",
+    "intent",
     "parkReason",
     "notBefore",
     "waitingOn",
@@ -112,7 +113,8 @@ pub(crate) fn check_shape(field: &str, now: Option<&Field>) -> Result<(), Refusa
     Ok(())
 }
 
-/// A file that writes a fact the door owns (the stage it derives, the workflow it runs) is refused.
+/// A file that writes a fact the door owns (the stage it derives, the workflow it runs, the owner's intent) is
+/// refused.
 pub(crate) fn refuse_by_hand(field: &str) -> Refusal {
     Refusal::new(code::HAND_WRITTEN_STAGE)
         .with("stage", field)
@@ -175,6 +177,9 @@ pub fn item_fields(item: &Item) -> Fields {
     if let Some(ceiling) = &item.ceiling {
         let ceiling = vocabulary().stage_name(ceiling);
         f.insert("ceiling".into(), Field::Str(ceiling.to_string()));
+    }
+    if let Some(intent) = &item.intent {
+        f.insert("intent".into(), Field::Str(intent.word.clone()));
     }
     opt(&mut f, "parkReason", &item.park_reason);
     opt(&mut f, "notBefore", &item.not_before);
@@ -348,7 +353,7 @@ pub fn item_of_text(
     today: &str,
 ) -> Result<Item, Refusal> {
     let fields = item_fields_of_text(text).map_err(|e| invalid("frontmatter", &e.0))?;
-    for field in ["workflow", "workflowDigest"] {
+    for field in ["workflow", "workflowDigest", "intent"] {
         if fields.contains_key(field) {
             return Err(refuse_by_hand(field));
         }

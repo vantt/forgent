@@ -5,10 +5,12 @@
 //! `doc-locate` search space (`search_space.rs`).
 
 use super::agents::PayloadRoot;
+use super::knowledge::Registry;
 use super::search_space::{self, completed, HostLauncher, HostReadLock};
 use crate::routing::Call;
-use fgos_documentation::locate::locate;
-use fgos_documentation::port::{Answer, IndexKind, LocateError, Query, TERMS_MAX};
+use fgos_documentation::knowledge::view::View;
+use fgos_documentation::locate::{locate, mark_registration};
+use fgos_documentation::port::{Answer, IndexKind, LocateError, Query, Registration, TERMS_MAX};
 use fgos_documentation::profile;
 use fgos_documentation::scan::FsMentionScanner;
 use fgos_documentation::space::{EmbedderChoice, EvalError, LocateHome, SpaceLocator};
@@ -252,6 +254,17 @@ fn open_locator(
     }
 }
 
+/// The knowledge registry the marks of one call are judged against: the main checkout's, where `knowledge attest`
+/// runs, also when the call stands in a linked worktree. It opens the store for reading, without store admission.
+fn read_registry(root: &Path) -> Result<View, String> {
+    let main = linked_checkout()
+        .map_err(|e| e.message)?
+        .map(|(_, main)| main);
+    Registry::open(main.as_deref().unwrap_or(root))
+        .and_then(|registry| registry.view())
+        .map_err(|e| e.message)
+}
+
 /// The locate answer, or the caller's refusal. From a linked worktree the mention scan reads the worktree, the
 /// index is main's, and a candidate whose file is gone from the worktree is dropped.
 pub(super) fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
@@ -392,9 +405,9 @@ fn human(answer: &Answer) -> String {
     let mut out = String::new();
     if answer.partial {
         let _ = writeln!(out, "partial: index {}", kind_name(answer.state));
-        if let Some(action) = &answer.action {
-            let _ = writeln!(out, "  {action}");
-        }
+    }
+    if let Some(action) = &answer.action {
+        let _ = writeln!(out, "  {action}");
     }
     if let Some(stale) = answer.stale_documents.filter(|n| *n > 0) {
         let _ = writeln!(
@@ -424,10 +437,11 @@ fn human(answer: &Answer) -> String {
             };
             let _ = writeln!(
                 out,
-                "  {:>2}. {}{section} ({}){outside}",
+                "  {:>2}. {}{section} ({}){outside} [{}]",
                 c.rank,
                 c.path,
-                axes.join(", ")
+                axes.join(", "),
+                registration_name(c.registration)
             );
         }
         if part.dropped_terms > 0 {
@@ -488,6 +502,15 @@ fn mention_counts(answer: &Answer) -> (usize, Vec<&str>) {
         }
     }
     (total, missed)
+}
+
+/// How a candidate's mark reads in the text form.
+fn registration_name(registration: Registration) -> &'static str {
+    match registration {
+        Registration::Registered => "registered",
+        Registration::Unregistered => "not registered",
+        Registration::Unknown => "registration unknown",
+    }
 }
 
 /// The `fgos.doc.locate.state` of a call that failed before it had an answer.
@@ -654,7 +677,18 @@ fn answer(
             json,
         } => {
             let started = Instant::now();
-            let result = answer_locate(&request.root, query);
+            // The registry is read beside the search, and before the record so its duration includes the read.
+            let (mut result, registry) = std::thread::scope(|scope| {
+                let registry = scope.spawn(|| read_registry(&request.root));
+                let result = answer_locate(&request.root, query);
+                let registry = registry
+                    .join()
+                    .unwrap_or_else(|_| Err("the registry read panicked".to_owned()));
+                (result, registry)
+            });
+            if let Ok(answer) = &mut result {
+                mark_registration(answer, registry.as_ref().map_err(String::as_str));
+            }
             // Every call counts: a refused or failed one leaves a record too.
             // A refused checkout already refused the answer above; the record then goes to the resolved root.
             let store_root = linked_checkout()
@@ -819,6 +853,7 @@ mod tests {
             section: vec!["H".into()],
             line: 3,
             missed_by_search: missed,
+            registration: Registration::Unknown,
         };
         let query = Query {
             parts: vec!["x".into()],
@@ -838,6 +873,7 @@ mod tests {
                     excerpt: None,
                     axes: BTreeMap::new(),
                     outside_region: false,
+                    registration: Registration::Unknown,
                 }],
                 mentions: vec![Mention {
                     term: "topsecretterm".into(),
@@ -883,6 +919,48 @@ mod tests {
                 < text.find("docs/found.md:3").unwrap(),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_text_form_marks_each_candidate_and_prints_the_action_of_a_full_answer_too() {
+        use fgos_documentation::port::{Candidate, Part};
+        let candidate = |rank, registration| Candidate {
+            rank,
+            path: format!("docs/{rank}.md"),
+            title: String::new(),
+            section: Vec::new(),
+            excerpt: None,
+            axes: BTreeMap::new(),
+            outside_region: false,
+            registration,
+        };
+        let text = human(&Answer {
+            partial: false,
+            state: IndexKind::Ready,
+            action: Some("the knowledge registry could not be read: gone".into()),
+            parts: vec![Part {
+                candidates: vec![
+                    candidate(1, Registration::Registered),
+                    candidate(2, Registration::Unregistered),
+                    candidate(3, Registration::Unknown),
+                ],
+                ..Part::default()
+            }],
+            group: None,
+            index_updated_ms: None,
+            stale_documents: None,
+        });
+        assert!(
+            text.contains("could not be read: gone") && !text.contains("partial"),
+            "{text}"
+        );
+        for line in [
+            "docs/1.md () [registered]",
+            "docs/2.md () [not registered]",
+            "docs/3.md () [registration unknown]",
+        ] {
+            assert!(text.contains(line), "{line}: {text}");
+        }
     }
 
     #[test]
@@ -1049,6 +1127,7 @@ mod tests {
             excerpt: None,
             axes: BTreeMap::new(),
             outside_region: false,
+            registration: Registration::Unknown,
         };
         let mut answer = Answer {
             partial: false,

@@ -265,32 +265,42 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         .enumerate()
         .map(|(at, item)| (item.id.as_str(), (at, item)))
         .collect();
-    let started: BTreeSet<&PhaseKey> = s
+    let started: BTreeMap<&PhaseKey, &Entry> = s
         .ledger
         .entries
         .iter()
         .filter(|e| matches!(e.status, Status::Running | Status::Paused))
-        .map(|e| &e.phase)
+        .map(|e| (&e.phase, e))
         .collect();
 
     // Sort the phase rows into what is being started, and what is still open to a decision.
     let mut listed = Listed::default();
     let mut unstarted: Vec<Candidate<'_>> = Vec::new();
-    let mut with_person = 0;
+    // The claim of each entry that is worked on with the person.
+    let mut with_person = Vec::new();
     for phase in &s.phases {
         let Some(&(position, item)) = items.get(phase.key.item.as_str()) else {
             continue;
         };
-        let during = u32::from(phase.person == Some(WithPerson::During));
-        if started.contains(&phase.key) {
-            with_person += during;
+        let during = phase.person == Some(WithPerson::During);
+        if let Some(entry) = started.get(&phase.key) {
+            if during {
+                with_person.push(entry.claim.as_ref());
+            }
             continue;
         }
         if let Some(entry) = run.next.get(&phase.key) {
             if claimed(item, &phase.key) == Some(entry.machine.as_str()) {
                 // Its machine has won the claim: the start is under way and is not decided again.
-                listed.take(&entry.machine, phase.room);
-                with_person += during;
+                let held = item
+                    .claims
+                    .iter()
+                    .find(|c| c.artifact == phase.key.artifact)
+                    .map(|c| &c.claim);
+                listed.take_of(&entry.machine, phase.room, held.and_then(|c| s.head_of(c)));
+                if during {
+                    with_person.push(held);
+                }
                 continue;
             }
         }
@@ -368,28 +378,32 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         let Some(phase) = waits::row(s, entry) else {
             continue;
         };
+        // Resumed with a sibling of the same head, which already took the room.
+        let head = entry.claim.as_ref().and_then(|c| s.head_of(c));
+        if listed.has_head(&entry.machine, head) {
+            continue;
+        }
         let full = run
             .heard(&entry.machine)
             .and_then(|m| listed.free(m, phase, &s.limits))
             .is_some_and(|free| free <= 0);
         let item = items.get(entry.phase.item.as_str()).map(|(_, item)| *item);
         if let Some(item) = item.filter(|_| full) {
-            let gave = graph.giver(item, |machine, room| {
+            let gave = graph.giver(item, &directed, |machine, room| {
                 machine == entry.machine
                     && run
                         .heard(machine)
                         .is_some_and(|m| Listed::frees(m, room, phase, &s.limits))
             });
-            if let Some((giver, room)) =
-                gave.filter(|(giver, _)| directed.iter().all(|(entry, ..)| *entry != giver.entry))
-            {
+            if let Some((giver, room)) = gave {
                 listed.give(&giver.machine, room);
                 directed.push((&giver.entry, Action::Pause, GIVEN_ROOM));
             }
         }
-        listed.take(&entry.machine, phase.room);
+        listed.take_of(&entry.machine, phase.room, head);
     }
 
+    let with_person = s.places(with_person);
     let here = s.projects.iter().find(|p| p.id == project);
     let load = here.and_then(|p| p.load);
     let others = || s.projects.iter().filter(|p| p.id != project);
@@ -492,7 +506,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             && awaited.contains(c.item.id.as_str())
             && run.offers(c, &listed, true).is_err())
         .then(|| {
-            graph.giver(c.item, |machine, room| {
+            graph.giver(c.item, &directed, |machine, room| {
                 let Some(m) = run.heard(machine) else {
                     return false;
                 };

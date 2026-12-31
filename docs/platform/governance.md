@@ -202,7 +202,7 @@ Last reviewed:
 Related:
 ```
 
-`scripts/doc-health.mjs` enforces the baseline: every platform doc that
+`fgos doc check` enforces the baseline: every platform doc that
 `fgos convention classify` does not mark `metadataExempt` carries all fields in
 this block, as a fenced `txt` block directly under the H1.
 
@@ -429,7 +429,7 @@ Use links to preserve the reading graph.
 - Decision links to affected docs, evidence, and supersession.
 - Verification links to the claim it proves and any known limitations.
 - A backticked repo-root path in a current-state doc names a file that exists.
-  When the file is gone, say so and pin the commit that removed it; doc-health
+  When the file is gone, say so and pin the commit that removed it; `fgos doc check`
   fails on any other dead path (history, decision and verification docs record
   past state and are exempt).
 
@@ -573,6 +573,7 @@ strings do not get renamed in historical decisions. The generated
 | executor-model<br>executor-registry-model<br>executor-derived-facts<br>agent tool registry | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
 | fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
 | fgosd<br>machine daemon | `docs/platform/fgosd/spec.md` | `docs/platform/fgosd/spec.md` |
+| fleet-coordination<br>remote queries and commands | `docs/platform/fleet-coordination/spec.md` | `docs/platform/fleet-coordination/spec.md` |
 | git<br>git-foundation<br>typed-git-operations | `docs/platform/git/spec.md` | `docs/platform/git/spec.md` |
 | graph<br>directed-graph-facts<br>dependency-graph-cycles | `docs/platform/graph/spec.md` | `docs/platform/graph/spec.md` |
 | group-thinking<br>Group-Thinking pack and skill<br>Group-Thinking Protocol Pack<br>fgos-group-thinking | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
@@ -584,7 +585,8 @@ strings do not get renamed in historical decisions. The generated
 | identity<br>writer-identity<br>machine-identity-mint | `docs/platform/identity/spec.md` | `docs/platform/identity/spec.md` |
 | land<br>land door<br>fgos land<br>trunk transaction | `docs/platform/land/spec.md` | `docs/platform/land/spec.md` |
 | launch-gate<br>agent-launch-gate<br>gate-process-root | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
-| message-bus<br>machine link<br>machine bridge | `docs/platform/message-bus/spec.md` | `docs/platform/message-bus/spec.md` |
+| machine-link<br>machine link<br>machine bridge | `docs/platform/machine-link/spec.md` | `docs/platform/machine-link/spec.md` |
+| message-bus | `docs/platform/message-bus/spec.md` | `docs/platform/message-bus/spec.md` |
 | observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics<br>agent feedback loop | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
 | packaging-distribution<br>decision-kind:packaging-distribution<br>distribution<br>setup-doctor-distribution<br>release-distribution<br>Setup, Doctor, And Distribution Health | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |
 | platform-foundations<br>platform-foundations-laws<br>core-platform-laws | `docs/platform/platform-foundations.md` | `docs/platform/platform-foundations.md` |

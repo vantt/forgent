@@ -21,6 +21,25 @@ fn main() {
         let item: serde_json::Value = serde_json::from_str(&line).expect("an item");
         // One write, so deliveries of two channels running at once never split each other's lines.
         log.write_all(format!("{line}\n").as_bytes()).expect("log");
+        // A query is answered in three parts; one that says `forever` goes on until the bus ends this process.
+        if item["channel"] == "fleet-query"
+            && item["from"].is_string()
+            && item["body"]["answer"].is_null()
+        {
+            let forever = item["body"]["text"] == "forever";
+            let mut part = 0;
+            while forever || part < 3 {
+                let line = serde_json::json!({ "id": item["id"], "answer": "part", "body": part });
+                writeln!(out, "{line}")
+                    .and_then(|()| out.flush())
+                    .expect("part");
+                if forever {
+                    std::fs::write("alive", part.to_string()).expect("alive");
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                part += 1;
+            }
+        }
         let word = match item["channel"].as_str() {
             Some("mail") => "received",
             _ => "done",

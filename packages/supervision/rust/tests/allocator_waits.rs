@@ -13,7 +13,7 @@ use fgos_supervision::ledger::{
 };
 
 use crate::allocator::{
-    applied, assigned, entry, item, machine, pairs, phase, rooms, run, snapshot, PLAN,
+    applied, assigned, claim, entry, item, machine, pairs, phase, rooms, run, snapshot, PLAN,
 };
 
 fn lead(id: &str) -> Phase {
@@ -151,6 +151,35 @@ fn out_of_room_a_waiting_entry_gives_its_room_to_the_item_it_waits_for_and_only_
     assert!(run(&s).bodies.is_empty(), "started before the pause");
     s.ledger.entries.last_mut().unwrap().at += 60;
     assert_eq!(directions(&run(&s)), told(&[("e-second", Action::Pause)]));
+}
+
+// Why the test above does not prove it: each of its entries is a session of its own.
+#[test]
+fn the_entries_of_one_head_give_its_one_room_once() {
+    let mut s = case(
+        &["n1", "n2", "n3", "waiter", "second", "third"],
+        vec![leads("m-a", 0)],
+    );
+    for (id, on) in [("waiter", "n1"), ("second", "n2"), ("third", "n3")] {
+        enter(&mut s, id, "m-a", Status::Running);
+        wait(&mut s, id, on);
+        let at = s.items.iter().position(|i| i.id == id).unwrap();
+        let mut held = claim(&s.phases[at].key.artifact, "m-a");
+        held.claim.id = id.into();
+        held.holder = Some("head:shaper-t-x".into());
+        s.ledger.entries.last_mut().unwrap().claim = Some(held.claim.clone());
+        s.items[at].claims.push(held);
+    }
+    // One start in the room the head gives and one listed ahead.
+    let d = run(&s);
+    assert_eq!(directions(&d), told(&[("e-waiter", Action::Pause)]));
+    assert_eq!(assigned(&d), pairs(&[("n1", "m-a"), ("n2", "m-a")]));
+
+    // A later run, with one entry of the head told to pause, then paused: its siblings give nothing.
+    direct(&mut s, "waiter", Action::Pause);
+    assert_eq!(directions(&run(&s)), told(&[]));
+    s.ledger.entries[0].status = Status::Paused;
+    assert_eq!(directions(&run(&s)), told(&[]));
 }
 
 #[test]

@@ -1302,31 +1302,70 @@ fn the_default_seat_timeout_is_the_standard_runner_timeout() {
     );
 }
 
-/// No existing test proves this: the seat target is a new resource of a write seat, never of a read-only one.
+/// A main checkout at `<root>/main` with one linked worktree of each name in `<root>/main-worktrees`.
+fn linked_worktrees(root: &str, names: &[&str]) {
+    let main = format!("{root}/main");
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "core.hooksPath=/dev/null", "-C", &main])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+    for name in names {
+        let tree = format!("../main-worktrees/{name}");
+        git(&["worktree", "add", "-q", "-b", name, &tree]);
+    }
+}
+
+/// No existing test proves this: only the resolver decides which build directory a writer is bound to: its own worktree's.
 #[test]
-fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never_binds_the_land_target(
-) {
+fn a_writer_binds_its_own_worktrees_build_directory_and_never_a_gates_or_the_land_target() {
     let template = mailbox_lock_template();
-    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["main/.fgos", "main/work"] }));
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": ["main/.fgos"] }));
+    linked_worktrees(&fixture.root, &["w1", "w2", "gate-w1"]);
     let fgos = format!("{}/main/.fgos", fixture.root);
-    let seat = |access: &str| {
+    let launch = |tree: &str, grants: Value, head: Option<&str>| {
+        let mut context = json!({
+            "fgosDir": fgos,
+            "repoRoot": format!("{}/main-worktrees/{tree}", fixture.root),
+            "assignmentLaunchContext": head.is_none(),
+            "launchCargoTargetDir": "/tmp/stray/target",
+        });
+        if let Some(role) = head {
+            context["headKey"] = json!(role);
+        }
         let input = json!({
             "dispatchId": "d1",
-            "context": {
-                "fgosDir": fgos,
-                "repoRoot": format!("{}/main/work", fixture.root),
-                "assignmentLaunchContext": true,
-                "launchCargoTargetDir": "/tmp/stray/target",
-            },
-            "grants": [{ "resource": "workspace", "access": access }],
+            "context": context,
+            "grants": grants,
             "homeDir": format!("{}/home", fixture.root),
             "claudeSocketBase": format!("{}/sock", fixture.root),
         });
         resolve_confinement_resources(&resolve_input(&fixture, &input, &template)).unwrap()
     };
-    let wanted = format!("{fgos}/runtime/seat/cargo-target");
+    let seat = |tree: &str, access: &str| {
+        launch(
+            tree,
+            json!([{ "resource": "workspace", "access": access }]),
+            None,
+        )
+    };
+    let bound = |found: &[ResolvedResource], resource: &str| -> Vec<String> {
+        found
+            .iter()
+            .filter(|r| r.resource == resource)
+            .map(|r| r.host_target.clone().unwrap())
+            .collect()
+    };
+    let targets = format!("{}/main-worktrees/targets", fixture.root);
+    let wanted = format!("{targets}/w1");
 
-    let found = seat("read-write");
+    let found = seat("w1", "read-write");
     let target: Vec<_> = found
         .iter()
         .filter(|r| r.resource == "seat-cargo-target")
@@ -1343,7 +1382,36 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
     );
     assert!(Path::new(&wanted).is_dir());
 
-    // The land target is never bound, not even beside the seat target. The fixture's own directory may sit under a
+    // Another worktree gets another directory, and one called like a gate's cannot take it.
+    assert_eq!(
+        bound(&seat("w2", "read-write"), "seat-cargo-target"),
+        [format!("{targets}/w2")]
+    );
+    let named_like_a_gate = bound(&seat("gate-w1", "read-write"), "seat-cargo-target");
+    assert!(
+        named_like_a_gate[0].ends_with("-gate-w1"),
+        "{named_like_a_gate:?}"
+    );
+    // A head granted the build target gets its granted worktree's directory, and without a worktree its own.
+    let lead = |grants: Value| launch("w2", grants, Some("lead"));
+    let granted = lead(json!([
+        { "resource": "build-target", "access": "read-write" },
+        { "resource": "linked-worktree", "access": "read-write",
+          "paths": [format!("{}/main-worktrees/w1", fixture.root)] },
+    ]));
+    assert_eq!(
+        bound(&granted, "seat-cargo-target"),
+        std::slice::from_ref(&wanted)
+    );
+    assert!(bound(&granted, "head-cargo-target").is_empty());
+    let without = lead(json!([{ "resource": "build-target", "access": "read-write" }]));
+    assert!(bound(&without, "seat-cargo-target").is_empty());
+    assert_eq!(
+        bound(&without, "head-cargo-target"),
+        [format!("{targets}/head-lead")]
+    );
+
+    // The land target is never bound. The fixture's own directory may sit under a
     // cargo target (its temp directory is the target's tmp), so the check names this fixture's land target exactly.
     let land_target = format!("{fgos}/runtime/land/cargo-target");
     assert!(found
@@ -1351,7 +1419,7 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
         .all(|r| r.host_target.as_deref() != Some(land_target.as_str())));
 
     // A read-only seat gets nothing.
-    assert!(seat("read")
+    assert!(seat("w1", "read")
         .iter()
         .all(|r| r.resource != "seat-cargo-target"));
 

@@ -37,13 +37,18 @@ Around it, on a plan branch:
    unless the caller names another with `--moment <name>` (`verify.moments.<name>`, ordered groups of check names):
    every check of a group runs and its reds are reported together. A red check runs again in a clean checkout of the
    merge base, only red ones: red there too with the same failing tests is trunk red and does not fail the branch
-   (name it in the report and give it an owner); a new red fails, as does a red that names no failing test, since it
-   cannot be compared. A group with a red that counts leaves the later ones not started. Which checks a moment runs is
+   (name it in the report and give it an owner); a new red fails, as does a red that names no failing test for all or
+   part of its failure, since it cannot be compared. A group with a red that counts leaves the later ones not started. Which checks a moment runs is
    the project's configuration; never copy the list here or into a skill or plan. It writes evidence for the tree under
    the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused; commit first. A confined lead adds
    `--worktree <path>`: its supervisor runs the verb outside the cage and answers with a ticket, read with
    `fgos ticket list`.
-4. Any merge of the target after step 3 means steps 2 and 3 again.
+4. After a green verify, land. A target that moved since is no reason to merge it again "to be fresh": the land door
+   itself refuses when the move matters. Merge the target and repeat steps 2 and 3 only when the land refuses
+   `land-base-overlap` or a conflict.
+
+A red check that names no failing test for all or part of its failure counts against the branch whatever the branch point says, so fix it first. To
+learn whether trunk has it too, run that one check by hand in a clean checkout of the target.
 
 Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no
 flag is needed. A land refused `land-base-overlap`: merge the named target, run steps 2 and 3, land again; after

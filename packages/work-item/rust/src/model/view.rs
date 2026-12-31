@@ -328,6 +328,7 @@ impl View {
             value: Default::default(),
             host: None,
             prefer_host: None,
+            intent: None,
         };
         self.items.insert(e.id.clone(), item);
         true
@@ -561,6 +562,9 @@ impl View {
                 }
                 if let Some(v) = &e.prefer_host {
                     item.prefer_host = v.clone();
+                }
+                if let Some(v) = &e.intent {
+                    item.intent = v.clone();
                 }
             }
             _ => return false,

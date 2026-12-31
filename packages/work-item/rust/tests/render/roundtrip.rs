@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fgos_work_item::model::event::Links;
+use fgos_work_item::model::event::{Intent, Links};
 use fgos_work_item::model::view::View;
 use fgos_work_item::render::frontmatter::{entries, split};
 use fgos_work_item::render::{
@@ -84,9 +84,14 @@ fn view_of_item_file(text: &str) -> View {
         ..Default::default()
     });
     let mut view = item_view(c);
-    // A theme is set by the goal-list event, not by the creation event, so it joins the view here.
+    // A theme is set by the goal-list event and an intent by the owner, not by the creation event, so both join the
+    // view here.
     for item in view.items.values_mut() {
         item.strategic_theme = str_of(&f, "strategicTheme");
+        item.intent = str_of(&f, "intent").map(|word| Intent {
+            word,
+            by: item.created_by.clone().unwrap_or_default(),
+        });
     }
     view
 }

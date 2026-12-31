@@ -73,16 +73,16 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "siteId": "run_verb:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
+      "siteId": "run_verb_within:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
       "class": "configured-binary",
       "reason": "the host binary named by the project's activation record, read per request",
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "siteId": "run_answering_step:380b9ef5b9ccf8ce9fdf5cce17ec91777e8ed70fb577784382aa1d0107fbab50",
+      "siteId": "run_answering_step:a4f241e2348eee7b94d87f213124ace46e1064ce5ef80196723c00a4e99ee3da",
       "class": "configured-binary",
-      "reason": "the host binary named by the project's activation record (the one run_verb resolves, through request_host), run as the one step of a ticketed pack verb through recipe_command: in the named worktree, with the check environment and the shared build directory, not as a route child of the project root",
+      "reason": "the host binary named by the project's activation record (the one run_verb_within resolves, through request_host), run as the one step of a ticketed pack verb through recipe_command: in the named worktree, with the check environment and the worktree's gate build directory, not as a route child of the project root",
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
@@ -143,6 +143,13 @@
     },
     {
       "path": "domains/coding/rust/src/test/run.rs",
+      "siteId": "run_body:e38d28406dcdef4a71b80eb5af3f4b09452157e13c8200140b19d60a3e8bc43d",
+      "class": "configured-binary",
+      "reason": "the project's declared verify.tests.rust.run, when it is a nextest runner, asked with --help whether it accepts its own flags before fgos coding test runs it; it is never git",
+      "retireWhen": "the scanner follows a program read from verify.tests config"
+    },
+    {
+      "path": "domains/coding/rust/src/test/run.rs",
       "siteId": "compile_cache:d964f4857426db16376b15ede470b04c46a695994ed682ded20bb35a5b2aac3f",
       "class": "configured-binary",
       "reason": "sccache found on the search path when the global-only verify.compileCache is sccache, run bounded with --version, --start-server and --show-stats before the cargo child of fgos coding test; it is never git",
@@ -164,7 +171,7 @@
     },
     {
       "path": "packages/execution/engine/src/unit_run/verify.rs",
-      "siteId": "run_argv:33ac7338d0f94b996d74fbda59f710eb4d76cd74d7689b613f07e3638cdeff24",
+      "siteId": "run_argv:1f6f06346899e9fa54c47453ff0e316496e54f141e0a2f639e318a23863c0c10",
       "class": "configured-binary",
       "reason": "the argv of a tool's job, read from the runner config's job invocation (global-only command), run bounded in the unit's worktree as the seat; the unit run, not the job, commits its writes through the Git door",
       "retireWhen": "the scanner's Rust path resolves a binary read from a job invocation's argv in the runner config to configured-binary"

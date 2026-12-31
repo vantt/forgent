@@ -35,7 +35,8 @@
       }
     },
     "hold": {"type": "string", "minLength": 1, "description": "Why a record with no needs has none on purpose; the keeper holds it with this reason instead of raising needs-missing."},
-    "outcome": {"enum": ["done", "withdrawn", "wontfix", "cancelled"]}
+    "outcome": {"enum": ["done", "withdrawn", "wontfix", "cancelled"]},
+    "reason": {"type": "string", "description": "Why the router chose this step, when a route chose it."}
   },
   "examples": [
     {"item": "case:a", "step": "colour", "needs": {"kind": "capability", "ref": "edit", "maxRounds": 3}},
@@ -50,7 +51,8 @@
     {"item": "order:a", "step": "finish", "outcome": "done"},
     {"item": "order:a", "step": "finish", "outcome": "withdrawn"},
     {"item": "order:a", "step": "finish", "outcome": "wontfix"},
-    {"item": "order:a", "step": "finish", "outcome": "cancelled"}
+    {"item": "order:a", "step": "finish", "outcome": "cancelled"},
+    {"item": "p-a", "step": "shape", "needs": {"kind": "role", "ref": "shaper"}, "reason": "the owner's intent is discuss"}
   ],
   "x-invalidExamples": [
     {"item": "a", "step": "b", "surprise": true},

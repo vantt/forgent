@@ -13,6 +13,7 @@ use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -164,7 +165,7 @@ pub fn run_bounded_command<G>(
     timeout: Duration,
     on_spawn: impl FnOnce(u32) -> G,
 ) -> io::Result<Outcome> {
-    drive(command, input, Some(timeout), on_spawn, None)
+    drive(command, input, Some(timeout), on_spawn, None, None)
 }
 
 /// [`run_bounded_command`] for a caller that reads the child's answer while it still runs: `on_line` gets every
@@ -177,7 +178,26 @@ pub fn run_bounded_lines(
     timeout: Option<Duration>,
     mut on_line: impl FnMut(&[u8]),
 ) -> io::Result<Outcome> {
-    drive(command, input, timeout, |_| (), Some(&mut on_line))
+    drive(command, input, timeout, |_| (), Some(&mut on_line), None)
+}
+
+/// [`run_bounded_lines`] for a caller that may end the run: once `stop` is set the child and its descendants are
+/// killed, and the outcome is [`Outcome::TimedOut`].
+pub fn run_stoppable_lines(
+    command: Command,
+    input: Option<&[u8]>,
+    timeout: Option<Duration>,
+    stop: &AtomicBool,
+    mut on_line: impl FnMut(&[u8]),
+) -> io::Result<Outcome> {
+    drive(
+        command,
+        input,
+        timeout,
+        |_| (),
+        Some(&mut on_line),
+        Some(stop),
+    )
 }
 
 /// The lines of `pipe`, read on their own thread.
@@ -204,6 +224,7 @@ fn drive<G>(
     timeout: Option<Duration>,
     on_spawn: impl FnOnce(u32) -> G,
     mut on_line: Option<LineSink<'_>>,
+    stop: Option<&AtomicBool>,
 ) -> io::Result<Outcome> {
     command
         .stdin(if input.is_some() {
@@ -268,6 +289,7 @@ fn drive<G>(
         match exit_observed(&mut child) {
             Ok(true) => break false,
             Ok(false) if deadline.is_some_and(|deadline| Instant::now() >= deadline) => break true,
+            Ok(false) if stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) => break true,
             Ok(false) => match (&lines, on_line.as_mut()) {
                 (Some(received), Some(on_line)) => match received.recv_timeout(POLL) {
                     Ok(line) => on_line(&line),

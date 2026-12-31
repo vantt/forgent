@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::ledger;
+use crate::{ledger, portfolio};
 
 /// The version of the recorded form.
 pub const VERSION: u32 = 1;
@@ -73,6 +73,38 @@ pub struct Claim {
     pub machine: String,
     #[serde(flatten)]
     pub claim: ledger::ClaimRef,
+    /// Who holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
+}
+
+impl Snapshot {
+    /// The head that holds `claim`; none for a claim no head holds.
+    pub(super) fn head_of(&self, claim: &ledger::ClaimRef) -> Option<&str> {
+        let mut held = self.items.iter().flat_map(|item| &item.claims);
+        let holder = held.find(|c| c.claim == *claim)?.holder.as_deref()?;
+        portfolio::claim_persona(holder).map(|_| holder)
+    }
+
+    /// The places of the person that work under `claims` takes, one claim for each entry worked on with them. A head
+    /// is one session with the person however many claims it holds (a row and its discussion), so its claims take
+    /// one place; a claim no head holds takes its own.
+    pub(super) fn places<'a>(
+        &self,
+        claims: impl IntoIterator<Item = Option<&'a ledger::ClaimRef>>,
+    ) -> u32 {
+        let mut heads = BTreeSet::new();
+        let mut others = 0;
+        for claim in claims {
+            match claim.and_then(|claim| self.head_of(claim)) {
+                Some(head) => {
+                    heads.insert(head);
+                }
+                None => others += 1,
+            }
+        }
+        others + u32::try_from(heads.len()).unwrap_or(u32::MAX)
+    }
 }
 
 /// What a start takes on a machine.

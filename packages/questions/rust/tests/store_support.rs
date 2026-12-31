@@ -198,6 +198,42 @@ impl Facts for TestFacts {
 /// `TestFacts` for a checkout that sits on the branch `.0` instead of `work`.
 pub struct OnBranch(pub &'static str);
 
+/// [`OnBranch`] whose caller's roles hold the claim of the discussion directory `.1`.
+pub struct Claiming(pub OnBranch, pub &'static str);
+
+impl Facts for Claiming {
+    fn now(&self) -> String {
+        self.0.now()
+    }
+
+    fn mint_question_id(&self) -> Result<String, String> {
+        self.0.mint_question_id()
+    }
+
+    fn role_problem(&self, role: &str) -> Option<&'static str> {
+        self.0.role_problem(role)
+    }
+
+    fn machine_names(&self) -> Vec<String> {
+        self.0.machine_names()
+    }
+
+    fn checkout_head(&self, root: &Path) -> Result<(String, String), String> {
+        self.0.checkout_head(root)
+    }
+
+    fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String> {
+        self.0.replace_file(dir, file, bytes)
+    }
+
+    fn claimed_discussions(&self, _: &Path, roles: &[String]) -> Vec<String> {
+        match roles.is_empty() {
+            true => Vec::new(),
+            false => vec![self.1.to_owned()],
+        }
+    }
+}
+
 impl Facts for OnBranch {
     fn now(&self) -> String {
         FACTS.now()

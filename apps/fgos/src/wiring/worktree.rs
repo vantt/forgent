@@ -100,7 +100,12 @@ pub enum WorktreeRequest {
     },
     /// The cargo target directories of the project's lanes; `reap` removes those of closed lanes. It rides the
     /// removal operation: reaping is a removal, and the listing is the same door's read of what a removal covers.
-    Targets { cwd: PathBuf, reap: bool },
+    /// `repoint` moves worktrees still naming the old shared build directory onto their own.
+    Targets {
+        cwd: PathBuf,
+        reap: bool,
+        repoint: bool,
+    },
 }
 
 impl WorktreeRequest {
@@ -221,16 +226,26 @@ pub fn project_worktree_request(args: &[OsString]) -> Result<WorktreeRequest, Ca
         }
         Some("targets") => {
             if positional.len() != 1 {
-                return Err(validation("usage: fgos worktree targets [--reap] [--json]"));
+                return Err(validation(
+                    "usage: fgos worktree targets [--reap | --repoint] [--json]",
+                ));
             }
             let reap = call
                 .switch("reap")
                 .map_err(CategorisedRefusal::unexpected)?;
-            Ok(WorktreeRequest::Targets { cwd, reap })
+            let repoint = call
+                .switch("repoint")
+                .map_err(CategorisedRefusal::unexpected)?;
+            if reap && repoint {
+                return Err(validation(
+                    "worktree targets takes --reap or --repoint, not both",
+                ));
+            }
+            Ok(WorktreeRequest::Targets { cwd, reap, repoint })
         }
         Some(other) => Err(validation(format!("unknown worktree sub-verb: {other}"))),
         None => Err(validation(
-            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored] [--delete-branch] | remove --branch <name> --delivered-to <ref> | targets [--reap]",
+            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored] [--delete-branch] | remove --branch <name> --delivered-to <ref> | targets [--reap | --repoint]",
         )),
     }
 }
@@ -390,22 +405,41 @@ fn trim_json(trim: fgos_distribution::targets::Trim, budget: Option<u64>) -> Val
     state
 }
 
-/// Trims every kept cargo target (land, release-check, seat and each head's own) to its effective budget through the
+/// Trims every kept cargo target (land, release-check and each head's own) to its effective budget through the
 /// targets door, oldest build outputs first, only while no process uses it, and says what happened. Budgets and the
 /// floor `cleanup.diskFreeFloorGb` are judged per filesystem (`trim_by_filesystem`): a filesystem under the floor
-/// also loses build outputs of the idle lane, head and worktree builds on it, the longest unbuilt first. The result
-/// carries the land target's state at the top level (what callers already read) plus `releaseTarget`, `seatTarget`,
-/// `headTargets` (one `{dir, ...state}` per head directory), `otherTargets` and `clamped`; `null` when no kept target
-/// exists and no filesystem is under the floor.
+/// also loses build outputs of the idle lane, head and worktree builds on it, the longest unbuilt first. Each
+/// worktree's own build directory is then capped at its own budget, outside those budgets, so many worktrees never
+/// shrink the others'. The result carries the land target's state at the top level (what callers already read) plus
+/// `releaseTarget`, `gateSeatTargets`, `branchPointTargets`, `headTargets` and `laneTargets` (one `{dir, ...state}` per directory), `otherTargets` and
+/// `clamped`; `null` when no kept target exists and no filesystem is under the floor.
 pub(crate) fn trim_land_target(main: &Path) -> Value {
     use fgos_distribution::targets::{
-        in_use_by_process, rebuildable_dirs, trim_by_filesystem, KeptCache,
+        in_use_by_process, lane_dirs, rebuildable_dirs, trim_by_filesystem, trim_to_budget,
+        KeptCache,
     };
     let heads = worktrees_dir(main)
         .map(|worktrees| fgos_distribution::targets::head_dirs(&worktrees))
         .unwrap_or_default();
     let head_budget = declared_budget(main, "head");
-    let caches: Vec<KeptCache> = ["land", "release", "seat"]
+    let lanes = worktrees_dir(main)
+        .map(|worktrees| lane_dirs(&worktrees))
+        .unwrap_or_default();
+    let lane_budget = declared_budget(main, "lane");
+    // The gate-seat and branch-point directories, each under the budget its declaration names.
+    let extra: Vec<(&str, PathBuf, Option<u64>)> = [
+        ("gateSeatTargets", "gate-seat"),
+        ("branchPointTargets", "branch-point"),
+    ]
+    .into_iter()
+    .flat_map(|(field, kind)| {
+        let budget = declared_budget(main, kind);
+        fgos_distribution::targets::kept_dirs(main, kind)
+            .into_iter()
+            .map(move |dir| (field, dir, budget))
+    })
+    .collect();
+    let caches: Vec<KeptCache> = ["land", "release"]
         .iter()
         .map(|kind| KeptCache {
             dir: declared_dir(main, kind),
@@ -415,15 +449,21 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
             dir: dir.clone(),
             budget: head_budget,
         }))
+        .chain(extra.iter().map(|(_, dir, budget)| KeptCache {
+            dir: dir.clone(),
+            budget: *budget,
+        }))
         .collect();
-    if !caches.iter().any(|cache| cache.dir.is_dir()) && !super::supervision::below_disk_floor(main)
+    if !caches.iter().any(|cache| cache.dir.is_dir())
+        && lanes.is_empty()
+        && !super::supervision::below_disk_floor(main)
     {
         return Value::Null;
     }
     // The trim runs under the trunk's merge slot, taken without waiting, so it never races a land in flight. The
     // `pool/<k>` children the retired land gate pool left under the land root are leftovers no land builds into any
     // more: `worktree targets --reap` lists and reaps them; the land root itself stays and is trimmed here.
-    let _slot = match hold_land_slot(main) {
+    let slot = match hold_land_slot(main) {
         Ok(slot) => slot,
         Err(state) => return json!({"state": state}),
     };
@@ -445,6 +485,7 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
         &fgos_process::facts::volume_of,
         &in_use_by_process,
     );
+    drop(slot);
     let mut states = vec![Value::Null; caches.len()];
     for (i, trim) in present.into_iter().zip(done.kept) {
         states[i] = trim_json(trim, caches[i].budget);
@@ -455,7 +496,6 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
         result = json!({"state": "absent"});
     }
     result["releaseTarget"] = states.next().unwrap_or(Value::Null);
-    result["seatTarget"] = states.next().unwrap_or(Value::Null);
     let at = |dir: &Path, mut state: Value| {
         state["dir"] = json!(dir);
         state
@@ -463,8 +503,30 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     result["headTargets"] = Value::Array(
         heads
             .iter()
-            .zip(states)
+            .zip(states.by_ref())
             .map(|(dir, state)| at(dir, state))
+            .collect(),
+    );
+    let extra_states: Vec<Value> = states.collect();
+    for field in ["gateSeatTargets", "branchPointTargets"] {
+        result[field] = Value::Array(
+            extra
+                .iter()
+                .zip(&extra_states)
+                .filter(|((named, _, _), _)| *named == field)
+                .map(|((_, dir, _), state)| at(dir, state.clone()))
+                .collect(),
+        );
+    }
+    // `trim_to_budget` never writes the cargo mark, so scratch a person left here is never cut.
+    result["laneTargets"] = Value::Array(
+        lanes
+            .iter()
+            .map(|dir| {
+                let budget = lane_budget.unwrap_or(u64::MAX);
+                let trim = trim_to_budget(dir, budget, &in_use_by_process);
+                at(dir, trim_json(trim, lane_budget))
+            })
             .collect(),
     );
     result["otherTargets"] = Value::Array(
@@ -573,8 +635,12 @@ fn delete_branch_merged(
     Ok((answer, context.repo_root))
 }
 
-/// `cargo clean --target-dir <dir>`, the one removal of a build directory; run from the main checkout.
+/// `cargo clean --target-dir <dir>`, the one removal of a build directory; run from the main checkout. A project with
+/// no `Cargo.toml` there cannot run it, so the marked directory itself is removed.
 fn cargo_clean(main: &Path, dir: &Path) -> Result<(), String> {
+    if !main.join("Cargo.toml").is_file() {
+        return fgos_distribution::targets::remove_marked(dir);
+    }
     let output = std::process::Command::new("cargo")
         .current_dir(main)
         .arg("clean")
@@ -590,11 +656,13 @@ fn cargo_clean(main: &Path, dir: &Path) -> Result<(), String> {
 }
 
 /// Frees what a role that is over left behind: the head build directory `head` below the worktrees directory, and the
-/// build output of `worktrees`. A directory that stays is named on stderr and left to the periodic reap.
+/// build output of `worktrees`, their own build directories included. A directory that stays is named on stderr and left to the periodic reap.
 pub(crate) fn free_role_builds(main: &Path, head: Option<&str>, worktrees: &[PathBuf]) {
-    let head = head.and_then(|below| Some(worktrees_dir(main)?.join(below)));
+    let root = worktrees_dir(main);
+    let head = head.and_then(|below| Some(root.as_ref()?.join(below)));
     let done = fgos_distribution::targets::free_builds(
         head.as_deref(),
+        root.as_deref(),
         worktrees,
         &fgos_distribution::targets::in_use_by_process,
         &|dir| cargo_clean(main, dir),
@@ -609,13 +677,39 @@ pub(crate) fn free_role_builds(main: &Path, head: Option<&str>, worktrees: &[Pat
     }
 }
 
+/// Points every linked worktree that still names the old shared build directory at its own, except one a build is
+/// running in. A second run finds nothing left to change; a project without such a line is untouched.
+fn run_repoint(cwd: &Path) -> Result<Value, CategorisedRefusal> {
+    let context = Context::of(cwd, None)?;
+    let (mut repointed, mut busy, mut kept) = (Vec::new(), Vec::new(), Vec::new());
+    for worktree in fgos_run_supervisor::head_request::linked_worktree_roots(&context.repo_root) {
+        if !fgos_checkout::has_shared_cargo_line(&worktree, &context.repo_root) {
+            continue;
+        }
+        if fgos_distribution::targets::build_runs_in(&worktree) {
+            busy.push(json!(worktree));
+            continue;
+        }
+        match fgos_checkout::repoint_shared_cargo_line(
+            &worktree,
+            &context.repo_root,
+            &context.state_root,
+        ) {
+            Ok(true) => repointed.push(json!(worktree)),
+            Ok(false) => kept.push(json!({"worktree": worktree, "why": "no own build directory"})),
+            Err(error) => kept.push(json!({"worktree": worktree, "why": error.message})),
+        }
+    }
+    Ok(json!({"repointed": repointed, "busy": busy, "kept": kept}))
+}
+
 /// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
 fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let main = Context::of(cwd, None)?.repo_root;
     let worktrees = worktrees_dir(&main)
         .ok_or_else(|| validation("the project root has no parent directory to hold worktrees"))?;
     let registered = fgos_run_supervisor::head_request::linked_worktree_roots(&main);
-    let targets = fgos_distribution::targets::list(
+    let mut targets = fgos_distribution::targets::list(
         &worktrees,
         &declared_dir(&main, "land"),
         &declared_dir(&main, "release"),
@@ -623,16 +717,23 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
         &registered,
         &fgos_distribution::targets::in_use_by_process,
     );
+    targets.extend(fgos_distribution::targets::kept_caches(
+        &main,
+        &fgos_distribution::targets::in_use_by_process,
+    ));
     let row = |target: &fgos_distribution::targets::Target, outcome: Option<String>| {
         let mut row = json!({
             "dir": target.dir,
             "kind": match target.kind {
                 fgos_distribution::targets::TargetKind::Land => "land",
                 fgos_distribution::targets::TargetKind::Release => "release",
+                fgos_distribution::targets::TargetKind::GateSeat => "gate-seat",
+                fgos_distribution::targets::TargetKind::BranchPoint => "branch-point",
                 fgos_distribution::targets::TargetKind::Seat => "seat",
                 fgos_distribution::targets::TargetKind::Head => "head",
                 fgos_distribution::targets::TargetKind::Build => "build",
-                fgos_distribution::targets::TargetKind::Lane => "lane",
+                fgos_distribution::targets::TargetKind::Worktree
+                | fgos_distribution::targets::TargetKind::Lane => "lane",
             },
             "lane": target.lane,
             "laneOpen": target.lane_open,
@@ -742,7 +843,10 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
                 Ok(deleted)
             }
         },
-        WorktreeRequest::Targets { cwd, reap } => run_targets(cwd, *reap),
+        WorktreeRequest::Targets { cwd, reap, repoint } => match repoint {
+            true => run_repoint(cwd),
+            false => run_targets(cwd, *reap),
+        },
         WorktreeRequest::Resync {
             cwd,
             dir,

@@ -55,6 +55,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
 | `fgosd` | `fgosd` | The one daemon of a user account: a guard keeps a worker alive, and the worker pulses the scheduler of every fgOS project on the machine. It does no business work, and stopping it never ends what a pulse started. | `docs/platform/fgosd/spec.md` |
+| `fleet-coordination` | `fleet-coordination` | The one closed, recorded door through which another of the owner's machines asks this one a listed question or starts and stops a head here. | `docs/platform/fleet-coordination/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
 | `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads the owner questions by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
@@ -63,7 +64,8 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `human-gate` | `human-gate` | The one authority that decides whether a guarded step needs a human, records the question, turns a human answer into a grant and refuses a guarded step without one. | `docs/platform/human-gate/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
 | `land` | `land` | Commits an accepted change to the trunk: a branch merged cleanly onto the current tip, refused when the trunk changed the same paths since the branch's base, or exact main-checkout paths, pushed, published and recovered under the merge slot. It runs no command and reads no plan, backlog or rendered file. | `docs/platform/land/spec.md` |
-| `message-bus` | `message-bus` | The one component that lets the owner's machines learn of each other's work within seconds: it links confirmed machines directly, carries items on declared channels and hands each to the component that owns that kind of goods. It keeps nothing that must not be lost; git carries that. | `docs/platform/message-bus/spec.md` |
+| `machine-link` | `machine-link` | The link between two of the owner's machines: it listens and dials on the addresses it is given, accepts the keys it is given and carries opaque frames. It knows no service, channel or receiver. | `docs/platform/machine-link/spec.md` |
+| `message-bus` | `message-bus` | The protocol on top of machine-link that lets the owner's machines learn of each other's work within seconds: it carries items on declared channels between confirmed machines and hands each to the component that owns that kind of goods. It keeps nothing that must not be lost; git carries that. | `docs/platform/message-bus/spec.md` |
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. In agent-harness terms it is the feedback and observation loop: it observes agent runs, scores results and feeds signals back. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
 | `process` | `process` | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` |
@@ -188,6 +190,10 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | the guard and worker of the machine daemon and their restart and hang rules | `fgosd` | `docs/platform/fgosd/spec.md` |
 | the pulse source of every project: which project is pulsed when, and its limits | `fgosd` | `docs/platform/fgosd/spec.md` |
 | the machine files: project entries, wish, installed record and status | `fgosd` | `docs/platform/fgosd/spec.md` |
+| the door for queries and commands from another machine on fleet-query and fleet-command | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
+| the rule of who may send and which operations are accepted from another machine | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
+| the record of the calls taken or refused | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
+| events of its own | `fleet-coordination` | `docs/platform/fleet-coordination/spec.md` |
 | git repository operations | `git` | `docs/platform/git/spec.md` |
 | worktree allocation and removal | `git` | `docs/platform/git/spec.md` |
 | refs management and publication | `git` | `docs/platform/git/spec.md` |
@@ -220,9 +226,12 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | the base-overlap refusal | `land` | `docs/platform/land/spec.md` |
 | the land attempt record (`fgos.land.attempt`) | `land` | `docs/platform/land/spec.md` |
 | agent process gate, env scrub application, and hard ceiling enforcement | `launch-gate` | `docs/platform/run-supervisor/spec.md` |
-| the link between two of the owner's machines: its key, connections and bytes | `message-bus` | `docs/platform/message-bus/spec.md` |
+| the link key type and its proof in the handshake | `machine-link` | `docs/platform/machine-link/spec.md` |
+| connections between two machines | `machine-link` | `docs/platform/machine-link/spec.md` |
+| the bytes they carry: hello, frames, their confirmation and their limits | `machine-link` | `docs/platform/machine-link/spec.md` |
 | the channel table and the services over the link | `message-bus` | `docs/platform/message-bus/spec.md` |
 | the item, the outbox and the lock that says a process accepts items | `message-bus` | `docs/platform/message-bus/spec.md` |
+| which machines are given to the link as peers, where its key is kept and the switch that closes it | `message-bus` | `docs/platform/message-bus/spec.md` |
 | the message-bus process | `message-bus` | `docs/platform/message-bus/spec.md` |
 | friction repository and metrics collection | `observe` | `docs/platform/observe/spec.md` |
 | case lifecycle journals and telemetry | `observe` | `docs/platform/observe/spec.md` |

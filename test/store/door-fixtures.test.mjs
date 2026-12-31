@@ -20,7 +20,7 @@ test('E3 census creates its own repositories and ignores caller repository paths
     const before=fs.readdirSync(foreign).sort();
     const descriptor=path.join(temp,'descriptor.json');
     fs.writeFileSync(descriptor,JSON.stringify({manifest:readStagedManifest(built.manifest),releaseRoot:root}));
-    execFileSync(process.execPath,['scripts/git/e3-bench.mjs','census','--descriptor',descriptor,'--state',state,'--repo',foreign,'--remote',foreign],{cwd:root,timeout:45000,stdio:'pipe'});
+    execFileSync(process.execPath,['scripts/git/e3-bench.mjs','census','--descriptor',descriptor,'--state',state,'--repo',foreign,'--remote',foreign,'--samples','1'],{cwd:root,timeout:45000,stdio:'pipe'});
     assert.deepEqual(fs.readdirSync(foreign).sort(),before);
     assert.equal(execFileSync('git',['--git-dir',foreign,'for-each-ref'],{encoding:'utf8'}),'');
     const fixtures=fs.readdirSync(state).filter(name=>name.startsWith('e3-census-'));

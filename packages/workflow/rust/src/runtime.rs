@@ -212,7 +212,7 @@ pub fn settle_record(
     Value::Object(settle)
 }
 
-/// Record a settle on the ledger of the case `hold` holds, once, and let go of the binding the ledger shows for the
+/// Record a settle on the ledger of the case `hold` holds, once per reservation, and let go of the binding the ledger shows for the
 /// reservation's worktree (the unbind waits for a quiet attempt). A settle already on the ledger is not appended again,
 /// except that a real settle follows a `not-started` release: the projection reads the later settle, and only the
 /// first one unbinds. Whether the settle was appended now.
@@ -236,10 +236,10 @@ pub fn apply_settle(
         .filter(|e| event_type(e) == "settle" && same(payload(e).get("reservationId"), id))
         .collect();
     let not_started = |v: Option<&Value>| v.and_then(Value::as_str) == Some(NOT_STARTED_OUTCOME);
-    // A settle that left a claim of a wrong brief is followed by the settle of the answered resume.
-    let fresh = earlier.iter().all(|e| {
-        not_started(payload(e).get("outcome")) || js::truthy(payload(e).get("wrongBrief"))
-    }) && (earlier.is_empty() || !not_started(settle.get("outcome")));
+    let fresh = earlier
+        .iter()
+        .all(|e| not_started(payload(e).get("outcome")))
+        && (earlier.is_empty() || !not_started(settle.get("outcome")));
     if fresh {
         append_event(main_root, hold, "settle", settle.clone())?;
     }

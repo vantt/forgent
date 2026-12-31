@@ -4,8 +4,8 @@ title: "A land queue: branches that ask to land are verified together once and l
 status: proposed
 area: land-workflow
 workType: task
-source:
-  - discussion:ds-manamp7ukt
+dependsOn:
+  - p-ly3lpnt4xk
 created: 2026-12-29
 createdBy: agent:claude-o66y@fg-server2
 ---

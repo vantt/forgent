@@ -1,6 +1,6 @@
 //! Linux driver: `/proc` for facts, pidfd for signalling.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -151,6 +151,27 @@ impl ProcessPlatform for Linux {
             }
         }
         Holders::List(holders)
+    }
+
+    fn lock_holders_many(&self, files: &[(u64, u64)]) -> Vec<Holders> {
+        let wanted: BTreeSet<(u64, u64)> = files.iter().copied().collect();
+        let mut held: BTreeMap<(u64, u64), Vec<ProcTuple>> = BTreeMap::new();
+        for pid in proc_pids() {
+            // As in `lock_holders`: a process that cannot be read holds nothing.
+            let Ok(fds) = scan_locked(&[pid], true, |key| wanted.contains(&key)) else {
+                continue;
+            };
+            for (key, fd) in fds {
+                let tuples = held.entry(key).or_default();
+                if tuples.last().is_none_or(|last| last.pid != pid) {
+                    tuples.push(fd.identity);
+                }
+            }
+        }
+        files
+            .iter()
+            .map(|key| Holders::List(held.get(key).cloned().unwrap_or_default()))
+            .collect()
     }
 
     fn lock_holders_among(&self, dev: u64, ino: u64, pids: &[ProcId]) -> Holders {
@@ -537,7 +558,6 @@ pub struct LockedFd {
 
 /// Locked descriptors on a stat identity; `None` scans every visible process.
 pub fn locked_fds(dev: u64, ino: u64, pids: Option<&[ProcId]>) -> io::Result<Vec<LockedFd>> {
-    use std::os::unix::fs::MetadataExt;
     let scanning_all = pids.is_none();
     let all;
     let pids = match pids {
@@ -547,6 +567,19 @@ pub fn locked_fds(dev: u64, ino: u64, pids: Option<&[ProcId]>) -> io::Result<Vec
             &all
         }
     };
+    Ok(scan_locked(pids, scanning_all, |key| key == (dev, ino))?
+        .into_iter()
+        .map(|(_, fd)| fd)
+        .collect())
+}
+
+/// The locked descriptors of `pids` on any file `wanted` names, each with that file's stat identity.
+fn scan_locked(
+    pids: &[ProcId],
+    scanning_all: bool,
+    wanted: impl Fn((u64, u64)) -> bool,
+) -> io::Result<Vec<((u64, u64), LockedFd)>> {
+    use std::os::unix::fs::MetadataExt;
     let mut out = Vec::new();
     for &pid in pids {
         let Some(identity) = Linux.identity_of(pid) else {
@@ -571,7 +604,8 @@ pub fn locked_fds(dev: u64, ino: u64, pids: Option<&[ProcId]>) -> io::Result<Vec
             let Ok(meta) = fs::metadata(entry.path()) else {
                 continue;
             };
-            if (meta.dev(), meta.ino()) != (dev, ino) {
+            let key = (meta.dev(), meta.ino());
+            if !wanted(key) {
                 continue;
             }
             let info = match fs::read_to_string(base.join("fdinfo").join(entry.file_name())) {
@@ -580,12 +614,15 @@ pub fn locked_fds(dev: u64, ino: u64, pids: Option<&[ProcId]>) -> io::Result<Vec
                 Err(e) => return Err(e),
             };
             for lock in fdinfo_locks(&info) {
-                out.push(LockedFd {
-                    pid,
-                    fd: FdSlot(fd),
-                    identity: identity.clone(),
-                    lock,
-                });
+                out.push((
+                    key,
+                    LockedFd {
+                        pid,
+                        fd: FdSlot(fd),
+                        identity: identity.clone(),
+                        lock,
+                    },
+                ));
             }
         }
     }

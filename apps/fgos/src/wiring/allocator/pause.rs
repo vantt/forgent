@@ -87,6 +87,25 @@ impl Open {
     pub fn role(&self, entry: &Entry) -> Option<&str> {
         self.holders.get(&entry.phase.artifact).map(String::as_str)
     }
+
+    /// The items `item` waits for, as a mail names them; empty when the record names none.
+    fn awaited_by(&self, item: &str) -> String {
+        let waits = self.waits.iter().filter(|w| w.item == item);
+        let named: BTreeSet<&str> = waits
+            .map(|w| w.on.as_str())
+            .chain(
+                self.blocked
+                    .get(item)
+                    .into_iter()
+                    .flatten()
+                    .map(String::as_str),
+            )
+            .collect();
+        match named.is_empty() {
+            true => String::new(),
+            false => format!(" ({})", Vec::from_iter(named).join(", ")),
+        }
+    }
 }
 
 /// An entry of this machine that is paused, or carries a pause or a resume.
@@ -182,6 +201,10 @@ pub fn stopped_on_purpose(main: &Path) -> Result<BTreeSet<String>, PortError> {
 /// The heads this machine mailed to stop, by entry: so a direction is mailed once.
 const ASKED: &str = ".fgos/runtime/keeper/pause-asked.json";
 
+/// Where a head reads how to pause; a mail states the facts and leaves the procedure to the skill.
+const PAUSING: &str =
+    "How to pause: skill fgos-leading, \"Waiting on other work, and being told to pause\".";
+
 fn asked(main: &Path) -> BTreeSet<String> {
     std::fs::read(main.join(ASKED))
         .ok()
@@ -254,13 +277,14 @@ pub fn tend(main: &Path, hands: &dyn Hands, raise: &dyn Fn(&str, &str)) -> Resul
         };
         let stop = match &held {
             Some(hold) => format!(
-                "allocator: the owner's hold stops {}. {} Reach a safe point, save, and end your turn; you are put to sleep and woken when the hold is released.",
+                "allocator: the owner's hold stops {}. {} You are woken when the hold is released. {PAUSING}",
                 phase.item,
                 words::hold(hold)
             ),
             None => format!(
-                "allocator: {} gives up its room to an item it waits for. Reach a safe point, save, and end your turn; you are put to sleep and woken when the wait ends.",
-                phase.item
+                "allocator: {} must pause: it gives up its room to an item it waits for{}. You are woken when the wait ends. {PAUSING}",
+                phase.item,
+                open.awaited_by(&phase.item)
             ),
         };
         let steps = next(

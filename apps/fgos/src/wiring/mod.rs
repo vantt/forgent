@@ -11,6 +11,7 @@ pub mod backlog_checkpoint;
 #[allow(dead_code)]
 pub mod backlog_door;
 pub mod backlog_host;
+pub mod branch_refresh;
 pub mod broad_root;
 pub mod can_i;
 pub mod choose;
@@ -27,6 +28,7 @@ pub mod doc_locate;
 pub mod doc_ticket;
 pub mod doctor;
 pub mod execution_routes;
+pub mod fleet;
 pub mod gate_level;
 pub mod gateway_control;
 pub mod git_housekeeping;
@@ -118,6 +120,7 @@ pub mod value_signals;
 pub mod wire_agents;
 pub mod workflow;
 pub mod workflow_advance;
+pub mod workflow_laws;
 pub mod workflow_start;
 pub mod worktree;
 

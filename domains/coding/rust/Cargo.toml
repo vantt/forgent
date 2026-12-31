@@ -21,6 +21,8 @@ path = "src/main.rs"
 [dependencies]
 fgos-canonical-json = { path = "../../../packages/canonical-json/rust" }
 fgos-config = { path = "../../../packages/config/rust", features = ["host-provider"] }
+# The declared build directories of the branch-point run and its checkout paths.
+fgos-convention = { path = "../../../packages/convention/rust" }
 fgos-durable-file = { path = "../../../packages/durable-file/rust" }
 # Where the machine's message bus says it takes items, which a store write goes over.
 fgos-fgosd = { path = "../../../packages/fgosd/rust" }

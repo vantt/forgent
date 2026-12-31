@@ -264,6 +264,33 @@ impl Ctx<'_> {
         }
     }
 
+    /// A real outcome of a run answers the claim its earlier reservations carry, and that of the run it replaces;
+    /// a reservation given back answers nothing.
+    fn clear_answered_briefs(&mut self, reservation_id: &str, settle: &Value) {
+        let outcome = settle.get("outcome").and_then(Value::as_str);
+        if matches!(outcome, Some("refunded" | NOT_STARTED_OUTCOME)) {
+            return;
+        }
+        let Some(settled) = self.reservations.get(reservation_id) else {
+            return;
+        };
+        let runs: Vec<Value> = ["unitRunId", "replaces"]
+            .iter()
+            .filter_map(|key| settled.get(*key).filter(|v| v.is_string()).cloned())
+            .collect();
+        for (id, reservation) in self.reservations.iter_mut() {
+            if id != reservation_id
+                && reservation
+                    .get("unitRunId")
+                    .is_some_and(|run| runs.contains(run))
+            {
+                if let Some(reservation) = reservation.as_object_mut() {
+                    reservation.shift_remove("wrongBrief");
+                }
+            }
+        }
+    }
+
     fn settle(&mut self, p: &Value) {
         let reservation_id = key_of(p.get("reservationId"));
         let mut activity = None;
@@ -292,6 +319,7 @@ impl Ctx<'_> {
             }
             activity = r.get("activity").cloned();
         }
+        self.clear_answered_briefs(&reservation_id, p);
         if truthy(p.get("frameExhausted")) {
             self.frame_exhausted = true;
         }

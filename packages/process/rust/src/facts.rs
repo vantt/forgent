@@ -352,6 +352,13 @@ pub fn lock_holders(dev: u64, ino: u64) -> Holders {
     platform::current().lock_holders(dev, ino)
 }
 
+/// [`lock_holders`] of many files at once, one answer per file in order. One
+/// pass over the process table where the platform scans it, so the cost does
+/// not grow with the number of files.
+pub fn lock_holders_many(files: &[(u64, u64)]) -> Vec<Holders> {
+    platform::current().lock_holders_many(files)
+}
+
 /// [`lock_holders`] restricted to `pids`: only their descriptor tables are
 /// read. A caller that knows every possible holder is among `pids` gets the
 /// same answer without reading every process on the host.

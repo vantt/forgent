@@ -13,17 +13,18 @@ mod world;
 use fgos_fgosd::files::Machine;
 use fgos_holder_lock::port::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use fgos_identity::bridge::Endpoint;
+use fgos_machine_link::{LinkError, LinkKey};
 use fgos_message_bus::decide::{Action, Bus, Carried, End, Frame, Project, PEER_QUEUE};
 use fgos_message_bus::deliver::Deliverer;
-use fgos_message_bus::item::{channel as bus_channel, channels, Answer};
+use fgos_message_bus::item::{channel as bus_channel, channels, Reply};
 use fgos_message_bus::outbox::Outbox;
-use fgos_message_bus_link::{LinkError, LinkKey};
 use files::Files;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -60,7 +61,7 @@ pub struct Args {
 pub(crate) enum Event {
     /// A peer's program has the bytes: which item or answer, or none for an empty frame.
     Confirmed(String, Option<Carried>),
-    Answered(u64, Answer),
+    Answered(u64, Reply),
     Ended(u64, End),
     Network(Result<Net, String>),
     ParentGone,
@@ -112,6 +113,7 @@ pub fn run(args: Args) -> u8 {
         network,
         bus: Bus::new(),
         deliverer: Arc::default(),
+        stops: HashMap::new(),
         key: None,
         wire: None,
         open: None,
@@ -174,6 +176,8 @@ fn lane(frame: &Frame) -> (&'static str, usize) {
         Frame::Item { item, .. } => bus_channel(&item.channel)
             .map_or(("", PEER_QUEUE), |row| (row.name.as_str(), row.peer_queue)),
         Frame::Answer { .. } => ("answer", PEER_QUEUE),
+        Frame::Reply { .. } => ("reply", PEER_QUEUE),
+        Frame::Cancel { .. } => ("cancel", PEER_QUEUE),
     }
 }
 
@@ -192,6 +196,8 @@ struct Process {
     network: Result<Net, String>,
     bus: Bus,
     deliverer: Arc<Deliverer>,
+    /// The flag that ends each delivery under way.
+    stops: HashMap<u64, Arc<AtomicBool>>,
     /// Made when the link is first needed.
     key: Option<LinkKey>,
     wire: Option<Wire>,
@@ -245,7 +251,10 @@ impl Process {
                 Vec::new()
             }
             Event::Answered(run, answer) => self.bus.answered(run, answer, now_ms()),
-            Event::Ended(run, end) => self.bus.ended(run, end, now_ms()),
+            Event::Ended(run, end) => {
+                self.stops.remove(&run);
+                self.bus.ended(run, end, now_ms())
+            }
             Event::Network(network) => {
                 self.network = network;
                 Vec::new()
@@ -312,12 +321,19 @@ impl Process {
                 }
                 Action::Start(run) => {
                     let (deliverer, events) = (self.deliverer.clone(), self.events.clone());
+                    let stop = Arc::new(AtomicBool::new(false));
+                    self.stops.insert(run.id, stop.clone());
                     thread::spawn(move || {
-                        let end = deliverer.deliver(&run, |answer| {
+                        let end = deliverer.deliver(&run, &stop, |answer| {
                             let _ = events.send(Event::Answered(run.id, answer));
                         });
                         let _ = events.send(Event::Ended(run.id, end));
                     });
+                }
+                Action::Stop(run) => {
+                    if let Some(stop) = self.stops.get(&run) {
+                        stop.store(true, Ordering::Relaxed);
+                    }
                 }
             }
         }
@@ -350,6 +366,7 @@ impl Process {
             "reason": reason,
             "listening": self.wire.as_ref().map(|w| &w.listening),
             "peers": peers,
+            "events": self.bus.counts(),
         }));
     }
 
@@ -493,7 +510,7 @@ impl Process {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fgos_message_bus_link::Received;
+    use fgos_machine_link::Received;
     use fgos_process::test_support::Scratch;
 
     #[test]
@@ -529,6 +546,7 @@ mod tests {
             network: Err(String::new()),
             bus: Bus::new(),
             deliverer: Arc::default(),
+            stops: HashMap::new(),
             key: None,
             wire: Some(wire),
             open: None,

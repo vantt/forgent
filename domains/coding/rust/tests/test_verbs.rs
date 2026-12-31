@@ -53,8 +53,14 @@ fn on_a_branch(root: &Path) {
 }
 
 fn coding(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
-        .args(args)
+    coding_command(root).args(args).output().unwrap()
+}
+
+/// `fgos-coding` in `root`, cut off from what the run that runs this test set for itself: a release run exports its
+/// base commit, which a fixture repository does not have.
+fn coding_command(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+    command
         .env_remove("FGOS_CONFINED")
         .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .env_remove("FGOS_RELEASE_BASE")
@@ -62,9 +68,8 @@ fn coding(root: &Path, args: &[&str]) -> Output {
         .env_remove("FGOS_TEST_ONLY_NAMES")
         .env("FGOS_FULL_SUITE_QUEUE", "off")
         .env("FGOS_STATE_HOME", root.with_extension("state"))
-        .current_dir(root)
-        .output()
-        .unwrap()
+        .current_dir(root);
+    command
 }
 
 fn said(output: &Output) -> String {
@@ -157,6 +162,81 @@ fn an_unknown_flag_is_a_usage_refusal_and_runner_args_pass_after_double_dash() {
         fs::read_to_string(root.with_extension("args")).unwrap(),
         "--nope\n"
     );
+}
+
+/// The comparison of a branch's failing tests runs them in a tree that does not differ from the base: the branch's
+/// changed paths choose what it tests there, not the whole workspace, and a crate only the branch has reaches no cargo.
+#[test]
+fn test_run_without_a_diff_selects_by_the_named_paths_of_the_compared_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = Scratch::new("fgos-coding-verbs-");
+    let root = base.join("project");
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(".gitignore", ".fgos/runtime/\ntarget/\nCargo.lock\n");
+    write(".fgos/config.yaml", "startContext:\n  languages: [rust]\n");
+    write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+    );
+    for name in ["one", "two"] {
+        write(
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+        );
+        write(&format!("crates/{name}/src/lib.rs"), "\n");
+    }
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    write(
+        ".fgos/runtime/test-deps.json",
+        r#"{"version":1,"paths":[],"tests":{}}"#,
+    );
+    // A `cargo` that reads the graph for real and records what a test run was given.
+    let seen = base.join("cargo-args");
+    let bin = base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let stub = format!(
+        "#!/bin/sh\n[ \"$1\" = metadata ] && exec '{}' \"$@\"\necho \"$@\" > '{}'\n",
+        env!("CARGO"),
+        seen.display()
+    );
+    fs::write(bin.join("cargo"), stub).unwrap();
+    fs::set_permissions(bin.join("cargo"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let list = base.join("changed-files");
+    let new_crate = "crates/one/src/lib.rs\ncrates/fresh/Cargo.toml\ncrates/fresh/src/lib.rs\n";
+    fs::write(&list, new_crate).unwrap();
+    let run = |names: Option<&str>| {
+        let mut child = coding_command(&root);
+        child
+            .args(["test", "run"])
+            .env("FGOS_VERIFY_CHANGED_FILES", &list)
+            .env("PATH", &path);
+        if let Some(names) = names {
+            child.env("FGOS_TEST_ONLY_NAMES", names);
+        }
+        let output = child.output().unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+        fs::read_to_string(&seen).unwrap()
+    };
+    assert_eq!(
+        run(Some(r#"["breaks"]"#)),
+        "test --no-fail-fast -p one -- --exact breaks\n"
+    );
+    // A new directory under the crates that holds no crate: the branch ran the whole workspace for it, so this does.
+    let crateless = "crates/one/src/lib.rs\ncrates/new-js/src/a.mjs\n";
+    fs::write(&list, crateless).unwrap();
+    assert_eq!(
+        run(Some(r#"["breaks"]"#)),
+        "test --no-fail-fast --workspace -- --exact breaks\n"
+    );
+    // No names to narrow to: the trunk tip itself, so the whole suite.
+    assert_eq!(run(None), "test --no-fail-fast --workspace\n");
 }
 
 #[test]

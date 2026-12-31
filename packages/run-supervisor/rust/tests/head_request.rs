@@ -320,7 +320,10 @@ fn serve_config(
                     .lock()
                     .unwrap()
                     .push(format!("save {paths:?} {message:?}"));
-                publish.commit.clone()
+                publish
+                    .commit
+                    .clone()
+                    .map(|commit| json!({"commit": commit, "paths": paths}))
             }
         }),
         log: Box::new(move |line| sink.lock().unwrap().push(line.to_string())),
@@ -1381,10 +1384,13 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
 
 /// A lead's request socket over a project that is a git repository with one linked worktree beside it.
 fn serve_lead(name: &str, recipe: &Value) -> (Served, PathBuf) {
-    let body = release_host(recipe, "free");
+    serve_lead_hosting(name, &release_host(recipe, "free"))
+}
+
+fn serve_lead_hosting(name: &str, body: &str) -> (Served, PathBuf) {
     let served = serve_config(
         name,
-        &body,
+        body,
         Ok(true),
         Identity::default(),
         &[],
@@ -1516,6 +1522,37 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
         &json!({"worktree": worktree.to_string_lossy()}),
     );
     assert_eq!(again["code"], "ticket-used", "{again}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_slow_check_checkout_creation_still_reaches_the_checks_while_other_host_calls_keep_the_verb_timeout(
+) {
+    let recipe = json!({"reversible": false, "checks": [["true"]], "apply": ["true"]});
+    // The fixture's verb timeout is 5 s: the creation outlasts it, the removal never answers.
+    let body = format!(
+        "case \"$*\" in \"worktree create\"*) sleep 7;; \"worktree remove\"*) exec sleep 60;; esac\n{}",
+        release_host(&recipe, "free")
+    );
+    let (served, worktree) = serve_lead_hosting("release-check-slow-checkout", &body);
+    check_request(
+        &served.socket,
+        "slow1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/slow1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert_eq!(settled["result"]["green"], true, "{settled}");
+    let note = settled["result"]["note"].as_str().unwrap_or_default();
+    assert!(
+        note.contains("fgos worktree remove: the host gave no answer within 5 s"),
+        "{settled}"
+    );
+    assert!(note.contains("run the request again"), "{settled}");
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -2015,27 +2052,75 @@ fn a_release_check_below_the_disk_floor_is_refused_capacity_held_and_makes_no_ch
 }
 
 #[test]
-fn two_gates_at_ceiling_two_both_run() {
-    let (served, worktree) = serve_lead("gate-two", &gate_recipe(2, "ran"));
-    let root = served.dir.join("gate-state");
-    let mut holder = hold_gate_seat(&root, 0);
+fn two_gates_at_ceiling_two_both_run_each_in_its_seats_own_build_directories() {
+    let recipe = json!({
+        "reversible": false,
+        "gate": {"ceiling": 2, "waitSec": 1},
+        "buildDirEnv": ["CARGO_TARGET_DIR", "TOOL_CACHE"],
+        "checks": [["sh", "-c", "printf '%s\\n%s' \"$CARGO_TARGET_DIR\" \"$TOOL_CACHE\" > \"$OUT/dirs\""]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("gate-two", &recipe);
+    let root = fs::canonicalize(&served.dir).unwrap();
+    let built = |id: &str| {
+        check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy(), "noReuse": true}),
+        );
+        let settled = settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        );
+        assert_eq!(settled["state"], "done", "{settled}");
+        let dirs = fs::read_to_string(served.dir.join("dirs")).unwrap();
+        dirs.lines().map(PathBuf::from).collect::<Vec<_>>()
+    };
+    let of_seat = |seat: u64| {
+        ["CARGO_TARGET_DIR", "TOOL_CACHE"]
+            .map(|env| root.join(fgos_convention::gate_seat_directory(seat, env).unwrap()))
+            .to_vec()
+    };
+    let mut holder = hold_gate_seat(&served.dir.join("gate-state"), 0);
+    assert_eq!(built("gt1"), of_seat(1), "the second seat was free");
+    let _ = holder.kill();
+    let _ = holder.wait();
+    assert_eq!(built("gt2"), of_seat(0));
+    assert_eq!(
+        of_seat(0)[0],
+        root.join(&fgos_convention::build_directory("release").path)
+    );
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_project_with_only_a_shell_names_its_own_build_directory_variable() {
+    let recipe = json!({
+        "reversible": false,
+        "buildDirEnv": ["SHELL_CACHE"],
+        "checks": [["sh", "-c", "printf '%s|%s' \"$SHELL_CACHE\" \"$CARGO_TARGET_DIR\" > \"$OUT/dirs\""]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("gate-shell-only", &recipe);
     check_request(
         &served.socket,
-        "gt1",
+        "sh1",
         &json!({"worktree": worktree.to_string_lossy()}),
     );
     let settled = settled_ticket(
         &served
             .dir
-            .join(".fgos/runtime/head-tickets/lead-x/gt1.json"),
+            .join(".fgos/runtime/head-tickets/lead-x/sh1.json"),
     );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let expected = fs::canonicalize(&served.dir)
+        .unwrap()
+        .join(fgos_convention::gate_seat_directory(0, "SHELL_CACHE").unwrap());
     assert_eq!(
-        settled["state"], "done",
-        "the second seat was free: {settled}"
+        fs::read_to_string(served.dir.join("dirs")).unwrap(),
+        format!("{}|", expected.display())
     );
-    assert!(served.dir.join("ran").exists());
-    let _ = holder.kill();
-    let _ = holder.wait();
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -3937,6 +4022,29 @@ fn a_catch_up_land_reaches_the_host_verb_for_the_supervisor_alone_and_carries_it
     }
 }
 
+/// The built `fgos` host. A run of the tests of selected packages builds no binary of another package, so
+/// the test builds it itself.
+fn built_host() -> &'static Path {
+    static HOST: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        let out = std::process::Command::new(env!("CARGO"))
+            .args(["build", "--locked", "-p", "fgos", "--bin", "fgos"])
+            .arg("--message-format=json")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "fgos does not build");
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|message| message["target"]["name"] == "fgos")
+            .find_map(|message| message["executable"].as_str().map(PathBuf::from))
+            .expect("no binary fgos")
+    })
+}
+
 // The ticket-read proof above uses a script host; this one runs the real `fgos git status <ticket>` through the
 // socket against a release ticket stored under the head's own linked worktree (not the shared project root), for
 // the two personas that may read it, and shows the read changes nothing.
@@ -3947,17 +4055,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
         eprintln!("skip: running under the fgOS gate");
         return;
     }
-    let host = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("fgos");
-    assert!(
-        host.is_file(),
-        "build the host first: cargo build -p fgos --bin fgos"
-    );
+    let host = built_host();
     for (persona, role) in [
         ("lead", "head:lead-ticket-proof"),
         ("supervisor", "head:supervisor-ticket-proof"),
@@ -4022,7 +4120,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
 
         let state = main.join("state");
         fgos_identity::machine::mint_here(&state).unwrap();
-        let mut envelope = session_envelope(&worktree, &host);
+        let mut envelope = session_envelope(&worktree, host);
         envelope["session"]["projectRoot"] = json!(main);
         envelope["session"]["role"] = json!(role);
         envelope["session"]["persona"] = json!(persona);
@@ -4083,18 +4181,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         eprintln!("skip: a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched: running under the fgOS gate");
         return;
     }
-    // Like the suite's harness artifacts, the host is built before the tests, never inside one.
-    let host = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("fgos");
-    assert!(
-        host.is_file(),
-        "build the host first: cargo build -p fgos --bin fgos"
-    );
+    let host = built_host();
     // The last case is a head whose recorded root is the linked worktree itself: the verb still runs in the project.
     for (nested, from_worktree) in [(false, false), (true, false), (false, true)] {
         let served = serve(
@@ -4272,7 +4359,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             }
         }
         // A test reads no file of the store: the host, asked from the project's root, answers what it kept.
-        let asked = std::process::Command::new(&host)
+        let asked = std::process::Command::new(host)
             .args(["supervisor", "queue", "--json"])
             .current_dir(&project)
             .envs([("HOME", &home), ("FGOS_STATE_ROOT", &state)])
@@ -4650,9 +4737,11 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "role-not-held",
             "role-pending-rotation",
             "role-take-failed",
+            "save-conflict-open",
             "save-failed",
             "save-needs-linked-worktree",
             "save-nothing-to-commit",
+            "save-paths-not-committed",
             "session-bind-failed",
             "session-not-registered",
             "ticket-unknown",
@@ -4660,6 +4749,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "verb-failed",
             "verb-not-granted",
             "verb-timeout",
+            "verify-worktree-busy",
             "write-base-stale",
             "write-branch-ahead",
             "write-catch-up-refused",
@@ -6432,6 +6522,46 @@ fn head_save_of_a_granted_worktree_commits_there_anything_but_its_project_files(
 }
 
 #[test]
+fn a_save_refused_for_a_shapers_open_conflict_names_the_files_and_raises_no_help_event() {
+    let served = serve_config(
+        "save-conflict",
+        RECORDING_HOST,
+        Ok(true),
+        Identity::default(),
+        &[SAVE_VERB],
+        Duration::from_secs(10),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            cfg.writes = vec!["plans/discussions".into()];
+            cfg.save_commit = Box::new(|_, _, _| {
+                Err(refusal(
+                    "save-conflict-open",
+                    "plans/discussions/d/DISCUSSION.md",
+                ))
+            });
+            cfg
+        },
+    );
+    fs::write(served.dir.join(".git"), "gitdir: /elsewhere/worktrees/w\n").unwrap();
+    let reply = save_request(
+        &served,
+        json!({"paths": ["plans/discussions/d/DISCUSSION.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-conflict-open", "{reply}");
+    assert_eq!(reply["detail"], "plans/discussions/d/DISCUSSION.md");
+    // A later refused door is raised: by then an earlier raise would be in the same record.
+    let refused = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "w1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(refused["code"], "verb-not-granted", "{refused}");
+    let calls = calls_after(&served, "supervisor raise");
+    assert_eq!(calls.matches("ARGV supervisor raise").count(), 1, "{calls}");
+    assert!(!calls.contains("save-conflict-open"), "{calls}");
+}
+
+#[test]
 fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
     let publish = Publish {
         commit: Err(refusal(
@@ -6446,6 +6576,24 @@ fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
         json!({"paths": ["docs/backlog.md"], "message": "m"}),
     );
     assert_eq!(reply["code"], "save-nothing-to-commit", "{reply}");
+}
+
+#[test]
+fn a_save_that_committed_the_merge_and_not_the_paths_is_not_answered_save_failed() {
+    let publish = Publish {
+        commit: Err(refusal(
+            "save-paths-not-committed",
+            "the merge is committed as abc",
+        )),
+        ..Publish::default()
+    };
+    let served = save_served("save-partial", &publish, true);
+    let reply = save_request(
+        &served,
+        json!({"paths": ["docs/backlog.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-paths-not-committed", "{reply}");
+    assert_eq!(reply["detail"], "the merge is committed as abc");
 }
 
 #[test]

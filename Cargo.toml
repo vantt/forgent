@@ -38,7 +38,7 @@ members = [
     "packages/choice/event-log",
     "packages/mailbox/rust/core",
     "packages/mailbox/rust/adapters",
-    "packages/message-bus/rust/link",
+    "packages/machine-link/rust",
     "packages/message-bus/rust/service",
     "packages/message-bus/rust/program",
     "packages/seat-binding/rust",
@@ -57,6 +57,7 @@ members = [
     "packages/agent-start-context/rust",
     "packages/workflow/rust",
     "packages/semantic-search/rust",
+    "packages/fleet-coordination/rust",
 ]
 exclude = [
     "herdr-dashboard",

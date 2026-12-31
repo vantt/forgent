@@ -679,8 +679,8 @@ mod real_stream {
         let (exit, asked) = scene.ask(&planner, json!({}));
         assert_eq!(exit, 0, "{asked}");
         let id = asked["data"]["id"].as_str().unwrap().to_owned();
-        // Under /tmp: the scene's own directory can be too long for a socket path when TMPDIR is long.
-        let socket = fgos_process::test_support::short_temp_dir().join("forwarded-click.sock");
+        // Not under the scene: its path and a long `TMPDIR` together pass what a unix socket path holds.
+        let socket = fgos_process::test_support::short_temp_dir().join("r.sock");
         let click = |count: usize| {
             let _ = fs::remove_file(&socket);
             let out = serve_clicks(&scene, &socket, &planner, count, || {

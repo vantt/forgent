@@ -81,6 +81,8 @@ pub fn collect_with(registry: &Value, request: &StatusRequest<'_>) -> Result<Val
     let rows = registry["locks"].as_array().cloned().unwrap_or_default();
     let known_repo = known_params(request.fgos_dir, None);
     let known_machine = known_params(request.fgos_dir, Some(request.lock_root));
+    let scanned = scanned_files(&rows, request);
+    let listed = Listed::of(&scanned);
     let mut locks = Vec::new();
     for entry in &rows {
         let scope_name = entry["scope"].as_str().unwrap_or("");
@@ -92,7 +94,7 @@ pub fn collect_with(registry: &Value, request: &StatusRequest<'_>) -> Result<Val
         } else {
             &known_repo
         };
-        locks.push(report_row(entry, known));
+        locks.push(report_row(entry, known, &listed));
     }
     let main = locks.iter().find(|row| row["name"] == "main-checkout");
     let field = |key: &str| match main.map(|row| &row[key]) {
@@ -111,7 +113,7 @@ pub fn collect_with(registry: &Value, request: &StatusRequest<'_>) -> Result<Val
     Ok(json!({
         "mainCheckout": main_checkout,
         "locks": locks,
-        "problems": problems(&rows, request),
+        "problems": problems(scanned, &listed, request),
         "beacon": beacon_status(request.fgos_dir, request.now_ms)?,
     }))
 }
@@ -346,9 +348,39 @@ fn io_note(err: &io::Error, call: &str, path: &Path) -> Value {
     )
 }
 
+/// The kernel's holder lists of every scanned lock file, taken with one look at the process table: asking file by
+/// file costs one scan of every process per file, and a project keeps thousands of lock files.
+struct Listed(BTreeMap<PathBuf, io::Result<HoldersList>>);
+
+impl Listed {
+    fn of(scanned: &[(String, Vec<PathBuf>)]) -> Self {
+        let resources: Vec<Resource> = scanned
+            .iter()
+            .flat_map(|(name, files)| files.iter().map(move |file| Resource::new(name, file)))
+            .collect();
+        let answers = port::holders_many(&resources);
+        Self(
+            resources
+                .into_iter()
+                .map(|resource| resource.path)
+                .zip(answers)
+                .collect(),
+        )
+    }
+
+    /// The list taken for `path`; a file that was not among the scanned ones is asked now.
+    fn at(&self, name: &str, path: &Path) -> Result<HoldersList, String> {
+        match self.0.get(path) {
+            Some(Ok(list)) => Ok(list.clone()),
+            Some(Err(err)) => Err(err.to_string()),
+            None => port::holders(&Resource::new(name, path)).map_err(|err| err.to_string()),
+        }
+    }
+}
+
 /// `{ holders: [pid] }` or `{ holders: null, holdersNote }`, as the row prints the kernel's list.
-fn holders_fields(name: &str, lock_path: &Path) -> (Value, Option<Value>) {
-    match port::holders(&Resource::new(name, lock_path)) {
+fn holders_fields(name: &str, lock_path: &Path, listed: &Listed) -> (Value, Option<Value>) {
+    match listed.at(name, lock_path) {
         Ok(HoldersList::List(tuples)) => (
             Value::Array(tuples.iter().map(|t| json!(t.pid.0)).collect()),
             None,
@@ -430,7 +462,7 @@ fn base_fields(entry: &Value) -> Map<String, Value> {
     base
 }
 
-fn report_row(entry: &Value, known: &Params) -> Value {
+fn report_row(entry: &Value, known: &Params, listed: &Listed) -> Value {
     let name = entry["name"].as_str().unwrap_or("");
     let Some(template) = entry["v3Path"].as_str() else {
         let mut row = base_fields(entry);
@@ -439,12 +471,12 @@ fn report_row(entry: &Value, known: &Params) -> Value {
         return Value::Object(row);
     };
     match fill_all(template, known) {
-        Ok(filled) => report_fixed_row(entry, name, &resolve(&filled)),
-        Err(_) => report_parametric_row(entry, name, template, known),
+        Ok(filled) => report_fixed_row(entry, name, &resolve(&filled), listed),
+        Err(_) => report_parametric_row(entry, name, template, known, listed),
     }
 }
 
-fn report_fixed_row(entry: &Value, name: &str, lock_path: &Path) -> Value {
+fn report_fixed_row(entry: &Value, name: &str, lock_path: &Path, listed: &Listed) -> Value {
     let mut row = base_fields(entry);
     row.insert("path".into(), json!(lock_path.to_string_lossy()));
     if !lock_path.exists() {
@@ -453,8 +485,8 @@ fn report_fixed_row(entry: &Value, name: &str, lock_path: &Path) -> Value {
         row.insert("via".into(), json!("absent-file"));
         return Value::Object(row);
     }
-    let (holders, holders_note) = holders_fields(name, lock_path);
-    let listed = |row: &mut Map<String, Value>| {
+    let (holders, holders_note) = holders_fields(name, lock_path, listed);
+    let list_into = |row: &mut Map<String, Value>| {
         row.insert("holders".into(), holders.clone());
         if let Some(note) = &holders_note {
             row.insert("holdersNote".into(), note.clone());
@@ -463,13 +495,13 @@ fn report_fixed_row(entry: &Value, name: &str, lock_path: &Path) -> Value {
     match probe_status(name, lock_path) {
         Ok(status) => {
             row.insert("status".into(), json!(status));
-            listed(&mut row);
+            list_into(&mut row);
             row.insert("via".into(), json!("probe"));
             row.insert("guarantee".into(), guarantee_of(lock_path));
         }
         Err(error) => {
             row.insert("status".into(), json!("unknown"));
-            listed(&mut row);
+            list_into(&mut row);
             row.insert("via".into(), json!("probe"));
             row.insert("error".into(), error);
         }
@@ -477,14 +509,20 @@ fn report_fixed_row(entry: &Value, name: &str, lock_path: &Path) -> Value {
     Value::Object(row)
 }
 
-fn report_parametric_row(entry: &Value, name: &str, template: &str, known: &Params) -> Value {
+fn report_parametric_row(
+    entry: &Value,
+    name: &str,
+    template: &str,
+    known: &Params,
+    listed: &Listed,
+) -> Value {
     let mut row = base_fields(entry);
     row.insert("parametric".into(), json!(true));
     row.insert("template".into(), json!(template));
     let instances: Vec<Value> = existing_instances(template, known)
         .into_iter()
         .map(|file| {
-            let (holders, holders_note) = holders_fields(name, &file);
+            let (holders, holders_note) = holders_fields(name, &file, listed);
             let status = match &holders {
                 Value::Null => "unknown",
                 Value::Array(list) if !list.is_empty() => "held",
@@ -728,16 +766,20 @@ fn scanned_files(rows: &[Value], request: &StatusRequest<'_>) -> Vec<(String, Ve
 /// fgOS process nor a child of a `run_borrowed` call of that lock, a `predecessor.json` naming a domain that is not
 /// empty, and a hot record that does not parse or whose holder cannot be judged. A platform that cannot list holders
 /// reports none. Nothing is repaired here.
-fn problems(rows: &[Value], request: &StatusRequest<'_>) -> Vec<String> {
+fn problems(
+    scanned: Vec<(String, Vec<PathBuf>)>,
+    listed: &Listed,
+    request: &StatusRequest<'_>,
+) -> Vec<String> {
     let mut foreign = Vec::new();
     let mut predecessors = Vec::new();
     let state_root = state_root::state_root().0;
-    for (lock, files) in scanned_files(rows, request) {
+    for (lock, files) in scanned {
         for file in files {
             if let Some(problem) = predecessor_problem(&file) {
                 predecessors.push(format!("{lock}: {problem}"));
             }
-            let Ok(HoldersList::List(tuples)) = port::holders(&Resource::new(&lock, &file)) else {
+            let Ok(HoldersList::List(tuples)) = listed.at(&lock, &file) else {
                 continue;
             };
             for holder in origin::describe(tuples, &lock, &state_root) {

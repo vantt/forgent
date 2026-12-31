@@ -266,10 +266,12 @@ impl<'a> Graph<'a> {
     /// through other waits, it is not at
     /// a heavy step, and `fits` says the room it frees is one `needed` can use.
     /// What is resumed in this run waits for nothing, so it is never taken here. Nothing is given to an item caught
-    /// in a circle.
+    /// in a circle. A head is one session, so it gives its room once: none of its entries is taken while one is told
+    /// to pause or paused, in the ledger or by `directed`, this run's directions so far.
     pub(super) fn giver(
         &self,
         needed: &Item,
+        directed: &[(&str, Action, &str)],
         fits: impl Fn(&str, RoomKind) -> bool,
     ) -> Option<(&'a Entry, RoomKind)> {
         let s = self.snapshot;
@@ -296,9 +298,28 @@ impl<'a> Graph<'a> {
             })
             .map(|e| e.machine.as_str())
             .collect();
+        // What holds one room: the head of the entry's claim, else the entry itself.
+        let session = |e: &'a Entry| {
+            let head = e.claim.as_ref().and_then(|c| s.head_of(c));
+            (e.machine.as_str(), head.unwrap_or(&e.entry))
+        };
+        let stopping: BTreeSet<(&str, &str)> = s
+            .ledger
+            .entries
+            .iter()
+            .filter(|e| {
+                let told = e.directed.as_ref().map(|d| d.action);
+                (e.status == Status::Running && told == Some(Action::Pause))
+                    || (e.status == Status::Paused && told != Some(Action::Resume))
+                    || directed
+                        .iter()
+                        .any(|(id, action, _)| *id == e.entry && *action == Action::Pause)
+            })
+            .map(session)
+            .collect();
         waiters()
             .filter(|e| e.status == Status::Running)
-            .filter(|e| e.directed.as_ref().map(|d| d.action) != Some(Action::Pause))
+            .filter(|e| !stopping.contains(&session(e)))
             .filter(|e| !coming.contains(e.machine.as_str()))
             .filter(|e| !self.at_heavy_step(&e.machine, &e.phase.item))
             .filter_map(|e| Some((e, row(s, e)?.room)))
@@ -307,13 +328,19 @@ impl<'a> Graph<'a> {
             .find(|(e, room)| fits(&e.machine, *room))
     }
 
-    /// The room a pause already told, and not yet taken, will free.
+    /// The room a pause already told, and not yet taken, will free: one for a head, however many of its entries are
+    /// told to pause.
     pub(super) fn give_back_pausing(&self, listed: &mut Listed, resumed: &BTreeSet<&str>) {
+        let mut heads = BTreeSet::new();
         for e in &self.snapshot.ledger.entries {
             if e.status == Status::Running
                 && e.directed.as_ref().map(|d| d.action) == Some(Action::Pause)
                 && !resumed.contains(e.phase.item.as_str())
             {
+                let head = e.claim.as_ref().and_then(|c| self.snapshot.head_of(c));
+                if head.is_some_and(|head| !heads.insert((e.machine.as_str(), head))) {
+                    continue;
+                }
                 if let Some(phase) = row(self.snapshot, e) {
                     listed.give(&e.machine, phase.room);
                 }

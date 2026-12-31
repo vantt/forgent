@@ -1,0 +1,10 @@
+{
+ "captureId": "261229-1159-each-worktree-builds-in-its-own-cargo-directory",
+ "claim": "A build directory of its own costs each worktree one cold build and 20 to 22 GB, once for its workers and again for its ticketed verify, while warm builds cost the same as in a shared directory.",
+ "decision": "grow",
+ "docPath": "docs/how-to/use-fast-test-feedback-commands.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "corrections": []
+}

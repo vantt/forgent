@@ -23,7 +23,7 @@ path = "tests/program.rs"
 
 [dependencies]
 fgos-message-bus = { path = "../service" }
-fgos-message-bus-link = { path = "../link" }
+fgos-machine-link = { path = "../../../machine-link/rust" }
 # Project entries of the machine are read by their one reader.
 fgos-fgosd = { path = "../../../fgosd/rust" }
 fgos-identity = { path = "../../../identity/rust", default-features = false, features = ["directory"] }

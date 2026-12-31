@@ -213,6 +213,31 @@ impl LockDriver for FlockDriver {
         }
     }
 
+    fn holders_many(&self, paths: &[&Path]) -> Vec<io::Result<HoldersList>> {
+        let keys: Vec<io::Result<io::Result<(u64, u64)>>> = paths
+            .iter()
+            .map(|path| File::open(path).map(|file| fgos_process::facts::file_key(&file)))
+            .collect();
+        let found: Vec<(u64, u64)> = keys
+            .iter()
+            .filter_map(|key| key.as_ref().ok()?.as_ref().ok().copied())
+            .collect();
+        let mut listed = fgos_process::facts::lock_holders_many(&found).into_iter();
+        keys.into_iter()
+            .map(|key| {
+                key.map(|key| match key {
+                    Ok(_) => match listed.next() {
+                        Some(fgos_process::facts::Holders::List(list)) => HoldersList::List(list),
+                        _ => HoldersList::Unlistable(format!(
+                            "holders are not listable on {PLATFORM}"
+                        )),
+                    },
+                    Err(err) => HoldersList::Unlistable(format!("lock file key unreadable: {err}")),
+                })
+            })
+            .collect()
+    }
+
     fn before_close(&self, _file: &File) {}
 
     fn unlock_private(&self, file: &File) {

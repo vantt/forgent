@@ -95,6 +95,7 @@ pub(crate) fn register(
                 .map_err(|e| Error::invalid(format!("invalid branch: {e:?}")))
         })
         .transpose()?;
+    refuse_build_directory_place(&ctx.repo_root, path)?;
     with_admin(&main, wait_ms, |held| {
         // The native creation needs an absent destination: the caller's empty placeholder goes first.
         if fs::read_dir(path).is_ok_and(|mut d| d.next().is_none()) {
@@ -128,6 +129,32 @@ pub(crate) fn register(
                 }
             })
     })
+}
+
+/// No checkout goes where the worktrees' build directories are: a confined writer is bound to one of them by name,
+/// and cleanup removes them.
+fn refuse_build_directory_place(main: &Path, path: &Path) -> Result<()> {
+    let Some(builds) = fgos_git::root_dir("worktrees", Path::new(&realpath_or_self(main)))
+        .map(|worktrees| worktrees.join(fgos_convention::build_directory("lane").fixed_path()))
+    else {
+        return Ok(());
+    };
+    // The destination may not exist yet: its nearest existing ancestor decides where it really is.
+    let real = path
+        .ancestors()
+        .find_map(|at| {
+            let rest = path.strip_prefix(at).ok()?;
+            fs::canonicalize(at).ok().map(|real| real.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf());
+    if real.starts_with(&builds) {
+        return Err(Error::invalid(format!(
+            "worktree-path-reserved: {} is inside {}, which holds build directories",
+            path.display(),
+            builds.display()
+        )));
+    }
+    Ok(())
 }
 
 /// Whether `path` is a checkout Git has registered.

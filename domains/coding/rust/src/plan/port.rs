@@ -128,12 +128,7 @@ impl HostPort {
                     .map_or("signal".to_owned(), |c| c.to_string())
             )
         };
-        let doc: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|_| said())?;
-        Ok(if doc["contract"] == "fgos.v1" {
-            doc["data"].clone()
-        } else {
-            doc
-        })
+        crate::host::answer_data(&output.stdout).map_err(|_| said())
     }
 
     fn verdict(&self, args: &[&str], cwd: &Path) -> Result<Verdict, String> {

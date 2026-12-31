@@ -181,6 +181,7 @@ pub fn claim(artifact: &str, machine: &str) -> Claim {
             id: "c".into(),
             epoch: 1,
         },
+        holder: None,
     }
 }
 

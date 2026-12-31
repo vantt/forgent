@@ -107,6 +107,7 @@ fn a_row_and_a_plan_take_set_and_cleared_pin_and_preference_from_their_events() 
             not_before: None,
             waiting_on: None,
             value: None,
+            intent: None,
             envelope: envelope("", key),
         })
     };

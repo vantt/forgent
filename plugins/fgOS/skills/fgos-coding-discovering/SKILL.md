@@ -24,7 +24,8 @@ item rồi trả về caller. Verdict quyết định **cạnh
 đi**, không chỉ đi-hay-dừng: `clear` bỏ qua `shape`, nhảy thẳng sang
 `planning`; `unclear` sang `shape` để một người cùng làm rõ.
 
-Skill này cũng là nơi phán `size`/`rigor`/`kind`/`risk`: trên bằng
+Skill này cũng là nơi phán `size`/`rigor`/`kind`/`risk` (`risk` trước
+verdict, ba giá trị kia sau một `clear`): trên bằng
 chứng đã research xong ở bước 3, không phải suy đoán từ text submit —
 đọc vựng `kind`/`risk` từ khối `classification` của
 `domains/<domain>/registry.yaml` trong payload fgOS, không hardcode mảng
@@ -48,8 +49,8 @@ Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md`
   (nếu item đã có, từ một vòng `shape`/`discovery` trước) — trích D-ID,
   không bao giờ ghi đè ở đây.
 - `title`/`description` của item: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
-- Không có nhánh hỏi người ở skill này — đây là pha máy một mình. Nếu tìm thấy bằng chứng đủ rõ thì `clear`; đã xem hết mọi điểm mở mà
-  vẫn không đủ để kết luận thì `unclear` — cả hai đều trả về ngay, không dừng
+- Không có nhánh hỏi người ở skill này — đây là pha máy một mình. `clear` chỉ khi không còn nghi ngờ nào, còn
+  nghi ngờ thì `unclear` (bước 4) — cả hai đều trả về ngay, không dừng
   lại chờ ai (xem bước 5).
 - Research chưa xong (lỗi, hết ngân sách, còn điểm chưa xem) là **chưa hoàn
   tất**, không bao giờ là `unclear`: không trả verdict, nói rõ còn lại gì.
@@ -80,19 +81,26 @@ Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md`
    `{clear, verify?, question?}` cho TỪNG điểm — never tự đi research trực
    tiếp thay cho nó.
 
-4. **Tự phán.** Từ TOÀN BỘ finding thật vừa thu (không phải từ suy đoán
-   hợp lý), quyết:
-   - **`clear`** — mọi điểm mơ hồ đã có bằng chứng giải quyết. Verify: lấy
+4. **Tự phán.** Câu phải trả lời: đã đủ tự tin để làm chưa. Từ TOÀN BỘ finding thật vừa thu (không phải từ suy đoán
+   hợp lý), làm theo đúng thứ tự, xong mới kết luận:
+   1. Viết ra kết quả, tiêu chí xong, cách làm. Mỗi phần phải đoán là một nghi ngờ.
+   2. Phán độ khó và `risk`. Rủi ro cao (mức cao nhất của `risk`, hoặc làm sai thì hậu quả nặng) tự nó không phải
+      nghi ngờ, nhưng đòi bằng chứng cao hơn: chỉ ra được cách làm an toàn và đường lùi đã kiểm chứng, kèm bằng
+      chứng của việc kiểm chứng. Thiếu một trong hai là một nghi ngờ.
+   3. Tự phản biện: điều gì sai thì kết luận này sai? Tra được thì tra tiếp (bước 3).
+   4. Còn lựa chọn chỉ owner quyết được là `unclear`, dù bằng chứng kỹ thuật đã đủ.
+
+   Rồi kết luận:
+   - **`clear`** — không còn nghi ngờ nào. Verify: lấy
      `verify` thật do `fgos-researching` đề xuất nếu có và item chưa có
      verify thật (một lệnh chạy được, không phải placeholder) của riêng
      nó — không tự chế một verify mới đè lên verify đã thật.
-   - **`unclear`** — đã xem hết mọi điểm mở mà vẫn còn ít nhất một điểm không
-     đủ thông tin để kết luận, hoặc bằng chứng mâu thuẫn nhau. Missing point:
-     nêu đúng điểm còn mở, trích dẫn lại bằng chứng đã có (để `shape`
-     không phải scout lại từ đầu) — không nêu chung chung. Trích dẫn theo
+   - **`unclear`** — đã xem hết mọi điểm mở mà vẫn còn ít nhất một nghi ngờ (kể cả bằng chứng mâu thuẫn
+     nhau). Missing point: nêu đúng câu cần hỏi, để `shape` hỏi được ngay, và
+     trích dẫn lại bằng chứng đã có (để không phải scout lại từ đầu) — không nêu chung chung. Trích dẫn theo
      self-contained citations (`../_shared/citation-format.md`).
 
-   **Chỉ khi `clear`: phán luôn `size`/`rigor`/`kind`/`risk`** —
+   **Chỉ khi `clear`: phán luôn `size`/`rigor`/`kind`** —
    trên CÙNG bằng chứng của bước 3: câu footprint cấp bằng chứng đó, không
    cần vòng riêng cho classification.
    Tiêu chí phán `rigor`: độ nghiêm là hậu quả khi làm sai (blast radius,
@@ -101,7 +109,7 @@ Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md`
    Đọc vựng `kind`/`risk` từ `classification.kind` / `classification.risk`
    của `domains/<domain>/registry.yaml` (không hardcode mảng giá trị);
    `size` là `light`/`standard`/`heavy`; `rigor` là
-   `low`/`standard`/`high`/`critical`. Một verdict `unclear` không phán
+   `low`/`standard`/`high`/`critical`. Một verdict `unclear` không trả
    classification — chưa đủ bằng chứng.
 
 5. **Ghi verdict và trả về.** Ngay sau bước 4, không dừng lại chờ gì thêm.
@@ -113,7 +121,7 @@ Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md`
      [`value-facts.md`](../_shared/value-facts.md). Thiếu một phần hoặc dùng từ lạ là chưa hoàn tất. Research chưa
      xong: `status: "blocked"`, `blocker` nói còn lại gì, không có `discovery`.
    - **Chạy trong session ghi được:** trả verdict kèm lý do ngắn; với `clear`
-     thêm `verify` và `size`/`rigor`/`kind`/`risk` vừa phán (bỏ qua giá trị
+     thêm `verify` và `size`/`rigor`/`kind`/`risk` đã phán ở bước 4 (bỏ qua giá trị
      trùng với giá trị đã ghi).
    - **`clear`:** kết bằng dòng `value-facts:` theo
      [`value-facts.md`](../_shared/value-facts.md), hoặc tự ghi vào row theo
