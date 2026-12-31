@@ -41,6 +41,8 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 | 11 | Bản in sửa dòng trạng thái trong tệp mà một nhánh đang sửa | đề xuất, có bằng chứng | Trên fg-server từ 2026-12-17, cả 6 lần `land-base-overlap` là nhánh discussion, và lần nào cũng có một checkpoint đã sửa `status`/`planner`/`host` của đúng `DISCUSSION.md` đó trước lúc land (khớp giờ và commit, ví dụ `19d6464e5c`, `86cb7b60c6`, `48afa1b5be`; bản ghi từ chối không nêu tệp). Vì vậy bản chụp không sửa tệp đang có người viết: trạng thái của plan và discussion đang chạy nằm ở một tệp in riêng; `plan.md` và `DISCUSSION.md` chỉ nhận dòng trạng thái cuối, một lần, khi đã kết thúc (446 trên 473 plan hiện đã kết thúc) |
 | 12 | Khoảnh khắc đồng bộ: thông tin nào cần lên main, cho ai, vào lúc nào, do tầng nào xuất | đề xuất, chờ owner | Trước đó shaper chọn nhịp theo giá giữ khoá, không theo nhu cầu dùng. Ca mẫu: `ds-manamp7ukt` ngày 2026-12-29, 17:34 land vòng 23, 17:35 checkpoint thêm `planner`, `host` (`19d6464e5c`), 17:41 vòng 25 bị từ chối: main có người giữ mà thiếu nội dung, nhánh có nội dung mà thiếu người giữ. Đề xuất: thông tin về chữ (nội dung, trạng thái cuối) lên cùng land của tác giả; thông tin về tình hình (người giữ, máy, đang chạy, phase) chỉ ở kho và bảng backlog |
 | 13 | Vì sao một discussion chưa chốt lại lên main nhiều lần | rõ nguyên nhân, cách sửa là đề xuất | `fgos-shaping` (`references/exits.md`) bắt land trước rồi mới hỏi owner duyệt; owner sửa ý thì land lại, hỏi lại. `ds-manamp7ukt` lên main 5 lần ngày 2026-12-29 (17:06, 17:34, 18:13, 19:24, 22:55): 4 lần để chờ duyệt, 1 lần khi owner đã duyệt rồi bảo khoan chốt. Log vòng 26 của nó cũng ghi land bị từ chối vì checkpoint thêm hai dòng. Đề xuất: hỏi duyệt trên đúng commit của nhánh (câu hỏi đã ghi `branch` và `commit`), chỉ land một lần sau `Approve` hoặc khi tạm dừng |
+| 14 | `fgos backlog set` quá hạn chế (owner, vòng 10) | đề xuất | Không đổi được chữ (vì sao, xong khi nào, ghi chú), tiêu đề, `area`, `domain`. Sự kiện `work-item.facts-set` đã có trường `title`, `area`, `domain`, chỉ thiếu cờ ở lệnh; chữ thì chưa có trường nào. Vì vậy 97 lần trong 7 ngày agent sửa tệp qua `session write`: cả 97 có sửa chữ, 2 lần sửa `area`, 1 lần `title`. Đề xuất: thêm cờ cho các trường đó và một cờ nối thêm ghi chú, để hai máy cùng thêm không đè nhau |
+| 15 | Phần còn lại của checkpoint | đề xuất, chờ owner | Rút còn đúng phần in: tệp từng việc, bảng backlog, chuyển lưu trữ, đưa lên main; keeper gọi theo giờ. Tên đề xuất `fgos backlog print`, xoá tên cũ |
 
 ### Đã kiểm trong vòng 1
 
@@ -99,6 +101,7 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 - 2026-12-31, vòng 7. Advisor thứ hai trả lời; shaper đếm lại và đổi thứ tự (land trước, ghi `settled` sau), bỏ ý in người giữ lúc land.
 - 2026-12-31, vòng 8. Owner: "Kiểm đi đã và lệnh backlog checkpoint hiện làm bao nhiêu việc?" Shaper kiểm quyền land của keeper và liệt kê 11 việc của checkpoint.
 - 2026-12-31, vòng 9. Owner: "anh vẫn muốn chuyển nha, cho gọn vì nó quá nhiều." Giữ D32 của ds-3in4yb5thk. Shaper sửa lời sai ở vòng 8: checkpoint không sửa liên kết. Owner hỏi có bỏ lệnh checkpoint không, cụ thể làm gì.
+- 2026-12-31, vòng 10. Owner hỏi verb nào đang in và đưa lên main, `session write` làm gì; rồi: "đúng backlog set đang quá hạn chế". Ghi dòng 14, 15.
 
 ## 6. Thiết kế đã chốt {#design}
 
