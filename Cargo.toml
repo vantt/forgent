@@ -92,6 +92,22 @@ opt-level = 3
 [profile.dev.package.block-buffer]
 opt-level = 3
 
+# Every store open reads the project's config, and every `fgos` process opens a store: unoptimized YAML, JSON and
+# schema code made one open cost 68 ms of CPU (12 ms with these), which the process-driving tests pay thousands of
+# times.
+[profile.dev.package.saphyr-parser]
+opt-level = 2
+[profile.dev.package.fgos-yaml-doc]
+opt-level = 2
+[profile.dev.package.fgos-config]
+opt-level = 2
+[profile.dev.package.serde_json]
+opt-level = 2
+[profile.dev.package.indexmap]
+opt-level = 2
+[profile.dev.package.hashbrown]
+opt-level = 2
+
 [workspace.package]
 version = "0.2.0"
 edition = "2021"

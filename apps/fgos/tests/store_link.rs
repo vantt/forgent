@@ -353,6 +353,12 @@ fn a_second_project_stays_off_the_third_machine_and_two_clones_of_one_never_mix_
 
     // While the second machine catches up with much of project A, what is new in project B passes.
     three.world.b.kill();
+    // Both neighbours must see the link go before it comes back: a link that comes up is what makes them compare
+    // numbers at once. A restart they never noticed waits for the next minute's comparison, so B's writes would not
+    // meet a catch-up at all, and the third machine could get A's events two minutes late.
+    let gone = three.world.b.machine.clone();
+    three.world.a.wait_link(&gone, false);
+    three.c.wait_link(&gone, false);
     let filler = "x".repeat(900);
     let much: Vec<String> = (0..3000).map(|n| format!("w-much-{n}-{filler}")).collect();
     for part in much.chunks(100) {
