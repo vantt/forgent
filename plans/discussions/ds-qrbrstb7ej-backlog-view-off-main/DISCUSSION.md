@@ -17,7 +17,7 @@ discussion: open
 Vòng 1 (2026-12-31). Hướng chung owner đã chọn ở `q-co5uyda6us`: đưa các tệp trạng thái ra khỏi main, theo ba bước. Discussion này thiết kế chi tiết hướng đó, không hỏi lại.
 Đã khảo sát code và số đo; §6 là bản đề xuất đầu, chưa chốt gì mới.
 
-Câu hỏi đang mở cho owner: Q1 (chữ mô tả của một việc nằm ở đâu), xem §3 dòng 1.
+Câu hỏi đang mở cho owner: Q1, `q-p7sgdm4qmw` (chữ mô tả của một việc nằm ở đâu), xem §3 dòng 1.
 
 Không chờ Q1: các dòng 2 đến 8 của §3.
 
@@ -32,7 +32,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 
 | # | Điểm | Trạng thái | Đề xuất hoặc bằng chứng |
 |---|---|---|---|
-| 1 | Chữ mô tả của một việc (vì sao, xong khi nào, ghi chú) nằm ở đâu | **chờ owner, Q1** | Đề xuất: nằm hẳn trong kho; tệp của việc rời main cùng bảng backlog. Đổi D24 của ds-3in4yb5thk (chữ ở markdown), chỉ với việc trong backlog |
+| 1 | Chữ mô tả của một việc (vì sao, xong khi nào, ghi chú) nằm ở đâu | **chờ owner, Q1 (`q-p7sgdm4qmw`)** | Đề xuất: nằm hẳn trong kho; tệp của việc rời main cùng bảng backlog. Đổi D24 của ds-3in4yb5thk (chữ ở markdown), chỉ với việc trong backlog |
 | 2 | Plan và discussion | đề xuất | Chữ vẫn ở main. Chỉ các dòng in từ kho rời main: `status`, `lead`/`planner`, `host`, cột trạng thái của bảng phase. `source`, `keepOpen`, `footprint` do người viết plan ghi, ở lại |
 | 3 | Đóng một plan và các việc nó đóng | đề xuất | Một lần ghi kho duy nhất, cùng thành công hoặc cùng bị từ chối, tại `fgos backlog set plan:<dir> --status done`. Hôm nay việc chỉ đóng ở checkpoint sau đó |
 | 4 | Ai đăng bản in | đề xuất | Bất kỳ máy nào, theo nhịp hẹn giờ có sẵn của keeper; agent không phải gọi. Mỗi máy một lượt đăng, các lần ghi gần nhau gộp lại |
