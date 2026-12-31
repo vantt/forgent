@@ -51,6 +51,20 @@ pub struct IndexState {
     pub action: String,
 }
 
+/// Whether the knowledge registry holds a page. A word, not a nullable boolean, so "not known" is never read as
+/// "no". It is no verdict on which page carries a claim.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Registration {
+    /// `knowledge attest` accepts the path.
+    Registered,
+    /// `knowledge attest` refuses the path: unknown to the registry, an alias, or ambiguous.
+    Unregistered,
+    /// The registry was not read.
+    #[default]
+    Unknown,
+}
+
 /// One document that may already hold the draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +81,7 @@ pub struct Candidate {
     /// The document lies outside the region the writer guessed. A document with no value on a guessed axis is not
     /// outside.
     pub outside_region: bool,
+    pub registration: Registration,
 }
 
 /// Where new content would go: how many candidates carry one axis value, and that value's home folder.
@@ -90,6 +105,7 @@ pub struct MentionAt {
     pub line: usize,
     /// The document is not among the part's candidates: the search did not return what the scan found.
     pub missed_by_search: bool,
+    pub registration: Registration,
 }
 
 /// Where the corpus holds one literal term.

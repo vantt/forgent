@@ -1,11 +1,13 @@
 ---
 id: p-nqu7y7rr3j
 title: the retrospective writer grows pages the knowledge registry does not hold, so attest refuses every slip
-status: proposed
+status: done
+statusC: done
 area: documentation
 workType: task
 source:
   - discussion:ds-tdrfqhgen4
+ceiling: execute
 created: 2026-12-30
 createdBy: agent:claude-33tl@fg-server
 ---

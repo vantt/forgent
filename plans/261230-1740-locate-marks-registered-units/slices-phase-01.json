@@ -1,0 +1,43 @@
+{
+  "request": "Phase 1 of plans/261230-1740-locate-marks-registered-units: `fgos doc locate` marks every place with whether the knowledge registry holds the page, by the same rule `attest` uses, and the three procedure texts ask for a slip only on such pages.",
+  "slices": [
+    {
+      "id": "mark-and-procedure",
+      "objective": "Do phase 1 exactly as written in plans/261230-1740-locate-marks-registered-units/phase-01-mark-and-procedure.md, all eight steps in order; the table of three cases and the report line in plan.md (Approach, The procedure) are the wording to carry into the texts. Build and keep the branch-point binary first (step 1), before any edit. One rule only: attest and locate both call registered_unit; attest keeps every refusal text and its enforcement-off answer, and the recorded vectors under packages/documentation/contracts stay untouched. answer_locate stays unchanged so fgos doc check pays nothing. A registry that cannot be read, or a panic of the reading thread, gives unknown with a reason in action and never fails the call. Edit the skill sources and run npm run build:skills; never hand-edit the generated copies. Write the measurement of step 8 into the plan's reports/ directory in this worktree. Run every command of the phase file's Verification section and report each real outcome, including any you could not run in the sandbox and why. Do not commit.",
+      "writes": [
+        "packages/documentation/rust/src/port.rs",
+        "packages/documentation/rust/src/locate.rs",
+        "packages/documentation/rust/src/scan.rs",
+        "packages/documentation/rust/src/space.rs",
+        "packages/documentation/rust/src/knowledge/resolve.rs",
+        "packages/documentation/rust/tests/locate.rs",
+        "packages/documentation/rust/tests/knowledge.rs",
+        "apps/fgos/src/wiring/doc_locate.rs",
+        "apps/fgos/src/wiring/knowledge.rs",
+        "apps/fgos/src/routing.rs",
+        "packages/host-runtime/contracts/command-manifest.json",
+        "apps/fgos/tests/doc_locate.rs",
+        "apps/fgos/tests/knowledge_verbs.rs",
+        "core/skills/_shared/doc-writer-door.md",
+        "domains/coding/skills/fgos-coding-knowledge/SKILL.md",
+        "domains/coding/task-specs/compound-learn.md",
+        ".agents/skills/_shared/doc-writer-door.md",
+        ".agents/skills/fgos-coding-knowledge/SKILL.md",
+        ".claude/skills/fgos-coding-knowledge/SKILL.md",
+        "plugins/fgOS/skills/_shared/doc-writer-door.md",
+        "plugins/fgOS/skills/fgos-coding-knowledge/SKILL.md",
+        "docs/platform/documentation/subcomponents/document-identity/spec.md",
+        "docs/platform/documentation/subcomponents/doc-writer-door/spec.md",
+        "docs/platform/documentation/operations/how-a-document-is-written.md",
+        "changelog.d/261230-1740-locate-marks-registered-units.md",
+        "plans/261230-1740-locate-marks-registered-units/reports"
+      ],
+      "verify": "cargo test -p fgos-documentation",
+      "inputs": [
+        "plans/261230-1740-locate-marks-registered-units/phase-01-mark-and-procedure.md",
+        "plans/261230-1740-locate-marks-registered-units/plan.md",
+        "plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSSION.md"
+      ]
+    }
+  ]
+}

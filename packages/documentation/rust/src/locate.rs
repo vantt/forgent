@@ -1,10 +1,48 @@
 //! The locate use case: check the question, open the locator, keep the ten best, and beside them list where the
 //! corpus files hold each literal term of the draft.
 
+use std::collections::HashMap;
+
+use crate::knowledge::resolve::registered_unit;
+use crate::knowledge::view::View;
 use crate::port::{
-    Answer, Freshness, IndexKind, LocateError, Locator, MentionScanner, Part, Query,
+    Answer, Freshness, IndexKind, LocateError, Locator, MentionScanner, Part, Query, Registration,
     CANDIDATES_MAX, PARTS_MAX, TERMS_MAX, TERM_MIN_CHARS,
 };
+
+/// Says of every candidate and mention section whether the knowledge registry holds its page, judging each path
+/// once. A registry that could not be read leaves every mark `Unknown` and puts the reason in `action`. Rank and
+/// selection stay as they are.
+pub fn mark_registration(answer: &mut Answer, registry: Result<&View, &str>) {
+    let view = match registry {
+        Ok(view) => view,
+        Err(why) => {
+            add_note(
+                answer,
+                format!("the knowledge registry could not be read: {why}"),
+            );
+            return;
+        }
+    };
+    let mut judged: HashMap<String, Registration> = HashMap::new();
+    let mut judge = |path: &str| {
+        *judged.entry(path.to_owned()).or_insert_with(|| {
+            if registered_unit(view, path).is_some() {
+                Registration::Registered
+            } else {
+                Registration::Unregistered
+            }
+        })
+    };
+    for part in &mut answer.parts {
+        for candidate in &mut part.candidates {
+            candidate.registration = judge(&candidate.path);
+        }
+        for at in part.mentions.iter_mut().flat_map(|m| &mut m.sections) {
+            at.registration = judge(&at.path);
+        }
+    }
+}
 
 /// Answers `query`. The question is checked before anything opens. Opening the locator is what makes sure an index
 /// worker runs (the search space starts one when none holds the index); a worker that fails to start leaves the
@@ -221,6 +259,7 @@ mod tests {
                 excerpt: None,
                 axes: BTreeMap::new(),
                 outside_region: false,
+                registration: Registration::Unknown,
             };
             Ok(Answer {
                 partial: self.kind != IndexKind::Ready,
@@ -318,6 +357,7 @@ mod tests {
                     section: Vec::new(),
                     line: 1,
                     missed_by_search: false,
+                    registration: Registration::Unknown,
                 })
                 .collect(),
         }
@@ -459,6 +499,99 @@ mod tests {
         assert!(answer.action.unwrap().contains("did not start: no fork"));
         let (started, _) = run(None, IndexKind::Starting, 0, &["a draft"]);
         assert_eq!(started.unwrap().action, None);
+    }
+
+    /// A registry with one live doc at `docs/1.md`, known also as `docs/old.md`, and two live docs that both
+    /// claim `docs/2.md`.
+    fn registry() -> View {
+        let doc = |id: &str, path: &str, aliases: &[&str]| {
+            serde_json::json!({
+                "docId": id, "topicId": "t1", "role": id, "currentPath": path, "framework": "diataxis",
+                "mode": "explanation", "docLifecycle": "provisional", "aliases": aliases,
+                "sourceCaptureIds": [], "createdAt": "t0", "updatedAt": "t0",
+            })
+        };
+        View {
+            topics: serde_json::from_value(serde_json::json!({
+                "t1": {"topicId": "t1", "purposeSlug": "s", "purposeTitle": "s", "status": "active",
+                       "entities": [], "createdAt": "t0", "updatedAt": "t0"},
+            }))
+            .unwrap(),
+            docs: serde_json::from_value(serde_json::json!({
+                "d1": doc("d1", "docs/1.md", &["docs/old.md"]),
+                "d2": doc("d2", "docs/2.md", &[]),
+                "d3": doc("d3", "docs/2.md", &[]),
+            }))
+            .unwrap(),
+            ..View::default()
+        }
+    }
+
+    #[test]
+    fn each_candidate_and_mention_says_whether_the_registry_holds_its_page_and_order_is_unchanged()
+    {
+        let mut answer = locate_with(
+            &FoundIn(vec!["docs/1.md", "docs/old.md", "docs/out.md"]),
+            IndexKind::Ready,
+            3,
+            &query(&["a `term` here"]),
+        );
+        let before = answer.clone();
+        mark_registration(&mut answer, Ok(&registry()));
+        use Registration::{Registered, Unregistered};
+        let candidates: Vec<_> = answer.parts[0]
+            .candidates
+            .iter()
+            .map(|c| (c.path.as_str(), c.rank, c.registration))
+            .collect();
+        assert_eq!(
+            candidates,
+            [
+                ("docs/1.md", 1, Registered),
+                ("docs/2.md", 2, Unregistered),
+                ("docs/3.md", 3, Unregistered),
+            ],
+            "a current path, an ambiguous path and a page outside the registry"
+        );
+        let mentions: Vec<_> = answer.parts[0].mentions[0]
+            .sections
+            .iter()
+            .map(|at| (at.path.as_str(), at.registration))
+            .collect();
+        assert_eq!(
+            mentions,
+            [
+                ("docs/1.md", Registered),
+                ("docs/old.md", Unregistered),
+                ("docs/out.md", Unregistered),
+            ],
+            "an alias is not a registered page"
+        );
+        assert_eq!(answer.action, before.action);
+    }
+
+    #[test]
+    fn a_registry_that_cannot_be_read_leaves_every_mark_unknown_and_names_the_reason_in_action() {
+        let mut answer = locate_with(
+            &FoundIn(vec!["docs/1.md"]),
+            IndexKind::Ready,
+            2,
+            &query(&["a `term` here"]),
+        );
+        mark_registration(&mut answer, Err("older store"));
+        assert!(answer.parts[0]
+            .candidates
+            .iter()
+            .all(|c| c.registration == Registration::Unknown));
+        assert_eq!(
+            answer.parts[0].mentions[0].sections[0].registration,
+            Registration::Unknown
+        );
+        assert!(!answer.partial, "the answer is otherwise full");
+        assert!(answer
+            .action
+            .unwrap()
+            .contains("registry could not be read: older store"));
     }
 
     #[test]

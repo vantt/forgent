@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "An on-demand observer watches running agents, records what goes wrong and never touches their work"
-status: running
+status: done
 blockedBy: []
 footprint:
   - plans/261229-1144-on-demand-observer/**
@@ -35,9 +35,6 @@ source:
   - plans/discussions/ds-avdi52hegu-on-demand-observer/DISCUSSION.md
   - p-xtoff5w3za
 created: 2026-12-29
-base: d0018d8b8b6e6c6d06ff9cc404495ca7abc9e6e4
-lead: head:lead-forgent-261229-1144-on-demand
-host: fg-server-sqs7es
 ---
 
 # On-demand observer
@@ -169,9 +166,9 @@ Numbered as in the discussion's Hand-off, whose wording governs.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The permission row and the proofs of the clock](phase-01-permission-row.md) | - | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/mailbox/rust/core/tests/wake.rs, packages/supervision/rust/tests/definitions.rs, core/watcher/definitions/session-gone.query.json, core/attention/definitions/head-gone.query.json, docs/platform/session-host/spec.md, docs/platform/agent-confinement/spec.md, `docs/platform/observe/spec.md` | 1 | running |
-| 2 | [Persona, skill, seat and the words of the others](phase-02-persona-and-skill.md) | - | core/agents/observer.yaml, core/config-standard/runner.yaml, packages/config/contracts/fixtures/**, core/skills/fgos-observer/**, core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-supervisor/references/answers-and-help.md, core/skills/fgos-supervisor/references/plans-and-releases.md, core/skills/fgos-secretary/SKILL.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/supervision/spec.md, docs/reading-map.md, changelog.d/261229-1144-on-demand-observer.md, `packages/config/rust/tests/golden_standard.rs`, `packages/config/rust/Cargo.toml`, `Cargo.lock` | 1 | running |
-| 3 | [Integrate, land, close](phase-03-integrate-and-land.md) | 1, 2 | plans/261229-1144-on-demand-observer/** | 2 | draft |
+| 1 | [The permission row and the proofs of the clock](phase-01-permission-row.md) | - | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/mailbox/rust/core/tests/wake.rs, packages/supervision/rust/tests/definitions.rs, core/watcher/definitions/session-gone.query.json, core/attention/definitions/head-gone.query.json, docs/platform/session-host/spec.md, docs/platform/agent-confinement/spec.md, `docs/platform/observe/spec.md` | 1 | done |
+| 2 | [Persona, skill, seat and the words of the others](phase-02-persona-and-skill.md) | - | core/agents/observer.yaml, core/config-standard/runner.yaml, packages/config/contracts/fixtures/**, core/skills/fgos-observer/**, core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-supervisor/references/answers-and-help.md, core/skills/fgos-supervisor/references/plans-and-releases.md, core/skills/fgos-secretary/SKILL.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/supervision/spec.md, docs/reading-map.md, changelog.d/261229-1144-on-demand-observer.md, `packages/config/rust/tests/golden_standard.rs`, `packages/config/rust/Cargo.toml`, `Cargo.lock` | 1 | done |
+| 3 | [Integrate, land, close](phase-03-integrate-and-land.md) | 1, 2 | plans/261229-1144-on-demand-observer/** | 2 | done |
 
 ## Unattended run
 

@@ -752,6 +752,7 @@ fn an_ended_head_raises_session_gone_and_head_gone_like_a_gone_one_unless_it_is_
         ("head:planner-x", "ended", 1),
         ("head:secretary-miu", "ended", 1),
         ("head:supervisor-sv", "ended", 1),
+        ("head:observer-p", "ended", 1),
         ("head:lead-ops", "ended", 0),
         ("lead:OPS", "ended", 0),
         ("head:shaper-x", "live", 0),

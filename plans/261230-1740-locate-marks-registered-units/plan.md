@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Locate says which pages the knowledge registry holds, and the retrospective writer hands in a slip only for those"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - plans/261230-1740-locate-marks-registered-units/**
@@ -32,7 +32,6 @@ source:
   - plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSSION.md
   - p-nqu7y7rr3j
 created: 2026-12-30
-base: ddaf3edcf5e8745f9f53aafe06daed89c6edfcc4
 ---
 
 # Locate marks registered units
@@ -147,7 +146,7 @@ No page is registered and the scope of the registry does not change (ds-xvbzxso6
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The mark, the shared rule and the procedure](phase-01-mark-and-procedure.md) | - | packages/documentation/rust/src/port.rs, packages/documentation/rust/src/locate.rs, packages/documentation/rust/src/scan.rs, packages/documentation/rust/src/space.rs, packages/documentation/rust/src/knowledge/resolve.rs, packages/documentation/rust/tests/locate.rs, packages/documentation/rust/tests/knowledge.rs, apps/fgos/src/wiring/doc_locate.rs, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/routing.rs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/tests/doc_locate.rs, apps/fgos/tests/knowledge_verbs.rs, core/skills/_shared/doc-writer-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/doc-writer-door/spec.md, docs/platform/documentation/operations/how-a-document-is-written.md, changelog.d/261230-1740-locate-marks-registered-units.md, plans/261230-1740-locate-marks-registered-units/reports/** | 1 | draft |
+| 1 | [The mark, the shared rule and the procedure](phase-01-mark-and-procedure.md) | - | packages/documentation/rust/src/port.rs, packages/documentation/rust/src/locate.rs, packages/documentation/rust/src/scan.rs, packages/documentation/rust/src/space.rs, packages/documentation/rust/src/knowledge/resolve.rs, packages/documentation/rust/tests/locate.rs, packages/documentation/rust/tests/knowledge.rs, apps/fgos/src/wiring/doc_locate.rs, apps/fgos/src/wiring/knowledge.rs, apps/fgos/src/routing.rs, packages/host-runtime/contracts/command-manifest.json, apps/fgos/tests/doc_locate.rs, apps/fgos/tests/knowledge_verbs.rs, core/skills/_shared/doc-writer-door.md, domains/coding/skills/fgos-coding-knowledge/SKILL.md, domains/coding/task-specs/compound-learn.md, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/documentation/subcomponents/document-identity/spec.md, docs/platform/documentation/subcomponents/doc-writer-door/spec.md, docs/platform/documentation/operations/how-a-document-is-written.md, changelog.d/261230-1740-locate-marks-registered-units.md, plans/261230-1740-locate-marks-registered-units/reports/** | 1 | done |
 
 ## Unattended run
 
@@ -169,7 +168,7 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Criterion 2 holds only where `docRegistry.enforce` is on, as in this repository; the discussion states it without that condition. With enforcement off `attest` answers `attested: false` for an unregistered page instead of refusing it | asked with the approval |
+| Criterion 2 holds only where `docRegistry.enforce` is on, as in this repository; the discussion states it without that condition. With enforcement off `attest` answers `attested: false` for an unregistered page instead of refusing it | q-r2l7sl5mvu |
 
 ### Split
 
@@ -177,7 +176,7 @@ One phase and one land: the mark is useless without the text and the text is wro
 
 ## Owner questions
 
-None asked yet; the approval question follows the reality check.
+- `q-r2l7sl5mvu` (stage `approve-end-state`): "Duyệt kế hoạch: lệnh tìm tài liệu báo trang nào có trong sổ tri thức, trang ngoài sổ thì khỏi nộp phiếu?" The owner answered `Approve` on 2026-12-30; it also covers the item under Beyond the rule.
 
 ## Reality check
 
