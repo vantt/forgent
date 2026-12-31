@@ -9,8 +9,62 @@ use crate::authority::{Approvals, Model, QuestionState};
 use crate::host::HostApprovals;
 use serde::Deserialize;
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// What the work-item record holds for one plan.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Record {
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub claim: Option<RecordClaim>,
+}
+
+/// The plan's active claim.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct RecordClaim {
+    pub holder: String,
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+/// How many records are asked for side by side.
+const RECORDS_AT_ONCE: usize = 4;
+
+/// `fgos backlog show plan:<name>`: `None` when the host answers that the record has no such item.
+fn show_record(
+    host: &Result<PathBuf, String>,
+    root: &Path,
+    name: &str,
+) -> Result<Option<Record>, String> {
+    let address = format!("plan:{name}");
+    let asked = format!("fgos backlog show {address}");
+    let host = host.as_ref().map_err(Clone::clone)?;
+    let output = crate::host::ask(host, &["backlog", "show", &address, "--json"], root)
+        .map_err(|e| format!("{asked} could not run: {e}"))?;
+    let said = || {
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        text.trim().chars().take(300).collect::<String>()
+    };
+    if !output.status.success() {
+        let text = said();
+        if text.contains("unknown-item") {
+            return Ok(None);
+        }
+        return Err(format!("{asked} gave no answer: {text}"));
+    }
+    crate::host::answer_data(&output.stdout)
+        .ok()
+        .filter(|data| data["address"].is_string())
+        .and_then(|data| serde_json::from_value(data).ok())
+        .map(Some)
+        .ok_or_else(|| format!("{asked} gave no record: {}", said()))
+}
 
 /// One finding of the resource referee.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -66,6 +120,15 @@ pub trait PlanPort {
     fn placement(&self, rows: &[PlanRow]) -> Result<Placement, String>;
     /// The state of an owner question.
     fn question(&self, id: &str) -> Result<QuestionState, String>;
+    /// What the record holds for `plan:<name>`; `None` when the record does not know the plan.
+    fn record(&self, name: &str) -> Result<Option<Record>, String>;
+    /// [`PlanPort::record`] of each name.
+    fn records(&self, names: &[String]) -> BTreeMap<String, Result<Option<Record>, String>> {
+        names
+            .iter()
+            .map(|name| (name.clone(), self.record(name)))
+            .collect()
+    }
     /// The machines Identity knows: this machine and every machine whose key it pinned.
     fn machines(&self) -> Result<BTreeSet<String>, String>;
     /// `verify.regenerate.files`; empty when unset.
@@ -201,6 +264,32 @@ impl PlanPort for HostPort {
             release_root: fgos_holder_lock::state_root::release_root(),
         }
         .state(id)
+    }
+
+    fn record(&self, name: &str) -> Result<Option<Record>, String> {
+        show_record(&self.host, &self.root, name)
+    }
+
+    fn records(&self, names: &[String]) -> BTreeMap<String, Result<Option<Record>, String>> {
+        let mut records = BTreeMap::new();
+        for batch in names.chunks(RECORDS_AT_ONCE) {
+            std::thread::scope(|scope| {
+                let asked: Vec<_> = batch
+                    .iter()
+                    .map(|name| {
+                        let (host, root) = (&self.host, self.root.as_path());
+                        (name, scope.spawn(move || show_record(host, root, name)))
+                    })
+                    .collect();
+                for (name, answer) in asked {
+                    let answer = answer
+                        .join()
+                        .unwrap_or_else(|_| Err(format!("the read of plan:{name} stopped")));
+                    records.insert(name.clone(), answer);
+                }
+            });
+        }
+        records
     }
 
     fn machines(&self) -> Result<BTreeSet<String>, String> {

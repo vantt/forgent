@@ -853,7 +853,7 @@ mod load {
             door.set_artifact("plan:bbb", "withdrawn", None, None, &WriteOpts::default())
                 .unwrap();
         });
-        let edited = scene.read(second).replace("status: ready", "status: draft");
+        let edited = scene.read(second).replace("status: draft", "status: done");
         scene.write(second, &edited);
         scene.land(&[first, second]).unwrap();
         assert_eq!(scene.asked.borrow().len(), asked + 1);
@@ -902,7 +902,7 @@ mod load {
         });
         scene.land(&[]).unwrap();
         assert!(scene.asked.borrow().is_empty(), "{:?}", scene.asked);
-        assert!(scene.read(plan).contains("status: ready"));
+        assert!(scene.read(plan).contains("status: draft"));
 
         // A checkpointed plan still asks once when a hand edit and a store write meet on the same field.
         let text = scene.read(plan);
@@ -910,7 +910,7 @@ mod load {
             door.set_artifact("plan:demo", "withdrawn", None, None, &WriteOpts::default())
                 .unwrap();
         });
-        scene.write(plan, &text.replace("status: ready", "status: draft"));
+        scene.write(plan, &text.replace("status: draft", "status: done"));
         scene.land(&[plan]).unwrap();
         assert_eq!(scene.asked.borrow().len(), 1, "{:?}", scene.asked);
         assert_eq!(scene.asked.borrow()[0].reference, "plan:demo");
@@ -918,7 +918,7 @@ mod load {
     }
 
     #[test]
-    fn a_landed_file_cannot_move_a_plan_to_ready_or_a_discussion_to_settled_and_is_put_back() {
+    fn a_landed_file_cannot_move_a_plan_to_ready_or_a_discussion_to_settled() {
         let scene = rendered_row("unapproved-landing");
         let plan = "plans/demo/plan.md";
         let discussion = "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md";
@@ -945,8 +945,11 @@ mod load {
         let answer = scene.land(&[plan, discussion]).unwrap();
 
         assert_eq!(events(), before, "nothing reaches the record");
-        assert!(scene.read(plan).contains("status: draft"));
-        assert!(scene.read(discussion).contains("status: open"));
+        assert!(
+            scene.read(plan).contains("status: ready"),
+            "left as written"
+        );
+        assert!(scene.read(discussion).contains("status: settled"));
         assert_eq!(answer.notes.len(), 2, "{:?}", answer.notes);
         for address in ["plan:demo", "discussion:ds-aaaaaaaaaa"] {
             assert!(
@@ -961,7 +964,7 @@ mod load {
     }
 
     #[test]
-    fn checkpoint_renders_artifact_facts() {
+    fn checkpoint_prints_no_running_fact_of_a_plan() {
         let scene = rendered_row("artifact");
         let plan = "---\nstatus: draft\n---\n\n# Demo\n\n| ID | Title | Depends on | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 01 | one | - | src/** | 1 | pending |\n";
         scene.write("plans/demo/plan.md", plan);
@@ -979,15 +982,11 @@ mod load {
         });
         scene.land(&["plans/demo/plan.md"]).unwrap();
         let text = scene.read("plans/demo/plan.md");
-        assert!(text.contains("status: ready"), "{text}");
-        assert!(
-            text.contains("| 01 | one | - | src/** | 1 | done |"),
-            "{text}"
-        );
-        // A hand edit of the rendered status is imported like any frontmatter edit.
+        assert_eq!(text, plan, "running facts stay in the record");
+        // A hand edit of the status line is imported like any frontmatter edit.
         scene.write(
             "plans/demo/plan.md",
-            &text.replace("status: ready", "status: done"),
+            &text.replace("status: draft", "status: done"),
         );
         scene.land(&["plans/demo/plan.md"]).unwrap();
         let status =
@@ -3155,14 +3154,15 @@ mod verb {
                 publish_within(&scene.project, discussion, ROLE, "att-own", 30_000).unwrap();
                 scene.checkpoint().unwrap();
                 let plan_text = fs::read_to_string(scene.project.join(plan)).unwrap();
-                assert!(plan_text.contains("status: running"));
-                assert!(plan_text.contains("lead: head:lead-demo"));
+                assert!(!plan_text.contains("status: running"), "{plan_text}");
+                assert!(!plan_text.contains("lead:"), "{plan_text}");
                 assert!(
-                    git(&scene.remote, &["show", &format!("trunk:{discussion}")])
-                        .contains("planner: head:planner-demo")
+                    !git(&scene.remote, &["show", &format!("trunk:{discussion}")])
+                        .contains("planner:")
                 );
                 let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
-                let hand_edit = claimed.replace(&machine, "foreign-machine");
+                let hand_edit = claimed.replacen("---\n", "---\nhost: foreign-machine\n", 1);
+                assert_ne!(hand_edit, claimed);
                 fs::write(scene.project.join(discussion), &hand_edit).unwrap();
                 let events_before = scene.events().len();
                 let refused =
@@ -3172,11 +3172,11 @@ mod verb {
                     refused.code, "land-reverse-load-refused",
                     "a role name grants no bypass"
                 );
-                // Even a foreign hand edit already committed on the target tip is checked before a door edit.
+                // Once that line is on the target tip it is a stale line: a later edit passes and imports nothing.
                 git(&scene.project, &["add", discussion]);
                 git(&scene.project, &["commit", "-qm", "hand edit"]);
                 git(&scene.project, &["push", "-q", "origin", "trunk"]);
-                let refused = session_write_publish::publish_edit(
+                session_write_publish::publish_edit(
                     &scene.project,
                     discussion,
                     "planner",
@@ -3184,12 +3184,11 @@ mod verb {
                     30_000,
                     |original| Ok(Some(format!("{original}\nmore prose\n"))),
                 )
-                .unwrap_err();
-                assert_eq!(refused.code, "land-reverse-load-refused");
+                .unwrap();
                 assert_eq!(scene.events().len(), events_before);
                 assert_eq!(
-                    fs::read_to_string(scene.project.join(discussion)).unwrap(),
-                    hand_edit
+                    scene.view().claim_of("discussion:ds-demo").unwrap().host,
+                    machine
                 );
             },
         );
@@ -3281,10 +3280,10 @@ mod verb {
                 .unwrap();
                 publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000)
                     .expect("both-sides keeps store value");
-                // The write lands the file as written; the next checkpoint renders the store's value over it.
+                // The write lands the file as written, and the line stays: `ready` is never printed over it.
                 let c_both = scene.checkpoint().unwrap().main_sha;
                 assert!(
-                    git(&scene.project, &["show", &format!("{c_both}:plans/demo/plan.md")]).contains("status: ready")
+                    git(&scene.project, &["show", &format!("{c_both}:plans/demo/plan.md")]).contains("status: withdrawn")
                 );
                 assert_eq!(
                     scene.view().artifacts["plan:demo"].status.as_deref(),
@@ -3394,7 +3393,7 @@ mod verb {
             None,
         );
         set_status_call(scene, &address, "running");
-        // This checkpoint renders the store's `running` and the claim into the file and records the render.
+        // This checkpoint records the render; the store's `running` and the claim stay out of the file.
         fs::write(scene.project.join(&plan_path), text("Demo again")).unwrap();
         scene.checkpoint().unwrap();
         plan_path
@@ -3443,6 +3442,46 @@ mod verb {
     }
 
     #[test]
+    fn a_file_still_naming_an_old_holder_imports_nothing_and_asks_nothing() {
+        run_in_child(
+            "verb::a_file_still_naming_an_old_holder_imports_nothing_and_asks_nothing",
+            || {
+                let scene = RepoScene::new("stale-lead");
+                let plan_path = "plans/demo/plan.md";
+                let text = "---\nstatus: ready\nlead: x\nhost: elsewhere\n---\n\n# Demo\n";
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(scene.project.join(plan_path), text).unwrap();
+                git(&scene.project, &["add", plan_path]);
+                git(
+                    &scene.project,
+                    &["commit", "-qm", "a plan an older release printed"],
+                );
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                set_status_call(&scene, "plan:demo", "ready");
+                door_call(&scene, "claim", "plan:demo", Some("head:lead-demo"), None);
+                set_status_call(&scene, "plan:demo", "running");
+                let edited = text.replace("# Demo", "# Demo again");
+                fs::write(scene.project.join(plan_path), &edited).unwrap();
+
+                let out = scene.checkpoint().unwrap();
+
+                assert!(out.answer.warnings.is_empty(), "{out:?}");
+                assert!(out.answer.skipped.is_empty(), "{out:?}");
+                let landed = git(
+                    &scene.project,
+                    &["show", &format!("{}:{plan_path}", out.main_sha)],
+                );
+                assert_eq!(landed, edited.trim_end());
+                let held = scene.view().artifacts["plan:demo"].clone();
+                assert_eq!(held.status.as_deref(), Some("running"));
+                assert_eq!(held.claim.unwrap().holder, "head:lead-demo");
+                let ledger = RenderLedger::read(&scene.project).unwrap();
+                assert!(ledger.asked.is_empty(), "{:?}", ledger.asked);
+            },
+        );
+    }
+
+    #[test]
     fn a_draft_plan_on_the_trunk_set_ready_in_the_store_is_checkpointed_with_no_question_over_real_history(
     ) {
         run_in_child(
@@ -3464,7 +3503,7 @@ mod verb {
                     &scene.project,
                     &["show", &format!("{}:{plan_path}", out.main_sha)],
                 );
-                assert!(landed.contains("status: ready"), "{landed}");
+                assert!(landed.contains("status: draft"), "{landed}");
                 let ledger = RenderLedger::read(&scene.project).unwrap();
                 assert!(ledger.asked.is_empty(), "{:?}", ledger.asked);
             },
@@ -3487,11 +3526,11 @@ mod verb {
                 assert!(scene.project.join(&open_path).exists());
                 assert!(scene.project.join(&queued_path).exists());
 
-                // The lead sets the plan done in the store alone: its file still says running.
+                // The lead sets the plan done in the store alone: its file does not say it.
                 set_status_call(&scene, "plan:demo", "done");
                 assert!(fs::read_to_string(scene.project.join(&plan_path))
                     .unwrap()
-                    .contains("status: running"));
+                    .contains("status: ready"));
                 let out = scene.checkpoint().unwrap();
                 assert!(out.answer.warnings.is_empty(), "{out:?}");
                 let mut closed = out.answer.closed.clone();
@@ -3603,7 +3642,7 @@ mod verb {
                     assert!(landed(&scene, &out.main_sha, archived).contains("status: done"));
                 }
                 assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: done"));
-                assert!(landed(&scene, &out.main_sha, &other).contains("status: running"));
+                assert!(landed(&scene, &out.main_sha, &other).contains("status: ready"));
                 let reasons: Vec<Option<String>> = scene
                     .events()
                     .iter()
@@ -3664,9 +3703,10 @@ mod verb {
                 assert!(!out.answer.paths.contains(&demo), "a held plan's file is not landed: {out:?}");
                 assert!(out.answer.paths.contains(&other), "{out:?}");
                 assert!(landed(&scene, &out.main_sha, &other).contains("Other edited"));
-                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: running"));
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: ready"));
                 let index = landed(&scene, &out.main_sha, "plans/backlog.md");
-                assert!(index.contains("[demo](demo/plan.md) (running)"), "{index}");
+                // The index's citing column still reads the file's status.
+                assert!(index.contains("[demo](demo/plan.md) (ready)"), "{index}");
                 assert_eq!(scene.view().items[OPEN_ROW].status, "backlog");
                 assert_eq!(scene.view().items[QUEUED_ROW].status, "blocked");
                 let ledger = RenderLedger::read(&scene.project).unwrap();
@@ -3706,141 +3746,17 @@ mod verb {
         git(&scene.project, &["push", "-q", "origin", "trunk"]);
     }
 
-    fn render_ledger_path(scene: &RepoScene) -> PathBuf {
-        scene.project.join(".fgos/cache/work-render.json")
-    }
-
-    fn set_parked(scene: &RepoScene, target: &str) {
-        let call = DoorCall {
-            sub: "set".into(),
-            positional: vec![target.into()],
-            status: Some("parked".into()),
-            reason: Some("waiting".into()),
-            lifts: Some(OPEN_ROW.into()),
-            ..Default::default()
-        };
-        backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
-    }
-
     fn assert_row_open(scene: &RepoScene, sha: &str, id: &str, slug: &str) {
         assert_ne!(scene.view().items[id].status, "done", "{id}");
         let text = landed(scene, sha, &format!("plans/backlog/{id}-{slug}.md"));
         assert!(!text.contains("status: done"), "{id}: {text}");
     }
 
-    /// Plan `demo` turns `done` while this machine's render ledger is older than the trunk's file, as after another
-    /// machine rendered it last: `parked` changes only phase 1 between the two renders, else the plan's own status.
-    fn another_machines_render(generator: bool, parked: bool) {
-        let scene = RepoScene::new(&format!("other-render-{generator}-{parked}"));
-        if generator {
-            row_the_store_lacks(&scene);
-        }
-        scene.add_row(OPEN_ROW, "To close", "to-close");
-        let plan_path = "plans/demo/plan.md";
-        fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
-        fs::write(
-            scene.project.join(plan_path),
-            format!("---\nstatus: ready\nsource:\n  - {OPEN_ROW}\n---\n\n## Phases\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | draft |\n"),
-        )
-        .unwrap();
-        publish_within(&scene.project, plan_path, ROLE, "att-own", 30_000).unwrap();
-        set_status_call(&scene, "plan:demo", "ready");
-        scene.checkpoint().unwrap();
-        let claim = || {
-            door_call(&scene, "claim", "plan:demo", Some("head:lead-demo"), None);
-            set_status_call(&scene, "plan:demo", "running");
-        };
-        let older = if parked {
-            claim();
-            set_status_call(&scene, "plan:demo#phase-1", "running");
-            scene.checkpoint().unwrap();
-            let older = fs::read(render_ledger_path(&scene)).unwrap();
-            set_parked(&scene, "plan:demo#phase-1");
-            older
-        } else {
-            let older = fs::read(render_ledger_path(&scene)).unwrap();
-            claim();
-            older
-        };
-        scene.checkpoint().unwrap();
-        let newer = fs::read(render_ledger_path(&scene)).unwrap();
-        fs::write(render_ledger_path(&scene), older).unwrap();
-        if parked {
-            set_status_call(&scene, "plan:demo#phase-1", "done");
-        }
-        set_status_call(&scene, "plan:demo", "done");
-        let third = "plans/third/plan.md";
-        fs::create_dir_all(scene.project.join("plans/third")).unwrap();
-        fs::write(
-            scene.project.join(third),
-            "---\nstatus: draft\n---\n\n# Third\n",
-        )
-        .unwrap();
-
-        let out = scene.checkpoint().unwrap();
-        let warning = out.answer.warnings.join("\n");
-        assert!(
-            warning.contains("plan demo was held back"),
-            "generator={generator} parked={parked}: {out:?}"
-        );
-        let reason = if parked {
-            "plans/demo/plan.md"
-        } else {
-            "claim-not-held"
-        };
-        assert!(warning.contains(reason), "{warning}");
-        assert!(out.answer.closed.is_empty(), "{out:?}");
-        assert!(out.answer.paths.contains(&third.to_owned()), "{out:?}");
-        assert!(!out.answer.paths.contains(&plan_path.to_owned()), "{out:?}");
-        assert!(landed(&scene, &out.main_sha, plan_path).contains("status: running"));
-        assert_row_open(&scene, &out.main_sha, OPEN_ROW, "to-close");
-
-        // The machine that rendered the plan last runs the next checkpoint.
-        fs::write(render_ledger_path(&scene), newer).unwrap();
-        let out = scene.checkpoint().unwrap();
-        assert!(out.answer.warnings.is_empty(), "{out:?}");
-        assert_eq!(scene.view().items[OPEN_ROW].status, "done");
-        assert!(landed(&scene, &out.main_sha, plan_path).contains("status: done"));
-        assert!(landed(&scene, &out.main_sha, OPEN_ARCHIVED).contains("status: done"));
-    }
-
-    #[test]
-    fn a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index() {
-        run_in_child(
-            "verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index",
-            || another_machines_render(true, false),
-        );
-    }
-
-    #[test]
-    fn a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index() {
-        run_in_child(
-            "verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index",
-            || another_machines_render(false, false),
-        );
-    }
-
-    #[test]
-    fn a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index() {
-        run_in_child(
-            "verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index",
-            || another_machines_render(true, true),
-        );
-    }
-
-    #[test]
-    fn a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index() {
-        run_in_child(
-            "verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index",
-            || another_machines_render(false, true),
-        );
-    }
-
-    /// An uncommitted edit of the plan's `lead`, which the load refuses.
+    /// An uncommitted `lead` line naming another holder, which the load refuses.
     fn edit_lead(scene: &RepoScene, dir: &str) {
         let path = scene.project.join(format!("plans/{dir}/plan.md"));
         let text = fs::read_to_string(&path).unwrap();
-        let edited = text.replace(&format!("head:lead-{dir}"), "head:lead-other");
+        let edited = text.replacen("---\n", "---\nlead: head:lead-other\n", 1);
         assert_ne!(edited, text);
         fs::write(path, edited).unwrap();
     }
@@ -3878,7 +3794,7 @@ mod verb {
         assert!(landed(&scene, &out.main_sha, &other).contains("Other edited"));
         for plan in [&demo, &beta] {
             assert!(!out.answer.paths.contains(plan), "{out:?}");
-            assert!(landed(&scene, &out.main_sha, plan).contains("status: running"));
+            assert!(landed(&scene, &out.main_sha, plan).contains("status: ready"));
         }
         assert_row_open(&scene, &out.main_sha, OPEN_ROW, "to-close");
         assert_row_open(&scene, &out.main_sha, QUEUED_ROW, "queued");
@@ -3935,7 +3851,7 @@ mod verb {
         );
         assert!(out.answer.closed.is_empty(), "{out:?}");
         assert!(landed(&scene, &out.main_sha, &other).contains("Other edited"));
-        assert!(landed(&scene, &out.main_sha, &demo).contains("status: running"));
+        assert!(landed(&scene, &out.main_sha, &demo).contains("status: ready"));
         assert_eq!(scene.view().items[OPEN_ROW].status, "backlog");
         assert_eq!(scene.view().items[QUEUED_ROW].status, "todo");
 
@@ -4018,7 +3934,7 @@ mod verb {
         assert!(out.answer.closed.is_empty(), "{out:?}");
         assert!(landed(&scene, &out.main_sha, &other).contains("Other edited"));
         for plan in [&demo, &zeta] {
-            assert!(landed(&scene, &out.main_sha, plan).contains("status: running"));
+            assert!(landed(&scene, &out.main_sha, plan).contains("status: ready"));
         }
         assert_row_open(&scene, &out.main_sha, OPEN_ROW, "to-close");
         assert_row_open(&scene, &out.main_sha, QUEUED_ROW, "queued");
@@ -4196,7 +4112,7 @@ mod verb {
                 let out = land_feat(&scene).expect("another plan's row never stops a checkpoint");
                 let warning = out.answer.warnings.join("\n");
                 assert!(warning.contains("demo") && warning.contains(QUEUED_ROW), "{warning}");
-                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: running"));
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: ready"));
                 assert!(landed(&scene, &out.main_sha, &other).contains("Other edited on a branch"));
                 assert_eq!(scene.view().items[OPEN_ROW].status, "backlog");
                 assert_eq!(scene.view().items[QUEUED_ROW].status, "blocked");
