@@ -24,7 +24,7 @@ Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, 
 
 Đang mở, theo thứ tự nên bàn:
 
-1. Bản nhiều diagram, nhiều góc nhìn là Spec hay View (owner nêu vòng 34, đang hỏi). Shaper đề xuất phép thử: lệch nhau thì cái nào phải sửa.
+1. Cách viết Spec và View (vòng 34-36, đang hỏi owner): mẫu cho từng loại, một skill viết và trình bày, và bản hướng dẫn riêng giữ phần owner tùy chỉnh cho mỗi View. Owner tạm đồng ý phép thử Spec hay View ở vòng 34.
 2. Các Spec đang quá dài được tách một lần, hay tách dần khi có plan đụng tới (vòng 33, chưa hỏi owner trong chat; hỏi sau điểm 1). Shaper khuyến nghị tách một lần, chỉ các Spec trên 10.000 từ, thử `supervision` trước.
 
 Để lại cho plan: cách phân loại trang cũ (đề xuất bốn ngăn ở mục 3, vòng 31), thứ tự Area.
@@ -72,6 +72,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Spec quá dài thì tách thế nào? (vòng 33) | Bỏ lịch sử ra là chưa đủ. Đề xuất: tách theo phần việc, không theo số từ; số từ chỉ là dấu hiệu để xem lại. Spec của Area thành bản đồ ngắn, chi tiết về từng Area con. Tách là dời chữ, không viết lại, và để link ở chỗ cũ. Phương án: A, tách một lần các Spec trên 10.000 từ, thử một cái trước; B, tách dần, plan nào đụng thì plan đó tách. Khuyến nghị A: trang cũ cũng cần chỗ đúng để đổ vào, và B bắt plan đang làm việc khác gánh thêm việc tách | 61 spec, 582.000 từ; phần lịch sử 86.700 từ, 15%; trên 10.000 từ có 17 cái, bỏ lịch sử còn 14; dài nhất là `git/spec.md` 74.000; mục 1 của spec supervision dài gần 10.000 từ. Tiền lệ: Area documentation đã tách thành bản đồ và Area con ngày 2026-11-12; `governance.md` mục 9 |
 | Bản nhiều diagram, nhiều góc nhìn là Spec hay View? (vòng 34) | Đề xuất phép thử: hình và Spec nói khác nhau thì cái nào phải sửa. Hình là nơi giữ sự thật thì là một phần của Spec; hình vẽ lại từ Spec cho dễ hiểu thì là View. Bản nhiều góc nhìn thường là View; một Spec có nhiều View là bình thường. Hai lời khuyên: không biến file Spec thành bản nhiều hình, Spec chỉ giữ hình là cách ngắn và chính xác nhất để nói điều đó; vẽ mà phát hiện điều mới thì đưa vào Spec trước | KD-D3, KD-D9, KD-D10; nghĩa "view" trong ISO/IEC/IEEE 42010 (đọc qua nguồn thứ cấp) |
 | Owner nâng cấp Spec do agent viết để mình đọc: đổi cấu trúc, thêm hình, vừa làm vừa nghĩ ra (vòng 35) | Vẫn là View, nhưng khác vòng 34 ở ba điểm. (1) Bắt đầu bằng bản sao của Spec, không cần biết trước cấu trúc hay hình; mục tiêu ban đầu chỉ cần là "để hiểu Area này" (nới KD-D10). (2) Khi làm mới View đã cũ, agent giữ cấu trúc và hình của owner, chỉ sửa chỗ Spec đã đổi. (3) Điều hay cho mọi người đọc (bố cục rõ hơn, điều còn thiếu, hình ngắn và chính xác) thì đưa ngược vào Spec. Không sửa thẳng lên Spec, vì Change sau sẽ cập nhật Spec tiếp và dễ làm hỏng phần owner chỉnh | KD-D4, KD-D8, KD-D10, KD-D11 |
+| Thiếu hướng dẫn cách viết, mẫu tài liệu, hoặc skill định dạng và trình bày (vòng 36) | Đồng ý, cả Spec và View đều cần, nhưng khác nhau. Spec: một mẫu chung, chặt, máy kiểm được. View: vài mẫu theo mục tiêu, sửa được. Thêm một phần: tùy chỉnh của owner được ghi thành bản hướng dẫn riêng của View (bố cục, danh sách hình và góc nhìn, giọng văn), để khi làm hỏng thì dựng lại được; thay cho điểm 2 vòng 35, vốn chỉ là lời dặn. Một skill dùng chung, mẫu là dữ liệu của nó. Owner tùy chỉnh giống nhau nhiều lần thì đề xuất đưa vào mẫu chung. Bắt đầu với một mẫu Spec và một mẫu View, thử ở supervision | đo 61 spec: 60 dàn bài khác nhau, 2 spec có mermaid; `doc-writer-door/spec.md` 6.3 đã định "live templates" và skill, còn ở trạng thái planned; mẫu cũ nằm ở `docs/platform/documentation/history/templates/` |
 
 ## 4. Quyết định đã chốt
 
@@ -133,6 +134,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-31, vòng 33, owner: "A" (được xóa trang hết giá trị). Shaper đo độ dài các Spec và hỏi: A, tách một lần các Spec trên 10.000 từ; B, tách dần khi plan đụng tới. Khuyến nghị A. Câu này chưa tới owner vì vòng 34 đến trước.
 - 2026-12-31, vòng 34, owner (tóm ý): đôi khi tùy hứng chỉnh Spec thành tài liệu có nhiều diagram chuyên sâu, nhiều loại và góc nhìn; đó là Spec hay View? Shaper: diagram chỉ là cách trình bày; đề xuất phép thử và hai lời khuyên (mục 3). Chờ owner.
 - 2026-12-31, vòng 35, owner (tóm ý): tạm đồng ý phép thử vòng 34. Nói rõ hơn: Spec sinh ra khá tự động từ Change, thiếu phần tùy chỉnh của owner nên đọc có thể không tốt; owner có thể nâng cấp nó cho mình đọc, đổi cấu trúc, thêm hình, tới lúc đó mới nghĩ ra cần hình gì. Shaper: vẫn là View, thêm ba điểm (mục 3). Chưa mint D-ID. Chờ owner.
+- 2026-12-31, vòng 36, owner (tóm ý): cách ở vòng 35 nghe đúng nhưng thủ công và agent vẫn sẽ làm hỏng; thiếu hướng dẫn viết, mẫu tài liệu, hoặc skill chuyên định dạng và trình bày, tùy chỉnh được trong lúc làm; cả Spec và View đều cần. Shaper: đồng ý, đề xuất ở mục 3. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
