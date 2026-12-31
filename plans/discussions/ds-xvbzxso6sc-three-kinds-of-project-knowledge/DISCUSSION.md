@@ -20,11 +20,11 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, **View** là mảnh 3. Các dòng cũ trong mục 3, 4, 5 vẫn ghi mảnh 1, 2, 3.
 
-Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16).
+Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16), trang cũ được đọc và phân loại hết một lần (KD-D17).
 
 Đang mở, theo thứ tự nên bàn:
 
-1. 479 trang trong sổ tri thức cũ xử lý ra sao (đang hỏi owner, vòng 30). Shaper khuyến nghị A: cất cả khối làm tư liệu cũ, chỉ viết lại trang có người cần.
+1. Phân loại 479 trang cũ vào những ngăn nào, và trang hết giá trị có được xóa không (đang hỏi owner, vòng 31). Shaper đề xuất bốn ngăn, làm theo từng Area, thử một Area trước.
 2. Các Spec đang quá dài được tách thế nào. Shaper gợi ý thử tay trên một Area trước, `docs/platform/supervision/spec.md`; owner chưa trả lời.
 
 Giả định shaper tự đặt, owner có thể sửa: (a) mã nói "đang thế nào", quyết định đã duyệt nói "phải thế nào"; lệch nhau thì Spec ghi điều đang có và nêu khoảng cách. (b) Mỗi Change nói rõ nó thêm, sửa, bỏ câu nào của Spec.
@@ -66,6 +66,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Luật 1 + 2 -> 3 (vòng 6) | Mới có nguyên tắc "surface được link hoặc sinh ra", chưa có cơ chế. Đề xuất, chờ owner: khai người đọc và mục đích trước; sự thật chỉ từ 2, chuyện từ 1 và nói rõ là chuyện cũ; viết khi có người cần và mảng đủ ổn định; ghi đã dựa vào phần nào, bản nào của 2; phần đó đổi thì đánh dấu cũ, không tự viết lại; thấy sai thì sửa 2 trước | doc-writer-door spec mục 5, 7; documentation spec mục 6 |
 | Nhiều tài liệu từ một nguồn | Nguyên tắc đã ký (audience chỉ quyết định cách hiển thị); phần xây (reading surfaces) chưa có spec | `docs/platform/documentation/spec.md` mục 2, 4 (bước 7), 6 |
 | 479 trang trong sổ cũ là loại nào, xử lý ra sao? (vòng 30) | Không khớp hẳn loại nào: phần lớn là chuyện của từng việc đã làm, viết dưới dáng một bài cho người đọc nhưng không khai người đọc. Phương án: A, cất cả khối làm tư liệu cũ, ngoài sổ mới, không được coi là sự thật; ai cần bài nào thì viết View mới từ Spec, dùng trang cũ làm nguyên liệu; B, đọc và phân loại hết một lần; C, xóa, chỉ còn trong git. Khuyến nghị A. Không trang nào bị sửa hàng loạt | đo 468 trang ở `docs/knowledge` (332) và `docs/explanation` (136): 455 nhắc mã việc cũ `tsk-`; 410 có nêu file trong repo, 360 trong đó nêu ít nhất một file không còn, 146 nêu toàn file không còn; 131 trang nêu `bin/fgos.mjs`, đã bỏ; tổng khoảng 381.000 từ. File không còn chưa chắc là ý trong trang sai; chưa đọc từng trang. `document-identity/spec.md` dòng 32, 105 |
+| Đọc và phân loại hết thì làm thế nào để không lan? (vòng 31) | Đề xuất. Mỗi trang vào đúng một ngăn: (1) có điều đang đúng mà Spec còn thiếu: đối chiếu mã, thêm câu đó vào Spec; (2) có lý do còn giá trị: đưa vào `decisions/` của Area; (3) có người đọc thật đang cần: giữ làm View, khai mục tiêu, đối tượng và mục Spec nó dựa vào; (4) trùng, sai hoặc hết giá trị: xóa, git còn giữ. Một trang có nhiều ý thì mỗi ý đi về chỗ của nó, trang vẫn chỉ kết thúc một lần. Lượt này không viết lại bài; làm theo từng Area, thử một Area trước; mỗi trang có một dòng ghi đã đi đâu, để kiểm là không sót | KD-D8, KD-D10, KD-D15; số đo vòng 30 |
 
 ## 4. Quyết định đã chốt
 
@@ -87,6 +88,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | KD-D14 | Sổ do máy dựng lại liên tục từ thông tin nằm trong tài liệu; không ai đăng ký tay. Tài liệu mới khai đủ thông tin sổ cần qua cửa ghi, cửa tra sổ trước khi cho viết. Loại: mở rộng sổ đăng ký tay hiện có | 23-30 | shaper đề xuất vòng 23, owner hỏi thêm vòng 27-29, owner duyệt vòng 30 |
 | KD-D15 | Bốn luật chặn lan: (1) dựng sổ chỉ đọc, không sửa tài liệu; (2) mối nối có loại, chỉ loại "View dựa vào Spec" truyền dấu "có thể đã cũ"; (3) dấu đi một bước, một chiều Change -> Spec -> View, View không bao giờ là nguồn; (4) nối tới từng mục của Spec, mục nào đổi thì chỉ View dựa vào mục đó bị đánh dấu | 29-30 | owner lo lan viết lại không giới hạn, shaper đề xuất, owner duyệt vòng 30 |
 | KD-D16 | Area mới do owner duyệt, hỏi luôn trong câu duyệt plan. Area con do một agent độc lập duyệt trong khung owner đã cho, tối đa 5 cái mỗi tuần (luật đã có trong spec admission); khi bước duyệt bằng agent chưa được xây, Area con cũng nêu ở câu duyệt plan | 29-30 | owner hỏi ai duyệt Area, shaper đề xuất giữ luật cũ, owner duyệt vòng 30 |
+| KD-D17 | 479 trang của sổ cũ được đọc và phân loại hết một lần. Loại: cất cả khối làm tư liệu cũ (shaper khuyến nghị); xóa hết | 30-31 | shaper đo và nêu ba phương án vòng 30, owner chọn B vòng 31 |
 
 ## 5. Q&A log
 
@@ -120,6 +122,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 28, owner: "vậy viết mới cũng cần phải cập nhật cho phù hợp với cấu trúc sổ mới. còn việc dựng sổ này là làm 1 lần duy nhất?" Shaper: đúng, cửa ghi phải sửa theo; dựng sổ thì lặp lại, chỉ phần bổ sung tài liệu cũ là một lần (mục 3). Chờ owner chốt câu A/B của vòng 23.
 - 2026-12-30, vòng 29, owner: "Vậy dựng sổ khá phức tạp nếu không thôi sẽ lan truyền viết lại không giới hạn. Graph trong sổ phải rất tốt. Và ai duyệt Area?" Shaper đo mức lan, đề xuất bốn luật chặn lan và giữ luật duyệt Area đã có (mục 3). Chờ owner.
 - 2026-12-30, vòng 30, owner: duyệt bốn luật chặn lan và cách duyệt Area; shaper đã nói trước rằng đồng ý thì ghi luôn hướng sổ do máy dựng (KD-D14 đến KD-D16). Đây không phải câu duyệt kết thúc thảo luận. Shaper đo 468 trang cũ và hỏi: A, cất cả khối làm tư liệu cũ; B, đọc và phân loại hết; C, xóa (mục 3). Khuyến nghị A. Chờ owner.
+- 2026-12-31, vòng 31, owner: "làm B." (đọc và phân loại hết). Shaper ghi KD-D17; việc này sẽ là một hạng mục của plan, shaper không tự sửa trang. Đề xuất bốn ngăn và cách làm theo từng Area (mục 3), hỏi owner có đồng ý cả việc xóa trang ở ngăn 4 không. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
