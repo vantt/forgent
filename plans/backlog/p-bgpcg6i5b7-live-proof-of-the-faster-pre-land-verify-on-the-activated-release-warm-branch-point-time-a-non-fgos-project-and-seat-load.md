@@ -4,7 +4,7 @@ title: "Live proof of the faster pre-land verify on the activated release: warm 
 status: proposed
 area: coding
 workType: task
-notBefore: 2026-12-31T04:55:00Z
+notBefore: 2027-01-01T05:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-30
 createdBy: agent:claude-i7q6@fg-server2
