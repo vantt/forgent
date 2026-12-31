@@ -411,6 +411,7 @@ converted store (stage 1 tries it), and the scratch recipes.
 | 2026-12-29, plan check unit-run-1798501705680-d16dd137: letting entries go by age stops the allocator after one fast clock, loses a pause and depends on order | accepted: the rule is dropped. Forgetting is an event the seat writes, naming the records; checked with a model before the plan check |
 | 2026-12-29, plan check unit-run-1798503699980-8ecd7000: a copied disk gives two events one number, so a forgetting by number removes the wrong record; reopening a done plan could lose its claim | accepted: events name themselves by line and count, the model has copied disks; only a claim older than the closing status is given back |
 | 2026-12-29, the owner asked whether closing work always ends its claim: two ways leave one behind, and 34 old ones stand on origin | accepted: phase 16, round 2, step 8; the keeper gives back every claim of closed work |
+| 2026-12-31, lead: each claim checked on origin writes and flushes the machine's pinned key again, although it is pinned; 50 flushes in one allocator step, which on a busy disk took 13.8 s of the 15 s. `packages/identity/rust/src/pins.rs` was outside the footprint | accepted: the owner chose in the lead's chat on 2026-12-31 to fix it in this plan; only that file and its test `tests/signing.rs` were added |
 
 ## Risks and rollback
 
