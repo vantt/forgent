@@ -2,7 +2,9 @@
 //! keeper's release job in its own process, so no head has to stay alive for it. It reports only through its return
 //! value; nothing is written to the owner.
 use super::*;
-use fgos_session_host::release::{order, run, Order, Outcome as Release, ReleasePorts, RunOptions};
+use fgos_session_host::release::{
+    order, run, FailedRun, Order, Outcome as Release, ReleasePorts, RunOptions,
+};
 
 /// The role on the gate seat of an unattended run; a head's role always starts `head:`.
 pub(super) const ROLE: &str = "keeper";
@@ -83,7 +85,11 @@ pub fn release_on_request(input: Unattended) -> Result<Served, String> {
         }
         ports.write_state(&state)?;
     }
-    let tip = match order(&ports, state["failed"]["commit"].as_str()) {
+    let failed = state["failed"]["commit"].as_str().map(|commit| FailedRun {
+        commit,
+        checks: state["failed"]["code"] == "checks-failed",
+    });
+    let tip = match order(&ports, failed) {
         Order::NothingNew => {
             return Ok(Served::Done {
                 outcome: "nothing-new",

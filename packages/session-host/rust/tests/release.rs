@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
     envelope_data, failing_tests, has_unnamed_failure, merge_slot_hold, order, regenerate_files,
-    release_subtree, run, run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order,
-    Origin, Outcome, Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
+    release_subtree, run, run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts,
+    FailedRun, Order, Origin, Outcome, Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
 };
 use serde_json::{json, Value};
 
@@ -112,6 +112,13 @@ impl ReleasePorts for Fixture {
     }
     fn trunk_tip(&self) -> Result<String, String> {
         Ok(format!("{TIP}\n"))
+    }
+    fn changed_paths(&self, from: &str, _to: &str) -> Result<Vec<String>, String> {
+        match from {
+            "records" => Ok(vec!["notes/a.md".into(), "index.md".into()]),
+            "code" => Ok(vec!["notes/a.md".into(), "src/a.rs".into()]),
+            _ => Err("unknown commit".into()),
+        }
     }
     fn released_commit(&self) -> Result<Option<String>, String> {
         Ok(self.released.borrow().clone())
@@ -1664,10 +1671,16 @@ fn a_requested_release_starts_only_for_a_new_commit_that_has_not_failed_and_no_l
     };
     let fixture = Fixture::with(reversible());
     assert_eq!(order(&fixture, None), start());
-    assert_eq!(order(&fixture, Some("another")), start());
-    assert_eq!(order(&fixture, Some(TIP)), Order::Later("commit-failed"));
+    let red = |commit| {
+        Some(FailedRun {
+            commit,
+            checks: true,
+        })
+    };
+    assert_eq!(order(&fixture, red("another")), start());
+    assert_eq!(order(&fixture, red(TIP)), Order::Later("commit-failed"));
     *fixture.released.borrow_mut() = Some(TIP.to_string());
-    assert_eq!(order(&fixture, Some(TIP)), Order::NothingNew);
+    assert_eq!(order(&fixture, red(TIP)), Order::NothingNew);
     assert_eq!(order(&Fixture::with(Value::Null), None), Order::NothingNew);
 
     let mut held = Fixture::with(reversible());
@@ -1683,6 +1696,30 @@ fn a_requested_release_starts_only_for_a_new_commit_that_has_not_failed_and_no_l
         }
     ));
     assert!(fixture.ran.borrow().is_empty());
+}
+
+// Red checks cannot turn green from records alone, so a trunk that only recorded work does not start the run again.
+#[test]
+fn red_checks_are_not_rerun_for_a_trunk_that_only_recorded_work() {
+    let mut recipe = reversible();
+    recipe["recordPaths"] = json!(["notes/", "index.md"]);
+    let fixture = Fixture::with(recipe);
+    let start = Order::Start {
+        tip: TIP.to_string(),
+    };
+    let failed = |commit, checks| Some(FailedRun { commit, checks });
+    assert_eq!(
+        order(&fixture, failed("records", true)),
+        Order::Later("records-only")
+    );
+    assert_eq!(order(&fixture, failed("code", true)), start);
+    // A run that died or met a full gate is tried again.
+    assert_eq!(order(&fixture, failed("records", false)), start);
+    assert_eq!(order(&fixture, failed("gone", true)), start);
+    assert_eq!(
+        order(&Fixture::with(reversible()), failed("records", true)),
+        start
+    );
 }
 
 #[test]

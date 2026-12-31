@@ -24,6 +24,9 @@ pub struct Recipe {
     pub apply: Option<Vec<String>>,
     pub probe: Option<Vec<String>>,
     pub rollback: Option<Vec<String>>,
+    /// Paths that only record work (a trailing `/` covers a directory). After failed checks, a trunk that changed
+    /// nothing else starts no release.
+    pub record_paths: Vec<String>,
 }
 
 fn argv_of(value: &Value, key: &str) -> Result<Vec<String>, String> {
@@ -42,7 +45,7 @@ fn argv_of(value: &Value, key: &str) -> Result<Vec<String>, String> {
 }
 
 impl Recipe {
-    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the seven, a wrong
+    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the eight, a wrong
     /// type, `reversible` without a `rollback`, or a `stage` without `reversible`, is refused with the reason.
     pub fn from_value(value: &Value) -> Result<Recipe, String> {
         let empty = Map::new();
@@ -66,6 +69,18 @@ impl Recipe {
                     recipe.parallel_checks = value
                         .as_bool()
                         .ok_or("release.parallelChecks must be true or false")?
+                }
+                "recordPaths" => {
+                    let list = value
+                        .as_array()
+                        .ok_or("release.recordPaths must be a list")?;
+                    for entry in list {
+                        let path = entry
+                            .as_str()
+                            .filter(|path| !path.is_empty())
+                            .ok_or("release.recordPaths holds an entry that is not a path")?;
+                        recipe.record_paths.push(path.to_string());
+                    }
                 }
                 "checks" => {
                     let list = value.as_array().ok_or("release.checks must be a list")?;
@@ -99,7 +114,7 @@ impl Recipe {
 /// provenance, ...}`): in its `value`, the first object that holds a recipe key, with a leaf given as `{value: x}`
 /// (a value with its provenance) reduced to `x`. `Null` when the answer holds no recipe key.
 pub fn release_subtree(answer: &Value) -> Value {
-    const KEYS: [&str; 7] = [
+    const KEYS: [&str; 8] = [
         "reversible",
         "checks",
         "parallelChecks",
@@ -107,6 +122,7 @@ pub fn release_subtree(answer: &Value) -> Value {
         "apply",
         "probe",
         "rollback",
+        "recordPaths",
     ];
     fn leaf(value: &Value) -> Value {
         match value {
@@ -219,6 +235,8 @@ pub trait ReleasePorts: CheckoutPorts {
     fn recipe(&self) -> Result<Value, String>;
     /// The trunk tip's commit.
     fn trunk_tip(&self) -> Result<String, String>;
+    /// The paths that differ between two commits, both sides of a move included.
+    fn changed_paths(&self, from: &str, to: &str) -> Result<Vec<String>, String>;
     /// The trunk commit the last `released` outcome recorded (`None` when no release was ever recorded).
     fn released_commit(&self) -> Result<Option<String>, String>;
     /// Records the trunk commit a release put in place.
@@ -800,10 +818,18 @@ pub enum Order {
     },
 }
 
+/// The last failed run a new request is weighed against.
+#[derive(Debug, Clone, Copy)]
+pub struct FailedRun<'a> {
+    pub commit: &'a str,
+    /// The run ended on a red check, not on a gate, host or runner fault.
+    pub checks: bool,
+}
+
 /// The request trigger of an unattended release, before anything is made: a release is declared and reversible, the
-/// trunk tip is new and did not fail already (`failed`: the commit the last failed run tried), and no land holds the
-/// merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
-pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
+/// trunk tip is new and did not fail already (`failed`: the last failed run; after red checks a tip that differs from
+/// it only under `release.recordPaths` counts as the same), and no land holds the merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
+pub fn order(ports: &dyn ReleasePorts, failed: Option<FailedRun<'_>>) -> Order {
     let value = match ports.recipe() {
         Ok(value) => value,
         Err(_) => return Order::Later("config-unreadable"),
@@ -828,8 +854,14 @@ pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
         Ok(_) => {}
         Err(_) => return Order::Later("state-unreadable"),
     }
-    if failed == Some(tip.as_str()) {
-        return Order::Later("commit-failed");
+    if let Some(failed) = failed {
+        if failed.commit == tip {
+            return Order::Later("commit-failed");
+        }
+        // A comparison that cannot be read starts the run.
+        if failed.checks && only_records(ports, &recipe, failed.commit, &tip) {
+            return Order::Later("records-only");
+        }
     }
     // The owner applies an irreversible release, asked by a release run a head makes.
     if !recipe.reversible {
@@ -843,6 +875,18 @@ pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
         Ok(Some(_)) => Order::Later("land-in-progress"),
         Err(_) => Order::Later("lock-unreadable"),
     }
+}
+
+fn only_records(ports: &dyn ReleasePorts, recipe: &Recipe, from: &str, to: &str) -> bool {
+    let is_record = |path: &String| {
+        recipe.record_paths.iter().any(|record| {
+            path == record || (record.ends_with('/') && path.starts_with(record.as_str()))
+        })
+    };
+    !recipe.record_paths.is_empty()
+        && ports
+            .changed_paths(from, to)
+            .is_ok_and(|paths| paths.iter().all(is_record))
 }
 
 /// The rollback path alone (the secretary's, when the supervisor does not come back after a release): runs the

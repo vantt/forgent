@@ -4670,6 +4670,37 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
         }
     }
 
+    fn changed_paths(&self, from: &str, to: &str) -> Result<Vec<String>, String> {
+        use fgos_git::{DiffScope, DiffSides};
+        let failed = |e: fgos_git::OperationError| format!("git did not compare: {e:?}");
+        let (driver, repo) = fgos_git::GitDriver::open_at(&self.cfg.cwd)
+            .map_err(failed)?
+            .ok_or_else(|| "the project root is not a git repository".to_string())?;
+        let commit = |name: &str| {
+            driver
+                .resolve_commit_ref(&repo, name)
+                .map_err(failed)?
+                .ok_or_else(|| format!("commit {name} is not there"))
+        };
+        let (from, to) = (commit(from)?, commit(to)?);
+        let scope = DiffScope {
+            prefix: None,
+            renames: false,
+        };
+        // One page holds far more paths than a record commit writes; a longer diff is not records only.
+        let page = driver
+            .diff(&repo, DiffSides::Objects(&from, &to), &scope, None, 1000)
+            .map_err(failed)?;
+        if !page.complete {
+            return Err("too many changed paths".to_string());
+        }
+        Ok(page
+            .entries
+            .iter()
+            .map(|entry| String::from_utf8_lossy(&entry.path).into_owned())
+            .collect())
+    }
+
     fn released_commit(&self) -> Result<Option<String>, String> {
         Ok(self.state()?["released"].as_str().map(String::from))
     }
