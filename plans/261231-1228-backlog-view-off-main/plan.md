@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Backlog facts and text live in the record, any head closes its own work, and main keeps a dated print"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - plans/261231-1228-backlog-view-off-main/**
