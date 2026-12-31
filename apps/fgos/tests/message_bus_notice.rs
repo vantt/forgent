@@ -9,6 +9,8 @@ use fgos_holder_lock::{Acquire, Mode, Wait};
 use fgos_message_bus::outbox::{submit, Outbox};
 use message_bus_world::*;
 use serde_json::{json, Value};
+use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -69,17 +71,11 @@ fn try_lock(path: &Path) -> Option<fgos_holder_lock::Handle> {
     }
 }
 
-fn signal(pid: u32, name: &str) {
-    let sent = Command::new("kill")
-        .args([name, &pid.to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success(), "kill {name} {pid}");
-}
-
-/// Starts the watcher tick as the scheduler does and freezes it while it holds the watcher's lock. Every other job
-/// of the table is kept from starting by holding its job lock, as a run of it would. Returns the tick's process.
-fn frozen_scheduled_tick(host: &Host) -> u32 {
+/// Starts the watcher tick as the scheduler does and holds it while it holds the watcher's lock: the state file it
+/// reads right after taking the lock is a pipe, so it waits there until the returned writer is released, however
+/// long the test takes to look. Every other job of the table is kept from starting by holding its job lock, as a run
+/// of it would.
+fn held_scheduled_tick(host: &Host) -> HeldTick {
     let locks = host.main().join(".fgos/locks");
     let jobs = host.ok(&["scheduler", "jobs", "--json"]);
     let jobs: Value = serde_json::from_slice(&jobs.stdout).unwrap();
@@ -91,18 +87,43 @@ fn frozen_scheduled_tick(host: &Host) -> u32 {
         .filter(|name| *name != "detect")
         .map(|name| try_lock(&locks.join(format!("scheduler-job-{name}.lock"))).unwrap())
         .collect();
+    let state = host.main().join(".fgos/runtime/watcher/state.json");
+    std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_file(&state);
+    assert!(Command::new("mkfifo")
+        .arg(&state)
+        .status()
+        .unwrap()
+        .success());
     let pulse = host.ok(&["scheduler", "pulse", "--json"]);
     let pulse: Value = serde_json::from_slice(&pulse.stdout).unwrap();
     assert_eq!(pulse["data"]["started"], json!(["detect"]), "{pulse}");
-    eventually("the tick to hold its lock", Duration::from_secs(30), || {
-        let pid = *host.running(&["watcher", "tick"]).first()?;
-        signal(pid, "-STOP");
-        if try_lock(&locks.join("watcher.lock")).is_none() {
-            return Some(pid);
-        }
-        signal(pid, "-CONT");
-        None
-    })
+    // Opening for writing without waiting succeeds only once the tick is waiting to read.
+    let writer = eventually("the tick to hold its lock", Duration::from_secs(60), || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&state)
+            .ok()
+    });
+    assert!(
+        try_lock(&locks.join("watcher.lock")).is_none(),
+        "the waiting tick holds the watcher's lock"
+    );
+    HeldTick { writer, state }
+}
+
+struct HeldTick {
+    writer: std::fs::File,
+    state: std::path::PathBuf,
+}
+
+impl HeldTick {
+    /// Lets the tick go on as if it had no earlier state.
+    fn release(mut self) {
+        std::fs::remove_file(&self.state).unwrap();
+        self.writer.write_all(b"{}").unwrap();
+    }
 }
 
 #[test]
@@ -184,7 +205,7 @@ fn an_answer_given_while_another_sync_runs_is_told_once_that_sync_ends() {
 fn ten_notices_during_a_tick_the_scheduler_started_cause_exactly_one_more() {
     let mut world = watching("ten");
     world.connect();
-    let tick = frozen_scheduled_tick(&world.b);
+    let tick = held_scheduled_tick(&world.b);
 
     let lock = Machine::of_home(&world.a.root.join("home"))
         .lock_root()
@@ -198,7 +219,7 @@ fn ten_notices_during_a_tick_the_scheduler_started_cause_exactly_one_more() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(world.b.ticks_begun(), Vec::<u64>::new(), "the lock is held");
 
-    signal(tick, "-CONT");
+    tick.release();
     next_tick(&world.b, 0);
     // Past the spacing of a second run, had one been waiting.
     std::thread::sleep(Duration::from_secs(8));

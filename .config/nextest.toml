@@ -1,3 +1,15 @@
 # nextest writes the report `fgos coding test run` reads when verify.tests.rust.results is junit.
 [profile.default.junit]
 path = "junit.xml"
+
+# Two tests measure how fast the product answers: that limit is what they prove, so it is not raised. Each runs with
+# no other test beside it.
+[[profile.default.overrides]]
+# A land on one machine starts the other machine's tick within 2 s.
+filter = "package(=fgos) and binary(=message_bus_notice) and test(=a_land_and_an_answered_question_start_the_other_machines_tick)"
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+# Eight writer processes, no write waits over a second.
+filter = "package(=fgos-store-sqlite) and binary(=eight_writers) and test(=eight_processes_write_without_losing_an_event_or_waiting_a_second)"
+threads-required = "num-test-threads"

@@ -26,7 +26,7 @@ pub struct TestSettings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JunitRunner {
     pub run: Vec<String>,
-    /// Relative to the cargo target directory.
+    /// Relative to the project root: nextest writes under `<root>/target`, wherever cargo builds.
     pub report: String,
 }
 
