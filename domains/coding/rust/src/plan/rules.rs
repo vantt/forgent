@@ -498,10 +498,18 @@ impl<'a> Checker<'a> {
         }
         if status == "ready" {
             if let Some(source) = &source {
-                for id in done_backlog_rows(source, &plans_root.join("backlog")) {
-                    errors.push(fm(format!(
-                        "source cites backlog row {id}, which is already done"
-                    )));
+                // Whether a row is closed is the record's to say, never a printed file's.
+                for id in source.iter().filter(|id| is_backlog_id(id)) {
+                    match self.port.row_status(id) {
+                        Ok(Some(status)) if status == "done" => errors.push(fm(format!(
+                            "source cites backlog row {id}, which is already done"
+                        ))),
+                        Ok(_) => {}
+                        Err(why) => errors.push(Note::new(
+                            "read-failed",
+                            format!("cannot read row {id} from the record: {why}"),
+                        )),
+                    }
                 }
             }
         }
@@ -1219,34 +1227,6 @@ fn footprint_rows_outside_source(footprint: &[String], source: &[String]) -> Vec
         }
     }
     ids
-}
-
-fn done_backlog_rows(source: &[String], backlog: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(backlog) else {
-        return Vec::new();
-    };
-    let mut files: Vec<String> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    files.sort();
-    source
-        .iter()
-        .filter(|id| is_backlog_id(id))
-        .filter(|id| {
-            let Some(name) = files
-                .iter()
-                .find(|f| f.starts_with(&format!("{id}-")) || **f == format!("{id}.md"))
-            else {
-                return false;
-            };
-            let file = backlog.join(name);
-            read_if_file(&file)
-                .and_then(|text| read_frontmatter(&text, &file.to_string_lossy()).ok())
-                .is_some_and(|(meta, _)| meta.get("status").and_then(Value::as_str) == Some("done"))
-        })
-        .cloned()
-        .collect()
 }
 
 /// The backlog ids named under a `## Named debt` heading of one closing report, up to the next heading.

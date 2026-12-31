@@ -97,6 +97,8 @@ pub mod questions_hook;
 #[cfg(not(unix))]
 #[path = "questions_hook_unsupported.rs"]
 pub mod questions_hook;
+#[cfg(all(test, unix))]
+mod record_fixture;
 pub mod resource_check;
 pub mod run;
 pub mod run_dirs;
