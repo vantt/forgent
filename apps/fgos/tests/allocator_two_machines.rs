@@ -13,8 +13,9 @@ mod two_machines;
 
 use serde_json::{json, Value};
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
-use two_machines::{data, git, said, yaml, Machine, World};
+use two_machines::{data, git, repo_root, said, yaml, Machine, World};
 
 #[test]
 fn a_claim_pushed_and_never_recorded_keeps_the_other_machine_out_and_is_adopted() {

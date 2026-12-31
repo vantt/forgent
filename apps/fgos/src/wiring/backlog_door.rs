@@ -1010,7 +1010,13 @@ impl Door<'_> {
         }
         let record = |held: ClaimHolder, deviation: Option<Deviation>| {
             if let Some(status) = reopen {
-                self.set_artifact(address, status, None, None, &WriteOpts::default())?;
+                if let Err(why) =
+                    self.set_artifact(address, status, None, None, &WriteOpts::default())
+                {
+                    // A delete that fails too leaves a ref the next take by this holder adopts.
+                    let _ = self.claims.delete(address, holder);
+                    return Err(why);
+                }
             }
             self.record_claim(address, held, deviation, opts)
         };
