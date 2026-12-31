@@ -447,6 +447,7 @@ mod linux {
                 .to_string();
             let pid = pidfile.display();
             let wanted = match at {
+                At::Adding | At::Added => "*' worktree add '*".to_owned(),
                 At::Push | At::Pushed => "*' push '*':refs/heads/trunk '*".to_owned(),
                 At::Releasing => {
                     "*' update-ref --no-deref -d refs/fgos/git-operations/land-'*'/source/'*"
@@ -455,7 +456,7 @@ mod linux {
             };
             let kill = format!("kill -9 \"$(cat '{pid}')\"; rm -f '{pid}'");
             let stop = match at {
-                At::Push => format!("{kill}; exit 1"),
+                At::Adding | At::Push => format!("{kill}; exit 1"),
                 _ => format!("'{real}' \"$@\"; {kill}; exit 0"),
             };
             let script = [
@@ -516,13 +517,17 @@ mod linux {
     enum Stop {
         /// The observer kills the print once this step is done.
         After(&'static str),
-        /// A `git` on the print's `PATH` kills it at one Git call of its land.
+        /// A `git` on the print's `PATH` kills it at one Git call.
         Git(At),
     }
 
-    /// The Git call of the land a print is stopped at.
+    /// The Git call a print is stopped at.
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum At {
+        /// The creation of its worktree, before Git has made anything.
+        Adding,
+        /// The creation of its worktree, once Git has made it: the creation is not recorded as done.
+        Added,
         /// Its push of the trunk, which never reaches origin.
         Push,
         /// Its push of the trunk, once origin has taken it: the land session is still open.
@@ -531,10 +536,12 @@ mod linux {
         Releasing,
     }
 
-    /// A print stopped after any step, or during its land, leaves `git status` of the main checkout as it was, and
-    /// both another writer's land and the next print still run.
+    /// A print stopped after any step, during the creation of its worktree or during its land, leaves `git status`
+    /// of the main checkout as it was, and both another writer's land and the next print still run.
     fn stopped_at_each_step() {
         for (label, stop) in [
+            ("adding", Stop::Git(At::Adding)),
+            ("added", Stop::Git(At::Added)),
             ("worktree", Stop::After("Worktree")),
             ("rendered", Stop::After("Rendered")),
             ("committed", Stop::After("Committed")),

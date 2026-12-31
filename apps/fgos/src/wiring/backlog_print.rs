@@ -232,6 +232,27 @@ impl Trunk {
                 .discard_generated_worktree(&self.repo, vec![], &path, BRANCHES)
                 .map_err(git_failed("discard"))?;
         }
+        // A print killed while its worktree was being made leaves that creation open in the Git journal, holding
+        // the branch, and no door settles a worktree creation by itself. This records what is on disk and creates
+        // nothing again. A journal that cannot be listed is left to the admission of the next step.
+        let pending = self
+            .driver
+            .list_pending(&self.repo, fgos_git::wal::WAL_SCAN_BOUND)
+            .unwrap_or_default();
+        for operation in pending["operations"].as_array().into_iter().flatten() {
+            let intent = &operation["intent"];
+            let holds_branch = intent["resourceSet"]
+                .as_array()
+                .is_some_and(|held| held.iter().any(|resource| resource == branch));
+            let Some(id) = operation["operationId"].as_str() else {
+                continue;
+            };
+            if holds_branch && intent["kind"]["WorktreeCreate"].is_object() {
+                self.driver
+                    .repair_worktree_registration(&self.repo, vec![], id)
+                    .map_err(git_failed("settle the dead print's worktree"))?;
+            }
+        }
         let Some(tip) = self.resolve(branch)? else {
             return Ok(());
         };
