@@ -146,6 +146,62 @@ fn a_row_pinned_elsewhere_refuses_the_claim_of_its_discussion_address() {
     assert_eq!(world.a.started(), 0);
 }
 
+// The pin sits in the plan's file only: the record holds none of the plan or of its row.
+#[test]
+fn a_ready_plan_pinned_only_in_its_file_is_listed_on_its_machine_alone_and_refused_elsewhere() {
+    let world = World::new("file-pin");
+    let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+    a.watch();
+    b.watch();
+    a.knows(b, &b.id);
+    b.knows(a, &a.id);
+    data(&b.run(&["presence", "heartbeat", "--json"]));
+    data(&a.run(&["backlog", "set", item, "--ceiling", "execute", "--json"]));
+    // Both have the same rooms, and a tie goes to the lower id: only the pin sends the plan to the higher one.
+    let (near, far) = if a.id < b.id { (a, b) } else { (b, a) };
+
+    let plan = "261227-0000-door";
+    let address = format!("plan:{plan}");
+    fs::create_dir_all(a.root.join("plans").join(plan)).unwrap();
+    fs::write(
+        a.root.join("plans").join(plan).join("plan.md"),
+        format!(
+            "---\ncontract: plan-v1\ntitle: door\nstatus: ready\npriority: P2\nhost: {}\nsource:\n  - {item}\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n\n## Phases\n\n| id | title | depends-on | footprint | status |\n| --- | --- | --- | --- | --- |\n| 1 | Door | - | src/** | draft |\n",
+            far.id
+        ),
+    )
+    .unwrap();
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    git(&a.root, &["add", "plans/261227-0000-door"]);
+    git(&a.root, &["commit", "-q", "-m", "plan"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    data(&a.run(&["backlog", "set", &address, "--status", "ready", "--json"]));
+
+    let report = a.keep();
+    let listed: Vec<String> = entries(a)
+        .into_iter()
+        .filter(|e| e.phase.artifact == address)
+        .map(|e| e.machine)
+        .collect();
+    assert_eq!(listed, std::slice::from_ref(&far.id), "{report}");
+
+    git(&near.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    let out = near.run(&[
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "head:lead-door",
+        "--json",
+    ]);
+    assert!(
+        said(&out).contains(&format!("held-other-machine:{}", far.id)),
+        "{}",
+        said(&out)
+    );
+    assert!(git(&world.remote, &["for-each-ref", "refs/fgos/claims/plan"]).is_empty());
+}
+
 #[test]
 fn a_shaper_claim_excludes_the_other_machine_until_its_discussion_is_paused() {
     let world = World::new("shaper");

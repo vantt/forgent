@@ -9,3 +9,4 @@
 - Changed: `fgos doctor` warns when a configured allocation policy failed and the default decided instead.
 - Changed: every machine of a project must run this release; while an older one is heard from, no discovery or shaping starts.
 - Changed: a head that is paused or waits for other work gets no "go on" mail and is not restarted onto a new release until it may work again.
+- Fixed: a `host` written only in a plan's own `plan.md` pins a plan that is neither claimed nor running, for the allocator and the claim door too, and the placement answer says to remove that line; a `host` beside a `lead` is a claim's and pins nothing.

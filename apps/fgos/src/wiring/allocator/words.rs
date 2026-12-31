@@ -245,7 +245,11 @@ impl Survey {
                 _ => format!("{artifact} runs on {name} now."),
             });
         }
-        if item.pin.is_some() {
+        if let Some(dir) = self.written.get(id) {
+            said.push(format!(
+                "The pin is written in the plan's file, not in the record. To undo: remove the `host:` line of plans/{dir}/plan.md"
+            ));
+        } else if item.pin.is_some() {
             let on = item.pin_on.as_deref().unwrap_or(id);
             said.push(format!("To undo: fgos backlog set {on} --no-host"));
         } else if item.hint.is_some() {

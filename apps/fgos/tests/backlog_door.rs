@@ -3517,6 +3517,50 @@ fn a_pin_and_a_preference_are_set_and_cleared_on_a_row_and_a_plan_and_a_pin_refu
     assert!(door1.show(PLAN).unwrap().get("host").is_none());
 }
 
+#[test]
+fn a_host_a_plan_file_writes_pins_the_plan_unless_a_claim_wrote_it_or_the_record_pins_it() {
+    let scene = Scene::new("pin-in-file");
+    let (me, claims, pending) = (
+        who("m1", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let dir = scene
+        .project
+        .join("plans")
+        .join(PLAN.strip_prefix("plan:").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let written = |status: &str, front: &str| {
+        std::fs::write(
+            dir.join("plan.md"),
+            format!("---\nstatus: {status}\n{front}---\n"),
+        )
+        .unwrap();
+        backlog_host::Pins::read(&scene.project).of(&door.view().unwrap(), PLAN)
+    };
+    let pinned = |front: &str| written("ready", front);
+
+    assert_eq!(pinned("host: m9\n").as_deref(), Some("m9"));
+    assert_eq!(pinned(""), None);
+    // The lines a claim rendered, still in the file after the claim ended.
+    assert_eq!(pinned("lead: lead\nhost: m9\nbase: b\n"), None);
+    assert_eq!(written("running", "host: m9\n"), None, "a running plan");
+
+    door.claim(PLAN, "lead", None, None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(pinned("host: m9\n"), None, "a claimed plan");
+
+    let pin = fgos_work_item::HostFacts {
+        host: Some(Some("m1".to_owned())),
+        prefer_host: None,
+    };
+    door.set_artifact_hosts(PLAN, &pin, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(pinned("host: m9\n").as_deref(), Some("m1"));
+}
+
 /// Three machines over one origin and one record: a clone and a claim door per machine.
 struct Fleet<'a> {
     scene: &'a Scene,
@@ -4609,7 +4653,7 @@ fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
 
 /// The built binary over two machines and one origin: how a machine is named, and what a pin answers.
 mod pins_in_words {
-    use super::two_machines::{data, said, Machine, World};
+    use super::two_machines::{data, git, said, Machine, World};
     use serde_json::Value;
 
     fn alias(machine: &Machine, name: &str) {
@@ -4726,5 +4770,27 @@ mod pins_in_words {
             words.contains(&format!("{silent} has not been heard from.")),
             "{words}"
         );
+
+        // A pin only the plan's file writes: the record's command clears nothing, so the line is named.
+        set(a, second, &["--no-host"]);
+        let dir = "261227-0000-paint";
+        std::fs::create_dir_all(a.root.join("plans").join(dir)).unwrap();
+        std::fs::write(
+            a.root.join("plans").join(dir).join("plan.md"),
+            format!("---\ncontract: plan-v1\ntitle: paint\nstatus: draft\npriority: P2\nhost: {silent}\nsource:\n  - {second}\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Paint\n"),
+        )
+        .unwrap();
+        // The allocator reads the plans trunk holds.
+        git(&a.root, &["add", "plans"]);
+        git(&a.root, &["commit", "-q", "-m", "plan"]);
+        git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+        git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+        let answer = set(a, &format!("plan:{dir}"), &["--no-host"]);
+        let words = placement(&answer);
+        assert!(
+            words.contains(&format!("remove the `host:` line of plans/{dir}/plan.md")),
+            "{words}"
+        );
+        assert!(!words.contains("--no-host"), "{words}");
     }
 }

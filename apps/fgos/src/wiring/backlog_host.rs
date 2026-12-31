@@ -1406,28 +1406,88 @@ fn claimed_status_write(
     view.claim_address(first).map(str::to_owned)
 }
 
-/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names.
-/// Every door that refuses, takes over or reports a pinned artifact asks here.
+/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names,
+/// else, for a plan neither claimed nor running, the `host` its own file writes. Every door that refuses, takes
+/// over or reports a pinned artifact asks here.
 pub struct Pins {
+    main: PathBuf,
     discussions: Vec<fgos_work_item::render::CitingDiscussion>,
     plans: Vec<fgos_work_item::render::CitingPlan>,
 }
 
+/// A pin in force and where it is written.
+pub struct Pin {
+    pub host: String,
+    /// The directory of the plan whose own file writes it; `None` when the record holds it.
+    pub written_in: Option<String>,
+}
+
 impl Pins {
     pub fn read(root: &Path) -> Self {
-        let (discussions, plans) = citing_of(&main_root(root));
-        Self { discussions, plans }
+        let main = main_root(root);
+        let (discussions, plans) = citing_of(&main);
+        Self {
+            main,
+            discussions,
+            plans,
+        }
     }
 
     pub fn of(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<String> {
-        if let Some(pin) = view.artifact(address).and_then(|a| a.host.clone()) {
-            return Some(pin);
+        self.in_force(view, address).map(|pin| pin.host)
+    }
+
+    /// [`Pins::of`], saying also where the pin is written.
+    pub fn in_force(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<Pin> {
+        let recorded = |host| Pin {
+            host,
+            written_in: None,
+        };
+        if let Some(host) = view.artifact(address).and_then(|a| a.host.clone()) {
+            return Some(recorded(host));
         }
         let named = address.split_once(':').map_or(address, |(_, rest)| rest);
         let cited = super::value_signals::resolve(view, &self.plans, &self.discussions, address);
         std::iter::once(named.to_owned())
             .chain(cited)
             .find_map(|row| view.items.get(&row).and_then(|item| item.host.clone()))
+            .map(recorded)
+            .or_else(|| self.written_in_file(view, address))
+    }
+
+    /// The `host` the file of the plan `address` pins it to. A `host` beside a `lead` is not one: a claim writes
+    /// both lines and the render after it ends removes both, so until then they say where the plan ran. A claimed
+    /// or running plan is placed by its claim and reads nothing here.
+    fn written_in_file(
+        &self,
+        view: &fgos_work_item::model::view::View,
+        address: &str,
+    ) -> Option<Pin> {
+        use fgos_work_item::render::{entries, split};
+        let dir = address.strip_prefix("plan:")?.split('#').next()?;
+        let plan = self.plans.iter().find(|p| p.dir == dir)?;
+        let whole = format!("plan:{dir}");
+        let status = view.artifact(&whole).and_then(|a| a.status.as_deref());
+        if view.claim_of(&whole).is_some() || status.unwrap_or(&plan.status) == "running" {
+            return None;
+        }
+        let file = self.main.join("plans").join(dir).join("plan.md");
+        let text = std::fs::read_to_string(file).ok()?;
+        let front = entries(split(&text)?.front);
+        let value = |key: &str| {
+            front
+                .iter()
+                .find(|e| e.key == key)
+                .and_then(|e| e.field.text())
+                .filter(|v| !v.is_empty())
+        };
+        if value("lead").is_some() {
+            return None;
+        }
+        Some(Pin {
+            host: value("host")?.to_owned(),
+            written_in: Some(dir.to_owned()),
+        })
     }
 }
 

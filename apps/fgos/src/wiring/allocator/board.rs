@@ -15,6 +15,7 @@ use fgos_supervision::pull_order;
 
 use super::super::allocator_seat::OriginSeat;
 use super::super::supervision;
+use super::items::answered;
 use super::ledger::AllocationLedger;
 use super::{record, run, words, Adapters};
 
@@ -36,6 +37,8 @@ pub struct Survey {
     pub(super) addresses: BTreeMap<String, Vec<String>>,
     /// The rows that carry a preference of their own.
     pub(super) preferring: BTreeSet<String>,
+    /// The items pinned by the `host:` line of a plan's file, each with that plan's directory.
+    pub(super) written: BTreeMap<String, String>,
 }
 
 impl Survey {
@@ -139,6 +142,16 @@ pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
     for id in record.work.view.items.keys() {
         addresses.insert(format!("discussion:{id}"), vec![id.clone()]);
     }
+    // The items whose pin is the line of their plan's file: no command of the record removes it.
+    let pins = super::super::backlog_host::Pins::read(main);
+    let written = answered(&record.plans, &record.work)
+        .into_iter()
+        .filter_map(|(item, plans)| {
+            let address = format!("plan:{}", plans.last()?.dir);
+            let dir = pins.in_force(&record.work.view, &address)?.written_in?;
+            Some((item, dir))
+        })
+        .collect();
     let preferring = record
         .work
         .view
@@ -150,6 +163,7 @@ pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
     Ok(Survey {
         addresses,
         preferring,
+        written,
         snapshot,
         decisions,
         facts: Facts {
