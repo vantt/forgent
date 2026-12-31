@@ -6,6 +6,8 @@ domain: coding
 source:
   - p-hhswbrlecm
 created: 2026-12-31
+planner: head:shaper-p-hhswbrlecm
+host: fg-server-sqs7es
 ---
 
 discussion: open
