@@ -2744,8 +2744,13 @@ impl HostRelease {
 
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
+        self.host_json_within(words, self.cfg.verb_timeout)
+    }
+
+    /// [`Self::host_json`] under a bound of the caller's own, for a call made off the request loop.
+    fn host_json_within(&self, words: &[&str], bound: Duration) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
-        match run_verb(&self.cfg, &self.request, &words, None, None, None) {
+        match run_verb_within(bound, &self.cfg, &self.request, &words, None, None, None) {
             Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
                 fgos_session_host::release::envelope_data(&String::from_utf8_lossy(&output.stdout))
             }
@@ -2759,7 +2764,7 @@ impl HostRelease {
             Ok(BoundedOutcome::TimedOut { .. }) => Err(format!(
                 "the host gave no answer within {} s and was stopped, which a loaded machine does; \
                  run the request again under a new ticket when the load is lower",
-                self.cfg.verb_timeout.as_secs()
+                bound.as_secs()
             )),
             Err(e) => Err(format!("the host did not run: {e}")),
         }
@@ -4514,8 +4519,16 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
         let dir_name = checkout_dir_name(&self.request.verb, &self.request.id)
             .ok_or_else(|| format!("unsupported release verb: {}", self.request.verb))?;
         let path = parent.join(format!("{name}-worktrees")).join(dir_name);
+        // Every caller runs on its own thread or job, never the request loop, so the creation, which checks out
+        // the whole tree, gets a release step's bound. Any other call made here keeps the verb timeout.
         fgos_session_host::check_checkout::make_check_checkout(
-            &|words| self.host_json(words).map(|_| ()),
+            &|words| {
+                let bound = match words {
+                    ["worktree", "create", ..] => RELEASE_STEP_TIMEOUT,
+                    _ => self.cfg.verb_timeout,
+                };
+                self.host_json_within(words, bound).map(|_| ())
+            },
             &path,
             tip,
         )?;
@@ -5868,6 +5881,37 @@ fn run_verb(
     bound_caller: Option<&str>,
     claim_at: Option<&str>,
 ) -> io::Result<BoundedOutcome> {
+    let routed_policy = words.first().is_some_and(|w| w == "internal")
+        && words
+            .get(1)
+            .is_some_and(|w| w == "head-relay" || w == "head-questions");
+    let factor = if routed_policy {
+        1
+    } else {
+        let words: Vec<_> = words.iter().map(|w| w.to_string_lossy()).collect();
+        verb_timeout_factor(&words)
+    };
+    run_verb_within(
+        cfg.verb_timeout * factor,
+        cfg,
+        request,
+        words,
+        body,
+        bound_caller,
+        claim_at,
+    )
+}
+
+/// [`run_verb`] with the child killed after `bound`.
+fn run_verb_within(
+    bound: Duration,
+    cfg: &Config,
+    request: &Request,
+    words: &[OsString],
+    body: Option<&[u8]>,
+    bound_caller: Option<&str>,
+    claim_at: Option<&str>,
+) -> io::Result<BoundedOutcome> {
     let host = request_host(cfg, request);
     // Use the envelope's project authority, not Git's top level:
     // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
@@ -5914,13 +5958,7 @@ fn run_verb(
     unsafe {
         cmd.pre_exec(fgos_process::control::arm_parent_death_signal);
     }
-    let factor = if routed_policy {
-        1
-    } else {
-        let words: Vec<_> = words.iter().map(|w| w.to_string_lossy()).collect();
-        verb_timeout_factor(&words)
-    };
-    run_bounded_command(cmd, body, cfg.verb_timeout * factor, |_| ())
+    run_bounded_command(cmd, body, bound, |_| ())
 }
 
 /// The host route that answers a policy verb: `head-questions` for `questions *`, `head-relay` for every other one

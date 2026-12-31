@@ -1526,10 +1526,12 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
 }
 
 #[test]
-fn a_check_checkout_the_host_cannot_make_in_time_answers_the_cause_and_what_to_do() {
+fn a_slow_check_checkout_creation_still_reaches_the_checks_while_other_host_calls_keep_the_verb_timeout(
+) {
     let recipe = json!({"reversible": false, "checks": [["true"]], "apply": ["true"]});
+    // The fixture's verb timeout is 5 s: the creation outlasts it, the removal never answers.
     let body = format!(
-        "case \"$*\" in \"worktree create\"*) exec sleep 60;; esac\n{}",
+        "case \"$*\" in \"worktree create\"*) sleep 7;; \"worktree remove\"*) exec sleep 60;; esac\n{}",
         release_host(&recipe, "free")
     );
     let (served, worktree) = serve_lead_hosting("release-check-slow-checkout", &body);
@@ -1543,13 +1545,14 @@ fn a_check_checkout_the_host_cannot_make_in_time_answers_the_cause_and_what_to_d
             .dir
             .join(".fgos/runtime/head-tickets/lead-x/slow1.json"),
     );
-    assert_eq!(settled["code"], "check-checkout-failed", "{settled}");
-    let told = settled.to_string();
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert_eq!(settled["result"]["green"], true, "{settled}");
+    let note = settled["result"]["note"].as_str().unwrap_or_default();
     assert!(
-        told.contains("fgos worktree create: the host gave no answer within 5 s"),
-        "{told}"
+        note.contains("fgos worktree remove: the host gave no answer within 5 s"),
+        "{settled}"
     );
-    assert!(told.contains("run the request again"), "{told}");
+    assert!(note.contains("run the request again"), "{settled}");
     let _ = fs::remove_dir_all(&worktree);
 }
 

@@ -1,1 +1,1 @@
-- Fixed: a head request whose host call runs out of time (a check checkout that a loaded machine creates too slowly) now says how long it waited and to run the request again, instead of only "the host timed out".
+- Fixed: a release run or check no longer ends `check-checkout-failed` because a loaded machine takes more than 60 seconds to create its checkout; that creation now gets a release step's time. Other host calls keep 60 seconds, and one that runs out says how long it waited and to run the request again.
