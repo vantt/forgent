@@ -1,7 +1,7 @@
 ---
 id: ds-qrbrstb7ej
 title: "Backlog view off main: any head closes its own work, and nothing waits for a rendered file"
-status: open
+status: settled
 domain: coding
 source:
   - p-e5hfbk7yuj

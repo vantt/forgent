@@ -4,6 +4,8 @@ title: Redesign the checkpoint mechanism so that a head closes its own work with
 status: proposed
 area: work-state
 workType: task
+source:
+  - discussion:ds-qrbrstb7ej
 created: 2026-12-28
 createdBy: agent:claude-5ifu@fg-server2
 ---
