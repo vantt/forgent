@@ -28,7 +28,7 @@ Chỉ có hiệu lực sau khi owner chọn `Approve`.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 4 (2026-12-31). Thiết kế đầy đủ đã viết ở §6, dựa trên D1. Chờ owner duyệt; các dòng 2 đến 12 của §3 đi theo §6 và chỉ có hiệu lực khi được duyệt.
+Vòng 5 (2026-12-31). Thiết kế đầy đủ ở §6, dựa trên D1; vòng này thêm ba mức áp dụng, chỗ của bộ account và rủi ro mất tệp local. Chờ owner duyệt; các dòng 2 đến 12 của §3 đi theo §6 và chỉ có hiệu lực khi được duyệt.
 Mảng: coding. Thảo luận trước được dùng lại: `ds-qrbrstb7ej-backlog-view-off-main` (cùng bệnh, với backlog).
 
 ## 2. Mục tiêu & đề bài
@@ -39,7 +39,7 @@ Một thay đổi config, do bất kỳ ai làm trên bất kỳ máy nào, khô
 
 | # | Điểm | Trạng thái | Đề xuất hoặc bằng chứng |
 |---|---|---|---|
-| 1 | Config đang chạy có nằm trong git không | rõ, D1 | Tách đôi. Núm vận hành (`supervisor`, `watcher`, `sessionRotation`, `cleanup`, `mailbox`, `eventStore`, `store`; khoảng 30 trên 368 dòng giá trị) sang tệp riêng của máy, git bỏ qua. Luật dự án (`verify`, `release`, `riskPaths`, `runner`, `invariantChecks`, `authority`, `docRegistry`, `gateBypass`, `scheduler`) ở lại git, đổi thì tự lên main (dòng 2). Ranh giới từng khoá do planner soát, khai trong schema. Giá phải trả: núm vận hành không tự sang máy khác |
+| 1 | Config đang chạy có nằm trong git không | rõ, D1 | Tách đôi. Núm vận hành (`supervisor`, `watcher`, `sessionRotation`, `cleanup`, `mailbox`, `eventStore`, `store`; khoảng 30 trên 368 dòng giá trị) sang tệp local của project, git bỏ qua. Luật dự án (`verify`, `release`, `riskPaths`, `runner`, `invariantChecks`, `authority`, `docRegistry`, `gateBypass`, `scheduler`) ở lại git, đổi thì tự lên main (dòng 2). Ranh giới từng khoá do planner soát, khai trong schema. Giá phải trả: núm vận hành không tự sang máy khác |
 | 2 | Ai đưa lên main | đề xuất | Chính lệnh ghi config: kéo về, sửa đúng khoá trên bản mới nhất, land một tệp, xong mới báo thành công. Không land được thì trả tệp về như cũ và báo từ chối. Không để lại bước "nhớ land" cho ai |
 | 3 | Dùng lại gì | rõ | `publish_edit` (`apps/fgos/src/wiring/session_write_publish.rs:119`) đã làm đúng chuỗi này cho một tệp, kể cả hoàn tác; hiện chỉ còn một test gọi. Planner đối chiếu với phase 9 của plan `261231-1228-backlog-view-off-main`, phase đó cũng chạy test của tệp này |
 | 4 | Các lệnh ghi khác cùng tệp | đề xuất | `set`, `unset`, `patch`, `refresh-docs`, `migrate`, `doctor --fix` đi cùng một đường, không chừa lệnh nào |
@@ -87,29 +87,43 @@ Nhật ký có 41 bản ghi `main-checkout-dirty-overlap`; 32 bản không nêu 
 - 2026-12-31, vòng 2. Owner: "còn thứ gì na ná config.yml có thể gây kẹt main không? và cách giải quyết là gì? config.yaml là config đang chạy, nhưng agent làm thì cứ fix trong đó, đúng thì config phải ignore và khi release thì có lệnh migrate config/data giống các app hay làm nhỉ?" Shaper liệt kê các tệp na ná, nhận gợi ý cho phần vận hành, nêu lý do giữ luật dự án trong git, và thay Q1.
 - 2026-12-31, vòng 3. Shaper đưa ba hướng trong chat: A tách đôi, B giữ một tệp trong git, C bỏ cả tệp khỏi git. Owner: "A". Câu thay thế không vào được kho, và cửa câu hỏi không nhận shaper ghi thay owner (`answer-not-owner`), nên shaper rút `q-23c2d4yb6n`; lựa chọn của owner được ghi ở đây và ở D1.
 - 2026-12-31, vòng 4. Shaper viết §6, §7 và Hand-off từ D1. Khác điều đã nói với owner ở vòng 3: lịch chạy (`scheduler`) ở lại git, vì việc nó chạy là script của dự án.
+- 2026-12-31, vòng 5. Owner hỏi bộ account nên đặt đâu vì config dài thì khó cho người dùng; hỏi cái nào là machine, cái nào là project; và thấy lạ khi `.fgos/config.local.yaml` bị gọi là machine dù nằm trong dự án. Shaper đổi cách gọi thành ba mức, giữ account ở tệp hiện có. Owner nhắn lại đúng tên tệp `.fgos/config.local.yaml`; shaper hiểu là đồng ý tên và chỗ đặt, chưa phải duyệt thiết kế. Ý để riêng, chưa mở việc: lệnh ngắn `fgos account add|list|disable`, chờ owner trả lời.
+- 2026-12-31, vòng 5, tiếp. Owner sửa lại: `.fgos/config.local.yaml` là project config, không phải machine config. Shaper sửa cách gọi: project config có bản chung (trong git) và bản local (git bỏ qua); machine config chỉ là các tệp dưới `~/.fgos/`.
 
 ## 6. Thiết kế đã chốt {#design}
 
 D1 đã chốt; phần còn lại là đề xuất chờ duyệt.
 
-**Hai tệp cấp dự án.** `.fgos/config.yaml` giữ luật của dự án, nằm trong git. `.fgos/config.local.yaml` giữ núm vận hành của dự án này trên máy này, chỉ có ở checkout chính, git bỏ qua. Schema khai mỗi khoá thuộc tệp nào bằng `x-fgos-file`, cơ chế đã dùng cho tệp tài khoản, nên không có danh sách trong code. Khoá đặt nhầm tệp bị từ chối bằng tên. Thứ tự ưu tiên: tệp của dự án (luật hoặc máy, không trùng khoá), rồi config chung của máy, rồi mặc định.
+**Hai tệp, đều là project config.** `.fgos/config.yaml` giữ luật của dự án, nằm trong git. `.fgos/config.local.yaml` giữ núm vận hành của dự án này trên máy này, chỉ có ở checkout chính, git bỏ qua. Schema khai mỗi khoá thuộc tệp nào bằng `x-fgos-file`, cơ chế đã dùng cho tệp tài khoản, nên không có danh sách trong code. Khoá đặt nhầm tệp bị từ chối bằng tên. Thứ tự ưu tiên: tệp của dự án (bản chung hoặc bản local, không trùng khoá), rồi config chung của máy, rồi mặc định.
 
 | Tệp | Khoá |
 |---|---|
-| Máy, `config.local.yaml` | `supervisor`, `watcher`, `sessionRotation`, `cleanup`, `mailbox`, `eventStore`, `store`, `runner.supervisorScope` |
-| Dự án, `config.yaml` | `verify`, `release`, `riskPaths`, phần còn lại của `runner`, `gateBypass`, `invariantChecks`, `authority`, `docRegistry`, `docWriterDoor`, `worktreeSetup`, `scheduler`, và mọi mục không nêu ở trên |
+| Project, bản local: `config.local.yaml` | `supervisor`, `watcher`, `sessionRotation`, `cleanup`, `mailbox`, `eventStore`, `store`, `runner.supervisorScope` |
+| Project, bản chung: `config.yaml` | `verify`, `release`, `riskPaths`, phần còn lại của `runner`, `gateBypass`, `invariantChecks`, `authority`, `docRegistry`, `docWriterDoor`, `worktreeSetup`, `scheduler`, và mọi mục không nêu ở trên |
 
 `scheduler` ở lại git vì việc nó chạy là script của dự án. Khoá mới không khai tệp thì thuộc dự án. Mọi khoá trong `protectedConfigPaths` ở lại git. Khoá đang khai `project-only` trong `mailbox` ở lại git; planner soát từng khoá.
 
-**Ghi núm vận hành.** Ghi tệp máy rồi xong: không commit, không cần mạng. Nhờ vậy tắt gấp được cả khi mất mạng. Head có quyền `config patch` hôm nay vẫn dùng đúng cửa đó, với đúng danh sách khoá được bảo vệ.
+**Ba mức áp dụng, gọi tên theo phạm vi, không theo chỗ đặt.**
+
+| Mức | Tệp | Sang máy khác không |
+|---|---|---|
+| Chung cả máy | `~/.fgos/config.yaml`, `~/.fgos/private/accounts.yaml` | không |
+| Project, bản local | `.fgos/config.local.yaml` | không, git bỏ qua |
+| Project, bản chung | `.fgos/config.yaml` | có, đi theo git |
+
+Cách xếp một khoá: hai máy đặt khác nhau mà kết quả công việc vẫn đúng thì là bản local; làm kết quả sai lệch thì là bản chung. Bộ account giữ nguyên ở tệp riêng của nó: dùng chung mọi dự án, cần giữ kín, và không gây kẹt main.
+
+**Rủi ro mất tệp local.** `config.local.yaml` nằm trong thư mục dự án và bị git bỏ qua, nên xoá thư mục hoặc dọn tệp bị bỏ qua là mất, và các núm lặng lẽ quay về mặc định. Planner phải chọn cách để việc này không lặng lẽ, bằng cơ chế đang có.
+
+**Ghi núm vận hành.** Ghi tệp local rồi xong: không commit, không cần mạng. Nhờ vậy tắt gấp được cả khi mất mạng. Head có quyền `config patch` hôm nay vẫn dùng đúng cửa đó, với đúng danh sách khoá được bảo vệ.
 
 **Ghi luật dự án.** Mọi lệnh ghi (`set`, `unset`, `patch`, `refresh-docs`, `migrate`, `doctor --fix`) đi một đường: kéo origin về, sửa đúng khoá trên bản mới nhất, land một tệp, rồi mới báo thành công. Không land được thì trả tệp về như cũ và báo mã từ chối. Dùng lại chuỗi của `publish_edit`. Config không gọi Git: phần land được ghép ở tầng ngoài, như `session write` đang làm. Dự án không có remote, tệp chưa vào git, hoặc checkout chính không đứng ở nhánh đích thì ghi như hôm nay và câu trả lời nói rõ "chưa lên main". Đổi luật kèm code trong một plan vẫn sửa trên nhánh của plan.
 
-**Sửa tay.** Tệp máy sửa tay tự do. Tệp trong git bị sửa tay ở checkout chính thì không tự land; keeper nêu tên tệp và lệnh cần chạy.
+**Sửa tay.** Tệp local sửa tay tự do. Tệp trong git bị sửa tay ở checkout chính thì không tự land; keeper nêu tên tệp và lệnh cần chạy.
 
 **Bản fgOS dự án dùng (`distribution.json`).** Nâng cấp một máy chỉ ghi bản kích hoạt riêng của máy và để nguyên tệp này, như nâng cấp từ bản build trong máy đang làm. Đổi bản cho cả dự án là một lựa chọn nêu rõ khi nâng cấp. Lần đầu `fgctl init` ở dự án chưa có tệp vẫn tạo tệp.
 
-**Chuyển đổi, hai bước.** Bước chép: khi nâng cấp, mỗi máy chép núm vận hành từ tệp trong git sang tệp máy nếu tệp máy chưa có khoá đó. Bản mới gặp khoá vận hành còn trong tệp git thì vẫn đọc, xếp dưới tệp máy, và cảnh báo. Bước xoá: sau khi mọi máy của dự án đã lên bản mới, chạy một lệnh xoá các khoá đó khỏi tệp git và land. Lệnh này đòi xác nhận đã kiểm mọi máy, như `config migrate --finish --machine-checked` hiện nay. Xoá sớm thì máy còn bản cũ rơi về mặc định, ví dụ số lead từ 1 lên 4; đó là lý do tách bước.
+**Chuyển đổi, hai bước.** Bước chép: khi nâng cấp, mỗi máy chép núm vận hành từ tệp trong git sang tệp local nếu tệp local chưa có khoá đó. Bản mới gặp khoá vận hành còn trong tệp git thì vẫn đọc, xếp dưới tệp local, và cảnh báo. Bước xoá: sau khi mọi máy của dự án đã lên bản mới, chạy một lệnh xoá các khoá đó khỏi tệp git và land. Lệnh này đòi xác nhận đã kiểm mọi máy, như `config migrate --finish --machine-checked` hiện nay. Xoá sớm thì máy còn bản cũ rơi về mặc định, ví dụ số lead từ 1 lên 4; đó là lý do tách bước.
 
 ```mermaid
 flowchart LR
@@ -126,7 +140,7 @@ flowchart LR
 
 Mọi lệnh ghi `.fgos/config.yaml` land trong cùng lệnh hoặc trả tệp về. Đứng riêng được và đã hết kẹt do lệnh ghi config. D1.
 
-### Bước 2: tệp của máy {#task-machine-file}
+### Bước 2: tệp local của project {#task-machine-file}
 
 Thêm `config.local.yaml` vào đọc, ghi, `explain`, `check` và doctor; khai `x-fgos-file` cho từng khoá; git bỏ qua tệp ở cả dự án mới và dự án đã cài; chép khi nâng cấp; cập nhật spec config và hướng dẫn cho agent. D1. Dựa trên bước 1 vì chung cửa ghi.
 
@@ -146,7 +160,7 @@ Chạy sau khi fg-server và fg-server2 đều đã lên bản có bước 2. L�
 4. [core] Head trong sandbox có quyền `config patch` đổi được núm vận hành; khoá được bảo vệ vẫn bị từ chối như trước.
 5. [core] Nâng cấp một dự án có núm vận hành trong tệp git: giá trị hiệu lực trước và sau bằng nhau ở mọi khoá.
 6. [core] Nâng cấp một máy để nguyên `.fgos/distribution.json` đã có, trừ khi người gọi nêu rõ muốn đổi.
-7. [core] Máy mới clone có đủ luật kiểm tra, phát hành và mức rủi ro mà không cần tệp máy.
+7. [core] Máy mới clone có đủ luật kiểm tra, phát hành và mức rủi ro mà không cần tệp local.
 8. [debt-ok] Keeper nêu tên tệp config trong git bị sửa tay ở checkout chính.
 9. [core][live-proof: supervisor] Bước 4 đã chạy và trong bảy ngày sau đó không có lần land nào bị từ chối vì `.fgos/config.yaml` hoặc `.fgos/distribution.json`.
 
