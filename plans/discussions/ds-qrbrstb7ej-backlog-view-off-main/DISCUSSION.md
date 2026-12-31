@@ -14,13 +14,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-31). Owner nêu lo ngại về bước 3: agent không dùng fgOS sẽ không đọc đúng backlog từ main. Bước 3 vì vậy đang được xem lại, đã nhờ advisor độc lập; chờ báo cáo.
-Hướng chung owner đã chọn ở `q-co5uyda6us`: đưa các tệp trạng thái ra khỏi main, theo ba bước. Discussion này thiết kế chi tiết hướng đó, không hỏi lại.
-Đã khảo sát code và số đo; §6 là bản đề xuất đầu, chưa chốt gì mới.
+Vòng 3 (2026-12-31). Advisor đã xem lại bước 3 ([báo cáo và cách shaper xử lý từng điểm](advice-step-3-readers-without-fgos.md)). Khuyến nghị mới của shaper: main vẫn có bản chụp chỉ để đọc, ghi rõ giờ, vài lần
+mỗi ngày; chưa làm nhánh riêng. Điều này sửa lựa chọn "Đưa hẳn ra khỏi main" (`q-co5uyda6us`), nên chờ owner quyết ở Q2 (`q-bvmh6ccfrn`), câu này thay Q1 (`q-p7sgdm4qmw`).
 
-Câu hỏi đang mở cho owner: Q1, `q-p7sgdm4qmw` (chữ mô tả của một việc nằm ở đâu), xem §3 dòng 1.
-
-Bước 1 và 2 không phụ thuộc kết quả xem lại; Q1 có thể phụ thuộc (dòng 9).
+Không chờ Q2: bước 1, và chữ mô tả vào kho (mọi phương án của Q2 đều cần).
 
 ## 2. Mục tiêu & đề bài
 
@@ -33,15 +30,15 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 
 | # | Điểm | Trạng thái | Đề xuất hoặc bằng chứng |
 |---|---|---|---|
-| 1 | Chữ mô tả của một việc (vì sao, xong khi nào, ghi chú) nằm ở đâu | **chờ owner, Q1 (`q-p7sgdm4qmw`)** | Đề xuất: nằm hẳn trong kho; tệp của việc rời main cùng bảng backlog. Đổi D24 của ds-3in4yb5thk (chữ ở markdown), chỉ với việc trong backlog |
+| 1 | Chữ mô tả của một việc (vì sao, xong khi nào, ghi chú) nằm ở đâu | đề xuất, gộp vào Q2 | Đề xuất: nằm hẳn trong kho; tệp của việc thành bản in, như bảng backlog. Đổi D24 của ds-3in4yb5thk (chữ ở markdown), chỉ với việc trong backlog |
 | 2 | Plan và discussion | đề xuất | Chữ vẫn ở main. Chỉ các dòng in từ kho rời main: `status`, `lead`/`planner`, `host`, cột trạng thái của bảng phase. `source`, `keepOpen`, `footprint` do người viết plan ghi, ở lại |
 | 3 | Đóng một plan và các việc nó đóng | đề xuất | Một lần ghi kho duy nhất, cùng thành công hoặc cùng bị từ chối, tại `fgos backlog set plan:<dir> --status done`. Hôm nay việc chỉ đóng ở checkpoint sau đó |
 | 4 | Ai đăng bản in | đề xuất | Bất kỳ máy nào, theo nhịp hẹn giờ có sẵn của keeper; agent không phải gọi. Mỗi máy một lượt đăng, các lần ghi gần nhau gộp lại |
 | 5 | Hai máy cùng đăng | đề xuất | Bản in mang theo vị trí kho đã đọc (số thứ tự của từng máy ghi). Chỉ đăng đè khi vị trí của mình bao trùm bản đang có; nếu không thì bỏ, nhịp sau đăng lại. Nhờ vậy bản cũ không đè bản mới |
 | 6 | Một việc có dữ liệu lỗi | đề xuất | Vẫn in, kèm dấu cảnh báo ngay trên việc đó. Không việc nào làm hỏng cả lô |
-| 7 | Công cụ không có fgOS sửa tay một tệp | **chưa rõ** | Trên main không còn dòng trạng thái để sửa. Cần quyết: một dòng trạng thái ai đó vẫn ghi lên main thì nhập vào kho hay từ chối lúc land |
+| 7 | Công cụ không có fgOS sửa tay một tệp | **chưa rõ** | Trên main không còn dòng trạng thái để sửa. Đề xuất nếu còn bản chụp: so với bản chụp trước trên main, thấy sửa tay thì báo tên tệp, không tự nhập; `fgos backlog import` là cửa nhập |
 | 8 | Chỗ quyết định còn đọc tệp | rõ | `citing_of` (đóng việc, ghim máy, kiểm ý định), `backlog_row_path` và `has_done_when` (nhận việc), `plan_texts` (tên head tìm ra plan), `head_session/start.rs:558`. Bước 1 phải chuyển hết phần trạng thái sang kho |
-| 9 | Agent và công cụ không dùng fgOS đọc backlog bằng cách nào sau bước 3 | **đang xem lại** | Trên main sẽ không còn trạng thái, bảng backlog, và nội dung việc nếu Q1 chọn chuyển vào kho. Vẫn đọc được bằng git ở nhánh riêng, nhưng phải biết nhánh đó. Có thể đổi hướng bước 3 |
+| 9 | Agent và công cụ không dùng fgOS đọc backlog bằng cách nào sau bước 3 | **chờ owner, Q2** | Đề xuất: bản chụp trên main, gồm bảng backlog, tệp từng việc và dòng trạng thái. AgentKit trong repo đọc và ghi `status:` của `plan.md`. Nếu chỉ có nhánh riêng: trên main sẽ không còn trạng thái, bảng backlog, và nội dung việc nếu Q1 chọn chuyển vào kho. Vẫn đọc được bằng git ở nhánh riêng, nhưng phải biết nhánh đó. Có thể đổi hướng bước 3 |
 
 ### Đã kiểm trong vòng 1
 
@@ -70,10 +67,11 @@ Chưa có D-ID nào của discussion này. Khung kế thừa: owner chọn "Đư
 
 - 2026-12-31, vòng 1. Mở từ row `p-e5hfbk7yuj`. Shaper khảo sát, viết đề xuất đầu, hỏi Q1.
 - 2026-12-31, vòng 2. Owner: "cần nhờ advisor lại chổ này ở Bước 3, vì giờ anh chợt nhớ là các agent khác nếu không dùng hệ của chúng ta sẽ không đọc được đúng không". Shaper: đúng, trừ khi biết đọc nhánh riêng; đã nhờ advisor xem lại bước 3.
+- 2026-12-31, vòng 3. Advisor: nhánh riêng cộng bản chụp trên main. Shaper kiểm lại, đo khoá (ghi tệp thuần p50 5,9 giây), bỏ nhánh riêng khỏi khuyến nghị, hỏi Q2 thay Q1.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa chốt; đây là bản đề xuất của vòng 1, giả định Q1 chọn phương án khuyến nghị.
+Chưa chốt. Bản dưới đây viết ở vòng 1 cho phương án nhánh riêng; điểm 3, 4 và sơ đồ sẽ viết lại theo câu trả lời Q2.
 
 1. **Kho là sự thật cho mọi thứ về một việc**, kể cả chữ mô tả. Thêm, sửa, đóng việc là một lần ghi kho, không chạm git, không giữ lượt ghi main.
 2. **Đóng plan đóng luôn việc của nó** trong cùng lần ghi đó.
