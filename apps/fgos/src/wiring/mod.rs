@@ -11,6 +11,9 @@ pub mod backlog_checkpoint;
 #[allow(dead_code)]
 pub mod backlog_door;
 pub mod backlog_host;
+// Only its tests reach the print until the verb does.
+#[allow(dead_code)]
+pub mod backlog_print;
 pub mod branch_refresh;
 pub mod broad_root;
 pub mod can_i;

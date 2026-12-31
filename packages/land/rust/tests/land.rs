@@ -435,6 +435,61 @@ fn a_publish_that_fails_after_the_push_answers_delivered_and_names_the_recovery_
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
 }
 
+/// The `leave_local_behind` option of a branch land: delivered at origin, nothing local moved and nothing left
+/// open. Without it the same branch shape is published as before.
+#[test]
+fn a_land_that_leaves_the_local_target_behind_ends_once_origin_holds_the_commit() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let before = f.local_tip();
+    let index = git(&f.main, &["ls-files", "--stage"]);
+    let out = f
+        .land(&LandCommand {
+            leave_local_behind: true,
+            squash: true,
+            ..branch("topic")
+        })
+        .unwrap();
+
+    let candidate = f.remote_tip();
+    assert_ne!(candidate, before);
+    assert_eq!(out.main_sha, candidate);
+    assert_eq!(out.landed_paths, vec!["a".to_string()]);
+    assert_eq!(out.checkout_warning, None);
+    assert_eq!(out.push_record_warning, None);
+    assert_eq!(f.local_tip(), before);
+    assert_eq!(git(&f.main, &["ls-files", "--stage"]), index);
+    assert_eq!(git(&f.main, &["status", "--porcelain", "-uno"]), "");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "base\n");
+    assert_eq!(pins(&f), "", "no operation stays pending");
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    // The local target does not contain it, so the branch is the caller's to delete.
+    assert_eq!(out.branch_deleted, None);
+    assert!(out.branch_kept.is_some());
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+
+    // Still behind, a second such land does not catch up: it refuses and moves neither side.
+    f.topic("next", &[("b", "incoming\n")]);
+    let refusal = f
+        .land(&LandCommand {
+            leave_local_behind: true,
+            squash: true,
+            ..branch("next")
+        })
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-target-behind", "{}", refusal.detail);
+    assert_eq!(f.local_tip(), before);
+    assert_eq!(f.remote_tip(), candidate);
+    assert_eq!(git(&f.main, &["status", "--porcelain", "-uno"]), "");
+
+    let out = f.land(&branch("next")).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    assert_eq!(fs::read_to_string(f.main.join("b")).unwrap(), "incoming\n");
+    assert!(out.branch_deleted.is_some(), "{:?}", out.branch_kept);
+}
+
 #[test]
 fn a_rejected_push_settles_the_operation_and_a_second_land_works() {
     let f = Fixture::new();

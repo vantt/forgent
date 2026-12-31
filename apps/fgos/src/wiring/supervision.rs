@@ -7658,6 +7658,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
                 root,
                 &command,
                 fgos_holder_lock::BUSY_CEILING_MS,
+                super::land::Consent::Merge,
                 &mut super::land::Reached::default(),
             ) {
                 Ok(landed) => landed,

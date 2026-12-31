@@ -1573,7 +1573,7 @@ pub fn rows_left_open(root: &Path, reader: &str, dir: &str) -> Result<Vec<String
 }
 
 /// The id a rendered item file names in its frontmatter.
-fn id_of_file(text: &str) -> Option<String> {
+pub(super) fn id_of_file(text: &str) -> Option<String> {
     let body = text.strip_prefix("---\n")?;
     let front = body.split("\n---").next()?;
     front.lines().find_map(|line| {
