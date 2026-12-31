@@ -35,6 +35,14 @@ pub struct WorktreeHandle {
     pub tip: Oid,
     pub creation_identity: String,
 }
+/// Where a half-made registration is kept, under the common directory.
+const SET_ASIDE_REGISTRATIONS: &str = "fgos/git/set-aside-registrations";
+
+/// Whether the registration `admin` is still locked by the `git worktree add` that was making it.
+fn initializing(admin: &Path) -> bool {
+    fs::read_to_string(admin.join("locked")).is_ok_and(|reason| reason.trim() == "initializing")
+}
+
 /// The pid a `git worktree lock` reason names: the number after a `pid`
 /// token (`pid 42`, `(pid=42`, `pid:42`). Generic, not tied to any harness.
 #[cfg(target_os = "linux")]
@@ -1249,101 +1257,105 @@ impl GitDriver {
             &["worktree", "remove", "--force", "--force", "--", &target],
         )
     }
-    /// Removes what a `git worktree add` killed part way left: a registration still locked `initializing` refuses
+    /// Sets aside what a `git worktree add` killed part way left: a registration still locked `initializing` refuses
     /// every land of the clone, and no other door settles it. It acts only on an unfinished creation of the Git
     /// journal that names this path and registration, whose writer is proven dead, while the lock still says
-    /// `initializing`. Git drops that lock only once the creation is finished, so no caller was ever given such a
-    /// checkout. The registration and the directory being filled are removed and the creation is closed as not
-    /// completed. Anything unproven is left as it is.
-    pub fn remove_half_made_worktrees(
+    /// `initializing`. It deletes nothing: the registration directory is renamed, whole, to
+    /// `<common>/fgos/git/set-aside-registrations/<operation id>`, which Git does not read, and the creation is
+    /// closed as not completed. The checkout directory is not touched. A chain that cannot be handled is left as it
+    /// is and the others are still handled.
+    pub fn set_aside_half_made_registrations(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
     ) -> Result<()> {
         let admin_root = repo.common_dir().join("worktrees");
-        let initializing = |admin: &Path| {
-            fs::read_to_string(admin.join("locked"))
-                .is_ok_and(|reason| reason.trim() == "initializing")
+        let aside_root = repo.common_dir().join(SET_ASIDE_REGISTRATIONS);
+        // A call that stopped between the rename and the closing left an open chain, which refuses later operations
+        // on its branch: that is still work to do.
+        let unclosed = || {
+            fs::read_dir(&aside_root).is_ok_and(|rows| {
+                let Ok(wal) = Wal::open_existing(repo.common_dir(), wal::OsFileSystem) else {
+                    return false;
+                };
+                rows.flatten().any(|row| {
+                    wal.inspect(&row.file_name().to_string_lossy())
+                        .is_ok_and(|chain| chain.outcome().is_none())
+                })
+            })
         };
-        // Nothing half made, the usual case: take no hold and read no journal.
+        // Nothing half made, the usual case: take no hold.
         if !fs::read_dir(&admin_root)
             .is_ok_and(|rows| rows.flatten().any(|row| initializing(&row.path())))
+            && !unclosed()
         {
             return Ok(());
         }
         let scope = self.worktree_scope(repo, held)?;
         let wal = Wal::open(repo)?;
         for chain in wal.active(wal::WAL_SCAN_BOUND)? {
-            let OperationKind::WorktreeCreate {
-                path, registration, ..
-            } = &chain.intent().kind
-            else {
-                continue;
-            };
-            let id = &chain.last().operation_id;
-            let path = Path::new(&**path);
-            let admin = admin_root.join(&**registration);
-            if chain.outcome().is_some()
-                || !initializing(&admin)
-                || wal.operation_live(id)
-                || !crate::incidents::writer_proven_dead(
-                    repo.common_dir(),
-                    id,
-                    &chain.intent().writer_identity,
-                    &|_| false,
-                )
-            {
-                continue;
+            // An error skips this chain only; what stays is refused as before.
+            let _ = self.set_aside_registration(repo, &scope, &wal, &chain);
+        }
+        Ok(())
+    }
+    fn set_aside_registration<F: wal::FileSystem>(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        wal: &Wal<F>,
+        chain: &wal::Chain,
+    ) -> Result<()> {
+        let OperationKind::WorktreeCreate {
+            path, registration, ..
+        } = &chain.intent().kind
+        else {
+            return Ok(());
+        };
+        let id = &chain.last().operation_id;
+        if chain.outcome().is_some()
+            || wal.operation_live(id)
+            || !crate::incidents::writer_proven_dead(
+                repo.common_dir(),
+                id,
+                &chain.intent().writer_identity,
+                &|_| false,
+            )
+        {
+            return Ok(());
+        }
+        let admin = repo.common_dir().join("worktrees").join(&**registration);
+        let aside_root = repo.common_dir().join(SET_ASIDE_REGISTRATIONS);
+        let aside = aside_root.join(id);
+        // Already there: an earlier call stopped before it closed the chain.
+        if missing(&aside)? {
+            if !initializing(&admin) {
+                return Ok(());
             }
             // Refuses an admin directory that is a link or another user's.
             admin_identity(&admin)?;
-            // Either link may not be written yet; one that names something else is not this creation's.
-            let ours = |file: PathBuf, names: &dyn Fn(&str) -> bool| match fs::read_to_string(file)
-            {
-                Ok(link) => names(&link),
-                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-            };
-            if !ours(admin.join("gitdir"), &|link| {
-                backlink_is(&admin, link, path)
-            }) || !ours(path.join(".git"), &|link| {
-                link.trim_end()
-                    .strip_prefix("gitdir: ")
-                    .is_some_and(|to| spelling(&path.join(to)) == spelling(&admin))
-            }) {
-                continue;
+            // The link may not be written yet; one that names another path is not this creation's.
+            match fs::read_to_string(admin.join("gitdir")) {
+                Ok(link) if backlink_is(&admin, &link, Path::new(&**path)) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return Ok(()),
             }
-            if !missing(path)? {
-                admin_identity(path)?;
-                // A checkout child that outlived the writer may still be working in it.
-                self.worktree_not_live(path)?;
-                scope.validate().map_err(failure)?;
-                fs::remove_dir_all(path).map_err(failure)?;
-            }
-            // The registration goes last and its lock last of all: while the lock stands, a removal that stopped is
-            // run again.
             scope.validate().map_err(failure)?;
-            for entry in fs::read_dir(&admin).map_err(failure)? {
-                let entry = entry.map_err(failure)?;
-                if entry.file_name() == "locked" {
-                    continue;
-                }
-                if entry.file_type().map_err(failure)?.is_dir() {
-                    fs::remove_dir_all(entry.path()).map_err(failure)?;
-                } else {
-                    fs::remove_file(entry.path()).map_err(failure)?;
-                }
-            }
-            fs::remove_dir_all(&admin).map_err(failure)?;
-            self.finish_worktree(
-                repo,
-                &scope,
-                &wal,
-                &chain,
-                false,
-                vec!["half-made checkout of a dead writer removed".into()],
-            )?;
+            fs::create_dir_all(&aside_root).map_err(failure)?;
+            fs::rename(&admin, &aside).map_err(failure)?;
         }
-        Ok(())
+        fgos_durable_file::sync_directory(&aside_root).map_err(failure)?;
+        self.finish_worktree(
+            repo,
+            scope,
+            wal,
+            chain,
+            false,
+            vec![format!(
+                "half-made registration of a dead writer set aside at {}",
+                aside.display()
+            )],
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn remove_land_candidate(

@@ -376,7 +376,7 @@ pub fn land_with(command: &LandCommand, ports: &LandPorts<'_>, hooks: LandHooks<
         hooks,
         ..Lander::new(ports)
     };
-    remove_half_made_worktrees(ports);
+    set_aside_half_made_registrations(ports);
     // A paths land with nothing to change needs no merge slot. The look made nothing, so it has no closing work.
     if let (None, Some(paths)) = (&command.branch, &command.paths) {
         if let Some(found) = lander.already_on_trunk(command, paths) {
@@ -446,7 +446,7 @@ pub fn land_paths_held(
             "a land under a held slot takes a set of paths, never a branch",
         ));
     };
-    remove_half_made_worktrees(ports);
+    set_aside_half_made_registrations(ports);
     let lander = Lander::new(ports);
     lander
         .paths_held(command, paths, held)
@@ -500,9 +500,11 @@ pub fn delete_merged_branch(
 }
 
 /// The first thing a land does: a `git worktree add` a dead writer left half made would refuse it at its first look
-/// at the registrations. What the door does not remove the land goes on refusing, so its answer is not read.
-fn remove_half_made_worktrees(ports: &LandPorts<'_>) {
-    let _ = ports.git.remove_half_made_worktrees(ports.repo, vec![]);
+/// at the registrations. What the door does not set aside the land goes on refusing, so its answer is not read.
+fn set_aside_half_made_registrations(ports: &LandPorts<'_>) {
+    let _ = ports
+        .git
+        .set_aside_half_made_registrations(ports.repo, vec![]);
 }
 
 /// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort. A

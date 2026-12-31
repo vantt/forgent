@@ -75,8 +75,9 @@ only the trunk can answer: did the trunk move under the same paths.
 
 ## 3. Flow
 
-Before anything else a land removes, through the Git worktree door, the half-made checkout a dead writer's
-`git worktree add` left (registration still locked `initializing`); any other such registration is refused as before.
+Before anything else a land sets aside, through the Git worktree door, the registration a dead writer's
+`git worktree add` left half made (still locked `initializing`), without touching its checkout; any other such
+registration is refused as before.
 
 **Branch land.** `sync` the target -> resolve the branch -> caller footprint check (caller globs only) -> early
 refusals (a dirty main-checkout path written by the branch's own diff that does not already hold the branch's content)

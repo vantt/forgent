@@ -206,7 +206,9 @@ impl Trunk {
     /// cannot remove is skipped. Only the holder of the print lock calls it, so nobody is using them.
     fn discard_leftovers(&self) {
         // A half-made one refuses the print's own creation, which comes before any land.
-        let _ = self.driver.remove_half_made_worktrees(&self.repo, vec![]);
+        let _ = self
+            .driver
+            .set_aside_half_made_registrations(&self.repo, vec![]);
         let mut worktrees = Vec::new();
         let mut cursor = None;
         while let Ok(page) = self.driver.list_worktrees(&self.repo, cursor, 4096) {

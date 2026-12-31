@@ -421,19 +421,20 @@ mod wal_backed {
         }
         (worker, admin)
     }
-    fn journal_creation(f: &Fixture, worker: &Path, writer_is_dead: bool) {
+    /// Journals the creation `id` of `worker`, whose registration has the directory's name.
+    fn journal_creation(f: &Fixture, id: &str, worker: &Path, writer_is_dead: bool) {
         f.attempt(
             &f.scope(),
-            "half",
+            id,
             OperationKind::WorktreeCreate {
                 path: worker.to_str().unwrap().into(),
-                registration: "worker".into(),
+                registration: worker.file_name().unwrap().to_str().unwrap().into(),
                 branch: None,
                 session_id: None,
             },
         );
         if writer_is_dead {
-            let record = wal::writer_process_path(f.repo.common_dir(), "half").unwrap();
+            let record = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
             let mut value: serde_json::Value =
                 serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
             // Past the largest pid Linux gives out.
@@ -441,31 +442,98 @@ mod wal_backed {
             fs::write(&record, serde_json::to_vec(&value).unwrap()).unwrap();
         }
     }
+    const SET_ASIDE: &str = ".git/fgos/git/set-aside-registrations";
+
+    fn closed_as_not_completed(f: &Fixture, id: &str, label: &str) {
+        let chain = Wal::open(&f.repo).unwrap().inspect(id).unwrap();
+        let Some(wal::Outcome::Worktree {
+            completed: false,
+            details,
+        }) = chain.outcome()
+        else {
+            panic!("{label}: {:?}", chain.outcome())
+        };
+        assert!(
+            details[0].ends_with(&format!("set-aside-registrations/{id}")),
+            "{label}: {details:?}"
+        );
+    }
     #[test]
-    fn a_half_made_creation_of_a_dead_writer_is_removed_and_closed_as_not_completed() {
+    fn a_half_made_registration_of_a_dead_writer_is_set_aside_and_its_checkout_is_untouched() {
         let zero = "0".repeat(40);
         for head in [None, Some(zero.as_str()), Some("ref: refs/heads/half")] {
             let f = Fixture::new();
             git(&f.path, &["branch", "half"]);
             let (worker, admin) = half_add(&f, head, "initializing");
-            journal_creation(&f, &worker, true);
+            journal_creation(&f, "half", &worker, true);
+            fs::write(worker.join("mine"), "somebody put this here").unwrap();
             f.driver
-                .remove_half_made_worktrees(&f.repo, vec![])
+                .set_aside_half_made_registrations(&f.repo, vec![])
                 .unwrap();
-            assert!(!worker.exists() && !admin.exists(), "{head:?}");
-            let chain = Wal::open(&f.repo).unwrap().inspect("half").unwrap();
-            assert!(
-                matches!(
-                    chain.outcome(),
-                    Some(wal::Outcome::Worktree {
-                        completed: false,
-                        ..
-                    })
-                ),
-                "{head:?}: {:?}",
-                chain.outcome()
+            assert!(!admin.exists(), "{head:?}");
+            let aside = f.path.join(SET_ASIDE).join("half");
+            assert_eq!(
+                fs::read_to_string(aside.join("locked")).unwrap(),
+                "initializing",
+                "{head:?}"
             );
+            assert_eq!(
+                fs::read_to_string(worker.join("mine")).unwrap(),
+                "somebody put this here",
+                "{head:?}"
+            );
+            if head.is_some() {
+                assert!(worker.join(".git").exists() && worker.join("binary").exists());
+            }
+            closed_as_not_completed(&f, "half", &format!("{head:?}"));
+            git(&f.path, &["worktree", "prune", "--expire", "now"]);
+            git(&f.path, &["gc", "--quiet", "--prune=now"]);
+            assert!(aside.join("gitdir").exists(), "{head:?}");
+            assert!(f
+                .driver
+                .inspect_worktree_orphans(&f.repo)
+                .unwrap()
+                .is_empty());
         }
+    }
+    #[test]
+    fn one_half_made_registration_that_cannot_be_handled_does_not_hold_up_another() {
+        // Both ways round, so the refused one is read first in one of them.
+        for (refused, handled) in [("first", "second"), ("second", "first")] {
+            let f = Fixture::new();
+            for id in [refused, handled] {
+                let admin = f.path.join(".git/worktrees").join(id);
+                fs::create_dir_all(&admin).unwrap();
+                fs::write(admin.join("locked"), "initializing").unwrap();
+                journal_creation(&f, id, &f.root.join(id), true);
+            }
+            // A registration that is a link is refused.
+            let admin = f.path.join(".git/worktrees").join(refused);
+            let elsewhere = f.root.join("elsewhere");
+            fs::rename(&admin, &elsewhere).unwrap();
+            symlink(&elsewhere, &admin).unwrap();
+            f.driver
+                .set_aside_half_made_registrations(&f.repo, vec![])
+                .unwrap();
+            assert!(elsewhere.join("locked").exists() && admin.join("locked").exists());
+            assert!(!f.path.join(".git/worktrees").join(handled).exists());
+            closed_as_not_completed(&f, handled, handled);
+            let chain = Wal::open(&f.repo).unwrap().inspect(refused).unwrap();
+            assert!(chain.outcome().is_none());
+        }
+    }
+    #[test]
+    fn a_stop_between_setting_aside_and_closing_is_closed_by_the_next_call() {
+        let f = Fixture::new();
+        let (worker, admin) = half_add(&f, Some(f.tip.as_str()), "initializing");
+        journal_creation(&f, "half", &worker, true);
+        fs::create_dir_all(f.path.join(SET_ASIDE)).unwrap();
+        fs::rename(&admin, f.path.join(SET_ASIDE).join("half")).unwrap();
+        f.driver
+            .set_aside_half_made_registrations(&f.repo, vec![])
+            .unwrap();
+        closed_as_not_completed(&f, "half", "stopped");
+        assert!(worker.join("binary").exists());
     }
     #[test]
     fn a_half_made_checkout_that_is_not_proven_dead_and_initializing_is_left_alone() {
@@ -477,10 +545,10 @@ mod wal_backed {
             let f = Fixture::new();
             let (worker, admin) = half_add(&f, Some(f.tip.as_str()), reason);
             if journalled {
-                journal_creation(&f, &worker, writer_is_dead);
+                journal_creation(&f, "half", &worker, writer_is_dead);
             }
             f.driver
-                .remove_half_made_worktrees(&f.repo, vec![])
+                .set_aside_half_made_registrations(&f.repo, vec![])
                 .unwrap();
             assert!(worker.join("binary").exists(), "{label}");
             assert!(admin.join("locked").exists(), "{label}");
