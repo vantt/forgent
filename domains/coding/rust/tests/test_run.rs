@@ -1584,3 +1584,52 @@ fn doctests_beside_a_junit_runner_follow_its_selection_and_filters() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Owns the flaky names of a junit rerun that stays red: a name that passed the second time is still said to be flaky.
+#[test]
+fn a_junit_rerun_that_stays_red_still_records_the_names_that_passed_as_flaky() {
+    let root = temp("junit-flaky");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: "junit.xml".into(),
+        }),
+        ..TestSettings::default()
+    };
+    let spawn = |spec: &ChildSpec| {
+        if spec.program != "fake-runner" {
+            return 0;
+        }
+        let first = !spec.args.iter().any(|a| a == "--exact");
+        let shaky = if first { "<failure/>" } else { "" };
+        fs::write(
+            root.join("junit.xml"),
+            format!(
+                "<testsuite><testcase name=\"m::broken\"><failure/></testcase>\
+                 <testcase name=\"m::shaky\">{shaky}</testcase></testsuite>"
+            ),
+        )
+        .unwrap();
+        100
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &toolchains(&strings(&["rust"])),
+    };
+    assert_eq!(
+        run(&full_plan(0), &args(false, &[]), &settings, &ports),
+        Ok(100)
+    );
+    let lines = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
+    let last: serde_json::Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    assert_eq!(last["cargoRerun"]["flaky"], serde_json::json!(["m::shaky"]));
+    let _ = fs::remove_dir_all(&root);
+}

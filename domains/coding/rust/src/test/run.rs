@@ -567,10 +567,11 @@ fn print_junit(report: Option<&super::junit::Report>) {
 }
 
 /// [`rerun_failed_targets`] for a runner that names tests, not targets: the failed tests once more, by exact name.
+/// `spawn` answers the status and the names still failed, `None` when the second run wrote no report.
 fn rerun_failed_names(
     failed: &[String],
     cargo_args: &[String],
-    spawn: &dyn Fn(Vec<String>) -> i32,
+    spawn: &dyn Fn(Vec<String>) -> (i32, Option<Vec<String>>),
 ) -> Option<Value> {
     if failed.is_empty() || failed.len() > RERUN_LIMIT {
         return None;
@@ -588,15 +589,20 @@ fn rerun_failed_names(
         .chain(failed.iter().cloned())
         .collect();
     let started = Instant::now();
-    let status = spawn(args);
+    let (status, still) = spawn(args);
     let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
     let mut out = json!({"targets": failed, "status": status, "seconds": seconds});
-    if status == 0 {
+    let passed: Vec<&String> = failed
+        .iter()
+        .filter(|name| status == 0 || still.as_ref().is_some_and(|s| !s.contains(name)))
+        .collect();
+    if !passed.is_empty() {
+        let names: Vec<&str> = passed.iter().map(|name| name.as_str()).collect();
         eprintln!(
             "coding test: FLAKY: passed only on the second run: {}",
-            failed.join(", ")
+            names.join(", ")
         );
-        out["flaky"] = json!(failed);
+        out["flaky"] = json!(passed);
     }
     Some(out)
 }
@@ -1166,7 +1172,7 @@ fn run_body(
             .map(|(before, after)| (after - before).max(0.0));
         load = Some(json!({"start": load_before, "end": fgos_process::facts::load_average_1m()}));
         // Whether the run is red with no failing test or target to name.
-        let mut unnamed = false;
+        let mut unnamed;
         let failed = if let Some(path) = &report {
             let _ = std::fs::remove_file(&cargo_stderr);
             let _ = std::fs::remove_file(&cargo_stdout);
@@ -1185,8 +1191,9 @@ fn run_body(
                 cargo_rerun = rerun_failed_names(&failed, &shape.cargo_args, &|args| {
                     let _ = std::fs::remove_file(path);
                     let status = (ports.spawn)(&cargo_spec(args, None));
-                    print_junit(read_junit(path).as_ref());
-                    status
+                    let again = read_junit(path);
+                    print_junit(again.as_ref());
+                    (status, again.map(|report| report.failed))
                 });
                 if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
                     code = 0;
