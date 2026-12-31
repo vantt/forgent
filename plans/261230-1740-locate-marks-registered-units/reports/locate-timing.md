@@ -37,3 +37,23 @@ Ten calls, seconds: 1.50, 1.50, 1.51, 1.50, 1.52, 2.78, 2.47, 1.83, 2.60, 2.42. 
 The "after" side needs a binary with the change: the two debug builds were refused to the worker, and the project hook
 keeps the lead from the build directories (`p-67eeysqi6h`). Once a release that carries the change is active, the same
 ten calls give it. A comparison across two sittings is weaker than the alternation planned here, so record the load.
+
+## After: measured 2026-12-31 (row `p-6kxvo44tjb`)
+
+**Result: criterion 5 holds. The registration mark adds no measurable time; the growth is -0.09 s, far under the 0.5 s limit.**
+
+Measured by the secretary session on fg-server, 2026-12-31 14:57 to 14:58 +07, from the main checkout, load average 7.2 (a busy machine; the
+plan asked to record the load). Two release binaries were alternated in one sitting, as the procedure above says is the stronger proof:
+
+- without the change: release `sha256:3230752c…` (source `e8c8b220d4`), whose answer carries no `registration` (0 of 1 answers);
+- with the change: release `sha256:252dd4aa…` (source `eabeadacb1`), which carries `c67b870fee` (`registration` present in the answer).
+
+One warm-up call each (10.17 s old, 1.95 s new; the old one was a cold cache), then ten calls each in alternation, same draft as above, seconds.
+
+| | calls | median |
+|---|---|---|
+| without | 1.77, 1.98, 1.89, 1.96, 1.48, 3.25, 1.69, 1.96, 1.69, 1.52 | 1.83 |
+| with | 1.72, 2.35, 1.90, 1.70, 1.81, 2.51, 1.48, 1.49, 1.77, 1.43 | 1.75 |
+
+The load was high and noisy (one outlier of 3.25 s and one of 2.51 s), so the sign of the difference means nothing; what the numbers show is that the two
+sides are the same within noise. The earlier single-side median of 1.68 s (2026-12-30 20:36, load about 3) agrees.
