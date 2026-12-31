@@ -1,1 +1,0 @@
-- Fixed: a project can name the paths that only record work (`release.recordPaths`): after a release failed its checks, commits that change nothing else no longer start the same failing release again.

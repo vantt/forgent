@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use fgos_session_host::release::{
     envelope_data, failing_tests, has_unnamed_failure, merge_slot_hold, order, regenerate_files,
     release_subtree, run, run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts,
-    FailedRun, Order, Origin, Outcome, Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
+    FailedRun, InputPorts, Order, Origin, Outcome, Recipe, ReleasePorts, Reused, RunOptions,
+    STAGED_CHECK_ENV,
 };
 use serde_json::{json, Value};
 
@@ -17,6 +18,7 @@ const BASE: &str = "0aaa000000000000000000000000000000000000";
 const BASE_CHECKOUT: &str = "/work/release-check-base";
 
 struct Fixture {
+    record_paths: Vec<String>,
     recipe: Value,
     /// The trunk commit the last release recorded.
     released: RefCell<Option<String>>,
@@ -78,7 +80,30 @@ impl Fixture {
             events: RefCell::default(),
             make_fails: false,
             remove_fails: false,
+            record_paths: Vec::new(),
             envs: RefCell::default(),
+        }
+    }
+}
+
+impl InputPorts for Fixture {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        Ok(self.record_paths.clone())
+    }
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String> {
+        let file = |id: &str, path: &str| format!("100644 blob {id}\t{path}");
+        let tree = |code: &str, note: &str| {
+            Ok(vec![
+                file(note, "notes/a.md"),
+                file(note, "index.md"),
+                file(code, "src/a.rs"),
+            ])
+        };
+        match commit {
+            TIP => tree("1", "2"),
+            "records" => tree("1", "1"),
+            "code" => tree("0", "1"),
+            _ => Err("unknown commit".into()),
         }
     }
 }
@@ -112,13 +137,6 @@ impl ReleasePorts for Fixture {
     }
     fn trunk_tip(&self) -> Result<String, String> {
         Ok(format!("{TIP}\n"))
-    }
-    fn changed_paths(&self, from: &str, _to: &str) -> Result<Vec<String>, String> {
-        match from {
-            "records" => Ok(vec!["notes/a.md".into(), "index.md".into()]),
-            "code" => Ok(vec!["notes/a.md".into(), "src/a.rs".into()]),
-            _ => Err("unknown commit".into()),
-        }
     }
     fn released_commit(&self) -> Result<Option<String>, String> {
         Ok(self.released.borrow().clone())
@@ -830,6 +848,15 @@ impl CheckFixture {
     }
 }
 
+impl InputPorts for CheckFixture {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn tracked_files(&self, _commit: &str) -> Result<Vec<String>, String> {
+        Err("not asked".into())
+    }
+}
+
 impl CheckoutPorts for CheckFixture {
     fn make_check_checkout(&self, tip: &str) -> Result<PathBuf, String> {
         self.events.borrow_mut().push(format!("make {tip}"));
@@ -998,7 +1025,7 @@ fn a_red_run_is_never_recorded_and_a_changed_environment_or_check_list_runs_agai
             ..recorded.clone()
         },
         CheckKey {
-            tip: "ffff".into(),
+            inputs: "ffff".into(),
             ..recorded.clone()
         },
     ] {
@@ -1240,7 +1267,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     recorded.failing = vec!["check one"];
     recorded.records.borrow_mut().push((
         CheckKey {
-            tip: BASE.into(),
+            inputs: BASE.into(),
             checks: json!(three()["checks"]).to_string(),
             env: "linux x86_64".into(),
         },
@@ -1698,28 +1725,24 @@ fn a_requested_release_starts_only_for_a_new_commit_that_has_not_failed_and_no_l
     assert!(fixture.ran.borrow().is_empty());
 }
 
-// Red checks cannot turn green from records alone, so a trunk that only recorded work does not start the run again.
+// A verdict stands for the inputs, not the commit: red checks are not started again while only records changed.
 #[test]
-fn red_checks_are_not_rerun_for_a_trunk_that_only_recorded_work() {
-    let mut recipe = reversible();
-    recipe["recordPaths"] = json!(["notes/", "index.md"]);
-    let fixture = Fixture::with(recipe);
+fn red_checks_are_not_rerun_while_the_inputs_are_unchanged() {
+    let mut fixture = Fixture::with(reversible());
     let start = Order::Start {
         tip: TIP.to_string(),
     };
     let failed = |commit, checks| Some(FailedRun { commit, checks });
+    assert_eq!(order(&fixture, failed("records", true)), start);
+    fixture.record_paths = vec!["notes/".into(), "index.md".into()];
     assert_eq!(
         order(&fixture, failed("records", true)),
-        Order::Later("records-only")
+        Order::Later("inputs-unchanged")
     );
     assert_eq!(order(&fixture, failed("code", true)), start);
     // A run that died or met a full gate is tried again.
     assert_eq!(order(&fixture, failed("records", false)), start);
     assert_eq!(order(&fixture, failed("gone", true)), start);
-    assert_eq!(
-        order(&Fixture::with(reversible()), failed("records", true)),
-        start
-    );
 }
 
 #[test]

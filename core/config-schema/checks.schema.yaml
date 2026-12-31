@@ -1,0 +1,14 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:checks:v1
+$comment: "owner: session-host"
+description: "What the project's checks take as input, so a verdict holds for every commit with the same inputs."
+type: object
+properties:
+  recordPaths:
+    $comment: "justification: a head cannot change this key (it is a protected config path); only a landed change or the owner sets it"
+    description: Project-relative paths that only record work (a trailing slash covers a directory). The inputs of a check are every tracked file outside them; while two commits hold the same inputs, a green `release check` is reused and a release that failed its checks is not started again by itself. Empty, every file is an input.
+    type: array
+    x-fgos-scope: project-only
+    items:
+      type: string
+      minLength: 1

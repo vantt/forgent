@@ -9,6 +9,7 @@
 //! project root.
 
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// A recipe as read from `release.*`.
@@ -24,9 +25,6 @@ pub struct Recipe {
     pub apply: Option<Vec<String>>,
     pub probe: Option<Vec<String>>,
     pub rollback: Option<Vec<String>>,
-    /// Paths that only record work (a trailing `/` covers a directory). After failed checks, a trunk that changed
-    /// nothing else starts no release.
-    pub record_paths: Vec<String>,
 }
 
 fn argv_of(value: &Value, key: &str) -> Result<Vec<String>, String> {
@@ -45,7 +43,7 @@ fn argv_of(value: &Value, key: &str) -> Result<Vec<String>, String> {
 }
 
 impl Recipe {
-    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the eight, a wrong
+    /// Reads the `release` subtree. Null or an absent value is the empty recipe; a key outside the seven, a wrong
     /// type, `reversible` without a `rollback`, or a `stage` without `reversible`, is refused with the reason.
     pub fn from_value(value: &Value) -> Result<Recipe, String> {
         let empty = Map::new();
@@ -69,18 +67,6 @@ impl Recipe {
                     recipe.parallel_checks = value
                         .as_bool()
                         .ok_or("release.parallelChecks must be true or false")?
-                }
-                "recordPaths" => {
-                    let list = value
-                        .as_array()
-                        .ok_or("release.recordPaths must be a list")?;
-                    for entry in list {
-                        let path = entry
-                            .as_str()
-                            .filter(|path| !path.is_empty())
-                            .ok_or("release.recordPaths holds an entry that is not a path")?;
-                        recipe.record_paths.push(path.to_string());
-                    }
                 }
                 "checks" => {
                     let list = value.as_array().ok_or("release.checks must be a list")?;
@@ -114,7 +100,7 @@ impl Recipe {
 /// provenance, ...}`): in its `value`, the first object that holds a recipe key, with a leaf given as `{value: x}`
 /// (a value with its provenance) reduced to `x`. `Null` when the answer holds no recipe key.
 pub fn release_subtree(answer: &Value) -> Value {
-    const KEYS: [&str; 8] = [
+    const KEYS: [&str; 7] = [
         "reversible",
         "checks",
         "parallelChecks",
@@ -122,7 +108,6 @@ pub fn release_subtree(answer: &Value) -> Value {
         "apply",
         "probe",
         "rollback",
-        "recordPaths",
     ];
     fn leaf(value: &Value) -> Value {
         match value {
@@ -149,6 +134,18 @@ pub fn release_subtree(answer: &Value) -> Value {
         }
     }
     find(answer.get("value").unwrap_or(answer)).unwrap_or(Value::Null)
+}
+
+/// The strings of a list value inside the `data` of `fgos config show --path <key> --json`, an entry given as
+/// `{value: x}` reduced to `x`.
+pub fn string_list(answer: &Value) -> Vec<String> {
+    answer["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("value").unwrap_or(entry).as_str())
+        .map(String::from)
+        .collect()
 }
 
 /// Why the lock report (`fgos lock-status --json`, its `data`) holds the merge slot: a `merge-slot` row, or one of
@@ -230,13 +227,11 @@ fn red_evidence(ports: &dyn CheckoutPorts, from: u64) -> (Option<PathBuf>, Vec<S
 }
 
 /// The external calls of a release run.
-pub trait ReleasePorts: CheckoutPorts {
+pub trait ReleasePorts: CheckoutPorts + InputPorts {
     /// The `release` subtree of the effective config (`Null` when nothing is set).
     fn recipe(&self) -> Result<Value, String>;
     /// The trunk tip's commit.
     fn trunk_tip(&self) -> Result<String, String>;
-    /// The paths that differ between two commits, both sides of a move included.
-    fn changed_paths(&self, from: &str, to: &str) -> Result<Vec<String>, String>;
     /// The trunk commit the last `released` outcome recorded (`None` when no release was ever recorded).
     fn released_commit(&self) -> Result<Option<String>, String>;
     /// Records the trunk commit a release put in place.
@@ -818,6 +813,40 @@ pub enum Order {
     },
 }
 
+/// The reads that decide what a check verdict stands for.
+pub trait InputPorts {
+    /// `checks.recordPaths` of the effective config.
+    fn record_paths(&self) -> Result<Vec<String>, String>;
+    /// Every file `commit` tracks, as `git ls-tree -r` lines: `<mode> <type> <id>\t<path>`.
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String>;
+}
+
+/// What a check verdict on `commit` stands for: a digest of every tracked file outside `checks.recordPaths`, so
+/// commits that differ only in records share their verdicts. With no record path, or when it cannot be read, the
+/// commit id itself: the verdict then holds for that commit only.
+pub fn inputs_of(ports: &(impl InputPorts + ?Sized), commit: &str) -> String {
+    let digest = || -> Option<String> {
+        let records = ports
+            .record_paths()
+            .ok()
+            .filter(|paths| !paths.is_empty())?;
+        let files = ports.tracked_files(commit).ok()?;
+        let mut hash = Sha256::new();
+        for line in &files {
+            let (_, path) = line.split_once('\t')?;
+            let is_record = records.iter().any(|record| {
+                path == record || (record.ends_with('/') && path.starts_with(record.as_str()))
+            });
+            if !is_record {
+                hash.update(line.as_bytes());
+                hash.update([0]);
+            }
+        }
+        Some(format!("inputs:{:x}", hash.finalize()))
+    };
+    digest().unwrap_or_else(|| commit.to_string())
+}
+
 /// The last failed run a new request is weighed against.
 #[derive(Debug, Clone, Copy)]
 pub struct FailedRun<'a> {
@@ -827,8 +856,8 @@ pub struct FailedRun<'a> {
 }
 
 /// The request trigger of an unattended release, before anything is made: a release is declared and reversible, the
-/// trunk tip is new and did not fail already (`failed`: the last failed run; after red checks a tip that differs from
-/// it only under `release.recordPaths` counts as the same), and no land holds the merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
+/// trunk tip is new and did not fail already (`failed`: the last failed run; after red checks a tip with the same
+/// [`inputs_of`] as its commit counts as the same), and no land holds the merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
 pub fn order(ports: &dyn ReleasePorts, failed: Option<FailedRun<'_>>) -> Order {
     let value = match ports.recipe() {
         Ok(value) => value,
@@ -858,9 +887,8 @@ pub fn order(ports: &dyn ReleasePorts, failed: Option<FailedRun<'_>>) -> Order {
         if failed.commit == tip {
             return Order::Later("commit-failed");
         }
-        // A comparison that cannot be read starts the run.
-        if failed.checks && only_records(ports, &recipe, failed.commit, &tip) {
-            return Order::Later("records-only");
+        if failed.checks && inputs_of(ports, failed.commit) == inputs_of(ports, &tip) {
+            return Order::Later("inputs-unchanged");
         }
     }
     // The owner applies an irreversible release, asked by a release run a head makes.
@@ -875,18 +903,6 @@ pub fn order(ports: &dyn ReleasePorts, failed: Option<FailedRun<'_>>) -> Order {
         Ok(Some(_)) => Order::Later("land-in-progress"),
         Err(_) => Order::Later("lock-unreadable"),
     }
-}
-
-fn only_records(ports: &dyn ReleasePorts, recipe: &Recipe, from: &str, to: &str) -> bool {
-    let is_record = |path: &String| {
-        recipe.record_paths.iter().any(|record| {
-            path == record || (record.ends_with('/') && path.starts_with(record.as_str()))
-        })
-    };
-    !recipe.record_paths.is_empty()
-        && ports
-            .changed_paths(from, to)
-            .is_ok_and(|paths| paths.iter().all(is_record))
 }
 
 /// The rollback path alone (the secretary's, when the supervisor does not come back after a release): runs the
@@ -936,7 +952,7 @@ fn rollback_steps(ports: &dyn ReleasePorts, ran: &mut bool) -> Outcome {
 /// The external calls of a checks-only run: reading the recipe, resolving the worktree's committed tip, the check
 /// checkout (the one `release run` uses) and running one argv. Nothing else is reachable from [`run_checks_in`]: no
 /// apply, probe, rollback, merge-slot look or release record.
-pub trait CheckPorts: CheckoutPorts {
+pub trait CheckPorts: CheckoutPorts + InputPorts {
     /// The commit the worktree's `HEAD` names (uncommitted edits are not part of it).
     fn head_tip(&self, worktree: &Path) -> Result<String, String>;
     /// The `release` subtree of the effective config (`Null` when nothing is set).
@@ -980,7 +996,8 @@ pub trait CheckPorts: CheckoutPorts {
 /// text of the argv lists) and the environment fingerprint. A run of any other tip, list or environment never matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckKey {
-    pub tip: String,
+    /// [`inputs_of`] the checked commit.
+    pub inputs: String,
     pub checks: String,
     pub env: String,
 }
@@ -1339,7 +1356,7 @@ pub fn run_checks_in(
         .head_tip(worktree)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
     let key = ports.environment().map(|env| CheckKey {
-        tip: tip.clone(),
+        inputs: inputs_of(ports, &tip),
         checks: json!(recipe.checks).to_string(),
         env,
     });
@@ -1366,7 +1383,7 @@ pub fn run_checks_in(
                 })
                 .collect(),
             note: Some(format!(
-                "reused: these checks passed on machine {} at {} for this tip, these checks and this environment; \
+                "reused: these checks passed on machine {} at {} for the same inputs, these checks and this environment; \
                  nothing ran here (--no-reuse runs them again)",
                 reused.machine, reused.at
             )),
@@ -1535,7 +1552,7 @@ pub fn mark_origins(
         .filter(|_| !options.no_reuse)
         .and_then(|key| {
             ports.recorded_green(&CheckKey {
-                tip: base.clone(),
+                inputs: inputs_of(ports, &base),
                 ..key.clone()
             })
         })

@@ -12,13 +12,6 @@ properties:
     description: Whether the checks start together, side by side, instead of one after another. Every check runs to its end and the first red one in recipe order ends the run; the stage still waits for every check. The checks share the run's log, so a red check's evidence is the log from the start of all of them. Leave it false when a check needs what an earlier one made.
     type: boolean
     x-fgos-scope: project-only
-  recordPaths:
-    description: Project-relative paths that only record work (a trailing slash covers a directory). After a release run failed its checks, an unattended request starts no new run while the trunk differs from the failed commit only under these paths; `fgos release run` by hand still runs.
-    type: array
-    x-fgos-scope: project-only
-    items:
-      type: string
-      minLength: 1
   checks:
     $comment: "justification: a head cannot change this key (it is a protected config path); only a landed change or the owner sets it"
     description: Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper.

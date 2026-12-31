@@ -7890,3 +7890,61 @@ fn a_requested_release_runs_with_no_head_stays_silent_and_a_failed_commit_is_not
     drop(held);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The record paths and the tracked files are read through the real config route and git: a failed release is left
+/// alone while only records changed, and starts again with the code.
+#[test]
+fn a_failed_release_is_not_started_again_while_only_record_paths_changed() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-release-records-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let recipe =
+        json!({"reversible": true, "checks": [["false"]], "apply": ["true"], "rollback": ["true"]});
+    let script = dir.join("host.sh");
+    let records = envelope(&json!({"value": ["notes/"]}));
+    fgos_process::test_support::install_script(
+        &script,
+        format!(
+            "#!/bin/sh\nif [ \"$4\" = checks.recordPaths ]; then cat <<'EOF'\n{records}\nEOF\nexit 0; fi\n{}\n",
+            release_host(&recipe, "free")
+        )
+        .as_bytes(),
+    );
+    let serve = || {
+        release_on_request(Unattended {
+            root: dir.clone(),
+            host_bin: script.to_string_lossy().into_owned(),
+            environment: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+            lock_root: dir.join("gate-state/locks"),
+            log: Box::new(|_| {}),
+        })
+        .unwrap()
+    };
+    let commit_file = |path: &str| {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, path).unwrap();
+        let added = std::process::Command::new("git")
+            .args(["add", "--", path])
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(added.success());
+        commit_in(&dir)
+    };
+
+    commit_in(&dir);
+    commit_file("src/a");
+    assert!(matches!(serve(), ReleaseServed::Failed { .. }));
+    commit_file("notes/wake report.md");
+    assert_eq!(
+        serve(),
+        ReleaseServed::Later {
+            why: "inputs-unchanged"
+        }
+    );
+    commit_file("src/b");
+    assert!(matches!(serve(), ReleaseServed::Failed { .. }));
+    let _ = fs::remove_dir_all(&dir);
+}

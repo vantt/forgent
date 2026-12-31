@@ -1684,6 +1684,15 @@ impl GitDriver {
         let (entries, bytes) = self.ls_files_cached(repo)?;
         page(entries, &bytes, cursor, max)
     }
+    /// Every file `commit` tracks, as `ls-tree -r` records: `<mode> <type> <id>\t<path>`, in path order.
+    pub fn tree_lines(&self, repo: &RepoHandle, commit: &Oid) -> Result<Vec<String>> {
+        self.require_commit(repo, commit)?;
+        let args = ["ls-tree", "-r", "-z", "--full-tree", commit.as_str()];
+        Ok(records(&self.checked(repo, &args, Policy::Inspect)?)?
+            .into_iter()
+            .map(|record| String::from_utf8_lossy(record).into_owned())
+            .collect())
+    }
     /// The blob id `commit` holds at each of exactly these repository-relative paths; a path it lacks, or holds as
     /// something other than a file, has no entry.
     pub fn blob_ids(
