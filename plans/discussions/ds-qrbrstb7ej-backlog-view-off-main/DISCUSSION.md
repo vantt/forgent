@@ -17,16 +17,16 @@ discussion: open
 Chỉ có hiệu lực sau khi owner chọn `Approve`.
 
 - **Kết quả:** một agent bất kỳ, trên máy bất kỳ, từ trong sandbox của nó, tự đóng việc của mình bằng ghi kho; không việc nào chờ một tệp in. Main vẫn có bản in để ai không dùng fgOS đọc được.
-- **Ràng buộc:** D1 đến D4. Quy trình ở văn bản hướng dẫn, code chỉ cho công cụ và giữ điều không được sai. Đổi một đường thì chuyển mọi nơi gọi và xoá đường cũ trong cùng đợt (L10).
+- **Ràng buộc:** D1 đến D5. Quy trình ở văn bản hướng dẫn, code chỉ cho công cụ và giữ điều không được sai. Đổi một đường thì chuyển mọi nơi gọi và xoá đường cũ trong cùng đợt (L10).
 - **Không làm ở đây:** tự gộp thay đổi giữa hai máy (`p-4cstmijshx`); thiết kế lại supervision (`p-zhrxtog5j2`); quyền tự mở đường nhanh; gộp hai lần duyệt; worktree riêng cho planner; hàng đợi ở cửa lệnh.
 - **Tiêu chí:** cuối §7. **Việc theo bước:** §7, thứ tự 0, 1, 2, 3; bước 0 đứng riêng được.
 - **Planner phải chứng minh sớm:** in ở worktree riêng của keeper rồi đưa lên bằng land thường (chưa thử); danh sách đủ các skill và script còn đọc `plans/backlog.md`.
-- **Khó quay lại nhất:** chuyển chữ của khoảng 2.080 việc vào kho. Tệp cũ còn trong lịch sử git; so khớp chữ trong kho với tệp trước khi đổi cách in.
+- **Khó quay lại nhất:** chuyển chữ của khoảng 2.080 việc vào kho. Tệp cũ còn trong lịch sử git; so khớp chữ trong kho với tệp trước khi đổi cách in (tiêu chí 15). Việc chưa lên main ở từng máy không có bản trong lịch sử, nên gom trước.
 - **Câu hỏi còn mở chặn thiết kế:** không có. **Mảng:** coding. **Nguồn:** `p-e5hfbk7yuj`.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 13 (2026-12-31). Thiết kế đủ để hỏi duyệt; D1 đến D4 giữ nguyên, 10 điểm sửa từ [soát tổng thể](review-agent-flow.md) đã vào §6 và tiêu chí. Chờ owner duyệt.
+Vòng 14 (2026-12-31). Owner hỏi kỹ phần chữ mô tả vào kho và đồng ý cách làm (D5). D1 đến D4 giữ nguyên. Chờ owner duyệt bản có D5.
 Hai hướng ngoài phạm vi, owner chưa trả lời, không chặn: agent tự mở đường nhanh cho việc nhỏ; gộp hai lần duyệt.
 
 ## 2. Mục tiêu & đề bài
@@ -103,6 +103,7 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 | D2 | Mọi thay đổi về một việc ghi thẳng vào kho qua `fgos backlog add`, `set`, `link`; `set` mở rộng để sửa chữ mô tả, nối ghi chú, tiêu đề, khu vực, mảng | 2026-12-31 | Owner: "đúng backlog set đang quá hạn chế", rồi "đồng ý" (§5 vòng 10, 11) |
 | D3 | Checkpoint rút còn phần in: tệp từng việc, bảng backlog, chuyển việc đã đóng sang lưu trữ, đưa lên main; keeper gọi theo giờ; tên đề xuất `fgos backlog print`, xoá tên cũ. Không quyết định, không nhập dữ liệu, không sửa tệp có người viết | 2026-12-31 | Owner: "đồng ý" (§5 vòng 11); giữ D32 của ds-3in4yb5thk (vòng 9) |
 | D4 | Tác giả đưa nội dung và trạng thái cuối lên main cùng một lần, sau khi owner duyệt trên bản của nhánh. Trạng thái đang chạy, người giữ, máy, phase không in vào tệp có người viết | 2026-12-31 | Owner: "đồng ý" (§5 vòng 11) |
+| D5 | Chữ mô tả vào kho theo cách này: sửa một câu, nối ghi chú, viết lại một mục đều là một lệnh, chữ đi qua đầu vào của lệnh, không cần tệp nháp; chuyển xong phải khớp đủ chữ mới được in đè; mục riêng ngoài ba mục chuẩn được giữ; việc quá dài thì chỉ nhắc. Tệp vẫn ở `plans/backlog/` và `plans/backlog-archive/`, là bản in, agent chỉ ghi kho | 2026-12-31 | Owner: "thôi đồng ý với cách tiếp cận đề nghị của em" (§5 vòng 14) |
 
 ## 5. Q&A log
 
@@ -120,10 +121,11 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 - 2026-12-31, vòng 11. Owner: "đồng ý. tuy nhiên anh cần holistic review xem đã ổn chưa, mục đích bớt quan liêu, flow mượt mà, gì mà agent làm việc mà cứ phải đi vái lạy van xin và vào vèo đủ cửa, chặn qua chặn lại mắt mệt." Ghi D2 đến D4, viết lại §6.
 - 2026-12-31, vòng 12. Người soát độc lập trả lời; shaper kiểm lại và nhận 10 điểm, bác 1.
 - 2026-12-31, vòng 13. Phiên mới tiếp tục. Shaper viết phần bàn giao, thêm tiêu chí 10 đến 13 theo 10 điểm đã nhận, chuẩn bị hỏi duyệt.
+- 2026-12-31, vòng 14. Hỏi duyệt lần đầu (`q-ql7sqt2l4n`). Owner hỏi về rủi ro chuyển chữ, vị trí tệp, còn tệp không, có phải ghi nháp không, việc dài, markdown, rồi: "như vậy dữ liệu ghi 2 nơi". Shaper: hai nơi lưu, một nơi được ghi; bỏ tệp thì người không dùng fgOS không đọc được. Owner: "thôi đồng ý với cách tiếp cận đề nghị của em." Ghi D5, thêm tiêu chí 15 đến 18, hỏi duyệt lại.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Theo D1 đến D4, đã sửa theo soát tổng thể.
+Theo D1 đến D5, đã sửa theo soát tổng thể.
 
 **Nguyên tắc.** Mỗi thông tin có một bản gốc; mỗi tệp có một bên ghi tại một lúc; lúc đồng bộ do nhu cầu dùng quyết định.
 
@@ -144,6 +146,14 @@ Theo D1 đến D4, đã sửa theo soát tổng thể.
 - Báo cáo kết thúc của lead lên main cùng lần giao cuối.
 - Bản in ngừng chạy thì dòng sẵn có của `fgos doctor` cho thấy; không giao agent nào canh.
 - Planner chưa có nhánh riêng nên vẫn land bản nháp một lần trước khi hỏi duyệt.
+
+**Chữ mô tả của việc** (D5). Kho là bản gốc và là nơi duy nhất agent ghi; tệp là bản in, mất thì in lại.
+
+- Ba kiểu sửa, mỗi kiểu một lệnh: thay một câu (câu cũ không còn đúng thì từ chối và cho xem câu hiện tại), nối ghi chú, viết lại một mục. Chữ đi qua đầu vào của lệnh, không qua tham số: 909 trên 2.089 tệp có `` ` `` hoặc `$`, shell sẽ làm hỏng. Tên cờ do planner chọn.
+- Kho giữ markdown y nguyên. `# ` đầu dòng ngoài khối code dùng để chia mục, nên trong nội dung nó được hạ thành `## ` và báo lại.
+- Cả 2.089 tệp đều có đủ `# Why`, `# Done when`, `# Notes`; 43 tệp có thêm mục riêng (như `# Closing note`), khi chuyển thì vào cuối ghi chú dưới dạng `## `.
+- Chuyển một lần: gom việc chưa lên main ở từng máy, chép vào kho, in thử, so với tệp cũ. Chỉ chấp nhận khác biệt do hạ cấp tiêu đề; còn lệch chỗ nào thì không in đè.
+- Việc dài nhất 9,8 KB, 17 việc trên 5 KB. Quá khoảng 10 KB thì lệnh nhắc chuyển phân tích dài ra tệp thảo luận hoặc báo cáo rồi dẫn link, nhưng vẫn ghi. `backlog show` đọc riêng được từng mục.
 
 Sửa tay vào bản in được báo tên tệp, chỉ vào kho qua `fgos backlog import`. Chưa thử: in ở worktree riêng của keeper rồi đưa lên bằng land thường.
 
@@ -169,7 +179,7 @@ Mục tiêu: dòng 3, 8, 10 của §3. Sau bước này không việc nào phả
 
 ### Bước 2: chữ mô tả vào kho {#task-text-in-record}
 
-Mục tiêu: D2, dòng 1 và 14 của §3; chuyển chữ của khoảng 2.080 việc vào kho một lần. Cùng thay đổi đó, `plans/backlog/*` rời quyền ghi của sandbox để không có hai bên ghi chữ. Cần bước 1 trước. Quyết định: D1, D2.
+Mục tiêu: D2, dòng 1 và 14 của §3; chuyển chữ của khoảng 2.080 việc vào kho một lần. Cùng thay đổi đó, `plans/backlog/*` rời quyền ghi của sandbox để không có hai bên ghi chữ. Cách chuyển và cách sửa: §6, "Chữ mô tả của việc". Cần bước 1 trước. Quyết định: D1, D2, D5.
 
 ### Bước 3: bản chụp thay checkpoint {#task-snapshot}
 
@@ -191,3 +201,7 @@ Mục tiêu: `print` thay checkpoint, quy trình duyệt land một lần, xoá 
 12. `[core]` Discussion vừa tạo, chưa lên main, máy kia đọc được trạng thái, việc gốc và người giữ.
 13. `[core]` Hỏi duyệt discussion được khi nhánh chưa lên main; sau `Approve` chỉ land một lần, và trộn main vào nhánh không làm mất hiệu lực duyệt.
 14. `[core][live-proof: supervisor]` Trong 7 ngày sau khi kích hoạt: tối đa 6 bản chụp mỗi ngày mỗi máy, khoá main p50 không quá 6 giây mỗi bản.
+15. `[core]` Không tệp nào bị in đè khi chưa khớp đủ chữ của mọi việc với tệp cũ, kể cả việc chưa lên main ở máy khác; khác biệt duy nhất được chấp nhận là tiêu đề `# ` hạ thành `## `.
+16. `[core]` Thay một câu, nối ghi chú, viết lại một mục: mỗi thao tác một lệnh, không tệp nháp; chữ có `` ` ``, `$`, bảng và khối code đọc ra y nguyên.
+17. `[core]` Thay một câu mà câu cũ đã bị máy khác sửa thì lệnh từ chối, không đổi gì và cho xem câu hiện tại.
+18. `[debt-ok]` Việc vượt khoảng 10 KB thì lệnh nhắc nhưng vẫn ghi; đọc riêng được từng mục.
