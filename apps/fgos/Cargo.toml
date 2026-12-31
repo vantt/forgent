@@ -122,6 +122,12 @@ name = "backlog_checkpoint"
 [[test]]
 name = "backlog_door"
 
+# Compiles the host's modules from their source, so it takes no harness: `cfg(test)` stays off and their unit tests
+# are not run a second time here. Its own `main` runs the tests one by one (process-global env, child processes).
+[[test]]
+name = "backlog_print"
+harness = false
+
 # Its `serial()` mutex assumes no other test in the process forks: those routes hold a real lock from a child, so the
 # file keeps a test process of its own.
 [[test]]

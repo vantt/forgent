@@ -902,8 +902,10 @@ fn land_discussion(root: &Path, path: &str, item: &str) -> Result<(), Categorise
             message: format!("docs(discovery): discussion of {item}"),
             target: None,
             squash: false,
+            leave_local_behind: false,
         },
         fgos_holder_lock::BUSY_CEILING_MS,
+        super::land::Consent::Merge,
         &mut super::land::Reached::default(),
     )
     .map(drop)

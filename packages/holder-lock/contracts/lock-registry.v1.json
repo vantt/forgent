@@ -4,6 +4,7 @@
   "ranks": {
     "10": { "kinds": ["lease"], "note": "runner, gateway" },
     "15": { "kinds": ["lease"], "note": "attempt" },
+    "17": { "kinds": ["mutex"], "note": "work-item-print: one backlog print at a time, held across its land" },
     "20": { "kinds": ["mutex"], "note": "merge-slot--<target>" },
     "25": { "kinds": ["mutex"], "note": "work-item-checkpoint: one portfolio publish at a time, taken under the merge slot" },
     "30": { "kinds": ["lease"], "note": "dispatch cwd" },
@@ -164,6 +165,15 @@
       "owner": "work-item",
       "recordHolds": true,
       "note": "one checkpoint or reverse-loaded session write at a time, from its snapshot to its settle, and no `supervisor widen --withdraw` meanwhile (apps/fgos/src/wiring/backlog_checkpoint.rs); held across git and network on purpose, which work-item-record never is"
+    },
+    {
+      "name": "work-item-print",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 17,
+      "v3Path": "<fgosDir>/locks/work-item-print.lock",
+      "owner": "work-item",
+      "note": "one backlog print at a time, from its fetch to the removal of its worktree; a second one answers busy. Ranks below merge-slot because it is held across the print's land (apps/fgos/src/wiring/backlog_print.rs)"
     },
     {
       "name": "work-item-effect",
