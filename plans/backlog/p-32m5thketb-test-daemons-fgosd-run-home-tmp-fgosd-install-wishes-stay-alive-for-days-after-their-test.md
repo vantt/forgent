@@ -19,3 +19,4 @@ After the test that makes the fgosd-install-wishes directory ends normally, fail
 # Notes
 
 The test that starts them was not found: a search for the directory name in packages, apps and test gave nothing, so the name is probably built from parts. The running ones were not stopped. Related: p-mffh57yxtd (bwrap and git processes left by tests), a different process and start path.
+Counted again 2026-12-31 12:12 +07 on fg-server2: 20 such processes alive, started between 2026-12-26 11:26 and 2026-12-31 02:28, each 1.4 to 3.4 MB; 16 have pid 1 as parent and 4 the user systemd. None was stopped.
