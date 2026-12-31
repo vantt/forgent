@@ -20,12 +20,11 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, **View** là mảnh 3. Các dòng cũ trong mục 3, 4, 5 vẫn ghi mảnh 1, 2, 3.
 
-Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16), trang cũ được đọc và phân loại hết một lần (KD-D17), trang hết giá trị được xóa (KD-D18).
+Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16), trang cũ được đọc và phân loại hết một lần (KD-D17), trang hết giá trị được xóa (KD-D18), phép thử Spec hay View (KD-D19), mẫu, skill viết và yêu cầu riêng của View (KD-D20).
 
 Đang mở, theo thứ tự nên bàn:
 
-1. Cách viết Spec và View (vòng 34-36, đang hỏi owner): mẫu cho từng loại, một skill viết và trình bày, và bản hướng dẫn riêng giữ phần owner tùy chỉnh cho mỗi View. Owner tạm đồng ý phép thử Spec hay View ở vòng 34.
-2. Các Spec đang quá dài được tách một lần, hay tách dần khi có plan đụng tới (vòng 33, chưa hỏi owner trong chat; hỏi sau điểm 1). Shaper khuyến nghị tách một lần, chỉ các Spec trên 10.000 từ, thử `supervision` trước.
+1. Các Spec đang quá dài được tách một lần, hay tách dần khi có plan đụng tới (đang hỏi owner, vòng 38; điểm mở cuối cùng). Shaper khuyến nghị tách một lần, chỉ các Spec trên 10.000 từ, thử `supervision` trước.
 
 Để lại cho plan: cách phân loại trang cũ (đề xuất bốn ngăn ở mục 3, vòng 31), thứ tự Area.
 
@@ -97,6 +96,8 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | KD-D16 | Area mới do owner duyệt, hỏi luôn trong câu duyệt plan. Area con do một agent độc lập duyệt trong khung owner đã cho, tối đa 5 cái mỗi tuần (luật đã có trong spec admission); khi bước duyệt bằng agent chưa được xây, Area con cũng nêu ở câu duyệt plan | 29-30 | owner hỏi ai duyệt Area, shaper đề xuất giữ luật cũ, owner duyệt vòng 30 |
 | KD-D17 | 479 trang của sổ cũ được đọc và phân loại hết một lần. Loại: cất cả khối làm tư liệu cũ (shaper khuyến nghị); xóa hết | 30-31 | shaper đo và nêu ba phương án vòng 30, owner chọn B vòng 31 |
 | KD-D18 | Khi phân loại trang cũ, trang trùng, sai hoặc hết giá trị được xóa khỏi repo; git giữ bản cũ. Loại: chuyển sang thư mục lưu trữ, vì agent vẫn có thể đọc nhầm | 31-33 | shaper đề xuất vòng 31, hỏi lại vòng 32, owner chọn A vòng 33 |
+| KD-D19 | Phép thử Spec hay View: hai bên nói khác nhau thì bên phải sửa là View. Diagram chỉ là cách trình bày, có thể nằm ở cả hai. Bản owner nâng cấp để đọc là View riêng, bắt đầu được từ một bản sao của Spec, không cần biết trước bố cục hay hình (nới KD-D10); điều hay cho mọi người đọc thì đưa ngược vào Spec | 34-38 | owner nêu trường hợp, tạm đồng ý vòng 35, đồng ý hướng đặt yêu cầu riêng ở View vòng 38 |
+| KD-D20 | Spec và View đều viết theo mẫu, qua một skill viết và trình bày dùng chung. Spec: một mẫu chung, chặt, máy kiểm được; không có yêu cầu riêng, muốn đổi thì đổi mẫu. View: vài mẫu theo mục tiêu; yêu cầu riêng của owner ghi trong frontmatter của nó, chỉ ghi điều đang có hiệu lực, agent tự ghi khi owner yêu cầu hoặc sửa thẳng, và dùng để dựng lại View. Bắt đầu với một mẫu Spec và một mẫu View. Loại: chỉ dặn agent giữ bố cục | 36-38 | owner nêu thiếu mẫu và skill, và ý frontmatter; shaper bổ sung; owner "ok" vòng 38 |
 
 ## 5. Q&A log
 
@@ -137,6 +138,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-31, vòng 35, owner (tóm ý): tạm đồng ý phép thử vòng 34. Nói rõ hơn: Spec sinh ra khá tự động từ Change, thiếu phần tùy chỉnh của owner nên đọc có thể không tốt; owner có thể nâng cấp nó cho mình đọc, đổi cấu trúc, thêm hình, tới lúc đó mới nghĩ ra cần hình gì. Shaper: vẫn là View, thêm ba điểm (mục 3). Chưa mint D-ID. Chờ owner.
 - 2026-12-31, vòng 36, owner (tóm ý): cách ở vòng 35 nghe đúng nhưng thủ công và agent vẫn sẽ làm hỏng; thiếu hướng dẫn viết, mẫu tài liệu, hoặc skill chuyên định dạng và trình bày, tùy chỉnh được trong lúc làm; cả Spec và View đều cần. Shaper: đồng ý, đề xuất ở mục 3. Chờ owner.
 - 2026-12-31, vòng 37, owner (tóm ý, câu hỏi xác nhận): thực chất mỗi tài liệu được sửa thủ công sẽ có frontmatter ghi lại yêu cầu của nó? Shaper: đúng, kèm ba điều (mục 3). Câu vòng 36 vẫn chờ owner.
+- 2026-12-31, vòng 38, owner: "ok" (mẫu chung, một skill viết, yêu cầu riêng của View trong frontmatter). Mint KD-D19, KD-D20. Shaper hỏi điểm cuối: A, tách một lần các Spec trên 10.000 từ; B, tách dần khi plan đụng tới. Khuyến nghị A. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -158,6 +160,8 @@ flowchart LR
 **Spec** là chính: nó nói điều đang đúng của một Area (phần lâu dài của hệ thống), khớp với mã, và là nơi người và agent tìm sự thật. Nó không kể chuyện cũ; lịch sử nằm ở `decisions/` cạnh nó. **Change** là cả một việc làm Spec thay đổi, gồm Discussion, Plan, báo cáo và mọi tài liệu riêng của việc đó; một Change có thể đổi nhiều Area. Tài liệu của nó được sửa tự do khi plan chạy và đứng yên khi plan đóng; các Change có thể mâu thuẫn nhau theo thời gian. Khi plan được duyệt để làm, tên nó được ghi vào sổ dưới Area nó sẽ đổi, để người đọc Spec biết phải đọc thêm plan. Trước khi đóng, plan cập nhật Spec một lần, thay thẳng câu cũ, hoặc ghi "không đổi" và vì sao. Spec viết cô đọng, chính xác, cho developer và agent. **View** viết cho một mục tiêu sử dụng và một đối tượng: mục tiêu quyết định cấu trúc, đối tượng quyết định cách nói; kể chuyện chỉ dùng khi người đọc cần hiểu vì sao. View chỉ được viết khi có người đọc thật đang cần, mặc định mỗi mục tiêu một bài. Khi phần Spec nó dựa vào thay đổi, nó được đánh dấu "có thể đã cũ" và viết lại khi có người cần. Nó cần cả hai nguồn: điều nói về hiện tại khớp với Spec, chuyện và lý do lấy từ Change. Khi nó lệch với Spec thì Spec đúng.
 
 **Sổ** do máy dựng lại liên tục từ thông tin tài liệu tự khai; dựng sổ chỉ đọc, không sửa tài liệu nào. Tài liệu mới đi qua cửa ghi, cửa tra sổ trước và đòi khai đủ thông tin. Mỗi mối nối có loại; chỉ mối nối "View dựa vào Spec", trỏ tới một mục cụ thể, truyền dấu "có thể đã cũ", và chỉ đi một bước. Area mới do owner duyệt trong câu duyệt plan; Area con do agent độc lập duyệt, khi bước đó đã được xây.
+
+**Cách viết**: Spec theo một mẫu chung, máy kiểm được; View theo vài mẫu theo mục tiêu, cộng yêu cầu riêng ghi trong frontmatter của nó để dựng lại được. Cả hai dùng một skill viết và trình bày. View có thể bắt đầu từ bản sao của Spec rồi được owner chỉnh dần; điều hay cho mọi người đọc thì đưa ngược vào Spec.
 
 **Trang cũ** (479 trang của sổ cũ) được đọc và phân loại hết một lần: ý còn đúng về Spec, lý do còn giá trị về `decisions/`, bài có người cần thành View, còn lại xóa. Lượt này chỉ phân loại, không viết lại bài.
 
