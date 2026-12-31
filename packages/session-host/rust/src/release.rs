@@ -992,8 +992,8 @@ pub trait CheckPorts: CheckoutPorts + InputPorts {
     fn record_green(&self, _key: &CheckKey) {}
 }
 
-/// What a green check run is recorded and found by: the committed tip, the project's `release.checks` (as the JSON
-/// text of the argv lists) and the environment fingerprint. A run of any other tip, list or environment never matches.
+/// What a green check run is recorded and found by: its [`inputs_of`], the project's `release.checks` (as the JSON
+/// text of the argv lists) and the environment fingerprint. A run of other inputs, list or environment never matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckKey {
     /// [`inputs_of`] the checked commit.

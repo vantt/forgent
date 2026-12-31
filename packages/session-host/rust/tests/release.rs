@@ -778,6 +778,9 @@ fn a_pretty_printed_envelope_is_one_value_and_a_one_line_scrap_is_not_an_answer(
 }
 
 struct CheckFixture {
+    record_paths: Vec<String>,
+    /// The commit the worktree's `HEAD` names.
+    head: &'static str,
     recipe: Value,
     /// Argv lines that exit non-zero.
     failing: Vec<&'static str>,
@@ -818,6 +821,8 @@ struct CheckFixture {
 impl CheckFixture {
     fn with(recipe: Value) -> CheckFixture {
         CheckFixture {
+            record_paths: vec![],
+            head: TIP,
             recipe,
             failing: vec![],
             unrunnable: vec![],
@@ -850,10 +855,15 @@ impl CheckFixture {
 
 impl InputPorts for CheckFixture {
     fn record_paths(&self) -> Result<Vec<String>, String> {
-        Ok(Vec::new())
+        Ok(self.record_paths.clone())
     }
-    fn tracked_files(&self, _commit: &str) -> Result<Vec<String>, String> {
-        Err("not asked".into())
+    // Every commit has its own note; only the one named `code` has other code than the rest.
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String> {
+        let code = if commit == "code" { "2" } else { "1" };
+        Ok(vec![
+            format!("100644 blob {commit}\tnotes/a.md"),
+            format!("100644 blob {code}\tsrc/a.rs"),
+        ])
     }
 }
 
@@ -898,7 +908,7 @@ impl CheckPorts for CheckFixture {
         if self.tip_fails {
             return Err("no tip".into());
         }
-        Ok(TIP.to_string())
+        Ok(self.head.to_string())
     }
     fn recipe(&self) -> Result<Value, String> {
         Ok(self.recipe.clone())
@@ -1038,6 +1048,21 @@ fn a_red_run_is_never_recorded_and_a_changed_environment_or_check_list_runs_agai
         unreadable.records.borrow().is_empty(),
         "an unreadable environment records and reuses nothing"
     );
+}
+
+// The record is found by what was checked, so a later commit that only recorded work reuses it.
+#[test]
+fn a_green_is_reused_while_only_record_paths_changed() {
+    let mut fixture = CheckFixture::recording(reversible());
+    fixture.record_paths = vec!["notes/".into()];
+    let check = |fixture: &CheckFixture| {
+        run_checks_in(fixture, Path::new("/work/wt"), RunOptions::default()).unwrap()
+    };
+    assert_eq!(check(&fixture).reused, None);
+    fixture.head = "records";
+    assert!(check(&fixture).reused.is_some());
+    fixture.head = "code";
+    assert_eq!(check(&fixture).reused, None);
 }
 
 #[test]
