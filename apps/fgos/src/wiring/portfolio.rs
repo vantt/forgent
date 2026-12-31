@@ -1672,14 +1672,21 @@ pub struct RecordedRow {
     pub text: Option<Vec<u8>>,
 }
 
-/// The rows of the record of the project at the path, as the row search reads them.
-pub type RecordedRows = dyn Fn(&Path) -> Result<Vec<RecordedRow>, String> + Send + Sync;
+/// What the row search reads of the record.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recorded {
+    pub rows: Vec<RecordedRow>,
+    /// The status the record holds of each plan, by its address `plan:<dir>`.
+    pub plans: std::collections::BTreeMap<String, String>,
+}
+
+/// The record of the project at the path, as the row search reads it.
+pub type RecordedRows = dyn Fn(&Path) -> Result<Recorded, String> + Send + Sync;
 
 /// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
-/// file text, the rows of the record)` to [`RowNear`], or why the search cannot run. The new row's file is not written
-/// anywhere.
+/// file text, the record)` to [`RowNear`], or why the search cannot run. The new row's file is not written anywhere.
 pub type NearRows =
-    dyn Fn(&Path, &str, &str, &[u8], &[RecordedRow]) -> Result<RowNear, String> + Send + Sync;
+    dyn Fn(&Path, &str, &str, &[u8], &Recorded) -> Result<RowNear, String> + Send + Sync;
 
 /// The real search: the row index over the project's rows and the embedding model.
 pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
@@ -1924,14 +1931,19 @@ fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
 
 /// Every backlog row that is open, but the row `except`, each with its text: the record's rows in `recorded`, and the
 /// files (tracked, and pending under `plans/backlog/`) for a row whose text the record does not hold. A pending file
-/// stands in for a tracked row at the same path, and a row the record closed is no open row. Sorted by id.
+/// stands in for a tracked row at the same path. Whether a row is open is the record's word where it holds the row,
+/// its file's only where it does not. Sorted by id.
 pub fn open_rows(
     root: &Path,
     except: &str,
     recorded: &[RecordedRow],
 ) -> Result<Vec<RowFile>, String> {
     let is_open = |item: &BacklogItem| {
-        !matches!(item.status.as_str(), "done" | "dropped") && item.id != except
+        let closed = recorded.iter().find(|row| row.id == item.id).map_or_else(
+            || matches!(item.status.as_str(), "done" | "dropped"),
+            |row| row.closed,
+        );
+        !closed && item.id != except
     };
     let mut by_path: std::collections::BTreeMap<String, RowFile> =
         std::collections::BTreeMap::new();
@@ -2005,11 +2017,11 @@ pub fn open_rows(
     Ok(rows.into_values().collect())
 }
 
-/// The corpus of the space `rows-closed`: every row the record closed and holds the text of, every archived row
-/// (`plans/backlog-archive/`) whose text it does not hold, each under `done/<id>.md`, and every plan whose front
-/// matter says `status: done` (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`. `Err` is the directory that could
-/// not be read.
-pub fn closed_rows(root: &Path, recorded: &[RecordedRow]) -> Result<Vec<ClosedRow>, String> {
+/// The corpus of the space `rows-closed`: every row the record closed and holds the text of, and every archived row
+/// (`plans/backlog-archive/`) that the record does not hold, or holds closed with no text, each under `done/<id>.md`;
+/// and every done plan (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`, done by the status the record holds, or
+/// by its front matter for a plan the record does not know. `Err` is the directory that could not be read.
+pub fn closed_rows(root: &Path, recorded: &Recorded) -> Result<Vec<ClosedRow>, String> {
     let list = |dir: &Path| -> Result<Vec<PathBuf>, String> {
         let mut paths: Vec<PathBuf> = match fs::read_dir(dir) {
             Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
@@ -2028,6 +2040,10 @@ pub fn closed_rows(root: &Path, recorded: &[RecordedRow]) -> Result<Vec<ClosedRo
         let Ok(item) = read_backlog_item(rel, &String::from_utf8_lossy(&text)) else {
             continue;
         };
+        let held = recorded.rows.iter().find(|row| row.id == item.id);
+        if held.is_some_and(|row| !row.closed || row.text.is_some()) {
+            continue;
+        }
         closed.push(ClosedRow {
             file: RowFile {
                 path: format!("done/{}.md", item.id),
@@ -2045,17 +2061,24 @@ pub fn closed_rows(root: &Path, recorded: &[RecordedRow]) -> Result<Vec<ClosedRo
         let Ok(text) = fs::read(dir.join("plan.md")) else {
             continue;
         };
-        let done = fgos_work_item::render::artifact_fields_of_text(
-            fgos_work_item::render::Scope::Plan,
-            &String::from_utf8_lossy(&text),
-        )
-        .ok()
-        .and_then(|fields| {
-            fields
-                .get("status")
-                .and_then(|f| f.text().map(str::to_owned))
-        })
-        .is_some_and(|status| status == "done");
+        let printed = || {
+            fgos_work_item::render::artifact_fields_of_text(
+                fgos_work_item::render::Scope::Plan,
+                &String::from_utf8_lossy(&text),
+            )
+            .ok()
+            .and_then(|fields| {
+                fields
+                    .get("status")
+                    .and_then(|f| f.text().map(str::to_owned))
+            })
+        };
+        let done = recorded
+            .plans
+            .get(&format!("plan:{name}"))
+            .cloned()
+            .or_else(printed)
+            .is_some_and(|status| status == "done");
         if done {
             closed.push(ClosedRow {
                 file: RowFile {
@@ -2068,11 +2091,10 @@ pub fn closed_rows(root: &Path, recorded: &[RecordedRow]) -> Result<Vec<ClosedRo
             });
         }
     }
-    for row in recorded {
+    for row in &recorded.rows {
         let Some(text) = row.text.as_ref().filter(|_| row.closed) else {
             continue;
         };
-        closed.retain(|held| held.file.id != row.id);
         closed.push(ClosedRow {
             file: RowFile {
                 path: format!("done/{}.md", row.id),
@@ -2095,10 +2117,10 @@ fn search_near_rows(
     search: &RowSearch,
     (id, rel_path): (&str, &str),
     text: &[u8],
-    recorded: &[RecordedRow],
+    recorded: &Recorded,
 ) -> Result<RowNear, String> {
-    let open =
-        open_rows(root, id, recorded).map_err(|why| format!("cannot list the open rows: {why}"))?;
+    let open = open_rows(root, id, &recorded.rows)
+        .map_err(|why| format!("cannot list the open rows: {why}"))?;
     let home = StoreHome {
         project_root: root.to_path_buf(),
         outside_root: None,
@@ -2144,7 +2166,7 @@ fn near_closed(
     home: &StoreHome,
     rel_path: &str,
     text: &[u8],
-    recorded: &[RecordedRow],
+    recorded: &Recorded,
 ) -> Result<Vec<AdvisedClosed>, String> {
     let closed = closed_rows(root, recorded)?;
     let files: Vec<RowFile> = closed.iter().map(|row| row.file.clone()).collect();
@@ -2245,7 +2267,7 @@ fn add_row(
     let mut search_unavailable = None;
     let recorded = (env.recorded)(root).unwrap_or_else(|why| {
         warnings.push(format!("record-text-unread: {why}"));
-        Vec::new()
+        Recorded::default()
     });
     match (env.near)(
         root,
@@ -2293,7 +2315,7 @@ fn add_row(
         (&created.id, &created.content),
         &advised,
         &closed,
-        &recorded,
+        &recorded.rows,
     );
     // The row's file is never written: its text is recorded with it.
     let mut answer = (env.record)(

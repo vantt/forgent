@@ -40,7 +40,7 @@ use super::backlog_door::{
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
     citing_of, classify_backlog_ref, model_search, relays_owner, AddCaller, AddRefusal,
-    BacklogAddEnv, DoorCall, NewBacklogRow, RecordedRow, RowSearch, TextOp,
+    BacklogAddEnv, DoorCall, NewBacklogRow, Recorded, RecordedRow, RowSearch, TextOp,
 };
 use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD, WORK_ITEM_TEXT_FOLD};
 use super::strategic_themes;
@@ -935,10 +935,12 @@ fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Resu
 
 /// Whether the plan file of the main checkout is a `lane: fast` plan, whose frame its admission approves.
 fn fast_plan(main: &Path, dir: &str) -> bool {
-    std::fs::read_to_string(main.join("plans").join(dir).join("plan.md"))
+    // The lane alone: a file whose status is outside the vocabulary is still a fast plan.
+    let file = format!("plans/{dir}/plan.md");
+    std::fs::read(main.join(&file))
         .ok()
-        .and_then(|text| fgos_supervision::portfolio::read_plan(dir, &text).ok())
-        .is_some_and(|plan| plan.is_fast())
+        .and_then(|bytes| string_key_in(&file, &bytes, "lane"))
+        .is_some_and(|lane| lane == "fast")
 }
 
 /// The checks a `set` into an end state passes before the write lock opens, so a refused one writes nothing. First
@@ -1053,14 +1055,20 @@ pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
 // ---- the text of a row ----------------------------------------------------------------------------------------
 
 /// The rows of the record of the clone `root` is in, each with its file form when the record holds its text.
-pub fn recorded_rows(root: &Path) -> Result<Vec<RecordedRow>, String> {
+pub fn recorded_rows(root: &Path) -> Result<Recorded, String> {
     let read = |why: Refusal| refusal_text(&why);
     let Some(log) = StoreItemLog::open_if_present(root, "backlog-search").map_err(read)? else {
-        return Ok(Vec::new());
+        return Ok(Recorded::default());
     };
     let view = log.view().map_err(read)?;
     let texts = log.text_rows().map_err(read)?;
-    Ok(view
+    let plans = view
+        .artifacts
+        .iter()
+        .filter(|(address, _)| address.starts_with("plan:") && !address.contains('#'))
+        .filter_map(|(address, plan)| Some((address.clone(), plan.status.clone()?)))
+        .collect();
+    let rows = view
         .items
         .values()
         .map(|item| RecordedRow {
@@ -1074,7 +1082,8 @@ pub fn recorded_rows(root: &Path) -> Result<Vec<RecordedRow>, String> {
                 .and_then(|row| render_item(&view, &item.id, &join_body(&row.text())).ok())
                 .map(|rendered| rendered.text.into_bytes()),
         })
-        .collect())
+        .collect();
+    Ok(Recorded { rows, plans })
 }
 
 /// The row files of the main checkout, tracked and pending (a pending one stands in for a tracked one at its path);
@@ -1084,7 +1093,10 @@ fn row_sources(main: &Path, only: Option<&str>) -> Result<Vec<RowSource>, Refusa
     let wanted = |name: &str| {
         name.ends_with(".md")
             && !name.starts_with('.')
-            && only.is_none_or(|id| name.starts_with(id))
+            && only.is_none_or(|id| {
+                name.strip_prefix(id)
+                    .is_some_and(|rest| rest.starts_with('-') || rest == ".md")
+            })
     };
     let mut files: BTreeMap<String, Result<String, String>> = BTreeMap::new();
     for dir in ROW_DIRS {
@@ -1827,7 +1839,7 @@ pub fn close_row_left_open(
         file: None,
     }];
     with_door(root, payload_root, caller, true, None, |door, _| {
-        door.close_plan(&address, &cited, None, &WriteOpts::default())
+        door.close_rows_of_done_plan(&address, &cited)
     })
     .map(drop)
 }
@@ -2311,10 +2323,7 @@ fn serve_call(
                     } else {
                         String::new()
                     };
-                    let mut answer = door.import(&id, &last_render, text, &opts)?;
-                    let body = split_frontmatter(text).map_or("", |(_, body)| body);
-                    answer["text"] = Value::from(door.import_text(&id, body, &opts)?);
-                    Ok(answer)
+                    door.import_file(&id, &last_render, text, &opts)
                 }
                 other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
             }

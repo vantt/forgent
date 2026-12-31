@@ -205,6 +205,7 @@ impl Scene {
     fn recorded_text(&self, id: &str) -> String {
         let row = backlog_host::recorded_rows(&self.project)
             .unwrap()
+            .rows
             .into_iter()
             .find(|row| row.id == id)
             .unwrap_or_else(|| panic!("no row {id} in the record"));
@@ -949,7 +950,7 @@ fn a_directory_whose_tracked_files_cannot_be_listed_answers_the_search_failed_no
         "p-none",
         "plans/backlog/p-none-x.md",
         b"",
-        &[],
+        &portfolio::Recorded::default(),
     )
     .expect_err("a listing that failed is not an empty list of rows");
     assert!(why.contains("cannot list the open rows"), "{why}");
@@ -1399,4 +1400,77 @@ fn the_near_duplicate_search_of_an_add_leaves_other_writes_the_record_lock() {
         .add(&row("A row added beside other writes"), "lead")
         .unwrap();
     assert_eq!(scene.events().len(), 1);
+}
+
+fn recorded_row(id: &str, closed: bool) -> portfolio::RecordedRow {
+    portfolio::RecordedRow {
+        id: id.into(),
+        title: format!("row {id}"),
+        area: "supervision".into(),
+        closed,
+        text: None,
+    }
+}
+
+fn row_file_text(id: &str, status: &str) -> String {
+    let front = format!("id: {id}\ntitle: \"row\"\nstatus: {status}\npriority: P2\n");
+    format!("---\n{front}area: supervision\ncreated: 2026-11-01\n---\n\n# Why\n\nOld.\n\n# Done when\n\nOld.\n\n# Notes\n\nOld.\n")
+}
+
+/// Where the record knows a row or a plan, its word decides what is closed, not the file's.
+#[test]
+fn the_record_alone_says_which_rows_and_plans_it_knows_are_closed() {
+    let scene = Scene::new("closed-by-record");
+    let archive = scene.project.join("plans/backlog-archive");
+    fs::create_dir_all(&archive).unwrap();
+    for id in ["p-reopenedaa", "p-uncopiedaa", "p-unknownrow"] {
+        let path = archive.join(format!("{id}-a.md"));
+        fs::write(path, row_file_text(id, "done")).unwrap();
+    }
+    write_plan(&scene.project, "260101-0000-closed-in-record", "ready", "x");
+    write_plan(&scene.project, "260101-0001-reopened", "done", "x");
+    let recorded = portfolio::Recorded {
+        rows: vec![
+            recorded_row("p-reopenedaa", false),
+            recorded_row("p-uncopiedaa", true),
+        ],
+        plans: [
+            ("plan:260101-0000-closed-in-record", "done"),
+            ("plan:260101-0001-reopened", "ready"),
+        ]
+        .map(|(a, s)| (a.to_owned(), s.to_owned()))
+        .into(),
+    };
+    let mut found: Vec<String> = portfolio::closed_rows(&scene.project, &recorded)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.file.path)
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "done/260101-0000-closed-in-record.md",
+            "done/p-uncopiedaa.md",
+            "done/p-unknownrow.md"
+        ]
+    );
+}
+
+#[test]
+fn a_tracked_row_the_record_holds_open_is_open_whatever_its_file_prints() {
+    let scene = Scene::new("open-by-record");
+    let path = "plans/backlog/p-reopenedaa-a.md";
+    fs::create_dir_all(scene.project.join("plans/backlog")).unwrap();
+    fs::write(
+        scene.project.join(path),
+        row_file_text("p-reopenedaa", "done"),
+    )
+    .unwrap();
+    git(&scene.project, &["add", path]);
+    git(&scene.project, &["commit", "-qm", "land the row"]);
+    let recorded = [recorded_row("p-reopenedaa", false)];
+    let open = portfolio::open_rows(&scene.project, "p-none", &recorded).unwrap();
+    let ids: Vec<&str> = open.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["p-reopenedaa"]);
 }

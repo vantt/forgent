@@ -505,9 +505,13 @@ impl Door<'_> {
     ) -> Result<Vec<Part<'f>>, Refusal> {
         check_item_exists(view, id)?;
         let item = view.items[id].clone();
-        let spec = self.registry.domain(&item.domain).ok_or_else(|| {
-            Refusal::new(code::UNKNOWN_DOMAIN).with("domain", item.domain.clone())
-        })?;
+        // A call that moves the row's domain or work type is judged by what it moves to.
+        let domain = what.domain.as_ref().unwrap_or(&item.domain);
+        let work_type = what.work_type.as_ref().unwrap_or(&item.work_type);
+        let spec = self
+            .registry
+            .domain(domain)
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain.clone()))?;
         let id_s = id.to_owned();
         let mut build: Vec<Part<'f>> = Vec::new();
         let mut status_now = item.status.clone();
@@ -585,8 +589,7 @@ impl Door<'_> {
                         .with("reason", "one-line-required"));
                 }
             }
-            if let Some(domain) = &what.domain {
-                let work_type = what.work_type.as_ref().unwrap_or(&item.work_type);
+            if what.domain.is_some() {
                 check_classification(self.registry, domain, work_type, None)?;
             }
             let (id, title) = (id_s.clone(), what.title.clone());
@@ -614,7 +617,6 @@ impl Door<'_> {
             }));
         }
         if let Some(work_type) = &what.work_type {
-            let domain = what.domain.as_ref().unwrap_or(&item.domain);
             check_classification(self.registry, domain, work_type, None)?;
             let (id, work_type) = (id_s.clone(), work_type.clone());
             build.push(Box::new(move |envelope| {
@@ -648,7 +650,7 @@ impl Door<'_> {
             })?;
             let workflow = spec
                 .workflows
-                .get(&item.work_type)
+                .get(work_type)
                 .unwrap_or(&spec.default_workflow);
             let after_last = item
                 .stage
@@ -674,16 +676,16 @@ impl Door<'_> {
             )?;
             let status_c = match &what.status_c {
                 Some(c) => {
-                    spec.check_layer_c(&item.work_type, c, &to)?;
+                    spec.check_layer_c(work_type, c, &to)?;
                     Some(c.clone())
                 }
-                None => Some(spec.default_layer_c(&item.work_type, &to)),
+                None => Some(spec.default_layer_c(work_type, &to)),
             };
             let derived = derive_stage(
                 workflow,
                 &StageInput {
-                    domain: &item.domain,
-                    work_type: &item.work_type,
+                    domain,
+                    work_type,
                     status: &to,
                     recorded_stage: item.stage.as_deref(),
                     step: item.step.as_deref(),
@@ -723,7 +725,7 @@ impl Door<'_> {
             status_now = to;
         } else {
             if let Some(c) = &what.status_c {
-                spec.check_layer_c(&item.work_type, c, &status_now)?;
+                spec.check_layer_c(work_type, c, &status_now)?;
                 let (id, c) = (id_s.clone(), c.clone());
                 build.push(Box::new(move |envelope| {
                     Event::LayerCSet(LayerCSet {
@@ -1042,12 +1044,40 @@ impl Door<'_> {
         reason: Option<&str>,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
+        self.close(address, cited, reason, opts, false)
+    }
+
+    /// [`Door::close_plan`] for the rows a `done` plan left open: a plan the view it writes on no longer calls `done`
+    /// was reopened, and nothing is written.
+    pub fn close_rows_of_done_plan(
+        &self,
+        address: &str,
+        cited: &[CitedRow],
+    ) -> Result<Value, Refusal> {
+        self.close(address, cited, None, &WriteOpts::default(), true)
+    }
+
+    fn close(
+        &self,
+        address: &str,
+        cited: &[CitedRow],
+        reason: Option<&str>,
+        opts: &WriteOpts,
+        only_done: bool,
+    ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let mut first_try = true;
         loop {
             let view = self.view()?;
             if let Some(first) = closed_by_key(&view, address, opts) {
                 return Ok(first);
+            }
+            let status = view
+                .artifacts
+                .get(address)
+                .and_then(|a| a.status.as_deref());
+            if only_done && status != Some("done") {
+                return Ok(json!({ "target": address, "versions": [], "closed": [] }));
             }
             check_artifact_status(&view, address, "done", reason, None)?;
             if let Some(base) = &opts.base {
@@ -1559,18 +1589,73 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        let scope = if view.items.contains_key(id) {
-            Scope::Item
-        } else {
-            return self.import_new(&view, id, file_text, opts);
-        };
-        let changes = diff(scope, last_render, file_text)
+        let (verdicts, part) = self.import_part(&view, &who, id, last_render, file_text)?;
+        if let Some(part) = part {
+            self.append_all(id, opts, vec![part])?;
+        }
+        Ok(json!({ "id": id, "fields": verdicts }))
+    }
+
+    /// `import <path>` of one row file, its fields and its text: both are judged first, then appended together under
+    /// one base check, so a refusal writes nothing.
+    pub fn import_file(
+        &self,
+        id: &str,
+        last_render: &str,
+        file_text: &str,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        let who = self.writer()?;
+        let view = self.view()?;
+        let (fields, part) = self.import_part(&view, &who, id, last_render, file_text)?;
+        let body = split_frontmatter(file_text).map_or("", |(_, body)| body);
+        let (text, write) = self.judge_text(&view, &who, id, body)?;
+        if part.is_some() || write.is_some() {
+            if let Some(base) = &opts.base {
+                check_base_version(&view, id, base)?;
+            }
+        }
+        let mut scratch = view.clone();
+        let mut events = Vec::new();
+        if let Some(part) = part {
+            self.push_part(&mut scratch, &who, (id, 0), opts, part, &mut events)?;
+        }
+        match write {
+            Some(TextImport::Copy(event)) => events.push(*event),
+            Some(TextImport::Change(change)) => {
+                let opts = WriteOpts {
+                    base: None,
+                    key: opts.key.as_ref().map(|key| format!("{key}@text")),
+                };
+                self.push_part(&mut scratch, &who, (id, 0), &opts, change, &mut events)?;
+            }
+            None => {}
+        }
+        if !events.is_empty() {
+            self.append_text(&view, &events)?;
+        }
+        Ok(json!({ "id": id, "fields": fields, "text": text }))
+    }
+
+    /// The fields of a file judged against `view`: each field's verdict, and the one event of the valid ones.
+    fn import_part(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        last_render: &str,
+        file_text: &str,
+    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
+        if !view.items.contains_key(id) {
+            return self.import_new(view, id, file_text);
+        }
+        let changes = diff(Scope::Item, last_render, file_text)
             .map_err(|e| Refusal::new("invalid-field").with("detail", e.0))?;
         let ctx = TransitionCtx {
             caller_is_person: !who.is_agent,
             ..TransitionCtx::default()
         };
-        let classified = classify(&view, self.registry, id, &changes, &[], &ctx)?;
+        let classified = classify(view, self.registry, id, &changes, &[], &ctx)?;
         let mut fields: BTreeMap<String, Value> = BTreeMap::new();
         let mut verdicts = Vec::new();
         for c in &classified {
@@ -1587,24 +1672,8 @@ impl Door<'_> {
             };
             verdicts.push(json!({ "field": name, "verdict": word }));
         }
-        if !fields.is_empty() {
-            let (target, sha) = (id.to_owned(), blob_sha(file_text));
-            self.append_all(
-                id,
-                opts,
-                vec![Box::new(move |envelope| {
-                    Event::Imported(Imported {
-                        target,
-                        source: "file".to_owned(),
-                        fields,
-                        blob_sha: Some(sha),
-                        legacy_id: None,
-                        envelope,
-                    })
-                })],
-            )?;
-        }
-        Ok(json!({ "id": id, "fields": verdicts }))
+        let part = (!fields.is_empty()).then(|| imported(id, fields, file_text));
+        Ok((verdicts, part))
     }
 
     /// The initial load: a row whose item the record does not hold yet creates it. One `imported` event carries
@@ -1617,8 +1686,7 @@ impl Door<'_> {
         view: &View,
         id: &str,
         file_text: &str,
-        opts: &WriteOpts,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
         // A row id never carries an address separator: `plan:<dir>` or `plan:<dir>#phase-<id>` names another
         // record, and loading one of those would create an item no backlog row names.
         if id.contains(':') || id.contains('#') {
@@ -1679,22 +1747,7 @@ impl Door<'_> {
             .into_iter()
             .map(|(field, value)| (field.to_owned(), value))
             .collect();
-        let (target, sha) = (id.to_owned(), blob_sha(file_text));
-        self.append_all(
-            id,
-            opts,
-            vec![Box::new(move |envelope| {
-                Event::Imported(Imported {
-                    target,
-                    source: "file".to_owned(),
-                    fields,
-                    blob_sha: Some(sha),
-                    legacy_id: None,
-                    envelope,
-                })
-            })],
-        )?;
-        Ok(json!({ "id": id, "fields": verdicts }))
+        Ok((verdicts, Some(imported(id, fields, file_text))))
     }
 
     // ---- reads ----------------------------------------------------------------------------------------------
@@ -2152,28 +2205,29 @@ impl Door<'_> {
         Ok(text_event(id, Some(text), None, false, envelope))
     }
 
-    /// The text part of `import <path>` of one hand-edited row file: each section of the file that the record reads
-    /// otherwise is written over it. A text the record held before and has since changed is not brought back.
-    pub fn import_text(
+    /// The text of one hand-edited row file judged against `view`: each section's verdict, and what to write. Each
+    /// section the record reads otherwise is written over it; a text the record held before and has since changed is
+    /// not brought back. A row not copied yet takes the whole text.
+    fn judge_text(
         &self,
+        view: &View,
+        who: &CallerInfo,
         id: &str,
         body: &str,
-        opts: &WriteOpts,
-    ) -> Result<Vec<Value>, Refusal> {
+    ) -> Result<(Vec<Value>, Option<TextImport>), Refusal> {
         let Some(text) = text_of_body(body) else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         };
-        let who = self.writer()?;
-        let view = self.view()?;
-        check_item_exists(&view, id)?;
         let row = self.log.text_row(id)?;
         let verdict = |section: Section, word: &str| json!({ "section": section_word(section), "verdict": word });
         if !row.has_text() {
-            let copy = self.copy_event(&view, &who, id, &text)?;
-            self.append_text(&view, &[copy])?;
-            return Ok(sections_of(&text)
-                .map(|(section, _)| verdict(section, "import"))
-                .collect());
+            let mut verdicts = Vec::new();
+            for (section, now) in sections_of(&text) {
+                closed_fences(now)?;
+                verdicts.push(verdict(section, "import"));
+            }
+            let copy = self.copy_event(view, who, id, &text)?;
+            return Ok((verdicts, Some(TextImport::Copy(Box::new(copy)))));
         }
         let mut verdicts = Vec::new();
         let mut changes = BTreeMap::new();
@@ -2214,16 +2268,13 @@ impl Door<'_> {
             changes.insert(section, SectionChange { now, was, seen });
             verdicts.push(verdict(section, "import"));
         }
-        if !changes.is_empty() {
-            let opts = WriteOpts {
-                base: None,
-                key: opts.key.as_ref().map(|key| format!("{key}@text")),
-            };
-            let envelope = self.envelope(&view, &who, id, &opts, 0)?;
-            let event = text_event(id, Some(changes), None, false, envelope);
-            self.append_text(&view, &[event])?;
-        }
-        Ok(verdicts)
+        let write = (!changes.is_empty()).then(|| {
+            let id = id.to_owned();
+            TextImport::Change(Box::new(move |envelope| {
+                text_event(&id, Some(changes), None, false, envelope)
+            }))
+        });
+        Ok((verdicts, write))
     }
 
     /// `import --text [--check]`: every row file's text into the record. A row whose text the record holds is never
@@ -2306,6 +2357,28 @@ impl Door<'_> {
         });
         Ok(json!({ "check": check, "counts": counts, "rows": answers }))
     }
+}
+
+/// What the text of an imported file writes.
+enum TextImport {
+    /// The one-time copy of a row the record holds no text of.
+    Copy(Box<Event>),
+    Change(Part<'static>),
+}
+
+/// The one `imported` event of a file's fields.
+fn imported(id: &str, fields: BTreeMap<String, Value>, file_text: &str) -> Part<'static> {
+    let (target, sha) = (id.to_owned(), blob_sha(file_text));
+    Box::new(move |envelope| {
+        Event::Imported(Imported {
+            target,
+            source: "file".to_owned(),
+            fields,
+            blob_sha: Some(sha),
+            legacy_id: None,
+            envelope,
+        })
+    })
 }
 
 /// A facts event that writes only text.

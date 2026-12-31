@@ -5787,6 +5787,64 @@ mod text {
 
     const BODY: &str = "\n# Why\n\nbecause\n\n# Done when\n\nit works\n\n# Notes\n\nfirst\n";
 
+    /// `import <path>` judges its fields and its text before it writes either.
+    #[test]
+    fn text_import_refusals_write_nothing() {
+        if in_child_process(
+            "text::text_import_refusals_write_nothing",
+            "FGOS_TEST_TEXT_IMPORT_ATOMIC",
+        ) {
+            return;
+        }
+        let uncopied = "p-bbbbbbbbbb";
+        let two = two("text-import-atomic");
+        two.add(ROW, BODY);
+        two.add(uncopied, "");
+        let open = "\n# Why\n\n```\nopen\n";
+        for id in [ROW, uncopied] {
+            two.row_file(id, open);
+            let before = two.events();
+            let file = format!("plans/backlog/{id}-a.md");
+            let refused = two.run("m1", &["import", &file], "").unwrap_err();
+            assert_eq!(refused.code, "text-unclosed-fence", "{id}: {refused:?}");
+            assert_eq!(two.events(), before, "{id}");
+        }
+        // The row as the record renders it, with one sentence edited: only its text differs from the record.
+        let file = format!("plans/backlog/{ROW}-a.md");
+        let recorded = backlog_host::recorded_rows(&two.scene.project).unwrap();
+        let held = recorded.rows.into_iter().find(|row| row.id == ROW).unwrap();
+        let edited = String::from_utf8(held.text.unwrap())
+            .unwrap()
+            .replace("because", "edited");
+        fs::write(two.scene.project.join(&file), edited).unwrap();
+        let before = two.events();
+        let refused = two
+            .run("m1", &["import", &file, "--base", "stale"], "")
+            .unwrap_err();
+        assert_eq!(refused.code, "stale-base-version", "{refused:?}");
+        assert_eq!(two.events(), before);
+    }
+
+    #[test]
+    fn text_copy_of_one_row_ignores_a_broken_file_of_a_longer_id() {
+        if in_child_process(
+            "text::text_copy_of_one_row_ignores_a_broken_file_of_a_longer_id",
+            "FGOS_TEST_TEXT_LONGER_ID",
+        ) {
+            return;
+        }
+        let two = two("text-longer-id");
+        two.add(ROW, "");
+        two.row_file(ROW, BODY);
+        fs::write(
+            two.scene.project.join(format!("plans/backlog/{ROW}a-a.md")),
+            "no frontmatter\n",
+        )
+        .unwrap();
+        two.ok("m1", &["set", ROW, "--append-note"], "appended");
+        assert_eq!(two.section("m1", ROW, "why"), "because");
+    }
+
     #[test]
     fn text_on_the_other_machine_shows_in_full_with_no_file() {
         if in_child_process(
@@ -6086,4 +6144,120 @@ mod text {
         );
         assert_eq!(two.section("m1", ROW, "why"), "newer");
     }
+}
+
+// ---- which record a decision is read from ----------------------------------------------------------------------
+
+/// A head may admit a `lane: fast` plan on an approval with no run frame, whatever status its file prints.
+#[test]
+fn a_fast_plan_keeps_its_lane_when_its_file_prints_an_unknown_status() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_FAST_UNKNOWN_STATUS";
+    if in_child_process(
+        "a_fast_plan_keeps_its_lane_when_its_file_prints_an_unknown_status",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("fast-unknown-status");
+    let dir = PLAN.strip_prefix("plan:").unwrap();
+    let dir = scene.project.join("plans").join(dir);
+    fs::create_dir_all(&dir).unwrap();
+    let plan = "---\ncontract: plan-v1\nstatus: not-a-status\nlane: fast\n---\n";
+    fs::write(dir.join("plan.md"), plan).unwrap();
+    set_status(&scene, "lead", PLAN, "draft").unwrap();
+    ask(
+        &scene,
+        Approval {
+            id: "q-fast",
+            reference: PLAN,
+            asked_at: "2100-01-01T00:00:00Z",
+            allows: "ready.",
+            answer: Some((Some("Approve"), None, None)),
+        },
+    );
+    let answer = set_status(&scene, "planner", PLAN, "ready");
+    assert!(
+        !matches!(&answer, Err(refused) if refused.code == "end-state-not-approved"),
+        "{answer:?}"
+    );
+}
+
+/// The keeper lists the rows of a done plan, then closes them: a reopen in between leaves them alone.
+#[test]
+fn close_plan_leftover_of_a_reopened_plan_writes_nothing() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_REOPENED";
+    if in_child_process(
+        "close_plan_leftover_of_a_reopened_plan_writes_nothing",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-reopened", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    let address = format!("plan:{CLOSING}");
+    door_call(&scene, set_call(&address, "draft")).unwrap();
+    let plans = backlog_host::recorded_rows(&scene.project).unwrap().plans;
+    assert_eq!(
+        plans.get(&address).map(String::as_str),
+        Some("draft"),
+        "the row search reads the recorded plan status"
+    );
+    let before = recorded(&scene);
+    backlog_host::close_row_left_open(
+        &scene.project,
+        shipped_payload_root,
+        &closer(),
+        CLOSING,
+        ROW_A,
+    )
+    .unwrap();
+    assert_eq!(recorded(&scene), before);
+    assert_eq!(plan_on(&record_view(&scene)).as_deref(), Some("draft"));
+}
+
+/// Domain `coding` as shipped, and `other`, which alone names `todo` `queued`.
+struct TwoDomains(CompiledRegistry);
+
+impl fgos_work_item::Registry for TwoDomains {
+    fn domain(&self, domain: &str) -> Option<fgos_work_item::DomainSpec> {
+        let mut spec = fgos_work_item::Registry::domain(&self.0, "coding")?;
+        match domain {
+            "coding" => {}
+            "other" => {
+                spec.layer_b = [("queued".to_owned(), "todo".to_owned())].into();
+                spec.layer_c.clear();
+                spec.default_c.clear();
+            }
+            _ => return None,
+        }
+        Some(spec)
+    }
+}
+
+#[test]
+fn set_domain_with_a_status_judges_the_status_against_the_new_domain() {
+    let scene = two_rows("set-domain");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", true), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let what = SetItem {
+        domain: Some("other".into()),
+        status: Some("queued".into()),
+        ..SetItem::default()
+    };
+    door.set(ROW_A, &what, &WriteOpts::default()).unwrap();
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_A].domain, "other");
+    assert_eq!(view.items[ROW_A].status, "todo");
 }

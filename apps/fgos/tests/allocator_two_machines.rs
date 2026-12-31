@@ -310,6 +310,22 @@ CLAIM
         start
     }
 
+    /// `fgos store sync`, after the fetch mappings `fgos doctor --fix` records on a real clone.
+    fn sync_record(&self) {
+        use fgos_git::RepositoryConfig;
+        let driver = fgos_git::GitDriver::new(&self.state).unwrap();
+        let fgos_git::ResolveRepo::Repository(repo) =
+            driver.resolve_repo(&self.root, &self.root).unwrap()
+        else {
+            panic!("a repository")
+        };
+        let mappings = fgos_git::publication_fetch_mappings("origin").unwrap();
+        driver
+            .ensure_fetch_mapping(&repo, "origin", &mappings, "test-mapping")
+            .unwrap();
+        data(&self.run(&["store", "sync", "--json"]));
+    }
+
     fn keep(&self) -> Value {
         data(&self.run(&["keeper", "run", "--json"]))
     }
@@ -381,17 +397,10 @@ impl World {
         let added = data(&a.run(&["backlog", "add", "--input", row.to_str().unwrap(), "--json"]));
         let item = added["id"].as_str().expect("a row id").to_string();
 
-        // The second machine learns the row the way any machine does: from the files a checkpoint landed.
-        data(&a.run(&["backlog", "checkpoint", "--json"]));
+        // The second machine learns the row the way any machine does: from the record, synced over origin.
+        a.sync_record();
         let b = Machine::prepare(&dir, &remote, "b");
-        let rows = fs::read_dir(b.root.join("plans/backlog")).unwrap();
-        let row = rows.flatten().next().expect("the row file").file_name();
-        data(&b.run(&[
-            "backlog",
-            "import",
-            &format!("plans/backlog/{}", row.to_string_lossy()),
-            "--json",
-        ]));
+        b.sync_record();
         Self { remote, a, b, item }
     }
 

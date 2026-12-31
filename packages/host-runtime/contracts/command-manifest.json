@@ -3445,7 +3445,7 @@
           },
           "examples": [
             "fgos backlog set p-abc123 --append-note < \"$TMPDIR/note.md\"",
-            "printf '%s' \"$SENTENCE_JSON\" | fgos backlog set p-abc123 --replace why",
+            "fgos backlog set p-abc123 --replace why < \"$TMPDIR/sentence.json\"",
             "fgos backlog set p-abc123 --status ready",
             "fgos backlog set p-abc123 --status parked --reason \"waits on the owner\" --waiting-on q-abc",
             "fgos backlog set plan:261125-2137-example --status done"
