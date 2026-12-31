@@ -1028,11 +1028,10 @@ impl HostPortfolio {
                 );
                 continue;
             };
-            match portfolio::read_plan(dir, &text) {
-                Ok(plan) => {
-                    // The record lays its status, claim and widens over the file: admission overlap and every
-                    // other reader of a plan's footprint see the effective one.
-                    let mut plan = portfolio::plan_on_record(plan, &record);
+            // The record lays its status, claim and widens over the file: admission overlap and every other
+            // reader of a plan's footprint see the effective one.
+            match portfolio::read_plan_on_record(dir, &text, &record) {
+                Ok(mut plan) => {
                     self.judge_preference(&mut plan);
                     plans.push(plan);
                 }
@@ -7238,15 +7237,11 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
 
     let candidate_text = widened.text.as_deref().unwrap_or(&with_waiting);
-    let candidate_plan = portfolio::read_plan(&command.dir, candidate_text)
+    let candidate_plan = portfolio::read_plan_on_record(&command.dir, candidate_text, &record)
         .map_err(|why| refused(why.code(), why))?;
-    let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
     // The plan as it stands with the waiting widens: a new break is told from one the plan already had.
-    let standing_plan = portfolio::plan_on_record(
-        portfolio::read_plan(&command.dir, &with_waiting)
-            .map_err(|why| refused(why.code(), why))?,
-        &record,
-    );
+    let standing_plan = portfolio::read_plan_on_record(&command.dir, &with_waiting, &record)
+        .map_err(|why| refused(why.code(), why))?;
     let checked = widen_refusal(&main, &standing_plan, &candidate_plan, candidate_text)
         .map_err(|why| refused(why.code(), why))?;
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice

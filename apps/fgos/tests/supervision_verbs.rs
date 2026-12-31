@@ -5918,6 +5918,8 @@ fn wrong_statuses_in_files() {
     assert_eq!(wrong.1, right.1, "the footprint");
     assert_eq!(wrong.2["verdict"], right.2["verdict"], "{}", wrong.2);
     assert_eq!(wrong.2["findings"], right.2["findings"], "{}", wrong.2);
+    // A claim of a plan whose file says `done` is taken as one of the ready plan the record holds.
+    claim_plan(&scene, PLAN);
 }
 
 fn claim_plan(scene: &Scene, dir: &str) {

@@ -309,6 +309,26 @@ fn is_ended(status: &str) -> bool {
 
 /// Reads one plan from the text of its `plan.md`. `dir` is the plan's directory name.
 pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
+    read_plan_as(dir, text, None)
+}
+
+/// [`read_plan`] under the work-item record, with [`plan_on_record`] laid over it: the recorded status, not the
+/// file's, says whether the status is known and whether the phase table is read strictly.
+pub fn read_plan_on_record(
+    dir: &str,
+    text: &str,
+    artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
+) -> Result<Plan, PlanRefusal> {
+    let recorded = artifacts
+        .get(&format!("plan:{dir}"))
+        .and_then(|f| f.status.as_deref());
+    Ok(plan_on_record(
+        read_plan_as(dir, text, recorded)?,
+        artifacts,
+    ))
+}
+
+fn read_plan_as(dir: &str, text: &str, recorded: Option<&str>) -> Result<Plan, PlanRefusal> {
     let (front, body) = split_frontmatter(text)
         .ok_or_else(|| PlanRefusal::FrontmatterMissing(format!("{dir}: no frontmatter block")))?;
     let doc = parse(front.as_bytes(), Profile::Tool, dir)
@@ -352,7 +372,7 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         }
     }
     let vocab = vocabulary();
-    let status = scalar("status");
+    let status = recorded.map_or_else(|| scalar("status"), str::to_owned);
     if !vocab.statuses.contains(&status) {
         return Err(PlanRefusal::StatusUnknown(format!("{dir}: {status:?}")));
     }
@@ -1167,7 +1187,7 @@ fn widen_text<S: AsRef<str>>(
 
     read_phase_table("plan.md", &new_body)
         .map_err(|e| WidenRefusal::RereadFailed(format!("{phase_id}: {e}")))?;
-    read_plan("plan.md", &full_text)
+    read_plan_as("plan.md", &full_text, recorded_status)
         .map_err(|e| WidenRefusal::RereadFailed(format!("{phase_id}: {e}")))?;
 
     Ok(Widened {

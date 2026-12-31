@@ -586,6 +586,23 @@ fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<(String, Optio
     Some((id.to_owned(), runner_rigor(workflow)))
 }
 
+/// What the domain choice reads of `task`: its file's title and body, or, for a row no file of this checkout holds
+/// (`path` is then the command that shows it), the title the record holds.
+fn domain_input(root: &Path, task: &Task) -> Option<Value> {
+    let Ok(text) = std::fs::read_to_string(root.join(&task.path)) else {
+        if task.kind != "backlog" {
+            return None;
+        }
+        let view = crate::wiring::backlog_host::view(root, "head-domain").ok()?;
+        let title = &view.items.get(&task.dir)?.title;
+        return Some(json!({"title": title, "description": ""}));
+    };
+    let title = head_relay::frontmatter_field(&text, "title");
+    let body =
+        crate::wiring::portfolio::split_frontmatter(&text).map_or(text.as_str(), |(_, body)| body);
+    Some(json!({"title": title, "description": body}))
+}
+
 /// The start request's `grant`: the cage's writes, mailbox and peers, and `transcripts` (the drafts name) only for a
 /// cage that reads the project's transcripts.
 fn grant_of(cage: &permissions::Cage, worktree: Option<&Path>) -> Value {
@@ -1082,15 +1099,7 @@ impl StartPorts for HostStart<'_> {
             .map_err(|r| HeadRefusal::new(r.code, r.message))
     }
     fn choose_domain(&self, task: &Task) -> Option<String> {
-        use crate::wiring::head_relay::frontmatter_field;
-        let text = std::fs::read_to_string(self.root.join(&task.path)).ok()?;
-        let title = frontmatter_field(&text, "title");
-        let body = crate::wiring::portfolio::split_frontmatter(&text)
-            .map_or(text.as_str(), |(_, body)| body);
-        crate::wiring::choose::sure_domain(
-            self.root,
-            serde_json::json!({"title": title, "description": body}),
-        )
+        crate::wiring::choose::sure_domain(self.root, domain_input(self.root, task)?)
     }
     fn record_intent(&self, persona: &str, name: &str) -> Result<(), HeadRefusal> {
         let Some(row) = head_relay::opened_row(self.root, persona, name) else {
@@ -1491,6 +1500,8 @@ impl StartPorts for HostStart<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::wiring::record_fixture;
 
     fn runner(resume: bool) -> Value {
         let mut store = json!({ "use": "anthropic" });
@@ -1650,13 +1661,10 @@ mod tests {
         );
     }
 
-    /// A project that holds this repository's coding domain and nothing else.
-    fn coding_project(name: &str) -> PathBuf {
-        let root = fgos_process::test_support::temp_dir()
-            .join(format!("fgos-head-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    /// The coding domain of this repository inside `project`.
+    fn with_coding_domain(project: &Path) {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
-        let domain = root.join("domains/coding");
+        let domain = project.join("domains/coding");
         std::fs::create_dir_all(domain.join("workflows")).unwrap();
         std::fs::copy(source.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
         std::fs::copy(source.join("compiled.json"), domain.join("compiled.json")).unwrap();
@@ -1664,14 +1672,30 @@ mod tests {
             let file = file.unwrap();
             std::fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
         }
-        root
+    }
+
+    /// `plan.md` of plan `d` with the frontmatter `front` but a status that is not `recorded`.
+    #[cfg(unix)]
+    fn wrong_status_file(root: &Path, front: &str, recorded: &str) {
+        let wrong = if recorded == "done" { "ready" } else { "done" };
+        let front = front.replace(&format!("status: {recorded}"), &format!("status: {wrong}"));
+        std::fs::write(root.join("plans/d/plan.md"), format!("---\n{front}\n---\n")).unwrap();
     }
 
     // Why no existing test proves it: the tests beside it name single bindings; this is every head a direct start can
-    // be against every state its bound artifact can be in, when nobody recorded an intent.
+    // be against every state the record holds of its bound artifact, whatever the file says, when nobody recorded
+    // an intent.
+    #[cfg(unix)]
     #[test]
     fn a_direct_start_names_the_workflow_of_the_bound_artifacts_state_or_none() {
-        let root = coding_project("start-table");
+        let Some(machines) = record_fixture::machines(
+            module_path!(),
+            "a_direct_start_names_the_workflow_of_the_bound_artifacts_state_or_none",
+        ) else {
+            return;
+        };
+        let root = machines.project.clone();
+        with_coding_domain(&root);
         std::fs::create_dir_all(root.join("plans/d")).unwrap();
         let states = [
             ("backlog", ""),
@@ -1688,8 +1712,11 @@ mod tests {
             states
                 .iter()
                 .map(|(kind, front)| {
-                    std::fs::write(root.join("plans/d/plan.md"), format!("---\n{front}\n---\n"))
-                        .unwrap();
+                    if let Some(status) = front.strip_prefix("status: ") {
+                        let status = status.lines().next().unwrap();
+                        machines.record_status(&root, &format!("{kind}:d"), status);
+                        wrong_status_file(&root, front, status);
+                    }
                     let task = Task {
                         kind,
                         dir: "d".into(),
@@ -1718,25 +1745,22 @@ mod tests {
                 (7, "coding/fix-fast")
             ])
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_bound_plan_with_a_route_names_its_workflow_to_the_head_that_runs_it() {
-        let root = fgos_process::test_support::temp_dir()
-            .join(format!("fgos-head-workflow-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
-        let domain = root.join("domains/coding");
-        std::fs::create_dir_all(domain.join("workflows")).unwrap();
-        std::fs::copy(source.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
-        std::fs::copy(source.join("compiled.json"), domain.join("compiled.json")).unwrap();
-        for file in std::fs::read_dir(source.join("workflows")).unwrap() {
-            let file = file.unwrap();
-            std::fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
-        }
+        let Some(machines) = record_fixture::machines(
+            module_path!(),
+            "a_bound_plan_with_a_route_names_its_workflow_to_the_head_that_runs_it",
+        ) else {
+            return;
+        };
+        let root = machines.project.clone();
+        with_coding_domain(&root);
         std::fs::create_dir_all(root.join("plans/d")).unwrap();
-        std::fs::write(root.join("plans/d/plan.md"), "---\nstatus: running\n---\n").unwrap();
+        machines.record_status(&root, "plan:d", "running");
+        wrong_status_file(&root, "status: running", "running");
         let task = Task {
             kind: "plan",
             dir: "d".into(),
@@ -1767,17 +1791,38 @@ mod tests {
             Some("coding/deliver"),
         );
         assert_eq!(request["payloads"][1]["workflow"], "coding/deliver");
-        std::fs::write(
-            root.join("plans/d/plan.md"),
-            "---\nlane: fast\nstatus: ready\n---\n",
-        )
-        .unwrap();
+        machines.record_status(&root, "plan:d", "ready");
+        wrong_status_file(&root, "lane: fast\nstatus: ready", "ready");
         assert_eq!(
             workflow_of(&root, "lead", &task),
             Some(("coding/fix-fast".to_owned(), Some("low".to_owned()))),
             "the fast lane has its own workflow, which declares its lead's rigor"
         );
-        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // No other test starts a head on a row no file of this checkout holds.
+    #[cfg(unix)]
+    #[test]
+    fn the_domain_choice_of_a_row_with_no_file_reads_its_title_from_the_record() {
+        let Some(machines) = record_fixture::machines(
+            module_path!(),
+            "the_domain_choice_of_a_row_with_no_file_reads_its_title_from_the_record",
+        ) else {
+            return;
+        };
+        machines.add_row("tsk-9ab", "Ship the newsletter");
+        let task = Task {
+            kind: "backlog",
+            dir: "tsk-9ab".into(),
+            path: "fgos backlog show tsk-9ab".into(),
+            domain: None,
+            row: None,
+        };
+
+        assert_eq!(
+            domain_input(&machines.project, &task),
+            Some(json!({"title": "Ship the newsletter", "description": ""}))
+        );
     }
 
     #[test]

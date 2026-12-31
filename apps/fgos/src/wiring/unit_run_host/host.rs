@@ -354,38 +354,7 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
         plan_dir: &str,
         main_root: &Path,
     ) -> Result<Option<Vec<String>>, RunUnitError> {
-        let plan_md = main_root.join(plan_dir).join("plan.md");
-        let text = match std::fs::read_to_string(&plan_md) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => {
-                return Err(RunUnitError::other(
-                    "plan-footprint-unreadable",
-                    format!("{}: {e}", plan_md.display()),
-                ))
-            }
-        };
-        let dir_name = Path::new(plan_dir)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(plan_dir);
-        let plan = fgos_supervision::portfolio::read_plan(dir_name, &text).map_err(|e| {
-            RunUnitError::other("plan-footprint-unreadable", format!("{plan_dir}: {e}"))
-        })?;
-        if plan.footprint.is_empty() {
-            return Ok(None);
-        }
-        // The widens are facts of the record, so a widen made on another machine is writable here too.
-        let widens = crate::wiring::backlog_host::live_widens(
-            main_root,
-            "unit-run-footprint",
-            &format!("plan:{dir_name}"),
-        )
-        .map_err(|r| RunUnitError::other("plan-footprint-unreadable", r.code.to_string()))?;
-        Ok(Some(fgos_supervision::portfolio::effective_footprint(
-            &plan.footprint,
-            widens.iter().map(|w| w.path.as_str()),
-        )))
+        plan_footprint(plan_dir, main_root)
     }
     fn acquire_unit_control(
         &self,
@@ -544,6 +513,65 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
     }
     fn publish_unit_summary(&self, unit_dir: &Path) -> Result<(), String> {
         records::publish_unit_summary(unit_dir, &machine::shipped_catalog())
+    }
+}
+
+/// The footprint a unit of the plan at `plan_dir` may write: `plan.md` plus the widens of the record. `None` for a
+/// plan with no file or no footprint.
+fn plan_footprint(plan_dir: &str, main_root: &Path) -> Result<Option<Vec<String>>, RunUnitError> {
+    let plan_md = main_root.join(plan_dir).join("plan.md");
+    let text = match std::fs::read_to_string(&plan_md) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(RunUnitError::other(
+                "plan-footprint-unreadable",
+                format!("{}: {e}", plan_md.display()),
+            ))
+        }
+    };
+    let dir_name = Path::new(plan_dir)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(plan_dir);
+    // The record judges the plan and adds its widens, so a widen made on another machine is writable here too.
+    let record = crate::wiring::supervision::facts_on_record(main_root, "unit-run-footprint")
+        .map_err(|why| RunUnitError::other("plan-footprint-unreadable", why))?;
+    let plan = fgos_supervision::portfolio::read_plan_on_record(dir_name, &text, &record).map_err(
+        |e| RunUnitError::other("plan-footprint-unreadable", format!("{plan_dir}: {e}")),
+    )?;
+    Ok(Some(plan.footprint).filter(|f| !f.is_empty()))
+}
+
+#[cfg(all(test, unix))]
+mod footprint_tests {
+    use super::plan_footprint;
+    use crate::wiring::record_fixture;
+
+    // Why no existing test proves it: the widen tests read the footprint on the machine that widened; this is the
+    // unit run of the other one, whose own plan.md neither names the path nor states the right status.
+    #[test]
+    fn a_widen_made_on_one_machine_is_writable_by_a_unit_run_on_the_other() {
+        let Some(machines) = record_fixture::machines(
+            module_path!(),
+            "a_widen_made_on_one_machine_is_writable_by_a_unit_run_on_the_other",
+        ) else {
+            return;
+        };
+        machines.record_status(&machines.project, "plan:d", "running");
+        machines.record_widen(&machines.project, "plan:d", "lib/widened.rs");
+        machines.sync(&machines.project, &machines.other);
+        std::fs::create_dir_all(machines.other.join("plans/d")).unwrap();
+        std::fs::write(
+            machines.other.join("plans/d/plan.md"),
+            "---\nstatus: done\nfootprint:\n  - src/**\n---\n\n| id | title | dependson | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | one | - | `src/**` | 1 | done |\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            plan_footprint("plans/d", &machines.other).ok().flatten(),
+            Some(vec!["src/**".to_owned(), "lib/widened.rs".to_owned()])
+        );
     }
 }
 

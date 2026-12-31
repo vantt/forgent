@@ -2705,6 +2705,76 @@ mod tests {
         format!("---\n{marker}title: demo\nstatus: running\nfootprint:\n  - {footprint}\n---\n\n# Demo\n")
     }
 
+    // No other test resolves a head name against a trunk whose plan files contradict the record.
+    #[cfg(unix)]
+    #[test]
+    fn a_lead_or_planner_name_finds_its_plan_by_the_recorded_status_whatever_the_files_say() {
+        let Some(machines) = crate::wiring::record_fixture::machines(
+            module_path!(),
+            "a_lead_or_planner_name_finds_its_plan_by_the_recorded_status_whatever_the_files_say",
+        ) else {
+            return;
+        };
+        let root = &machines.project;
+        std::fs::create_dir_all(root.join(".fgos")).unwrap();
+        std::fs::write(
+            root.join(".fgos/project.json"),
+            "{\"v\":1,\"projectId\":\"0123456789abcdef0123456789abcdef\",\"handle\":\"demo\",\"createdAt\":\"2026-01-01T00:00:00Z\"}\n",
+        )
+        .unwrap();
+        for (dir, file) in [
+            ("tidy-old", "running"),
+            ("tidy-new", "done"),
+            ("sweep", "running"),
+        ] {
+            std::fs::create_dir_all(root.join("plans").join(dir)).unwrap();
+            std::fs::write(
+                root.join(format!("plans/{dir}/plan.md")),
+                format!("---\nstatus: {file}\n---\n"),
+            )
+            .unwrap();
+        }
+        git(root, &["add", "-f", "plans", ".fgos/project.json"]);
+        git(root, &["commit", "-qm", "plans"]);
+        git(root, &["push", "-q", "origin", "main"]);
+        machines.record_status(root, "plan:tidy-old", "done");
+        machines.record_status(root, "plan:tidy-new", "running");
+        machines.record_status(root, "plan:sweep", "draft");
+
+        let prefix = handle_prefix(root).expect("a project handle").1;
+        let found = |persona: &str, plan: &str| {
+            task_of_head(root, persona, &format!("{prefix}-{plan}"))
+                .map(|task| task.map(|task| task.dir))
+                .map_err(|refused| refused.code)
+        };
+
+        assert_eq!(found("lead", "tidy"), Ok(Some("tidy-new".to_owned())));
+        assert_eq!(found("planner", "sweep"), Ok(Some("sweep".to_owned())));
+    }
+
+    // No other test opens a head on a row of which this checkout holds no file.
+    #[cfg(unix)]
+    #[test]
+    fn a_head_on_a_row_with_no_file_is_told_to_show_the_row_of_the_record() {
+        let Some(machines) = crate::wiring::record_fixture::machines(
+            module_path!(),
+            "a_head_on_a_row_with_no_file_is_told_to_show_the_row_of_the_record",
+        ) else {
+            return;
+        };
+        machines.add_row("p-abcdefghij", "Ship the newsletter");
+
+        let task = backlog_row_task(&machines.project, "p-abcdefghij").unwrap();
+
+        assert_eq!(task.path, "fgos backlog show p-abcdefghij");
+        assert_eq!(
+            backlog_row_task(&machines.project, "p-bbbbbbbbbb")
+                .map(|task| task.path)
+                .map_err(|refused| refused.code),
+            Err("row-not-found".into())
+        );
+    }
+
     // No other test reaches the port: the frame vectors fake it and the guard's tests read bytes only. It owns the
     // port's wiring: which changed plan files a paths land's named paths select, and which files a branch land changed
     // since its merge base, each read against the trunk tip (the marker) or the merge base (the claim lines).

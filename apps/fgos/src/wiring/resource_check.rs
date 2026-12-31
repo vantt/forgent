@@ -433,17 +433,14 @@ fn load(request: &ResourceCheckRequest) -> Result<Loaded, Refused> {
             let (bytes, _) = read_beneath(&root, Path::new("plan.md"), &label)?;
             let text = String::from_utf8(bytes)
                 .map_err(|_| refuse("input-not-utf8", "plan.md is not UTF-8 text"))?;
-            let plan = fgos_supervision::portfolio::read_plan(&name, &text).map_err(|why| {
+            // Which phases still claim their paths is the record's to say.
+            let record = record_of(&request.cwd)?;
+            let plan = read_under(record.as_ref(), &name, &text).map_err(|why| {
                 refuse(
                     "phase-table",
                     format!("{} in plan {}", why.code(), escape_text(&name)),
                 )
             })?;
-            // Which phases still claim their paths is the record's to say.
-            let plan = match record_of(&request.cwd)? {
-                Some((_, record)) => fgos_supervision::portfolio::plan_on_record(plan, &record),
-                None => plan,
-            };
             let units = units_of_plan(&plan)?;
             Ok(Loaded {
                 source: Source::Plan(name),
@@ -491,24 +488,28 @@ fn code_of_refusal(message: &str) -> &str {
     message.split(": ").nth(1).unwrap_or("plan-unreadable")
 }
 
-/// The main checkout of `cwd` with the plan facts of its work-item record; `None` outside a repository, where there
-/// is no record and a plan is what its file says.
-#[allow(clippy::type_complexity)]
-fn record_of(
-    cwd: &Path,
-) -> Result<
-    Option<(
-        PathBuf,
-        std::collections::BTreeMap<String, fgos_supervision::portfolio::ArtifactFacts>,
-    )>,
-    Refused,
-> {
+type PlanFacts = std::collections::BTreeMap<String, fgos_supervision::portfolio::ArtifactFacts>;
+
+/// The plan facts of the work-item record of the clone `cwd` is in; `None` outside a repository, where there is no
+/// record and a plan is what its file says.
+fn record_of(cwd: &Path) -> Result<Option<PlanFacts>, Refused> {
     let Some(main) = fgos_git::main_checkout_root(cwd).ok().flatten() else {
         return Ok(None);
     };
-    let record = super::supervision::facts_on_record(&main, "resource-check")
-        .map_err(|why| refuse("record-unreadable", escape_text(&why)))?;
-    Ok(Some((main, record)))
+    super::supervision::facts_on_record(&main, "resource-check")
+        .map(Some)
+        .map_err(|why| refuse("record-unreadable", escape_text(&why)))
+}
+
+fn read_under(
+    record: Option<&PlanFacts>,
+    name: &str,
+    text: &str,
+) -> Result<fgos_supervision::portfolio::Plan, fgos_supervision::portfolio::PlanRefusal> {
+    match record {
+        Some(record) => fgos_supervision::portfolio::read_plan_on_record(name, text, record),
+        None => fgos_supervision::portfolio::read_plan(name, text),
+    }
 }
 
 /// Every plan directory beneath `plans/` of the working directory that holds a `plan.md`, read through the
@@ -540,14 +541,11 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
                         format!("plan.md of {} is not UTF-8 text", escape_text(&name)),
                     )
                 })?;
-                fgos_supervision::portfolio::read_plan(&name, &text)
+                read_under(record.as_ref(), &name, &text)
                     .map_err(|why| refuse(why.code(), format!("plan {}", escape_text(&name))))
             });
         match outcome {
-            Ok(plan) => read.plans.push(match &record {
-                Some((_, record)) => fgos_supervision::portfolio::plan_on_record(plan, record),
-                None => plan,
-            }),
+            Ok(plan) => read.plans.push(plan),
             Err(Refused(message)) if message.contains("input-missing") => {}
             Err(Refused(message)) => read
                 .refused

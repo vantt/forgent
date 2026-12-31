@@ -608,6 +608,37 @@ mod tests {
         assert_eq!(subject_of("plans/reports/other.md"), None);
     }
 
+    /// One trunk commit that holds one discussion file.
+    struct OneFile(&'static str);
+
+    impl DiscussionHistory for OneFile {
+        fn commits(&self, _: &[&str]) -> Result<Vec<HistoryCommit>, String> {
+            Ok(vec![HistoryCommit {
+                sha: "c1".to_owned(),
+                ts_ms: 1,
+                changes: vec![PathChange {
+                    path: "plans/discussions/ds-abcdefghij-a/DISCUSSION.md".to_owned(),
+                    from: None,
+                }],
+            }])
+        }
+        fn blob(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+            Ok(Some(format!("discussion: {}\n", self.0)))
+        }
+    }
+
+    // No other test reads a discussion whose marker contradicts the record.
+    #[test]
+    fn a_recorded_discussion_state_beats_a_wrong_marker_both_ways() {
+        let settled = |marker: &'static str, recorded: &str| {
+            DiscussionSource::new(OneFile(marker))
+                .settled_on_record(|_| Some(recorded.to_owned()))
+                .unwrap()
+        };
+        assert_eq!(settled("open", "settled"), ["ds-abcdefghij-a"]);
+        assert!(settled("settled", "open").is_empty());
+    }
+
     #[test]
     fn timestamp_formats_utc_with_millis() {
         assert_eq!(

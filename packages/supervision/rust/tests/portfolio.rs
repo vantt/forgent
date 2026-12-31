@@ -946,6 +946,30 @@ fn the_widens_of_the_record_are_in_the_footprint_of_the_plan_read_on_record() {
     assert!(!text.contains("lib/gone.rs"), "{text}");
 }
 
+// No other test reads a plan whose file status would change how the rest of the file is judged.
+#[test]
+fn the_recorded_status_not_the_files_says_how_strictly_a_plan_is_read() {
+    use fgos_supervision::portfolio::read_plan_on_record;
+    let record = |status: &str| {
+        BTreeMap::from([(
+            "plan:p".to_owned(),
+            ArtifactFacts {
+                status: Some(status.to_owned()),
+                ..ArtifactFacts::default()
+            },
+        )])
+    };
+    // No phase table: a plan still being written may be so, a ready or running one may not.
+    let file = |status: &str| format!("---\nstatus: {status}\n---\n\nbody\n");
+
+    let draft = read_plan_on_record("p", &file("running"), &record("draft")).unwrap();
+    assert_eq!(draft.status, "draft");
+    let refused = read_plan_on_record("p", &file("done"), &record("running")).unwrap_err();
+    assert_eq!(refused.code(), "phase-table-missing");
+    let unknown = read_plan_on_record("p", &file("finished"), &record("draft")).unwrap();
+    assert_eq!(unknown.status, "draft");
+}
+
 #[test]
 fn widened_text_writes_both_copies_when_path_is_new_to_both() {
     let body = format!(
