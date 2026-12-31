@@ -14,10 +14,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 5 (2026-12-31). Owner chọn A cho Q2: main giữ một bản chụp chỉ để đọc, vài lần mỗi ngày (D1). Điều này thay phần "đưa hẳn ra khỏi main" và nhánh riêng của `q-co5uyda6us`; bước 1 và 2 của câu đó giữ nguyên.
-§6 đã viết lại theo D1; §7 có tiêu chí nháp. Không có câu hỏi nào đang mở cho owner.
-
-Việc kế tiếp của shaper: làm rõ các dòng "đề xuất" và "chưa kiểm" ở §3, rồi land và hỏi owner duyệt một lần.
+Vòng 6 (2026-12-31). Owner yêu cầu nghĩ lại từ gốc: tầng xuất và thời điểm lên main có vẻ chưa đúng; phải đi từ nhu cầu và thời điểm dùng thông tin để tìm khoảnh khắc đồng bộ phù hợp. Đã nhờ một advisor mới, chờ báo cáo.
+D1 (main có bản đọc được, chữ mô tả của việc trong kho) còn hiệu lực, nhưng "vài lần mỗi ngày theo giờ" và chỗ in trạng thái đang chạy (§3 dòng 4, 11, 12) đang mở lại. §6 là ứng viên, chưa phải thiết kế chốt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -41,6 +39,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 | 9 | Agent và công cụ không dùng fgOS đọc backlog bằng cách nào sau bước 3 | rõ, D1 | Bản chụp trên main, gồm bảng backlog, tệp từng việc và dòng trạng thái. AgentKit trong repo đọc và ghi `status:` của `plan.md`. Nếu chỉ có nhánh riêng: trên main sẽ không còn trạng thái, bảng backlog, và nội dung việc nếu Q1 chọn chuyển vào kho. Vẫn đọc được bằng git ở nhánh riêng, nhưng phải biết nhánh đó. Có thể đổi hướng bước 3 |
 | 10 | Footprint widen đang nhờ checkpoint để vào `plan.md` | đề xuất | Ghi widen thành sự kiện của plan trong kho. Phạm vi có hiệu lực vẫn là `plan.md` cộng widen (`fgos supervisor footprint` đã trả lời đúng như vậy). Hôm nay widen chỉ nằm trên một máy (`.fgos/runtime/pending-widens/`) |
 | 11 | Bản in sửa dòng trạng thái trong tệp mà một nhánh đang sửa | đề xuất, có bằng chứng | Trên fg-server từ 2026-12-17, cả 6 lần `land-base-overlap` là nhánh discussion, và lần nào cũng có một checkpoint đã sửa `status`/`planner`/`host` của đúng `DISCUSSION.md` đó trước lúc land (khớp giờ và commit, ví dụ `19d6464e5c`, `86cb7b60c6`, `48afa1b5be`; bản ghi từ chối không nêu tệp). Vì vậy bản chụp không sửa tệp đang có người viết: trạng thái của plan và discussion đang chạy nằm ở một tệp in riêng; `plan.md` và `DISCUSSION.md` chỉ nhận dòng trạng thái cuối, một lần, khi đã kết thúc (446 trên 473 plan hiện đã kết thúc) |
+| 12 | Khoảnh khắc đồng bộ: thông tin nào cần lên main, cho ai, vào lúc nào, do tầng nào xuất | **đang xem lại** | Trước đó shaper chọn nhịp theo giá giữ khoá, không theo nhu cầu dùng. Ca mẫu: `ds-manamp7ukt` ngày 2026-12-29, 17:34 land vòng 23, 17:35 checkpoint thêm `planner`, `host` (`19d6464e5c`), 17:41 vòng 25 bị từ chối: main có người giữ mà thiếu nội dung, nhánh có nội dung mà thiếu người giữ |
 
 ### Đã kiểm trong vòng 1
 
@@ -74,6 +73,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 - 2026-12-31, vòng 3. Advisor: nhánh riêng cộng bản chụp trên main. Shaper kiểm lại, đo khoá (ghi tệp thuần p50 5,9 giây), bỏ nhánh riêng khỏi khuyến nghị, hỏi Q2 thay Q1.
 - 2026-12-31, vòng 4. Owner: "A". Cửa `questions answer` từ chối agent ghi hộ (`answer-not-owner`), nên câu hỏi được rút với lý do đã trả lời trong chat; quyết định là D1.
 - 2026-12-31, vòng 5. Owner hỏi tiến độ. Shaper đo thời gian dựng bản chụp và tìm ra nguyên nhân 6 lần trùng tệp; đổi thiết kế ở §3 dòng 11, §6 điểm 5, thêm tiêu chí 9.
+- 2026-12-31, vòng 6. Owner: "cần thảo luận thêm với advisor [...] một góc nhìn là tầng xuất và thời điểm lên main có vẻ không đúng. bỏ checkpoint là bỏ hết trước giờ (anh không từ chối) nhưng cần suy xét kỹ lại, những tổng quát lại đặc biệt là như cầu sử dụng và thởi điểm sử dụng thông tin để có khoảnh khắc đồng bộ phù hợp." Shaper mở lại dòng 12 và nhờ advisor.
 
 ## 6. Thiết kế đã chốt {#design}
 
