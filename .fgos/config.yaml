@@ -445,7 +445,12 @@ verify:
   moments:
     # @fgos:doc The run of `fgos coding verify`, before a land. The word default takes the pack's order. Absent: a non-empty verify.checks is the whole run, one after the other, stopping at the first red one; an empty one takes the pack's order. Naming a check that does not exist is refused; a declared check or a default check that does not run is warned about.
     land:
-      - [plan-contract, authority, fmt, citations]
+      # @fgos:why [d907eb42-85ea-48d6-9c17-d29fe9851497] owner 2026-12-31: run clippy as CI does with the cheap checks, so a lint fails before the tests start
+      - - plan-contract
+        - authority
+        - fmt
+        - citations
+        - clippy
       - [tests]
   # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
   # @fgos:why plan 261215-1327 (owner decision 2026-12-15): the coding pack's test selector reads this repository's runner, suite weights and built-artifact table from config instead of tables inside the retired Node selector; node.files is the default and is not written.
