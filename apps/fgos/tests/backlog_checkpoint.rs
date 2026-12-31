@@ -3691,6 +3691,403 @@ mod verb {
         );
     }
 
+    // ---- a done plan whose file the load skips is held together with its rows ----
+
+    /// A valid row file the store does not hold: the index is then the generator's to write, not the store's.
+    fn row_the_store_lacks(scene: &RepoScene) {
+        let path = "plans/backlog/p-aaaaaaaaaa-existing.md";
+        fs::write(
+            scene.project.join(path),
+            item_text("p-aaaaaaaaaa", "Existing"),
+        )
+        .unwrap();
+        git(&scene.project, &["add", path]);
+        git(&scene.project, &["commit", "-qm", "row the store lacks"]);
+        git(&scene.project, &["push", "-q", "origin", "trunk"]);
+    }
+
+    fn render_ledger_path(scene: &RepoScene) -> PathBuf {
+        scene.project.join(".fgos/cache/work-render.json")
+    }
+
+    fn set_parked(scene: &RepoScene, target: &str) {
+        let call = DoorCall {
+            sub: "set".into(),
+            positional: vec![target.into()],
+            status: Some("parked".into()),
+            reason: Some("waiting".into()),
+            lifts: Some(OPEN_ROW.into()),
+            ..Default::default()
+        };
+        backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller()).unwrap();
+    }
+
+    fn assert_row_open(scene: &RepoScene, sha: &str, id: &str, slug: &str) {
+        assert_ne!(scene.view().items[id].status, "done", "{id}");
+        let text = landed(scene, sha, &format!("plans/backlog/{id}-{slug}.md"));
+        assert!(!text.contains("status: done"), "{id}: {text}");
+    }
+
+    /// Plan `demo` turns `done` while this machine's render ledger is older than the trunk's file, as after another
+    /// machine rendered it last: `parked` changes only phase 1 between the two renders, else the plan's own status.
+    fn another_machines_render(generator: bool, parked: bool) {
+        let scene = RepoScene::new(&format!("other-render-{generator}-{parked}"));
+        if generator {
+            row_the_store_lacks(&scene);
+        }
+        scene.add_row(OPEN_ROW, "To close", "to-close");
+        let plan_path = "plans/demo/plan.md";
+        fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+        fs::write(
+            scene.project.join(plan_path),
+            format!("---\nstatus: ready\nsource:\n  - {OPEN_ROW}\n---\n\n## Phases\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | draft |\n"),
+        )
+        .unwrap();
+        publish_within(&scene.project, plan_path, ROLE, "att-own", 30_000).unwrap();
+        set_status_call(&scene, "plan:demo", "ready");
+        scene.checkpoint().unwrap();
+        let claim = || {
+            door_call(&scene, "claim", "plan:demo", Some("head:lead-demo"), None);
+            set_status_call(&scene, "plan:demo", "running");
+        };
+        let older = if parked {
+            claim();
+            set_status_call(&scene, "plan:demo#phase-1", "running");
+            scene.checkpoint().unwrap();
+            let older = fs::read(render_ledger_path(&scene)).unwrap();
+            set_parked(&scene, "plan:demo#phase-1");
+            older
+        } else {
+            let older = fs::read(render_ledger_path(&scene)).unwrap();
+            claim();
+            older
+        };
+        scene.checkpoint().unwrap();
+        let newer = fs::read(render_ledger_path(&scene)).unwrap();
+        fs::write(render_ledger_path(&scene), older).unwrap();
+        if parked {
+            set_status_call(&scene, "plan:demo#phase-1", "done");
+        }
+        set_status_call(&scene, "plan:demo", "done");
+        let third = "plans/third/plan.md";
+        fs::create_dir_all(scene.project.join("plans/third")).unwrap();
+        fs::write(
+            scene.project.join(third),
+            "---\nstatus: draft\n---\n\n# Third\n",
+        )
+        .unwrap();
+
+        let out = scene.checkpoint().unwrap();
+        let warning = out.answer.warnings.join("\n");
+        assert!(
+            warning.contains("plan demo was held back"),
+            "generator={generator} parked={parked}: {out:?}"
+        );
+        let reason = if parked {
+            "plans/demo/plan.md"
+        } else {
+            "claim-not-held"
+        };
+        assert!(warning.contains(reason), "{warning}");
+        assert!(out.answer.closed.is_empty(), "{out:?}");
+        assert!(out.answer.paths.contains(&third.to_owned()), "{out:?}");
+        assert!(!out.answer.paths.contains(&plan_path.to_owned()), "{out:?}");
+        assert!(landed(&scene, &out.main_sha, plan_path).contains("status: running"));
+        assert_row_open(&scene, &out.main_sha, OPEN_ROW, "to-close");
+
+        // The machine that rendered the plan last runs the next checkpoint.
+        fs::write(render_ledger_path(&scene), newer).unwrap();
+        let out = scene.checkpoint().unwrap();
+        assert!(out.answer.warnings.is_empty(), "{out:?}");
+        assert_eq!(scene.view().items[OPEN_ROW].status, "done");
+        assert!(landed(&scene, &out.main_sha, plan_path).contains("status: done"));
+        assert!(landed(&scene, &out.main_sha, OPEN_ARCHIVED).contains("status: done"));
+    }
+
+    #[test]
+    fn a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index() {
+        run_in_child(
+            "verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index",
+            || another_machines_render(true, false),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index() {
+        run_in_child(
+            "verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index",
+            || another_machines_render(false, false),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index() {
+        run_in_child(
+            "verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index",
+            || another_machines_render(true, true),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index() {
+        run_in_child(
+            "verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index",
+            || another_machines_render(false, true),
+        );
+    }
+
+    /// An uncommitted edit of the plan's `lead`, which the load refuses.
+    fn edit_lead(scene: &RepoScene, dir: &str) {
+        let path = scene.project.join(format!("plans/{dir}/plan.md"));
+        let text = fs::read_to_string(&path).unwrap();
+        let edited = text.replace(&format!("head:lead-{dir}"), "head:lead-other");
+        assert_ne!(edited, text);
+        fs::write(path, edited).unwrap();
+    }
+
+    fn revert(scene: &RepoScene, path: &str) {
+        git(&scene.project, &["checkout", "--", path]);
+    }
+
+    fn two_skipped_plans(generator: bool) {
+        let scene = RepoScene::new(&format!("two-skipped-{generator}"));
+        if generator {
+            row_the_store_lacks(&scene);
+        }
+        scene.add_row(OPEN_ROW, "To close", "to-close");
+        scene.add_row(QUEUED_ROW, "Queued", "queued");
+        let demo = running_plan(&scene, "demo", &[OPEN_ROW], "");
+        let beta = running_plan(&scene, "beta", &[QUEUED_ROW], "");
+        let other = running_plan(&scene, "other", &[], "");
+        set_status_call(&scene, "plan:demo", "done");
+        set_status_call(&scene, "plan:beta", "done");
+        edit_lead(&scene, "demo");
+        edit_lead(&scene, "beta");
+        touch_plan(&scene, &other, "Other edited");
+
+        let out = scene.checkpoint().unwrap();
+        let warning = out.answer.warnings.join("\n");
+        for dir in ["demo", "beta"] {
+            assert!(
+                warning.contains(&format!("plan {dir} was held back")),
+                "{out:?}"
+            );
+        }
+        assert!(warning.contains("claim-not-held"), "{warning}");
+        assert!(out.answer.closed.is_empty(), "{out:?}");
+        assert!(landed(&scene, &out.main_sha, &other).contains("Other edited"));
+        for plan in [&demo, &beta] {
+            assert!(!out.answer.paths.contains(plan), "{out:?}");
+            assert!(landed(&scene, &out.main_sha, plan).contains("status: running"));
+        }
+        assert_row_open(&scene, &out.main_sha, OPEN_ROW, "to-close");
+        assert_row_open(&scene, &out.main_sha, QUEUED_ROW, "queued");
+
+        revert(&scene, &demo);
+        revert(&scene, &beta);
+        let out = scene.checkpoint().unwrap();
+        assert!(out.answer.warnings.is_empty(), "{out:?}");
+        for id in [OPEN_ROW, QUEUED_ROW] {
+            assert_eq!(scene.view().items[id].status, "done", "{id}");
+        }
+        for plan in [&demo, &beta] {
+            assert!(landed(&scene, &out.main_sha, plan).contains("status: done"));
+        }
+    }
+
+    #[test]
+    fn done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index() {
+        run_in_child(
+            "verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index",
+            || two_skipped_plans(true),
+        );
+    }
+
+    #[test]
+    fn done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index() {
+        run_in_child(
+            "verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index",
+            || two_skipped_plans(false),
+        );
+    }
+
+    fn skipped_row_file(generator: bool) {
+        let scene = RepoScene::new(&format!("skipped-row-{generator}"));
+        if generator {
+            row_the_store_lacks(&scene);
+        }
+        let (demo, other) = two_running_plans(&scene, "");
+        set_status_call(&scene, "plan:demo", "done");
+        let row = format!("plans/backlog/{OPEN_ROW}-to-close.md");
+        let text = fs::read_to_string(scene.project.join(&row)).unwrap();
+        let edited = text.replace("status: proposed", "status: blocked");
+        assert_ne!(edited, text);
+        fs::write(scene.project.join(&row), edited).unwrap();
+        touch_plan(&scene, &other, "Other edited");
+
+        let out = scene.checkpoint().unwrap();
+        let warning = out.answer.warnings.join("\n");
+        assert!(
+            warning.contains("plan demo was held back")
+                && warning.contains(OPEN_ROW)
+                && warning.contains("transition-not-allowed"),
+            "{out:?}"
+        );
+        assert!(out.answer.closed.is_empty(), "{out:?}");
+        assert!(landed(&scene, &out.main_sha, &other).contains("Other edited"));
+        assert!(landed(&scene, &out.main_sha, &demo).contains("status: running"));
+        assert_eq!(scene.view().items[OPEN_ROW].status, "backlog");
+        assert_eq!(scene.view().items[QUEUED_ROW].status, "todo");
+
+        revert(&scene, &row);
+        let out = scene.checkpoint().unwrap();
+        assert!(out.answer.warnings.is_empty(), "{out:?}");
+        for id in [OPEN_ROW, QUEUED_ROW] {
+            assert_eq!(scene.view().items[id].status, "done", "{id}");
+        }
+        assert!(landed(&scene, &out.main_sha, &demo).contains("status: done"));
+    }
+
+    #[test]
+    fn a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index() {
+        run_in_child(
+            "verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index",
+            || skipped_row_file(true),
+        );
+    }
+
+    #[test]
+    fn a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index() {
+        run_in_child(
+            "verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index",
+            || skipped_row_file(false),
+        );
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum HeldBy {
+        /// The load skips `demo`'s file.
+        Skip,
+        /// The load skips `demo`'s file, which lists the shared row under `keepOpen`.
+        SkipKeepOpen,
+        /// The judge holds `demo`: a row it cites does not resolve, or (with the generator, which refuses any
+        /// checkout citing a missing row) a row it cites cannot close.
+        Judge,
+    }
+
+    /// `demo` and `zeta` are done and share a row; `demo` sorts first, so the judge lists that row under it alone.
+    fn shared_row(generator: bool, by: HeldBy) {
+        const MISSING: &str = "p-zzzzzzzzzz";
+        let scene = RepoScene::new(&format!("shared-row-{generator}-{}", by as u8));
+        if generator {
+            row_the_store_lacks(&scene);
+        }
+        scene.add_row(OPEN_ROW, "To close", "to-close");
+        scene.add_row(QUEUED_ROW, "Queued", "queued");
+        set_status_call(&scene, QUEUED_ROW, "todo");
+        let demo = match by {
+            HeldBy::Skip => running_plan(&scene, "demo", &[OPEN_ROW, QUEUED_ROW], ""),
+            HeldBy::SkipKeepOpen => running_plan(
+                &scene,
+                "demo",
+                &[OPEN_ROW, QUEUED_ROW],
+                &format!("keepOpen:\n  - {OPEN_ROW}\n"),
+            ),
+            HeldBy::Judge if generator => running_plan(&scene, "demo", &[OPEN_ROW, QUEUED_ROW], ""),
+            HeldBy::Judge => running_plan(&scene, "demo", &[OPEN_ROW, MISSING], ""),
+        };
+        let zeta = running_plan(&scene, "zeta", &[OPEN_ROW], "");
+        let other = running_plan(&scene, "other", &[], "");
+        set_status_call(&scene, "plan:demo", "done");
+        set_status_call(&scene, "plan:zeta", "done");
+        if by != HeldBy::Judge {
+            edit_lead(&scene, "demo");
+        } else if generator {
+            set_status_call(&scene, QUEUED_ROW, "blocked");
+        }
+        touch_plan(&scene, &other, "Other edited");
+
+        let out = scene.checkpoint().unwrap();
+        let warning = out.answer.warnings.join("\n");
+        for dir in ["demo", "zeta"] {
+            assert!(
+                warning.contains(&format!("plan {dir} was held back")),
+                "{out:?}"
+            );
+        }
+        assert!(out.answer.closed.is_empty(), "{out:?}");
+        assert!(landed(&scene, &out.main_sha, &other).contains("Other edited"));
+        for plan in [&demo, &zeta] {
+            assert!(landed(&scene, &out.main_sha, plan).contains("status: running"));
+        }
+        assert_row_open(&scene, &out.main_sha, OPEN_ROW, "to-close");
+        assert_row_open(&scene, &out.main_sha, QUEUED_ROW, "queued");
+
+        if by == HeldBy::Judge && generator {
+            set_status_call(&scene, QUEUED_ROW, "todo");
+        } else if by == HeldBy::Judge {
+            scene.add_row(MISSING, "Found", "found");
+            // The added row is a pending file: this checkpoint writes it, the next one can close it.
+            scene.checkpoint().unwrap();
+        } else {
+            revert(&scene, &demo);
+        }
+        let out = scene.checkpoint().unwrap();
+        assert!(out.answer.warnings.is_empty(), "{out:?}");
+        assert_eq!(scene.view().items[OPEN_ROW].status, "done");
+        for plan in [&demo, &zeta] {
+            assert!(landed(&scene, &out.main_sha, plan).contains("status: done"));
+        }
+    }
+
+    #[test]
+    fn a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index() {
+        run_in_child(
+            "verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index",
+            || shared_row(true, HeldBy::Skip),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index() {
+        run_in_child(
+            "verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index",
+            || shared_row(false, HeldBy::Skip),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index() {
+        run_in_child(
+            "verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index",
+            || shared_row(true, HeldBy::SkipKeepOpen),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index() {
+        run_in_child(
+            "verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index",
+            || shared_row(false, HeldBy::SkipKeepOpen),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index() {
+        run_in_child(
+            "verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index",
+            || shared_row(true, HeldBy::Judge),
+        );
+    }
+
+    #[test]
+    fn a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index() {
+        run_in_child(
+            "verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index",
+            || shared_row(false, HeldBy::Judge),
+        );
+    }
+
     #[test]
     fn a_row_under_keep_open_is_untouched_when_the_store_alone_calls_its_plan_done() {
         run_in_child(
