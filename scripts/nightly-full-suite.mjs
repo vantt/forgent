@@ -5,7 +5,8 @@
 //
 // Each run checks the tip out anew in a worktree beside the project; the build output lives in that worktree's
 // cargo target directory beside it, so it is reused from run to run.
-// With no change against its own HEAD, `fgos coding test run` runs everything.
+// With no change against its own HEAD, `fgos coding test run` runs everything. `--record` renews the map entries of
+// the passing files, so a test file added since the last refresh stops being selected by every change.
 // Only a run that happened is recorded: a tree that could not be set up, or a run that never got to its tests, leaves
 // the tip to be tried again.
 
@@ -71,7 +72,7 @@ export function nightlyFullSuite(root, { run = spawnSync, tipOf = trunkTip, log 
   if (fs.existsSync(tree)) worktree('remove', tree, '--delivered-to', TRUNK, '--discard-ignored');
   worktree('create', tree, '--detach', '--base', tip);
   carryCommittedState(root, tree, tip);
-  const result = call('fgos', ['coding', 'test', 'run', '--base', 'HEAD'], { cwd: tree, env, stdio: 'inherit' });
+  const result = call('fgos', ['coding', 'test', 'run', '--base', 'HEAD', '--record'], { cwd: tree, env, stdio: 'inherit' });
   // No status (not started, or killed), a signal's `128+n`, or a refusal (2 precondition, 4 usage): no test answered.
   if (result.status === null || result.status >= 128 || result.status === 2 || result.status === 4) {
     log(`nightly full suite: ${tip.slice(0, 10)} did not run (${result.error?.message ?? `status ${result.status}`}); nothing recorded`);
