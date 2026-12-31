@@ -402,26 +402,6 @@ fn plan(
     read_plan(dir, &text).expect("fixture plan reads")
 }
 
-// Successful plan parsing does not classify the admission duty of a refused document.
-#[test]
-fn only_refused_ready_plans_need_admission_judgement() {
-    use fgos_supervision::portfolio::refused_ready_plan;
-    for status in ["ready", "done", "withdrawn", "running", "draft", "old"] {
-        for broken in ["footprint: invalid", "priority: P1\nfootprint: invalid"] {
-            let text = format!("---\nstatus: {status}\n{broken}\n---\n# No phase table\n");
-            assert!(read_plan("refused", &text).is_err());
-            assert_eq!(refused_ready_plan(&text), status == "ready");
-        }
-    }
-    for text in [
-        "old plan without frontmatter",
-        "---\nstatus: [\n---\n",
-        "---\n- ready\n---\n",
-    ] {
-        assert!(!refused_ready_plan(text));
-    }
-}
-
 #[test]
 fn a_plan_blocked_by_a_plan_that_is_not_done_is_not_admissible() {
     let plans = vec![
@@ -928,69 +908,42 @@ fn host_frontmatter_is_read_and_a_malformed_machine_id_is_refused() {
     assert_eq!(bad.code(), "plan-host-invalid");
 }
 
-// Moved from the retired land suite: the write-back used to re-check phase and plan status, so a widen of the phase
-// the same commit marks done was dropped. The checkpoint now applies the widens through this function.
+// A widen stays a fact of the record: the plan read on record carries it in the plan and phase footprints, a phase
+// marked done included, and the text a fast-lane rule reads carries it too; a widen of a gone phase adds nothing there.
 #[test]
-fn pending_widens_of_two_phases_survive_a_text_that_marks_one_phase_done_and_a_gone_phase_is_dropped(
-) {
-    use fgos_supervision::portfolio::{text_with_pending, PendingWiden};
-    let widen = |phase: &str, path: &str| PendingWiden {
+fn the_widens_of_the_record_are_in_the_footprint_of_the_plan_read_on_record() {
+    use fgos_supervision::portfolio::text_with_widens;
+    let widen = |phase: &str, path: &str| fgos_work_item::model::item::LiveWiden {
         phase: phase.into(),
-        paths: vec![path.into()],
-        criterion: 1,
+        path: path.into(),
+        reason: "criterion 1".into(),
     };
     let body = format!(
-        "## Acceptance criteria\n\n1. One.\n2. Two.\n\n{HEAD}| 1 | a | - | `src/**` | 1 | done |\n| 2 | b | - | `src/**` | 1 | running |\n"
+        "## Acceptance criteria\n\n1. One.\n\n{HEAD}| 1 | a | - | `src/**` | 1 | done |\n| 2 | b | - | `src/**` | 1 | running |\n"
     );
     let original = text_with("footprint:\n  - src/**\n", &body);
-    let pending = [
+    let widens = vec![
         widen("1", "lib/one.rs"),
-        widen("2", "lib/two.rs"),
+        widen("2", "src/covered.rs"),
         widen("9", "lib/gone.rs"),
     ];
-    let out = text_with_pending(&original, &pending);
-    for path in ["lib/one.rs", "lib/two.rs"] {
-        assert!(
-            out.text.contains(&format!("- {path}")),
-            "frontmatter lacks {path}:\n{}",
-            out.text
-        );
-        assert!(
-            out.text.contains(&format!("`{path}`")),
-            "phase row lacks {path}:\n{}",
-            out.text
-        );
-    }
-    assert!(out.text.contains("| 1 | done |"), "{}", out.text);
-    assert!(!out.text.contains("lib/gone.rs"), "{}", out.text);
-    assert_eq!(out.applied, pending[..2]);
-    assert_eq!(
-        out.dropped,
-        [(widen("9", "lib/gone.rs"), "phase-not-found")]
-    );
-}
-
-// Moved from the retired land suite: the footprint a branch land is held to is the plan footprint joined with its
-// pending widens, a path already covered is not added twice.
-#[test]
-fn the_effective_footprint_adds_each_pending_path_the_plan_footprint_does_not_cover() {
-    use fgos_supervision::portfolio::{effective_footprint, PendingWiden};
-    let pending = [
-        PendingWiden {
-            phase: "1".into(),
-            paths: vec!["lib/one.rs".into()],
-            criterion: 1,
+    let record = BTreeMap::from([(
+        "plan:p".to_owned(),
+        ArtifactFacts {
+            widens: widens.clone(),
+            ..ArtifactFacts::default()
         },
-        PendingWiden {
-            phase: "1".into(),
-            paths: vec!["src/a.rs".into()],
-            criterion: 1,
-        },
-    ];
-    assert_eq!(
-        effective_footprint(&["src/**".into(), "plans/p/**".into()], &pending),
-        ["src/**", "plans/p/**", "lib/one.rs"]
+    )]);
+    let plan = plan_on_record(read_plan("p", &original).unwrap(), &record);
+    assert_eq!(plan.footprint, ["src/**", "lib/one.rs", "lib/gone.rs"]);
+    assert_eq!(plan.phases[0].footprint, ["src/**", "lib/one.rs"]);
+    assert_eq!(plan.phases[1].footprint, ["src/**"]);
+    let text = text_with_widens(&original, &widens);
+    assert!(
+        text.contains("- lib/one.rs") && text.contains("`lib/one.rs`"),
+        "{text}"
     );
+    assert!(!text.contains("lib/gone.rs"), "{text}");
 }
 
 #[test]
@@ -1345,10 +1298,24 @@ fn a_widen_is_judged_by_the_recorded_status_when_the_file_still_says_draft() {
         "## Acceptance criteria\n\n1. Item one.\n\n{HEAD}| 1 | a | - | `src/**` | 1 | ready |\n"
     );
     let text = format!("---\ntitle: t\nstatus: draft\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n---\n\n{body}");
-    let widened = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("running")).unwrap();
-    assert_eq!(widened.added, ["lib/new.rs"]);
-    let err = widened_text_on_record(&text, "1", &["lib/new.rs"], 1, Some("done")).unwrap_err();
-    assert_eq!(err.code(), "plan-not-widenable");
+    let judged = |text: &str, plan: &str, phase: Option<&str>| {
+        widened_text_on_record(text, "1", &["lib/new.rs"], 1, Some(plan), phase)
+    };
+    assert_eq!(
+        judged(&text, "running", None).unwrap().added,
+        ["lib/new.rs"]
+    );
+    assert_eq!(
+        judged(&text, "done", None).unwrap_err().code(),
+        "plan-not-widenable"
+    );
+    // The recorded phase status judges too, whatever the table says.
+    assert_eq!(
+        judged(&text, "running", Some("done")).unwrap_err().code(),
+        "phase-not-found"
+    );
+    let ended = text.replace("| 1 | ready |", "| 1 | done |");
+    assert!(judged(&ended, "running", Some("running")).is_ok());
 }
 
 #[test]

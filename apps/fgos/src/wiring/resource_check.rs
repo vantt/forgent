@@ -439,6 +439,11 @@ fn load(request: &ResourceCheckRequest) -> Result<Loaded, Refused> {
                     format!("{} in plan {}", why.code(), escape_text(&name)),
                 )
             })?;
+            // Which phases still claim their paths is the record's to say.
+            let plan = match record_of(&request.cwd)? {
+                Some((_, record)) => fgos_supervision::portfolio::plan_on_record(plan, &record),
+                None => plan,
+            };
             let units = units_of_plan(&plan)?;
             Ok(Loaded {
                 source: Source::Plan(name),
@@ -486,8 +491,28 @@ fn code_of_refusal(message: &str) -> &str {
     message.split(": ").nth(1).unwrap_or("plan-unreadable")
 }
 
+/// The main checkout of `cwd` with the plan facts of its work-item record; `None` outside a repository, where there
+/// is no record and a plan is what its file says.
+#[allow(clippy::type_complexity)]
+fn record_of(
+    cwd: &Path,
+) -> Result<
+    Option<(
+        PathBuf,
+        std::collections::BTreeMap<String, fgos_supervision::portfolio::ArtifactFacts>,
+    )>,
+    Refused,
+> {
+    let Some(main) = fgos_git::main_checkout_root(cwd).ok().flatten() else {
+        return Ok(None);
+    };
+    let record = super::supervision::facts_on_record(&main, "resource-check")
+        .map_err(|why| refuse("record-unreadable", escape_text(&why)))?;
+    Ok(Some((main, record)))
+}
+
 /// Every plan directory beneath `plans/` of the working directory that holds a `plan.md`, read through the
-/// portfolio reader, in name order, each footprint widened by the pending widens of its plan (the footprint
+/// portfolio reader, in name order, each with the record laid over it: status, claim and widens (the footprint
 /// admission sees). A directory whose plan cannot be read does not stop the run: it is listed in `refused` and
 /// stays a read-only node of the verdict.
 fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
@@ -500,13 +525,7 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     names.sort();
-    // The pending-widen store of the project: the main checkout's, shared by every worktree (as the supervision
-    // reader resolves it).
-    let main = fgos_git::main_checkout_root(cwd)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| cwd.to_path_buf());
-    let store = fgos_supervision::pending::PendingStore::under(&main);
+    let record = record_of(cwd)?;
     let mut read = PortfolioRead {
         plans: Vec::new(),
         refused: Vec::new(),
@@ -525,14 +544,10 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
                     .map_err(|why| refuse(why.code(), format!("plan {}", escape_text(&name))))
             });
         match outcome {
-            Ok(mut plan) => {
-                let pending = store
-                    .read(&name)
-                    .map_err(|e| refuse("pending-widen-unreadable", escape_text(&e)))?;
-                plan.footprint =
-                    fgos_supervision::portfolio::effective_footprint(&plan.footprint, &pending);
-                read.plans.push(plan);
-            }
+            Ok(plan) => read.plans.push(match &record {
+                Some((_, record)) => fgos_supervision::portfolio::plan_on_record(plan, record),
+                None => plan,
+            }),
             Err(Refused(message)) if message.contains("input-missing") => {}
             Err(Refused(message)) => read
                 .refused

@@ -419,7 +419,6 @@ mod load {
                     &Settlement {
                         caller: &caller,
                         files: &pending,
-                        widens: &[],
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
@@ -1171,7 +1170,6 @@ mod load {
                     &Settlement {
                         caller: &caller,
                         files: &[],
-                        widens: &[],
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
@@ -1279,7 +1277,6 @@ mod load {
                     &Settlement {
                         caller: &caller,
                         files: &[],
-                        widens: &[],
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
@@ -1328,7 +1325,6 @@ mod load {
                     &Settlement {
                         caller: &caller,
                         files: &[],
-                        widens: &[],
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
@@ -1422,7 +1418,6 @@ mod load {
                     &Settlement {
                         caller: &caller,
                         files: &[],
-                        widens: &[],
                         rendered: &land_2.rendered,
                         after_publish: &land_2.after_publish,
                     },
@@ -1576,7 +1571,6 @@ mod load {
                     &Settlement {
                         caller: &caller,
                         files: &[],
-                        widens: &[],
                         rendered: &[super::backlog_host::RenderedBlob {
                             target: ID.into(),
                             path: PATH.into(),
@@ -2677,48 +2671,6 @@ mod verb {
         door_call(scene, "set", target, None, Some(status));
     }
 
-    // No existing proof judges a widen over a phase the record and `plan.md` disagree on.
-    #[test]
-    fn a_widen_sharing_a_path_with_a_phase_recorded_done_lands_in_the_first_checkpoint() {
-        run_in_child(
-            "verb::a_widen_sharing_a_path_with_a_phase_recorded_done_lands_in_the_first_checkpoint",
-            || {
-                let scene = RepoScene::new("widen-on-record");
-                let plan_path = "plans/demo/plan.md";
-                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
-                fs::write(
-                    scene.project.join(plan_path),
-                    "---\nstatus: running\nfootprint:\n  - src/**\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | running |\n| 2 | b | - | `src/b.rs` | 1 | running |\n",
-                )
-                .unwrap();
-                git(&scene.project, &["add", "-A", "plans"]);
-                git(&scene.project, &["commit", "-qm", "plan with two phases"]);
-                git(&scene.project, &["push", "-q", "origin", "trunk"]);
-                set_status_call(&scene, "plan:demo#phase-2", "done");
-                fgos_supervision::pending::PendingStore::under(&scene.project)
-                    .record(
-                        "demo",
-                        &fgos_supervision::portfolio::PendingWiden {
-                            phase: "1".into(),
-                            paths: vec!["src/b.rs".into()],
-                            criterion: 1,
-                        },
-                    )
-                    .unwrap();
-
-                let out = scene.checkpoint().unwrap();
-                assert_eq!(out.answer.widens, ["demo"], "{out:?}");
-                assert!(out.answer.warnings.is_empty(), "{out:?}");
-                let landed = git(
-                    &scene.project,
-                    &["show", &format!("{}:{plan_path}", out.main_sha)],
-                );
-                let phase_one = landed.lines().find(|l| l.starts_with("| 1 |")).unwrap();
-                assert!(phase_one.contains("src/b.rs"), "{landed}");
-            },
-        );
-    }
-
     #[test]
     fn a_file_still_naming_an_old_holder_imports_nothing_and_asks_nothing() {
         run_in_child(
@@ -2900,7 +2852,6 @@ mod verb {
                     root: scene.project.clone(),
                 };
                 let pending_a = PendingFileStore::under(&scene.project);
-                let widens_a = fgos_supervision::pending::PendingStore::under(&scene.project);
                 let asked_a = std::sync::Arc::clone(&asked);
                 let ask_a = |q: &super::backlog_checkpoint::OwnerQuestion| {
                     asked_a.lock().unwrap().push(q.clone());
@@ -2931,11 +2882,6 @@ mod verb {
                     pending_a
                         .list()
                         .map_err(|why| refused("pending-file-unreadable", why))
-                };
-                let widens_fn = || {
-                    widens_a
-                        .read_all()
-                        .map_err(|why| refused("pending-widen-unreadable", why))
                 };
                 let frozen_a: std::cell::RefCell<Vec<(u64, Event)>> = Default::default();
                 let freeze_a = || {
@@ -3011,8 +2957,6 @@ mod verb {
                         hold: &hold_slot_a,
                         freeze: &freeze_a,
                         pending: &pending_fn,
-                        widens: &widens_fn,
-                        artifacts: &|| Ok(Default::default()),
                         load: &load_a,
                         settle: &settle_a,
                         index: &index_a,
@@ -3684,7 +3628,7 @@ mod verb {
 
 // ---- the driver over a stand-in record ----------------------------------------------------------------------------
 //
-// What `checkpoint` does with the record's answers (the widens, what it commits and when it settles), against a real
+// What `checkpoint` does with the record's answers (what it commits and when it settles), against a real
 // repository and bare remote with every record call answered by a stand-in.
 
 mod driver {
@@ -3694,8 +3638,8 @@ mod driver {
     };
     use super::verb::RepoScene;
     use super::{git, run_in_child};
-    use fgos_supervision::pending::{PendingFile, PendingPlan};
-    use fgos_supervision::portfolio::{IndexError, PendingWiden};
+    use fgos_supervision::pending::PendingFile;
+    use fgos_supervision::portfolio::IndexError;
     use std::cell::{Cell, RefCell};
     use std::fs;
     use std::path::Path;
@@ -3792,22 +3736,17 @@ mod driver {
         }
     }
 
-    /// What one settle saw: the pending files, the widened plans and the deferred store writes.
-    type Settled = (Vec<String>, Vec<String>, Vec<String>);
+    /// What one settle saw: the pending files and the deferred store writes.
+    type Settled = (Vec<String>, Vec<String>);
 
     /// A stand-in record: what the load answers, and what the checkpoint handed over and settled.
     struct Record {
         pending: Vec<PendingFile>,
-        widens: Vec<PendingPlan>,
-        /// The artifacts the record holds.
-        artifacts: super::backlog_checkpoint::ArtifactsOnRecord,
         /// What every load answers to settle after the publish, and keeps as notes.
         after_publish: Vec<String>,
         notes: Vec<String>,
         settle_error: Option<String>,
         settled: RefCell<Vec<Settled>>,
-        /// The widens each settle was told to clear.
-        settled_widens: RefCell<Vec<Vec<PendingPlan>>>,
         /// Whether the merge slot was still held when settle ran.
         slot_held_at_settle: Cell<Option<bool>>,
     }
@@ -3816,13 +3755,10 @@ mod driver {
         fn new() -> Self {
             Self {
                 pending: Vec::new(),
-                widens: Vec::new(),
-                artifacts: Default::default(),
                 after_publish: Vec::new(),
                 notes: Vec::new(),
                 settle_error: None,
                 settled: RefCell::default(),
-                settled_widens: RefCell::default(),
                 slot_held_at_settle: Cell::new(None),
             }
         }
@@ -3834,8 +3770,6 @@ mod driver {
             let caller = caller();
             let hold = || Ok(Box::new(()) as Box<dyn std::any::Any>);
             let pending = || Ok(record.pending.clone());
-            let widens = || Ok(record.widens.clone());
-            let artifacts = || Ok(record.artifacts.clone());
             let load = |_: &CheckpointRequest<'_>| {
                 Ok(Checkpoint {
                     notes: record.notes.clone(),
@@ -3847,10 +3781,8 @@ mod driver {
                 let trunk = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
                 let busy = driver.acquire_merge_slot(repo, &trunk, 0).is_err();
                 record.slot_held_at_settle.set(Some(busy));
-                record.settled_widens.borrow_mut().push(s.widens.to_vec());
                 record.settled.borrow_mut().push((
                     s.files.iter().map(|f| f.path.clone()).collect(),
-                    s.widens.iter().map(|p| p.dir.clone()).collect(),
                     s.after_publish.to_vec(),
                 ));
                 record.settle_error.clone().map_or(Ok(()), Err)
@@ -3861,8 +3793,6 @@ mod driver {
                 hold: &hold,
                 freeze: &freeze,
                 pending: &pending,
-                widens: &widens,
-                artifacts: &artifacts,
                 load: &load,
                 settle: &settle,
                 index: &fixture_index,
@@ -3907,7 +3837,7 @@ mod driver {
                 assert!(out.landed && out.warnings.is_empty(), "{out:?}");
                 assert_eq!(
                     *record.settled.borrow(),
-                    vec![(vec![row.path.clone()], Vec::new(), vec!["write-1".to_owned()])]
+                    vec![(vec![row.path.clone()], vec!["write-1".to_owned()])]
                 );
                 assert_eq!(record.slot_held_at_settle.get(), Some(true), "settle runs before the slot is released");
                 assert!(committed(scene, &row.path).contains("p-eeeeeeeeee"));
@@ -3957,218 +3887,6 @@ mod driver {
     }
 
     #[test]
-    fn pending_widens_are_written_into_their_plan_once_and_settled_and_a_dropped_one_is_named() {
-        scene_in_child(
-            "pending_widens_are_written_into_their_plan_once_and_settled_and_a_dropped_one_is_named",
-            |scene| {
-                fs::create_dir_all(scene.project.join(format!("plans/{DEMO}"))).unwrap();
-                fs::write(
-                    scene.project.join(PLAN_PATH),
-                    "---\ntitle: demo\nstatus: running\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | running |\n",
-                )
-                .unwrap();
-                commit_all(scene, "plan with a phase table");
-                let widen = |phase: &str, path: &str| PendingWiden {
-                    phase: phase.into(),
-                    paths: vec![path.into()],
-                    criterion: 1,
-                };
-                let mut record = Record::new();
-                record.widens = vec![PendingPlan {
-                    dir: DEMO.into(),
-                    widens: vec![widen("1", "src/b.rs"), widen("1", "src/c.rs"), widen("9", "src/z.rs")],
-                }];
-                let out = run(scene, &record).unwrap();
-                assert_eq!(out.widens, [DEMO], "{out:?}");
-                let plan = committed(scene, PLAN_PATH);
-                assert!(plan.contains("src/b.rs") && plan.contains("src/c.rs"), "{plan}");
-                assert!(!plan.contains("src/z.rs"), "{plan}");
-                assert!(
-                    out.warnings
-                        .iter()
-                        .any(|w| w.contains(DEMO) && w.contains("phase 9") && w.contains("phase-not-found")),
-                    "a widen that cannot apply is named: {out:?}"
-                );
-                assert_eq!(
-                    record.settled.borrow()[0].1,
-                    vec![DEMO.to_owned()],
-                    "applied and dropped widens settle alike"
-                );
-            },
-        );
-    }
-
-    fn plan_with_two_phases(extra: &str, status: &str, phase_one: &str) -> String {
-        format!(
-            "---\ntitle: demo\n{extra}status: {status}\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `{phase_one}` | 1 | running |\n| 2 | b | - | `src/b.rs` | 1 | draft |\n"
-        )
-    }
-
-    fn widen_of(path: &str) -> PendingWiden {
-        PendingWiden {
-            phase: "1".into(),
-            paths: vec![path.into()],
-            criterion: 1,
-        }
-    }
-
-    #[test]
-    fn a_widen_that_breaks_an_open_plan_stays_pending_and_never_stops_the_valid_one() {
-        scene_in_child(
-            "a_widen_that_breaks_an_open_plan_stays_pending_and_never_stops_the_valid_one",
-            |scene| {
-                let second = "260102-0000-second";
-                let second_path = format!("plans/{second}/plan.md");
-                for dir in [DEMO, second] {
-                    fs::create_dir_all(scene.project.join(format!("plans/{dir}"))).unwrap();
-                    fs::write(
-                        scene.project.join(format!("plans/{dir}/plan.md")),
-                        plan_with_two_phases("", "running", "src/a.rs"),
-                    )
-                    .unwrap();
-                }
-                commit_all(scene, "two plans with two phases");
-                let mut record = Record::new();
-                // `src/b.rs` is phase 2's own file in the same wave: phase 1 may not take it too.
-                record.widens = vec![
-                    PendingPlan {
-                        dir: DEMO.into(),
-                        widens: vec![widen_of("src/b.rs")],
-                    },
-                    PendingPlan {
-                        dir: second.into(),
-                        widens: vec![widen_of("src/c.rs")],
-                    },
-                ];
-                let out = run(scene, &record).unwrap();
-                assert_eq!(out.widens, [second], "{out:?}");
-                let landed = committed(scene, &second_path);
-                let phase_one = landed.lines().find(|l| l.starts_with("| 1 |")).unwrap();
-                assert!(phase_one.contains("src/c.rs"), "{landed}");
-                let untouched = committed(scene, PLAN_PATH);
-                let phase_one = untouched.lines().find(|l| l.starts_with("| 1 |")).unwrap();
-                assert!(!phase_one.contains("src/b.rs"), "{untouched}");
-                let warning = out.warnings.join("\n");
-                assert!(
-                    warning.contains(DEMO)
-                        && warning.contains("widen-breaks-plan")
-                        && warning.contains("kept pending")
-                        && warning.contains("--withdraw"),
-                    "{warning}"
-                );
-                assert_eq!(
-                    *record.settled_widens.borrow(),
-                    vec![vec![PendingPlan {
-                        dir: second.into(),
-                        widens: vec![widen_of("src/c.rs")],
-                    }]],
-                    "the breaking widen is not settled, so the store keeps it"
-                );
-            },
-        );
-    }
-
-    #[test]
-    fn a_withdrawn_widen_path_is_not_written_into_the_plan_and_the_kept_one_is() {
-        scene_in_child(
-            "a_withdrawn_widen_path_is_not_written_into_the_plan_and_the_kept_one_is",
-            |scene| {
-                fs::create_dir_all(scene.project.join(format!("plans/{DEMO}"))).unwrap();
-                fs::write(
-                    scene.project.join(PLAN_PATH),
-                    plan_with_two_phases("", "running", "src/a.rs"),
-                )
-                .unwrap();
-                commit_all(scene, "plan with two phases");
-                let store = fgos_supervision::pending::PendingStore::under(&scene.project);
-                store
-                    .record(
-                        DEMO,
-                        &PendingWiden {
-                            phase: "1".into(),
-                            paths: vec!["src/kept.rs".into(), "src/gone.rs".into()],
-                            criterion: 1,
-                        },
-                    )
-                    .unwrap();
-                store
-                    .withdraw(DEMO, "1", &["src/gone.rs".to_owned()])
-                    .unwrap();
-                let mut record = Record::new();
-                record.widens = store.read_all().unwrap();
-                let out = run(scene, &record).unwrap();
-                assert_eq!(out.widens, [DEMO], "{out:?}");
-                let plan = committed(scene, PLAN_PATH);
-                assert!(plan.contains("src/kept.rs"), "{plan}");
-                assert!(!plan.contains("src/gone.rs"), "{plan}");
-            },
-        );
-    }
-
-    /// A plan check whose fast-lane rule fails a plan.md that names `.fgos/config.yaml` and passes any other: the
-    /// rule is the pack's (`domains/coding/rust/tests/plan_check.rs`), the checkpoint only asks it.
-    fn fast_lane_refusing_config(
-        _plan_file: &str,
-        args: &[&str],
-        stdin: Option<&[u8]>,
-        _: &Path,
-    ) -> Result<Option<std::process::Output>, String> {
-        use std::os::unix::process::ExitStatusExt;
-        let fails = args.contains(&"fast-lane")
-            && String::from_utf8_lossy(stdin.unwrap_or_default()).contains(".fgos/config.yaml");
-        let errors = if fails {
-            serde_json::json!([{ "code": "fast-lane-not-small", "message": ".fgos/config.yaml matches a guarded path" }])
-        } else {
-            serde_json::json!([])
-        };
-        let report =
-            serde_json::json!({ "data": { "ok": !fails, "plans": [{ "errors": errors }] } });
-        Ok(Some(std::process::Output {
-            status: std::process::ExitStatus::from_raw(if fails { 1 << 8 } else { 0 }),
-            stdout: report.to_string().into_bytes(),
-            stderr: Vec::new(),
-        }))
-    }
-
-    #[test]
-    fn a_widen_that_breaks_a_closed_fast_plan_is_dropped_and_named_beside_the_valid_one() {
-        scene_in_child(
-            "a_widen_that_breaks_a_closed_fast_plan_is_dropped_and_named_beside_the_valid_one",
-            |scene| {
-                super::backlog_host::install_plan_check(fast_lane_refusing_config);
-                fs::create_dir_all(scene.project.join(format!("plans/{DEMO}"))).unwrap();
-                fs::write(
-                    scene.project.join(PLAN_PATH),
-                    "---\ntitle: demo\nlane: fast\nstatus: done\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/a.rs\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | done |\n",
-                )
-                .unwrap();
-                commit_all(scene, "closed fast plan");
-                let mut record = Record::new();
-                record.widens = vec![PendingPlan {
-                    dir: DEMO.into(),
-                    widens: vec![widen_of(".fgos/config.yaml"), widen_of("src/ok.rs")],
-                }];
-                let out = run(scene, &record).unwrap();
-                let plan = committed(scene, PLAN_PATH);
-                assert!(plan.contains("src/ok.rs"), "{plan}");
-                assert!(!plan.contains(".fgos/config.yaml"), "{plan}");
-                let warning = out.warnings.join("\n");
-                assert!(
-                    warning.contains("fast-lane-not-small")
-                        && warning.contains("dropped")
-                        && warning.contains(".fgos/config.yaml"),
-                    "{warning}"
-                );
-                assert_eq!(
-                    record.settled_widens.borrow()[0][0].widens.len(),
-                    2,
-                    "a closed plan's breaking widen is removed with the applied one"
-                );
-            },
-        );
-    }
-
-    #[test]
     fn an_index_the_generator_refuses_refuses_the_checkpoint_naming_the_rows() {
         scene_in_child(
             "an_index_the_generator_refuses_refuses_the_checkpoint_naming_the_rows",
@@ -4196,7 +3914,6 @@ mod driver {
                         let caller = caller();
                         let hold = || Ok(Box::new(()) as Box<dyn std::any::Any>);
                         let none = || Ok(Vec::new());
-                        let no_widens = || Ok(Vec::new());
                         let load = |_: &CheckpointRequest<'_>| Ok(Checkpoint::default());
                         let settle = |_: &Settlement<'_>| Ok(());
                         let freeze = || Ok(());
@@ -4205,8 +3922,6 @@ mod driver {
                             hold: &hold,
                             freeze: &freeze,
                             pending: &none,
-                            widens: &no_widens,
-                            artifacts: &|| Ok(Default::default()),
                             load: &load,
                             settle: &settle,
                             index: &failing,

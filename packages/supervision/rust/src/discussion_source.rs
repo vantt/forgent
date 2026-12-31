@@ -99,14 +99,26 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
     /// standing fact the flips lead to, so a flip nobody consumed is still found. A discussion whose file is gone
     /// from the newest commit read is not listed.
     pub fn settled(&self) -> Result<Vec<String>, String> {
+        self.settled_on_record(|_| None)
+    }
+
+    /// [`Self::settled`] judged by the state the work-item record holds of a discussion, where `recorded` answers one
+    /// for its directory: the record is the authority, and the trunk's marker counts only for a discussion it does
+    /// not know.
+    pub fn settled_on_record(
+        &self,
+        recorded: impl Fn(&str) -> Option<String>,
+    ) -> Result<Vec<String>, String> {
         if !self.history.has_trunk()? {
             return Err("discussion-trunk-unavailable".to_owned());
         }
         let (_, states) = self.walk(&ParsedWindow::parse(&Window::default())?)?;
         let mut dirs: Vec<String> = states
             .into_values()
-            .filter(|(state, _)| state == SETTLED_STATE)
-            .filter_map(|(_, path)| dir_of(&path).map(str::to_owned))
+            .filter_map(|(state, path)| {
+                let dir = dir_of(&path)?;
+                (recorded(dir).unwrap_or(state) == SETTLED_STATE).then(|| dir.to_owned())
+            })
             .collect();
         dirs.sort();
         dirs.dedup();

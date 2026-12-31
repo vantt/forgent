@@ -555,7 +555,19 @@ fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<(String, Optio
         facts
     } else {
         let text = std::fs::read_to_string(root.join(&task.path)).ok()?;
-        let status = head_relay::frontmatter_status(&text);
+        // The status is the record's; the file's counts only for an artifact the record does not know.
+        let view = crate::wiring::backlog_host::view(root, "head-workflow").ok()?;
+        let status = if task.kind == "discussion" {
+            let short = crate::wiring::portfolio::discussion_id(&task.dir)
+                .map(|id| format!("discussion:{id}"));
+            short
+                .into_iter()
+                .chain([format!("discussion:{}", task.dir)])
+                .find_map(|address| view.artifacts.get(&address)?.status.clone())
+                .unwrap_or_else(|| head_relay::frontmatter_status(&text))
+        } else {
+            head_relay::plan_status(&view, &task.dir, &text)
+        };
         fgos_workflow::records::ItemFacts {
             item: task.dir.clone(),
             work_type: head_relay::frontmatter_field(&text, "lane"),

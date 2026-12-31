@@ -1,11 +1,14 @@
 //! The keeper's tidy steps, rows of the disk sweep's list: catch the trunk up with origin, close the cases of done
-//! plans, and record what the cleanup left alone. Each acts through a door that already exists (`land`,
-//! `workflow close`); nothing here calls Git or writes a ledger. A step is harmless when run twice.
-use super::{cleanup, state_dir, write_json, writer, DoorRecord, HostPortfolio};
+//! plans and the rows a done plan left open, and record what the cleanup left alone. Each acts through a door that
+//! already exists (`land`, `workflow close`, `backlog set`); nothing here calls Git or writes a ledger. A step is
+//! harmless when run twice.
+use super::{cleanup, now_secs, state_dir, write_json, writer, DoorRecord, HostPortfolio};
+use crate::wiring::backlog_host;
 use crate::wiring::session_write_publish::{catch_up_trunk_if_behind, TrunkCatchUp};
 use crate::wiring::workflow;
 use fgos_supervision::keep::{self, Kept};
 use fgos_supervision::portfolio::{ArtifactFacts, ArtifactRecord};
+use fgos_supervision::{keeper, plan_guard};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -111,6 +114,93 @@ pub(super) fn cases(main: &Path, kept: &RefCell<Vec<Kept>>) -> Result<(), String
         }
     }
     failure.map_or(Ok(()), Err)
+}
+
+/// The day from which a `done` plan names under `keepOpen` every row it leaves open (the plan check's rule). An
+/// older plan's open rows cannot be told from rows a close lost, so none of them is closed for it.
+const ROWS_NAMED_FROM: &str = "2026-12-09";
+
+/// Repeats the close of each `done` plan that left a cited row open (a close lost to another machine's write), one
+/// row at a time through the work-item door, so a row that cannot close holds up no other. That row is raised to the
+/// supervisor once for the status it stands at, and named in `kept`.
+pub(super) fn rows(
+    main: &Path,
+    raise: &dyn keeper::Raise,
+    kept: &RefCell<Vec<Kept>>,
+) -> Result<(), String> {
+    if fgos_git::main_checkout_root(main).ok().flatten().is_none() {
+        return Ok(());
+    }
+    let (plans, _) = HostPortfolio {
+        root: main.to_path_buf(),
+    }
+    .read_with_refusals()
+    .map_err(|e| format!("portfolio-unreadable: {e}"))?;
+    let view = backlog_host::view(main, "keeper-plan-rows")
+        .map_err(|r| format!("record-unreadable: {}", r.code))?;
+    let open = |id: &String| {
+        view.items
+            .get(id)
+            .filter(|item| !matches!(item.status.as_str(), "done" | "wontfix"))
+    };
+    let mut failure = None;
+    for plan in &plans {
+        let held = plan.status == "done" && plan.created.as_str() >= ROWS_NAMED_FROM;
+        if !held {
+            continue;
+        }
+        // The rows the plan keeps open are no candidates, and a plan with none never asks origin.
+        let kept_open = keep_open_of(main, &plan.dir);
+        if !plan
+            .source
+            .iter()
+            .any(|id| !kept_open.contains(id) && open(id).is_some())
+        {
+            continue;
+        }
+        let left = match backlog_host::rows_left_open(main, &writer(), &plan.dir) {
+            Ok(left) => left,
+            Err(why) => {
+                failure.get_or_insert(format!("{}: {}", why.code, plan.dir));
+                continue;
+            }
+        };
+        let record = DoorRecord::resolved(main)?;
+        for row in left {
+            let Err(code) = record.set_status(&row, "done") else {
+                continue;
+            };
+            let status = open(&row).map_or("unknown", |item| item.status.as_str());
+            keep_in(kept, &row, &format!("plan-row-left-open-{status}"));
+            // A failed raise leaves it for the next run's attempt.
+            let _ = raise.raise(
+                &keeper::Decision {
+                    item: row.clone(),
+                    step: "plan-rows".to_owned(),
+                    action: keeper::Action::Raise {
+                        event: "needs-judgement".into(),
+                        id: format!("tend:plan-rows:{row}-{status}"),
+                    },
+                    reason: format!(
+                        "plan {} is done but row {row} stays {status}: the close was refused ({code})",
+                        plan.dir
+                    ),
+                },
+                now_secs(),
+            );
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+/// The rows `plan.md` of the main checkout lists under `keepOpen`; none when it cannot be read.
+fn keep_open_of(main: &Path, dir: &str) -> Vec<String> {
+    let path = main.join("plans").join(dir).join("plan.md");
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| plan_guard::frontmatter_entries("plan.md", &bytes).ok())
+        .and_then(|front| plan_guard::string_list(&front, "keepOpen").ok())
+        .unwrap_or_default()
 }
 
 /// Calls `close` on each candidate whose plans the record, read again right before, still calls done and

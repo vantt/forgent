@@ -375,12 +375,16 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
         if plan.footprint.is_empty() {
             return Ok(None);
         }
-        let pending = fgos_supervision::pending::PendingStore::under(main_root)
-            .read(dir_name)
-            .map_err(|e| RunUnitError::other("plan-footprint-unreadable", e))?;
+        // The widens are facts of the record, so a widen made on another machine is writable here too.
+        let widens = crate::wiring::backlog_host::live_widens(
+            main_root,
+            "unit-run-footprint",
+            &format!("plan:{dir_name}"),
+        )
+        .map_err(|r| RunUnitError::other("plan-footprint-unreadable", r.code.to_string()))?;
         Ok(Some(fgos_supervision::portfolio::effective_footprint(
             &plan.footprint,
-            &pending,
+            widens.iter().map(|w| w.path.as_str()),
         )))
     }
     fn acquire_unit_control(

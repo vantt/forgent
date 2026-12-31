@@ -3,22 +3,20 @@
 //! main checkout and lands exactly the files it wrote through `fgos_land::land_paths_held`, then settles its record.
 //!
 //! The record lock (`work-item-record`) is held only to freeze what the checkpoint renders from (the stream, the
-//! pending files and widens) and, at settle, around each deferred store write. Writes of other sessions go on
+//! pending files) and, at settle, around each deferred store write. Writes of other sessions go on
 //! while git and the network are waited on: the render is of the frozen version, and a deferred write whose fields
 //! another session moved since is not replayed.
 //!
 //! One checkpoint, all under the merge slot (rank 20) and then `work-item-checkpoint` (rank 25), in rank order:
 //!
 //! 1. the main checkout is fast-forwarded to the remote tip (`fgos_land::sync_held`);
-//! 2. the pending footprint widens are written into each named `plan.md`, one at a time; one that breaks its plan is
-//!    left out and named in the warnings (kept pending on an open plan, dropped on a closed one);
-//! 3. reverse load: the valid hand edits of rendered fields are imported, per file: an invalid one skips that file
+//! 2. reverse load: the valid hand edits of rendered fields are imported, per file: an invalid one skips that file
 //!    (not rendered, not landed) and is named in `skipped`; a both-sides change becomes one owner question;
-//! 4. render: the frontmatter of every target changed in the store since the last render, `plans/backlog.md`, the
+//! 3. render: the frontmatter of every target changed in the store since the last render, `plans/backlog.md`, the
 //!    archive moves and the pending row files;
-//! 5. land exactly the files written (and the uncommitted portfolio edits taken), then settle: replay the deferred
-//!    store writes, clear the pending files and widens carried, record the render ledger. A refused land restores the
-//!    bytes and writes no store event.
+//! 4. land exactly the files written (and the uncommitted portfolio edits taken), then settle: replay the deferred
+//!    store writes, clear the pending files carried, record the render ledger. A refused land restores the bytes and
+//!    writes no store event.
 //!
 //! It judges no plan and closes no row: `fgos backlog set plan:<dir> --status done` does both in one write
 //! (`backlog_door.rs`, `close_plan`).
@@ -29,16 +27,14 @@
 #![allow(clippy::result_large_err)]
 
 use std::any::Any;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use fgos_git::{Inspect, ObjectType, Oid, ReadObject};
 use fgos_land::land::{
     land_paths_held, sync_held, with_target_slot, HeldSlot, LandCommand, LandPorts,
 };
-use fgos_supervision::pending::{PendingFile, PendingFileStore, PendingPlan, PendingStore};
-use fgos_supervision::portfolio as plans;
-use fgos_supervision::portfolio::{read_plan, text_with_pending, IndexError, PendingWiden};
+use fgos_supervision::pending::{PendingFile, PendingFileStore};
+use fgos_supervision::portfolio::IndexError;
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
 use fgos_work_item::model::view::View;
@@ -93,8 +89,8 @@ pub struct CheckpointCaller {
 }
 
 /// What the driver hands the load: the checkout the files are read from, the concrete files it commits beside the
-/// renders (the uncommitted portfolio edits it takes, the widened plans), the pending portfolio files it carries, and
-/// the resolved caller.
+/// renders (the uncommitted portfolio edits it takes), the pending portfolio files it carries, and the resolved
+/// caller.
 pub struct CheckpointRequest<'a> {
     pub root: &'a Path,
     pub committing: &'a [String],
@@ -135,12 +131,11 @@ pub struct SkippedFile {
     pub detail: String,
 }
 
-/// What a published checkpoint settles: the resolved caller, the pending files and widens it carried, the blobs it
-/// rendered and the store writes it deferred.
+/// What a published checkpoint settles: the resolved caller, the pending files it carried, the blobs it rendered
+/// and the store writes it deferred.
 pub struct Settlement<'a> {
     pub caller: &'a CheckpointCaller,
     pub files: &'a [PendingFile],
-    pub widens: &'a [PendingPlan],
     pub rendered: &'a [RenderedBlob],
     pub after_publish: &'a [String],
 }
@@ -162,42 +157,17 @@ pub type SettleFn<'a> = dyn Fn(&Settlement<'_>) -> Result<(), String> + 'a;
 /// does not hold every row (until the initial load, the generator stays the index's author).
 pub type BacklogIndexFn<'a> = dyn Fn(&Path, &[String]) -> Result<String, IndexError> + 'a;
 
-/// One artifact of the record as the facts `plan_on_record` lays over a plan file: the one mapping the widen door and
-/// the checkpoint share.
-pub fn artifact_facts(artifact: fgos_work_item::model::item::Artifact) -> plans::ArtifactFacts {
-    let claim = artifact.claim;
-    let parked = artifact.lifts.map(|lifts| plans::Parked {
-        reason: artifact.reason.unwrap_or_default(),
-        lifts,
-    });
-    plans::ArtifactFacts {
-        status: artifact.status,
-        holder: claim.as_ref().map(|c| c.holder.clone()),
-        host: claim.as_ref().map(|c| c.host.clone()),
-        pin: artifact.host,
-        prefer: artifact.prefer_host,
-        parked,
-    }
-}
-
-/// The record's facts by artifact address, as `plan_on_record` reads them.
-pub type ArtifactsOnRecord = BTreeMap<String, plans::ArtifactFacts>;
-
 /// Everything the driver reaches the record through, supplied by the composition root ([`with_record_port`]).
 pub struct CheckpointPort<'a> {
     /// The resolved caller of this checkpoint (`load`, `settle`).
     pub caller: &'a CheckpointCaller,
     /// Takes the checkpoint mutex (`work-item-checkpoint`) until the guard drops; asked once the merge slot is held.
     pub hold: &'a dyn Fn() -> Result<Box<dyn Any>, CheckpointRefusal>,
-    /// Freezes the stream, the pending files and the widens under the record lock: `pending`, `widens`,
-    /// `load` and `settle` of this attempt answer against that one version.
+    /// Freezes the stream and the pending files under the record lock: `pending`, `load` and `settle` of this
+    /// attempt answer against that one version.
     pub freeze: &'a dyn Fn() -> Result<(), CheckpointRefusal>,
     /// Every pending portfolio file waiting for a checkpoint.
     pub pending: &'a dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal>,
-    /// Every pending footprint widen, per plan.
-    pub widens: &'a dyn Fn() -> Result<Vec<PendingPlan>, CheckpointRefusal>,
-    /// The record's artifacts: the plan and phase facts a widen is judged by.
-    pub artifacts: &'a dyn Fn() -> Result<ArtifactsOnRecord, CheckpointRefusal>,
     pub load: &'a CheckpointFn<'a>,
     pub settle: &'a SettleFn<'a>,
     pub index: &'a BacklogIndexFn<'a>,
@@ -211,10 +181,8 @@ pub struct CheckpointAnswer {
     pub main_sha: Option<String>,
     /// The files the commit carries, sorted.
     pub paths: Vec<String>,
-    /// The plans whose pending widens it wrote into their `plan.md`.
-    pub widens: Vec<String>,
     pub skipped: Vec<SkippedFile>,
-    /// Dropped widens, notes the load kept, and a settle that failed.
+    /// Notes the load kept, and a settle that failed.
     pub warnings: Vec<String>,
 }
 
@@ -224,7 +192,6 @@ impl CheckpointAnswer {
         let mut out = json!({
             "landed": self.landed,
             "paths": self.paths,
-            "widens": self.widens,
             "skipped": self.skipped,
             "warnings": self.warnings,
         });
@@ -527,56 +494,8 @@ fn under_slot(
 struct Rendered {
     commit: Vec<String>,
     pending: Vec<PendingFile>,
-    widens: Vec<PendingPlan>,
-    widened: Vec<String>,
-    dropped: Vec<String>,
     load: Checkpoint,
     skipped: Vec<SkippedFile>,
-}
-
-/// The one judge of a widen against its plan's own rules, used by the widen door and by the checkpoint: a fast-lane
-/// plan must stay small (`fast-lane-not-small`, the rule of the pack whose plan model covers the file, asked over
-/// `after_text`, the widened `plan.md`), and no unfinished phase may gain a blocking finding of the resource referee
-/// that `before` did not have (`widen-breaks-plan`). It lives here because the checkpoint is its lowest caller and
-/// cannot see the supervision wiring above it. The pack's fast-lane check makes no host call, so the checkpoint may
-/// ask it under the record's write lock; a pack that cannot answer refuses the widen, and a release whose packs
-/// declare no covering model checks nothing. `Ok` is the pack's verdict on a fast plan (`NotShipped` when nothing
-/// checked it), `None` for any other plan.
-pub fn widen_refusal(
-    main: &Path,
-    before: &plans::Plan,
-    after: &plans::Plan,
-    after_text: &str,
-) -> Result<Option<super::backlog_host::PlanCheck>, plans::WidenRefusal> {
-    let mut checked = None;
-    if after.is_fast() {
-        let dir = main.join("plans").join(&after.dir);
-        let args = [
-            &*dir.to_string_lossy(),
-            "--only",
-            "fast-lane",
-            "--input",
-            "-",
-        ];
-        let file = format!("plans/{}/plan.md", after.dir);
-        match super::backlog_host::plan_check(&file, &args, Some(after_text.as_bytes()), main) {
-            Ok(super::backlog_host::PlanCheck::Failed(errors)) => {
-                return Err(plans::WidenRefusal::FastLaneNotSmall(
-                    errors.into_iter().next().unwrap_or_default(),
-                ));
-            }
-            Ok(verdict) => checked = Some(verdict),
-            Err(why) => return Err(plans::WidenRefusal::RereadFailed(why)),
-        }
-    }
-    match fgos_supervision::portfolio_verdict::new_blocking_findings(before, after) {
-        Ok(found) if found.is_empty() => Ok(checked),
-        Ok(found) => Err(plans::WidenRefusal::BreaksPlan(found.join("; "))),
-        Err(why) => Err(plans::WidenRefusal::BreaksPlan(format!(
-            "{}: {}",
-            why.code, why.detail
-        ))),
-    }
 }
 
 fn render(
@@ -586,84 +505,7 @@ fn render(
     dirty: &[String],
     door: &mut DoorWrites<'_>,
 ) -> Result<Rendered, CheckpointRefusal> {
-    // 1. The pending widens go in first, so the load reads the plan.md that carries them.
-    let mut widens: Vec<PendingPlan> = Vec::new();
-    let mut widened: Vec<String> = Vec::new();
-    let mut dropped: Vec<String> = Vec::new();
-    // Judged as the widen door judges: the recorded plan and phase statuses, not the ones `plan.md` still shows.
-    let record = (port.artifacts)()?;
-    for plan in (port.widens)()? {
-        let file = format!("plans/{}/plan.md", plan.dir);
-        let Ok(text) = std::fs::read_to_string(root.join(&file)) else {
-            continue;
-        };
-        // The widens go in one at a time, oldest first, each judged against the text so far: one that breaks the plan
-        // is left out of the text and never stops the others.
-        let closed = read_plan(&plan.dir, &text)
-            .is_ok_and(|p| p.status == "done" || p.status == "withdrawn");
-        let mut current = text.clone();
-        let mut settled: Vec<PendingWiden> = Vec::new();
-        for widen in &plan.widens {
-            let one = text_with_pending(&current, std::slice::from_ref(widen));
-            if let Some((_, code)) = one.dropped.first() {
-                // A widen whose phase row is gone can never apply.
-                dropped.push(format!("{} phase {}: {code}", plan.dir, widen.phase));
-                settled.push(widen.clone());
-                continue;
-            }
-            let broken = match (
-                read_plan(&plan.dir, &current),
-                read_plan(&plan.dir, &one.text),
-            ) {
-                (Ok(before), Ok(after)) => widen_refusal(
-                    root,
-                    &plans::plan_on_record(before, &record),
-                    &plans::plan_on_record(after, &record),
-                    &one.text,
-                )
-                .err(),
-                _ => None,
-            };
-            if let Some(why) = broken {
-                let paths = widen.paths.join(", ");
-                if closed {
-                    // A closed plan can no longer be fixed by its lead: the widen is removed and named.
-                    dropped.push(format!(
-                        "{} phase {} dropped ({paths}): {why}",
-                        plan.dir, widen.phase
-                    ));
-                    settled.push(widen.clone());
-                } else {
-                    dropped.push(format!(
-                        "{} phase {} kept pending, left out of this checkpoint ({paths}): {why}; take it back with \
-                         `fgos supervisor widen {} --phase {} --path <path> --withdraw`",
-                        plan.dir, widen.phase, plan.dir, widen.phase
-                    ));
-                }
-                continue;
-            }
-            current = one.text;
-            settled.push(widen.clone());
-        }
-        if current != text {
-            door.put(&file, current.as_bytes())
-                .map_err(|why| refusal("checkpoint-plan-widen-failed", why))?;
-            widened.push(plan.dir.clone());
-        }
-        if !settled.is_empty() {
-            widens.push(PendingPlan {
-                dir: plan.dir,
-                widens: settled,
-            });
-        }
-    }
-    let mut committing: Vec<String> = dirty.to_vec();
-    for dir in &widened {
-        let file = format!("plans/{dir}/plan.md");
-        if !committing.contains(&file) {
-            committing.push(file);
-        }
-    }
+    let committing: Vec<String> = dirty.to_vec();
     let pending = (port.pending)()?;
     // A stale pending row is neither loaded, written nor committed, but the settle still clears it with the rest.
     let live = without_stale_rows(root, &pending)?;
@@ -754,13 +596,9 @@ fn render(
             commit.push(BACKLOG_INDEX.to_owned());
         }
     }
-    widened.sort();
     Ok(Rendered {
         commit,
         pending,
-        widens,
-        widened,
-        dropped,
         load,
         skipped,
     })
@@ -778,7 +616,6 @@ fn land_and_settle(
     paths.dedup();
     let mut answer = CheckpointAnswer {
         paths: paths.clone(),
-        widens: rendered.widened.clone(),
         skipped: rendered.skipped.clone(),
         ..CheckpointAnswer::default()
     };
@@ -803,7 +640,6 @@ fn land_and_settle(
     let settled = (port.settle)(&Settlement {
         caller: port.caller,
         files: &rendered.pending,
-        widens: &rendered.widens,
         rendered: &rendered.load.rendered,
         after_publish: &rendered.load.after_publish,
     });
@@ -811,7 +647,6 @@ fn land_and_settle(
         answer.warnings.push(why);
     }
     answer.warnings.extend(rendered.load.notes.iter().cloned());
-    answer.warnings.extend(rendered.dropped.iter().cloned());
     Ok(answer)
 }
 
@@ -871,7 +706,6 @@ pub fn land_reverse_loaded(
             let settled = (port.settle)(&Settlement {
                 caller: port.caller,
                 files: &[],
-                widens: &[],
                 rendered: &[],
                 after_publish: &answer.after_publish,
             });
@@ -912,7 +746,7 @@ fn open_record(
 }
 
 /// Builds the record port of the main checkout `main` for `caller` and runs `run` with it: the load, close, settle
-/// and lock of the work-item record, the pending files and widens, the classifier and the index generator. A clone
+/// and lock of the work-item record, the pending files, the classifier and the index generator. A clone
 /// with no repository has no record: `checkpoint-store-unreadable`.
 pub fn with_record_port<T>(
     main: &Path,
@@ -928,7 +762,6 @@ pub fn with_record_port<T>(
         root: main.to_path_buf(),
     };
     let pending_store = PendingFileStore::under(main);
-    let widen_store = PendingStore::under(main);
     let door = super::backlog_door::Door {
         log: &log,
         caller: &resolved,
@@ -954,9 +787,6 @@ pub fn with_record_port<T>(
             pending: pending_store
                 .list()
                 .map_err(|why| refusal("pending-file-unreadable", why))?,
-            widens: widen_store
-                .read_all()
-                .map_err(|why| refusal("pending-widen-unreadable", why))?,
         });
         Ok(())
     };
@@ -969,19 +799,6 @@ pub fn with_record_port<T>(
         })
     };
     let pending = || taken().map(|f| f.pending);
-    let widens = || taken().map(|f| f.widens);
-    let artifacts = || {
-        let read = taken()?.read;
-        Ok(read
-            .view
-            .artifacts
-            .iter()
-            .map(|(address, artifact)| {
-                let facts = artifact_facts(artifact.clone());
-                (address.clone(), facts)
-            })
-            .collect())
-    };
     let load = |request: &CheckpointRequest<'_>| {
         let read = taken()?.read;
         let log = SnapshotLog {
@@ -1010,12 +827,6 @@ pub fn with_record_port<T>(
         ) {
             problems.push(why);
         }
-        for plan in settlement.widens {
-            // A clear that fails leaves an entry the next checkpoint finds already written.
-            if let Err(why) = widen_store.clear(&plan.dir, &plan.widens) {
-                problems.push(format!("pending widens of {} not cleared: {why}", plan.dir));
-            }
-        }
         if problems.is_empty() {
             Ok(())
         } else {
@@ -1027,8 +838,6 @@ pub fn with_record_port<T>(
         hold: &hold,
         freeze: &freeze,
         pending: &pending,
-        widens: &widens,
-        artifacts: &artifacts,
         load: &load,
         settle: &settle,
         index,
@@ -2773,7 +2582,6 @@ fn checkpoint_index(
 /// The stream and its fold as one checkpoint froze them.
 struct StoreRead {
     events: Vec<(u64, Event)>,
-    view: View,
 }
 
 /// What one freeze read under the record lock.
@@ -2781,13 +2589,11 @@ struct StoreRead {
 struct Frozen {
     read: std::rc::Rc<StoreRead>,
     pending: Vec<PendingFile>,
-    widens: Vec<PendingPlan>,
 }
 
 fn read_store(env: &CheckpointEnv<'_>) -> Result<std::rc::Rc<StoreRead>, CheckpointRefusal> {
     let events = env.door.log.read_since(0).map_err(|e| from_record(&e))?;
-    let view = View::fold_converging(events.clone());
-    Ok(std::rc::Rc::new(StoreRead { events, view }))
+    Ok(std::rc::Rc::new(StoreRead { events }))
 }
 
 /// The owner question as the `fgos questions ask` input: a decision question whose recommended option keeps the
