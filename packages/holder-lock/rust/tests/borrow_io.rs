@@ -28,16 +28,19 @@ fn shell(script: &str, dir: &std::path::Path) -> BorrowSpec {
         ..Default::default()
     }
 }
+/// A killed process releases its descriptors (which is what the borrow proves) just before it turns zombie, so wait
+/// for that, far short of the 30 s a `sleep` nobody killed would last.
 #[cfg(unix)]
 fn gone(pid: u32) {
     use fgos_process::facts::{observe, Observed};
-    assert!(
-        matches!(
-            observe(fgos_process::ProcId(pid)),
-            Observed::Absent | Observed::Zombie
-        ),
-        "pid {pid} remains live"
-    );
+    let until = Instant::now() + Duration::from_secs(10);
+    while !matches!(
+        observe(fgos_process::ProcId(pid)),
+        Observed::Absent | Observed::Zombie
+    ) {
+        assert!(Instant::now() < until, "pid {pid} remains live");
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }
 #[cfg(unix)]
 fn pids_gone(dir: &std::path::Path) {
@@ -1053,7 +1056,7 @@ fn release_waits_or_reports_stuck_without_killing_pre_exec_child_and_shared_plai
     use std::os::unix::process::CommandExt;
     let _serial = serial();
     for (mode, kill_wait, stuck) in [
-        (Mode::Ex, 2000, false),
+        (Mode::Ex, 30_000, false),
         (Mode::Sh, 2000, false),
         (Mode::Ex, 10, true),
     ] {
@@ -1064,6 +1067,9 @@ fn release_waits_or_reports_stuck_without_killing_pre_exec_child_and_shared_plai
             other => panic!("{other:?}"),
         };
         let marker = std::ffi::CString::new(dir.join("ready").to_str().unwrap()).unwrap();
+        // The child stays before its exec until this file appears, so how fast this thread runs decides nothing.
+        let go = dir.join("go");
+        let gate = std::ffi::CString::new(go.to_str().unwrap()).unwrap();
         std::thread::scope(|scope| {
             let child = scope.spawn(|| {
                 let mut cmd = Command::new("/usr/bin/true");
@@ -1075,16 +1081,31 @@ fn release_waits_or_reports_stuck_without_killing_pre_exec_child_and_shared_plai
                             return Err(std::io::Error::last_os_error());
                         }
                         libc::close(fd);
-                        libc::usleep(200_000);
+                        // Bounded, so a failed assertion cannot leave the scope waiting for ever.
+                        for _ in 0..60_000 {
+                            if libc::access(gate.as_ptr(), libc::F_OK) == 0 {
+                                break;
+                            }
+                            libc::usleep(1_000);
+                        }
                         Ok(())
                     });
                 }
                 cmd.status().unwrap()
             });
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + Duration::from_secs(30);
             while !dir.join("ready").exists() {
                 assert!(Instant::now() < deadline);
                 std::thread::yield_now();
+            }
+            // An exclusive release waits for the child's copy to close: let the child go once it is waiting.
+            let waits = mode == Mode::Ex && !stuck;
+            if waits {
+                let go = go.clone();
+                scope.spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    fs::write(go, "").unwrap();
+                });
             }
             let outcome = release(handle);
             if stuck {
@@ -1100,6 +1121,7 @@ fn release_waits_or_reports_stuck_without_killing_pre_exec_child_and_shared_plai
                     );
                 }
             }
+            fs::write(&go, "").unwrap();
             assert!(child.join().unwrap().success());
         });
         fs::remove_dir_all(dir).unwrap();
