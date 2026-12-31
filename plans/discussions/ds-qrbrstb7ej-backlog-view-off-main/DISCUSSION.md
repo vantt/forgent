@@ -40,7 +40,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 | 8 | Chỗ quyết định còn đọc tệp | rõ | `citing_of` (đóng việc, ghim máy, kiểm ý định), `backlog_row_path` và `has_done_when` (nhận việc), `plan_texts` (tên head tìm ra plan), `head_session/start.rs:558`. Bước 1 phải chuyển hết phần trạng thái sang kho |
 | 9 | Agent và công cụ không dùng fgOS đọc backlog bằng cách nào sau bước 3 | rõ, D1 | Bản chụp trên main, gồm bảng backlog, tệp từng việc và dòng trạng thái. AgentKit trong repo đọc và ghi `status:` của `plan.md`. Nếu chỉ có nhánh riêng: trên main sẽ không còn trạng thái, bảng backlog, và nội dung việc nếu Q1 chọn chuyển vào kho. Vẫn đọc được bằng git ở nhánh riêng, nhưng phải biết nhánh đó. Có thể đổi hướng bước 3 |
 | 10 | Footprint widen đang nhờ checkpoint để vào `plan.md` | đề xuất | Ghi widen thành sự kiện của plan trong kho. Phạm vi có hiệu lực vẫn là `plan.md` cộng widen (`fgos supervisor footprint` đã trả lời đúng như vậy). Hôm nay widen chỉ nằm trên một máy (`.fgos/runtime/pending-widens/`) |
-| 11 | Bản chụp sửa dòng trạng thái trong `plan.md` khi một nhánh cũng đang sửa tệp đó | **chưa kiểm** | Có thể làm land của nhánh bị từ chối `land-base-overlap`. Checkpoint hôm nay cũng có rủi ro này; cần đếm số lần đã gặp |
+| 11 | Bản chụp sửa dòng trạng thái trong `plan.md` khi một nhánh cũng đang sửa tệp đó | **chưa kiểm** | Có thể làm land của nhánh bị từ chối `land-base-overlap`. Checkpoint hôm nay cũng có rủi ro này. Trên fg-server từ 2026-12-17: 6 lần `land-base-overlap` bên cạnh 310 lần land thành công; bản ghi không nêu tệp nên chưa biết lần nào do dòng trạng thái |
 
 ### Đã kiểm trong vòng 1
 
