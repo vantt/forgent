@@ -447,7 +447,8 @@ mod linux {
                 .to_string();
             let pid = pidfile.display();
             let wanted = match at {
-                At::Adding | At::Added => "*' worktree add '*".to_owned(),
+                At::Adding | At::HalfAdded | At::Added => "*' worktree add '*".to_owned(),
+                At::Deleted => "*' update-ref --no-deref -d refs/heads/backlog-print/'*".to_owned(),
                 At::Push | At::Pushed => "*' push '*':refs/heads/trunk '*".to_owned(),
                 At::Releasing => {
                     "*' update-ref --no-deref -d refs/fgos/git-operations/land-'*'/source/'*"
@@ -455,7 +456,24 @@ mod linux {
                 }
             };
             let kill = format!("kill -9 \"$(cat '{pid}')\"; rm -f '{pid}'");
+            // What `git worktree add <path> <commit>` has written before it names the branch in HEAD: the
+            // registration locked `initializing`, both backlinks and a placeholder HEAD.
+            let half = [
+                r#"for a in "$@"; do case $a in */print-*) w=$a ;; esac; done"#.to_owned(),
+                format!(
+                    r#"r='{}'/"${{w##*/}}""#,
+                    self.project.join(".git/worktrees").display()
+                ),
+                r#"mkdir -p "$r" "$w""#.to_owned(),
+                r#"printf initializing >"$r/locked""#.to_owned(),
+                r#"printf '%s/.git\n' "$w" >"$r/gitdir""#.to_owned(),
+                r#"printf 'gitdir: %s\n' "$r" >"$w/.git""#.to_owned(),
+                r#"printf '%040d\n' 0 >"$r/HEAD""#.to_owned(),
+                r#"printf '../..\n' >"$r/commondir""#.to_owned(),
+            ]
+            .join("; ");
             let stop = match at {
+                At::HalfAdded => format!("{half}; {kill}; exit 1"),
                 At::Adding | At::Push => format!("{kill}; exit 1"),
                 _ => format!("'{real}' \"$@\"; {kill}; exit 0"),
             };
@@ -502,10 +520,14 @@ mod linux {
             print(&self.project, &|_| {}).unwrap()
         }
 
-        /// No print worktree and no print branch is left.
-        fn assert_no_leftovers(&self) {
+        fn assert_no_print_worktree(&self) {
             let worktrees = git(&self.project, &["worktree", "list", "--porcelain"]);
             assert!(!worktrees.contains("backlog-print/"), "{worktrees}");
+        }
+
+        /// No print worktree and no print branch is left.
+        fn assert_no_leftovers(&self) {
+            self.assert_no_print_worktree();
             let branches = git(&self.project, &["branch", "--list", "backlog-print/*"]);
             assert_eq!(branches, "");
         }
@@ -526,6 +548,10 @@ mod linux {
     enum At {
         /// The creation of its worktree, before Git has made anything.
         Adding,
+        /// The creation of its worktree, once its registration exists and before its HEAD names the branch.
+        HalfAdded,
+        /// The deletion of a leftover print branch, once the ref is gone.
+        Deleted,
         /// The creation of its worktree, once Git has made it: the creation is not recorded as done.
         Added,
         /// Its push of the trunk, which never reaches origin.
@@ -536,15 +562,18 @@ mod linux {
         Releasing,
     }
 
-    /// A print stopped after any step, during the creation of its worktree or during its land, leaves `git status`
-    /// of the main checkout as it was, and both another writer's land and the next print still run.
+    /// A print stopped after any step, during the creation of its worktree, the deletion of a leftover branch or
+    /// its land, leaves `git status` of the main checkout as it was, and both another writer's land and the next
+    /// print still run. The scenes share the process environment, so they run one after another.
     fn stopped_at_each_step() {
         for (label, stop) in [
             ("adding", Stop::Git(At::Adding)),
+            ("half-added", Stop::Git(At::HalfAdded)),
             ("added", Stop::Git(At::Added)),
             ("worktree", Stop::After("Worktree")),
             ("rendered", Stop::After("Rendered")),
             ("committed", Stop::After("Committed")),
+            ("deleting", Stop::Git(At::Deleted)),
             ("pushing", Stop::Git(At::Push)),
             ("pushed", Stop::Git(At::Pushed)),
             ("releasing", Stop::Git(At::Releasing)),
@@ -556,6 +585,11 @@ mod linux {
             let before = scene.status();
             let tip = scene.origin_tip();
             let pidfile = scene.root.join("print.pid");
+            if matches!(stop, Stop::Git(At::Deleted)) {
+                // The leftover whose branch the stopped print deletes.
+                let out = scene.child("print-stop:Committed").output().unwrap();
+                assert_eq!(out.status.signal(), Some(libc::SIGKILL), "{label}");
+            }
             let mut command = match stop {
                 Stop::After(step) => scene.child(&format!("print-stop:{step}")),
                 Stop::Git(at) => {
@@ -605,7 +639,13 @@ mod linux {
                     "{label}: {id}"
                 );
             }
-            scene.assert_no_leftovers();
+            // The chain of a cut-off branch deletion is not the discard's to remove, and neither is the branch an
+            // unrecorded worktree creation still holds in the Git journal.
+            match stop {
+                Stop::Git(At::Deleted) => {}
+                Stop::Git(At::Added) => scene.assert_no_print_worktree(),
+                _ => scene.assert_no_leftovers(),
+            }
         }
     }
 

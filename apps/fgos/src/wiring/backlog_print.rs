@@ -1,12 +1,12 @@
 //! `fgos backlog print` (reachable only from its tests until the verb exists): main's dated copy of the backlog,
-//! rendered in a private worktree on `backlog-print/<machine>` cut from origin's tip and landed by the ordinary
-//! squash branch land. The print never moves the local trunk or the main checkout: its land stops once origin holds
-//! the commit, so the local side is behind until the next catch-up (a land's sync step or the keeper's), and a
+//! rendered in a private worktree on `backlog-print/<machine>-<operation id>` cut from origin's tip and landed by
+//! the ordinary squash branch land. The print never moves the local trunk or the main checkout: its land stops once
+//! origin holds the commit, so the local side is behind until the next catch-up (a land's sync step or the keeper's), and a
 //! print that finds it behind drops and leaves the work to a later one.
 //!
 //! One print, under the lock `work-item-print` (rank 17, below the merge slot because it is held across the land):
 //!
-//! 1. discard the worktree and branch a dead print left;
+//! 1. discard what it can of the worktrees and branches dead prints left;
 //! 2. fetch, read the marker of origin's index, and skip when this clone's record does not cover it;
 //! 3. in the worktree: move each closed row's file to the archive and render the index, then commit;
 //! 4. land with the print's own consent ([`judge`]) in place of the merge consent, and remove the worktree and branch.
@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fgos_git::{
-    CommitRequest, GitDriver, HeadFact, Inspect, Oid, PathValue, RefMapping, RefName, RefValue,
-    RemoteGrant, RepoHandle, ResolveRepo, ResultCode,
+    CommitRequest, GitDriver, HeadFact, Inspect, Oid, PathValue, RefMapping, RefName, RefPrefix,
+    RefValue, RemoteGrant, RepoHandle, ResolveRepo, ResultCode,
 };
 use fgos_holder_lock::{Acquire, BorrowedHandle, LockScope, ScopeError, Wait};
 use fgos_host_runtime::CategorisedRefusal;
@@ -202,17 +202,15 @@ impl Trunk {
         }
     }
 
-    /// Discards every print worktree of this clone and the branch of `machine`, whatever a dead print left in
-    /// them. Only the holder of the print lock calls it, so nobody is using them.
-    fn discard_leftovers(&self, branch: &str) -> Result<(), CategorisedRefusal> {
-        let mut leftovers = Vec::new();
+    /// Housekeeping: discards the worktrees and deletes the branches of dead prints as far as it can. A leftover it
+    /// cannot remove is skipped. Only the holder of the print lock calls it, so nobody is using them.
+    fn discard_leftovers(&self) {
+        // A half-made one refuses the print's own creation, which comes before any land.
+        let _ = self.driver.remove_half_made_worktrees(&self.repo, vec![]);
+        let mut worktrees = Vec::new();
         let mut cursor = None;
-        loop {
-            let page = self
-                .driver
-                .list_worktrees(&self.repo, cursor, 4096)
-                .map_err(git_failed("worktrees"))?;
-            leftovers.extend(
+        while let Ok(page) = self.driver.list_worktrees(&self.repo, cursor, 4096) {
+            worktrees.extend(
                 page.entries
                     .iter()
                     .filter(|row| {
@@ -227,47 +225,41 @@ impl Trunk {
             }
             cursor = page.next_cursor;
         }
-        for path in leftovers {
-            self.driver
-                .discard_generated_worktree(&self.repo, vec![], &path, BRANCHES)
-                .map_err(git_failed("discard"))?;
+        for path in worktrees {
+            let _ = self
+                .driver
+                .discard_generated_worktree(&self.repo, vec![], &path, BRANCHES);
         }
-        // A print killed while its worktree was being made leaves that creation open in the Git journal, holding
-        // the branch, and no door settles a worktree creation by itself. This records what is on disk and creates
-        // nothing again. A journal that cannot be listed is left to the admission of the next step.
-        let pending = self
-            .driver
-            .list_pending(&self.repo, fgos_git::wal::WAL_SCAN_BOUND)
-            .unwrap_or_default();
-        for operation in pending["operations"].as_array().into_iter().flatten() {
-            let intent = &operation["intent"];
-            let holds_branch = intent["resourceSet"]
-                .as_array()
-                .is_some_and(|held| held.iter().any(|resource| resource == branch));
-            let Some(id) = operation["operationId"].as_str() else {
-                continue;
-            };
-            if holds_branch && intent["kind"]["WorktreeCreate"].is_object() {
-                self.driver
-                    .repair_worktree_registration(&self.repo, vec![], id)
-                    .map_err(git_failed("settle the dead print's worktree"))?;
+        let Ok(prefix) = RefPrefix::parse(BRANCHES) else {
+            return;
+        };
+        let mut branches = Vec::new();
+        let mut cursor = None;
+        while let Ok(page) = Inspect::list_refs(
+            &self.driver,
+            &self.repo,
+            std::slice::from_ref(&prefix),
+            cursor,
+            4096,
+        ) {
+            branches.extend(page.entries);
+            if page.complete {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+        for branch in branches {
+            if let RefValue::Direct(tip) = branch.value {
+                let _ = self.driver.delete_ref(
+                    &self.repo,
+                    vec![],
+                    &branch.name,
+                    &tip,
+                    &self.writer,
+                    &operation_id(),
+                );
             }
         }
-        let Some(tip) = self.resolve(branch)? else {
-            return Ok(());
-        };
-        let name = RefName::parse(branch).map_err(|why| refused("print-git-failed", why))?;
-        self.driver
-            .delete_ref(
-                &self.repo,
-                vec![],
-                &name,
-                &tip,
-                &self.writer,
-                &operation_id(),
-            )
-            .map(drop)
-            .map_err(git_failed("delete the print branch"))
     }
 }
 
@@ -353,12 +345,14 @@ pub fn print(root: &Path, observe: &dyn Fn(Step)) -> Result<Printed, Categorised
     let (state, _) = fgos_holder_lock::state_root();
     let machine = fgos_identity::machine::read(&state)
         .map_err(|why| refused("print-machine-unknown", format!("{why:?}")))?;
+    // A name of its own: an unfinished operation a dead print left in the Git journal holds the exact branch and
+    // path it named, so no later print ever asks for either.
     let name = format!(
-        "backlog-print/{}",
-        fgos_identity::machine::handle(&machine, None)
+        "backlog-print/{}-{}",
+        fgos_identity::machine::handle(&machine, None),
+        operation_id()
     );
-    let branch = format!("refs/heads/{name}");
-    trunk.discard_leftovers(&branch)?;
+    trunk.discard_leftovers();
     let target = trunk.target()?;
     let tip = trunk.fetch(&target)?;
 
@@ -383,9 +377,9 @@ pub fn print(root: &Path, observe: &dyn Fn(Step)) -> Result<Printed, Categorised
         }
         Ok(landed)
     });
-    // Whatever the print did, its worktree and branch are done with. A land that left either busy is finished by
-    // the next print's own discard, so a failure here never replaces what the print did.
-    let _ = trunk.discard_leftovers(&branch);
+    // Whatever the print did, its worktree and branch are done with. What a land left busy the next print's own
+    // housekeeping removes, so nothing here replaces what the print did.
+    trunk.discard_leftovers();
     printed
 }
 

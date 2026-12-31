@@ -401,6 +401,96 @@ mod wal_backed {
         assert!(!lock.exists());
         assert_payload(&worker);
     }
+    /// What `git worktree add` leaves when it is killed: the registration locked with `reason`, with `head` in its
+    /// HEAD (`None`: not written yet, and no `.git` file either) and part of the checkout in place.
+    fn half_add(f: &Fixture, head: Option<&str>, reason: &str) -> (PathBuf, PathBuf) {
+        let worker = f.root.join("worker");
+        let admin = f.path.join(".git/worktrees/worker");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir(&worker).unwrap();
+        fs::write(admin.join("locked"), reason).unwrap();
+        let backlink = format!("{}\n", worker.join(".git").display());
+        fs::write(admin.join("gitdir"), backlink).unwrap();
+        if let Some(head) = head {
+            fs::write(admin.join("commondir"), "../..\n").unwrap();
+            let gitfile = format!("gitdir: {}\n", admin.display());
+            fs::write(worker.join(".git"), gitfile).unwrap();
+            fs::write(admin.join("HEAD"), format!("{head}\n")).unwrap();
+            fs::write(admin.join("index.lock"), "").unwrap();
+            fs::write(worker.join("binary"), [0]).unwrap();
+        }
+        (worker, admin)
+    }
+    fn journal_creation(f: &Fixture, worker: &Path, writer_is_dead: bool) {
+        f.attempt(
+            &f.scope(),
+            "half",
+            OperationKind::WorktreeCreate {
+                path: worker.to_str().unwrap().into(),
+                registration: "worker".into(),
+                branch: None,
+                session_id: None,
+            },
+        );
+        if writer_is_dead {
+            let record = wal::writer_process_path(f.repo.common_dir(), "half").unwrap();
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+            // Past the largest pid Linux gives out.
+            value["pid"] = serde_json::json!(4_200_000_u32);
+            fs::write(&record, serde_json::to_vec(&value).unwrap()).unwrap();
+        }
+    }
+    #[test]
+    fn a_half_made_creation_of_a_dead_writer_is_removed_and_closed_as_not_completed() {
+        let zero = "0".repeat(40);
+        for head in [None, Some(zero.as_str()), Some("ref: refs/heads/half")] {
+            let f = Fixture::new();
+            git(&f.path, &["branch", "half"]);
+            let (worker, admin) = half_add(&f, head, "initializing");
+            journal_creation(&f, &worker, true);
+            f.driver
+                .remove_half_made_worktrees(&f.repo, vec![])
+                .unwrap();
+            assert!(!worker.exists() && !admin.exists(), "{head:?}");
+            let chain = Wal::open(&f.repo).unwrap().inspect("half").unwrap();
+            assert!(
+                matches!(
+                    chain.outcome(),
+                    Some(wal::Outcome::Worktree {
+                        completed: false,
+                        ..
+                    })
+                ),
+                "{head:?}: {:?}",
+                chain.outcome()
+            );
+        }
+    }
+    #[test]
+    fn a_half_made_checkout_that_is_not_proven_dead_and_initializing_is_left_alone() {
+        for (label, reason, journalled, writer_is_dead) in [
+            ("the writer lives", "initializing", true, false),
+            ("no chain names it", "initializing", false, false),
+            ("the lock has another reason", "kept by hand", true, true),
+        ] {
+            let f = Fixture::new();
+            let (worker, admin) = half_add(&f, Some(f.tip.as_str()), reason);
+            if journalled {
+                journal_creation(&f, &worker, writer_is_dead);
+            }
+            f.driver
+                .remove_half_made_worktrees(&f.repo, vec![])
+                .unwrap();
+            assert!(worker.join("binary").exists(), "{label}");
+            assert!(admin.join("locked").exists(), "{label}");
+            if journalled {
+                let chain = Wal::open(&f.repo).unwrap().inspect("half").unwrap();
+                assert!(chain.outcome().is_none(), "{label}");
+            }
+        }
+    }
+
     #[test]
     fn killed_remove_and_partial_prune_are_owned_and_never_repeat_destroy() {
         for partial in [false, true] {

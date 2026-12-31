@@ -1249,6 +1249,102 @@ impl GitDriver {
             &["worktree", "remove", "--force", "--force", "--", &target],
         )
     }
+    /// Removes what a `git worktree add` killed part way left: a registration still locked `initializing` refuses
+    /// every land of the clone, and no other door settles it. It acts only on an unfinished creation of the Git
+    /// journal that names this path and registration, whose writer is proven dead, while the lock still says
+    /// `initializing`. Git drops that lock only once the creation is finished, so no caller was ever given such a
+    /// checkout. The registration and the directory being filled are removed and the creation is closed as not
+    /// completed. Anything unproven is left as it is.
+    pub fn remove_half_made_worktrees(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+    ) -> Result<()> {
+        let admin_root = repo.common_dir().join("worktrees");
+        let initializing = |admin: &Path| {
+            fs::read_to_string(admin.join("locked"))
+                .is_ok_and(|reason| reason.trim() == "initializing")
+        };
+        // Nothing half made, the usual case: take no hold and read no journal.
+        if !fs::read_dir(&admin_root)
+            .is_ok_and(|rows| rows.flatten().any(|row| initializing(&row.path())))
+        {
+            return Ok(());
+        }
+        let scope = self.worktree_scope(repo, held)?;
+        let wal = Wal::open(repo)?;
+        for chain in wal.active(wal::WAL_SCAN_BOUND)? {
+            let OperationKind::WorktreeCreate {
+                path, registration, ..
+            } = &chain.intent().kind
+            else {
+                continue;
+            };
+            let id = &chain.last().operation_id;
+            let path = Path::new(&**path);
+            let admin = admin_root.join(&**registration);
+            if chain.outcome().is_some()
+                || !initializing(&admin)
+                || wal.operation_live(id)
+                || !crate::incidents::writer_proven_dead(
+                    repo.common_dir(),
+                    id,
+                    &chain.intent().writer_identity,
+                    &|_| false,
+                )
+            {
+                continue;
+            }
+            // Refuses an admin directory that is a link or another user's.
+            admin_identity(&admin)?;
+            // Either link may not be written yet; one that names something else is not this creation's.
+            let ours = |file: PathBuf, names: &dyn Fn(&str) -> bool| match fs::read_to_string(file)
+            {
+                Ok(link) => names(&link),
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
+            if !ours(admin.join("gitdir"), &|link| {
+                backlink_is(&admin, link, path)
+            }) || !ours(path.join(".git"), &|link| {
+                link.trim_end()
+                    .strip_prefix("gitdir: ")
+                    .is_some_and(|to| spelling(&path.join(to)) == spelling(&admin))
+            }) {
+                continue;
+            }
+            if !missing(path)? {
+                admin_identity(path)?;
+                // A checkout child that outlived the writer may still be working in it.
+                self.worktree_not_live(path)?;
+                scope.validate().map_err(failure)?;
+                fs::remove_dir_all(path).map_err(failure)?;
+            }
+            // The registration goes last and its lock last of all: while the lock stands, a removal that stopped is
+            // run again.
+            scope.validate().map_err(failure)?;
+            for entry in fs::read_dir(&admin).map_err(failure)? {
+                let entry = entry.map_err(failure)?;
+                if entry.file_name() == "locked" {
+                    continue;
+                }
+                if entry.file_type().map_err(failure)?.is_dir() {
+                    fs::remove_dir_all(entry.path()).map_err(failure)?;
+                } else {
+                    fs::remove_file(entry.path()).map_err(failure)?;
+                }
+            }
+            fs::remove_dir_all(&admin).map_err(failure)?;
+            self.finish_worktree(
+                repo,
+                &scope,
+                &wal,
+                &chain,
+                false,
+                vec!["half-made checkout of a dead writer removed".into()],
+            )?;
+        }
+        Ok(())
+    }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn remove_land_candidate(
         &self,
