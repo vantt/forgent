@@ -23,7 +23,7 @@ The footprint of phase 10 in `plan.md`. Rendered copies (`.agents`, `.claude`, `
 5. `plan-contract.md`: `lead`, `planner`, `host`, `base` and running statuses are not printed into the plan; the check reads them from the record; a widen is a fact of the plan.
 6. Specs: work-state section 1a (facts, door table, "Render and reverse load", locks, archive) and its decision history, with D24 and D27 of `ds-3in4yb5thk` marked as changed for row text; the supervision, session-host, land and git passages that name the checkpoint. Correct the
    old line that only supervisor and secretary may run it.
-7. One changelog fragment for what a user sees: `- Changed:`, `- Added:`, `- Removed:`.
+7. One changelog fragment for what a user sees: `- Changed:`, `- Added:`, `- Removed:`, with the upgrade step for every project that uses fgOS: activate the release on all its machines, then run `fgos backlog import --text` once on each.
 
 ## Verify
 

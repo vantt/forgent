@@ -17,7 +17,6 @@ footprint:
   - packages/supervision/rust/src/portfolio.rs
   - packages/supervision/rust/src/discussion_source.rs
   - packages/supervision/rust/tests/portfolio.rs
-  - packages/questions/contracts/question-event-payloads.v1.json
   - packages/questions/rust/src/usecase.rs
   - packages/questions/rust/src/refcheck.rs
   - packages/run-supervisor/rust/src/head_relay.rs
@@ -47,6 +46,7 @@ footprint:
   - domains/coding/rust/src/plan/port.rs
   - domains/coding/rust/tests/plan_check.rs
   - domains/coding/rust/src/authority/rows.rs
+  - domains/coding/rust/src/authority/verb.rs
   - domains/coding/rust/tests/authority_check_verb.rs
   - domains/coding/skills/**
   - docs/platform/work-state/spec.md
@@ -121,12 +121,12 @@ printers, a print outside the main checkout.
    keys are remembered, so a replay adds nothing. A section change that lost to another machine's change is kept as "not applied" and `backlog show` names it.
 3. *One write closes a plan.* `set plan:<dir> --status done` reads `source` and `keepOpen` of `plan.md` at origin's tip, checks every row, and appends the plan's status, each
    row's status and the release of the claim together; the append's guard checks every base again. One row that cannot close refuses all and is named. The claim ref on
-   origin is deleted only after the append. The same command on a plan that is already `done` closes the rows still open; the keeper repeats it for a row that lost to the other machine.
+   origin is deleted only after the append. The same command on a plan that is already `done` closes the rows still open; the keeper repeats it for a row that lost to the other machine, closes what can close, and raises the rest once to the supervisor.
 4. *Decisions read the record.* `citing_of` lays the recorded status over the files, and every reader of the discussion's section 3, row 8, moves with it, in the coding pack too.
 5. *Print (D1, D3).* `fgos backlog print` works in a private worktree on a branch cut from origin's tip and lands it with the ordinary squash branch land.
    - *Consent.* In place of the merge consent the print's land runs a fixed check on its real diff: only `plans/backlog.md`, `plans/backlog/*.md` and `plans/backlog-archive/*.md`, and each deleted row file reappears under the archive with the same id. Anything else is refused.
      The command takes no path and no text, so a caller cannot choose what it lands. Today's checkpoint lands the same files with no consent and no such check.
-   - *First print.* Nothing is printed until every row file on the trunk has its text in the record (`text-not-copied`).
+   - *First print.* An index with no marker makes this a first print: nothing is printed until every row file on the trunk was handled by the copy (`text-not-copied`), and each file must match the record's text or be left alone. After that a file whose row has no text is left alone and named, and stops no other.
    - *Marker.* The index carries the print time and the record positions it was printed from. A printer whose positions do not cover the marker's skips. Content equal apart from the marker prints nothing.
    - *Hand edits.* A row file is written only when main's copy is what the last print wrote (compared in git with the last commit that changed the marker). Otherwise it is named and left alone.
    - *Broken row.* It is printed with a warning in its own file and stops no other row.
@@ -210,12 +210,12 @@ Numbers 1 to 18 are the discussion's; 14 is changed as Beyond the rule says; 19 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Stop printing running facts into authored files](phase-01-stop-second-writer.md) | - | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/work-item/rust/src/render/artifact.rs, packages/work-item/rust/tests/render/artifact.rs, domains/coding/rust/src/plan/rules.rs, domains/coding/rust/src/plan/port.rs, domains/coding/rust/tests/plan_check.rs | 1 | draft |
-| 2 | [Text and widens as facts of the record](phase-02-facts-in-the-record.md) | - | packages/work-item/contracts/work-item-events.v1.json, packages/work-item/contracts/work-item-event-streams.v1.json, packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model, packages/work-item/rust/tests/model, apps/fgos/src/wiring/kept_rules.rs | 1 | draft |
-| 3 | [Prove the print end to end, thin](phase-03-print-slice.md) | - | apps/fgos/src/wiring/backlog_print.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/tests/backlog_print.rs, apps/fgos/Cargo.toml, packages/holder-lock/contracts/lock-registry.v1.json, packages/git/rust/src/worktree.rs, packages/git/rust/tests, plans/261231-1228-backlog-view-off-main/reports/print-slot-hold.md | 1 | draft |
+| 2 | [Text and widens as facts of the record](phase-02-facts-in-the-record.md) | - | packages/work-item/contracts/work-item-events.v1.json, packages/work-item/contracts/work-item-event-streams.v1.json, packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model, packages/work-item/rust/tests/model, packages/work-item/rust/tests/query, packages/work-item/rust/tests/render/support.rs, packages/work-item/rust/tests/render/classify.rs, apps/fgos/src/wiring/kept_rules.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_door.rs | 1 | draft |
+| 3 | [Prove the print end to end, thin](phase-03-print-slice.md) | - | apps/fgos/src/wiring/backlog_print.rs, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/worktree.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/tests/backlog_print.rs, apps/fgos/Cargo.toml, packages/holder-lock/contracts/lock-registry.v1.json, packages/git/rust/src/worktree.rs, packages/git/rust/tests, plans/261231-1228-backlog-view-off-main/reports/print-slot-hold.md | 1 | draft |
 | 4 | [Close a plan and its rows in one write](phase-04-atomic-close.md) | 1, 2 | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/identity_log.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/value_signals.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/portfolio_check.rs, packages/work-item/contracts/work-item-refusals.v1.json | 2 | draft |
-| 5 | [Every decision and widen reads the record](phase-05-readers-and-widen.md) | 4 | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/head_session/start.rs, apps/fgos/src/wiring/resource_check.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision, apps/fgos/src/wiring/unit_run_host/host.rs, domains/coding/rust/src/plan/rules.rs, domains/coding/rust/src/authority/rows.rs, domains/coding/rust/tests/plan_check.rs, domains/coding/rust/tests/authority_check_verb.rs, packages/supervision/rust/src/pending.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/discussion_source.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/head_relay.rs, apps/fgos/tests/supervision_verbs.rs, plans/261231-1228-backlog-view-off-main/reports/status-readers.md | 3 | draft |
+| 5 | [Every decision and widen reads the record](phase-05-readers-and-widen.md) | 4 | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/head_session/start.rs, apps/fgos/src/wiring/resource_check.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision, apps/fgos/src/wiring/unit_run_host/host.rs, domains/coding/rust/src/plan/rules.rs, domains/coding/rust/src/plan/port.rs, domains/coding/rust/src/authority/rows.rs, domains/coding/rust/src/authority/verb.rs, domains/coding/rust/tests/plan_check.rs, domains/coding/rust/tests/authority_check_verb.rs, packages/supervision/rust/src/pending.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/discussion_source.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/head_relay.rs, apps/fgos/tests/supervision_verbs.rs, plans/261231-1228-backlog-view-off-main/reports/status-readers.md | 3 | draft |
 | 6 | [Row text through the backlog door](phase-06-text-doors.md) | 4 | apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/contracts/work-item-refusals.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/run-supervisor/rust/tests/head_request.rs | 3 | draft |
-| 7 | [Approval on the branch, a discussion on record at birth](phase-07-approval-on-branch.md) | 5, 6 | apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/head_relay.rs, packages/questions/contracts/question-event-payloads.v1.json, packages/questions/rust/src/usecase.rs, packages/questions/rust/src/refcheck.rs, packages/run-supervisor/rust/src/head_relay.rs, apps/fgos/tests/questions_verb.rs, apps/fgos/tests/head_session.rs | 4 | draft |
+| 7 | [Approval on the branch, a discussion on record at birth](phase-07-approval-on-branch.md) | 5, 6 | apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/head_claim.rs, apps/fgos/src/wiring/head_relay.rs, packages/questions/rust/src/usecase.rs, packages/questions/rust/src/refcheck.rs, packages/run-supervisor/rust/src/head_relay.rs, apps/fgos/tests/questions_verb.rs, apps/fgos/tests/head_session.rs | 4 | draft |
 | 8 | [The full print](phase-08-full-print.md) | 3, 7 | apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/backlog_print.rs, apps/fgos/src/wiring/doctor, apps/fgos/src/wiring/scheduler.rs, apps/fgos/tests/backlog_print.rs, apps/fgos/tests/scheduler_verbs.rs, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/rust/src/render, packages/work-item/rust/tests/render, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/distribution/contracts/doctor-registry.v1.json, packages/config/contracts/fixtures, core/config-standard/scheduler.yaml, core/config-standard/backlog.yaml, core/config-schema | 5 | draft |
 | 9 | [Remove the checkpoint](phase-09-remove-checkpoint.md) | 8 | apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/wiring, apps/fgos/tests, packages/work-item/contracts, packages/supervision/rust/src/pending.rs, packages/supervision/rust/tests/portfolio.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/holder-lock/contracts/lock-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/land/rust/tests/land.rs, packages/component-authority/model/components.yaml | 6 | draft |
 | 10 | [Guidance and specs](phase-10-guidance-and-specs.md) | 8 | core/instructions/writes-to-main.md, core/instructions/work-item-door.md, core/instructions/head-start-ritual.md, core/config-standard/sessionRotation.yaml, core/skills, domains/coding/skills, packages/agent-start-context/goldens, docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, docs/platform/session-host/spec.md, docs/platform/land/spec.md, docs/platform/git/spec.md, changelog.d/261231-1228-backlog-view-off-main.md | 6 | draft |
@@ -244,7 +244,7 @@ Standing rule. The print's private worktree belongs to the print: each run remov
 |---|---|
 | After activation the text of about 2,090 backlog rows is copied into the record and the record becomes the original. Going back later needs both machines and the steps in Risks and rollback. | asked with the plan's approval |
 | The print lands on main without the merge consent; the fixed check of Approach 5 stands in its place. | asked with the plan's approval |
-| Criterion 14 changes from a p50 of 6 s per print to a p50 of 15 s and at most 120 s a day per machine. The checkpoints held about 600 s on 2026-12-30. | asked with the plan's approval |
+| Criterion 14 changes from a p50 of 6 s per print to a p50 of 15 s and at most 120 s a day per machine. On 2026-12-30 the checkpoint lock was held about 600 s: 255 s by the checkpoint command and 344 s by the heads' supervisor process, read as row edits through `session write`. This plan removes both. | asked with the plan's approval |
 
 ### Split
 
@@ -256,8 +256,8 @@ One change on one plan branch, landed once: staged releases would need two write
 
 ## Reality check
 
-Reader: two fresh agents that did not write the plan, both read-only, on 2026-12-31: a reality check against the code and data, and a red team. The planner checked again, in the code or the records, the consent rule, the worktree door, the claim order, the missed widen reader, the 14 rows and the slot times.
-Worst case: both machines write the same rows while the link between them is down. A plan is then `done` while a row stays open until the keeper repeats the close, and a section text that lost shows as "not applied" and must be written again. No text is lost. For printing: about 6 prints of 12 s, 72 s of merge slot a day per machine, with a single hold of up to 74 s as seen on branch lands.
+Reader: two fresh agents that did not write the plan, both read-only, on 2026-12-31: a reality check against the code and data, and a red team. Both read the revised plan again and named what was still open; those points are the last rows of the table and were fixed after their second reading. The planner checked again, in the code or the records, the consent rule, the worktree door, the claim order, the missed widen reader, the 14 rows and the slot times.
+Worst case: both machines write the same rows while the link between them is down. A plan is then `done` while a row stays open until the keeper repeats the close, and a section text that lost shows as "not applied" and must be written again. No text is lost. For printing: about 6 prints of 12 s, 72 s of merge slot a day per machine, with a single hold of up to 74 s as seen on branch lands since 2026-12-24 (109 s since 2026-12-17). Two such lands in one day can break the daily limit of criterion 14.
 Not checked: no build or test was run; the state, release and pending files of fg-server2; the store's speed with 3 MB of row text; whether a print stopped in the middle of a land leaves the main checkout clean (phase 3 proves it first).
 
 | finding | disposition |
@@ -281,14 +281,20 @@ Not checked: no build or test was run; the state, release and pending files of f
 | Nobody hears about files a print left alone | accepted: the doctor row shows their number, phase 8 |
 | "The old release keeps working" is too strong | accepted: its limits are in Risks and rollback |
 | Phase 8 is too large | accepted: split into phases 8 and 9 |
-| No command answers all plans at once for the check; `add` refuses a section over 8 KiB | accepted: phase 1 names `supervisor plans`; phase 6 says `set` has no such cap and `add` keeps its own |
+| No command answers all plans at once for the check; `add` refuses a section over 8 KiB | accepted: phase 1 asks per plan and only for plans whose file states no ended status; phase 6 says `set` has no such cap and `add` keeps its own |
+| Second reading: one uncopied or broken row would stop every print | accepted: the whole print waits only at the first print, Approach 5, phase 8 |
+| Second reading: a digest in the question's `ref` hides the question from an old release, for good | accepted: a fixed line in `scope.allows`, no schema change, phase 7 |
+| Second reading: going forward after a rollback could print over text edited in files | accepted: an index with no marker counts as a first print; the rehearsal edits before an old checkpoint runs |
+| Second reading: files missing from phases 2, 3 and 5; `supervisor plans` is too large for a head's window | accepted: footprints and phase 1 step 4 corrected |
+| Second reading: no mechanism takes `plans/backlog` out of a granted `plans` | accepted: that clause is dropped; `session write` refuses and the print leaves a hand edit alone |
+| Second reading: one row that cannot close would block the keeper's repeat for all | accepted: Approach 3, phase 5 |
 
 ## Risks and rollback
 
 - **Before activation**: revert the land; nothing outside git changed.
 - **After activation, before the copy**: rows added meanwhile have text only in the record. Finish the copy and follow the next line.
 - **After the copy**, both machines together: stop writing row text; run `fgos backlog print` until it answers `nothing-to-print` with no file left alone; write each live widen of a running plan into its `plan.md`; then activate the previous release on both and
-  revert the land. Going forward again: text edited in files meanwhile goes in with `fgos backlog import <path>` for each file the print names.
+  revert the land. Going forward again: the old checkpoint has removed the marker, so the next print is a first print. It names every file that differs from the record, and each goes in with `fgos backlog import <path>`.
 - **A wrong print on main**: revert that commit and set `backlog.print.enabled` to false until the fault is fixed; the record is untouched.
 - **While one machine is on the old release**: it reads and writes facts as before, but it does not see row text, new widens or notes, its checkpoint refuses a plan that cites a row with no file, and its `session write` puts row text only in files. So both machines
   are activated on the same day, and the copy, which takes those files, runs only after that.

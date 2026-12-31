@@ -19,7 +19,7 @@ The footprint of phase 5 in `plan.md`. `backlog_host.rs`, `backlog_door.rs`, `po
 
 1. List every reader first: `rg` for `frontmatter_status`, `read_plan(`, `.status ==`, `plans/backlog` in `apps/fgos/src`, `packages`, `domains` and `scripts`. Write the list with a verdict per line (decides, or only shows) to `reports/status-readers.md`.
 2. Move each one that decides to the record through `plan_on_record` or the view. The text of a file is still read for what only the author writes (`source`, `keepOpen`, `lane`, `footprint`, `domain`).
-3. The two readers of the coding pack ask the host. The keeper repeats the close of a `done` plan that left rows open (phase 4 lists them).
+3. The two readers of the coding pack ask the host, through `plan/port.rs` and the caller in `authority/verb.rs`. The keeper repeats the close of a `done` plan that left rows open (phase 4 lists them), one row at a time, so a row that cannot close (`paused`, `blocked`, `awaiting-human`) stops no other; that row is raised once to the supervisor with its status.
 4. A head opened on a row takes the row from the record. When no file exists on this machine its opening names `fgos backlog show <id>` as what to read, not a path.
 5. `supervisor widen` and `--withdraw` write facts through the door; the effective footprint is `plan.md` plus the live widens of the record, on every machine. `widen_refusal` stays the one judge, now asked only at the widen.
 6. Delete `PendingStore` for widens, the checkpoint's widen step and `text_with_pending`. A widen still waiting in `.fgos/runtime/pending-widens/` is recorded once by the first `supervisor widen` or `footprint` that finds it, then its file is removed.

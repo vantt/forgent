@@ -17,7 +17,7 @@ The footprint of phase 9 in `plan.md`.
 2. Delete `backlog_checkpoint.rs`, its test file, the reverse load inside `session write`, the pending row files, the render ledger and the `work-item-checkpoint` lock. A pending row file an old release left is still read by `import --text`.
 3. For each deleted test name the test that owns the behaviour now, or say the behaviour is gone. Write the list to the commit message.
 4. Remove the `checkpoint` verb from the manifest, the routes and the door contract. Old command answers `unknown` like any other word; no alias.
-5. Permissions: remove `backlog checkpoint` and `plans/backlog/*` from every persona, and take `plans/backlog` out of what `plans` lets the planner and the supervisor write. Allow `backlog print` for the supervisor and the secretary only and deny it for the others, so that no owner question is filed.
+5. Permissions: remove `backlog checkpoint` and `plans/backlog/*` from every persona. The planner and the supervisor keep `plans`, which still covers these files; a hand edit there is left alone and named by the print. Allow `backlog print` for the supervisor and the secretary only and deny it for the others, so that no owner question is filed.
    `session write` on a printed file is refused and names the `backlog set` command. No other permission changes.
 6. Update the component model's row for the removed lock and module.
 

@@ -14,12 +14,13 @@ The footprint of phase 8 in `plan.md`.
 ## Steps
 
 1. Print every row file, the index and the archive moves. The index gains a section with the status, holder and machine of each plan and discussion that has not ended. File names stay as they are; a new row's name comes from the convention door.
-2. Before anything else: a row file on origin's tip whose row has no text in the record makes the whole print answer `text-not-copied` with the number of such rows and the copy command. This also covers a project that upgrades with old files.
+2. First print only (no marker in the index at origin's tip): when row files have no text in the record and the copy has not run on this record, answer `text-not-copied` with their number and the copy command, and print nothing. A row the copy answered `broken` or `unmatched` does not count: its file is
+   left alone. After the first print a row file with no text is left alone and named, whatever put it there.
 3. A row whose file on main differs from what the last print wrote is left alone and named with `fgos backlog import <path>`; at the first print the file must match the record's text. A row that cannot be rendered is written with a warning line and its last good text.
 4. `fgos backlog print [--json]` in the manifest, the routes and the door contract; it takes no path and no text. Answer: `printed`, `nothing-to-print`, `skipped`, `text-not-copied` or a refusal, with the files left alone and why.
 5. Built-in job `backlog-print`, with `backlog.print.intervalSec` (14400) and `backlog.print.enabled` (true) in the config standard and schema.
 6. Doctor: one read-only pointer row with the age of the last print, the number of files left alone and of rows not copied. It warns when the age is over three intervals or a number is not 0; it never fails and never repairs.
-7. Tests `broken_row`, `plain_clone` (a clone read with git and a text reader only), `unmatched_text`, a hand-edited file, a project with old files, and the job in the scheduler table.
+7. Tests `broken_row` (a row that cannot be rendered, a row the copy refused, and a row file added by hand after the first print), `plain_clone` (a clone read with git and a text reader only), `unmatched_text`, a hand-edited file, a project with old files, and the job in the scheduler table.
 
 ## Verify
 
