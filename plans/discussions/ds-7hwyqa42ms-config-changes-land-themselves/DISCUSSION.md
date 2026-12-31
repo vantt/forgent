@@ -14,7 +14,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-31). Đã tìm ra nguyên nhân và có một đề xuất; chưa chốt gì. Câu hỏi đang mở: xem dòng 1 của §3.
+Vòng 1 (2026-12-31). Đã tìm ra nguyên nhân và có một đề xuất; chưa chốt gì. Câu hỏi đang mở: `q-23c2d4yb6n` (Q1, dòng 1 của §3).
 Mảng: coding. Thảo luận trước được dùng lại: `ds-qrbrstb7ej-backlog-view-off-main` (cùng bệnh, với backlog).
 
 ## 2. Mục tiêu & đề bài
@@ -25,7 +25,7 @@ Một thay đổi config, do bất kỳ ai làm trên bất kỳ máy nào, khô
 
 | # | Điểm | Trạng thái | Đề xuất hoặc bằng chứng |
 |---|---|---|---|
-| 1 | Thay đổi trong config dự án là của cả dự án hay của một máy | **chờ owner**, Q1 | Đề xuất: của cả dự án, lên main ngay. Giá trị riêng của máy đã có chỗ là `~/.fgos/config.yaml` (`docs/platform/config/spec.md` §3) |
+| 1 | Thay đổi trong config dự án là của cả dự án hay của một máy | **chờ owner**, Q1 `q-23c2d4yb6n` | Đề xuất: của cả dự án, lên main ngay. Giá trị riêng của máy đã có chỗ là `~/.fgos/config.yaml` (`docs/platform/config/spec.md` §3) |
 | 2 | Ai đưa lên main | đề xuất | Chính lệnh ghi config: kéo về, sửa đúng khoá trên bản mới nhất, land một tệp, xong mới báo thành công. Không land được thì trả tệp về như cũ và báo từ chối. Không để lại bước "nhớ land" cho ai |
 | 3 | Dùng lại gì | rõ | `publish_edit` (`apps/fgos/src/wiring/session_write_publish.rs:119`) đã làm đúng chuỗi này cho một tệp, kể cả hoàn tác; hiện chỉ còn một test gọi. Planner đối chiếu với phase 9 của plan `261231-1228-backlog-view-off-main`, phase đó cũng chạy test của tệp này |
 | 4 | Các lệnh ghi khác cùng tệp | đề xuất | `set`, `unset`, `patch`, `refresh-docs`, `migrate`, `doctor --fix` đi cùng một đường, không chừa lệnh nào |
@@ -53,7 +53,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-31, vòng 1. Đề bài lấy từ dòng backlog, owner nói với secretary: config cũng gặp vấn đề giống backlog, chặn main và lead không commit được. Shaper khảo sát code và checkout chính, ghi §3, hỏi Q1.
+- 2026-12-31, vòng 1. Đề bài lấy từ dòng backlog, owner nói với secretary: config cũng gặp vấn đề giống backlog, chặn main và lead không commit được. Shaper khảo sát code và checkout chính, ghi §3, hỏi Q1 (`q-23c2d4yb6n`).
 
 ## 6. Thiết kế đã chốt {#design}
 
