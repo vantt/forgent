@@ -24,7 +24,7 @@ Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, 
 
 Đang mở, theo thứ tự nên bàn:
 
-1. Phân loại 479 trang cũ vào những ngăn nào, và trang hết giá trị có được xóa không (đang hỏi owner, vòng 31). Shaper đề xuất bốn ngăn, làm theo từng Area, thử một Area trước.
+1. Trang cũ hết giá trị có được xóa không (đang hỏi owner, vòng 31-32). Cách phân loại chi tiết (bốn ngăn, thứ tự Area) là đề xuất để lại cho plan, không cần owner chốt ở đây.
 2. Các Spec đang quá dài được tách thế nào. Shaper gợi ý thử tay trên một Area trước, `docs/platform/supervision/spec.md`; owner chưa trả lời.
 
 Giả định shaper tự đặt, owner có thể sửa: (a) mã nói "đang thế nào", quyết định đã duyệt nói "phải thế nào"; lệch nhau thì Spec ghi điều đang có và nêu khoảng cách. (b) Mỗi Change nói rõ nó thêm, sửa, bỏ câu nào của Spec.
@@ -123,6 +123,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-30, vòng 29, owner: "Vậy dựng sổ khá phức tạp nếu không thôi sẽ lan truyền viết lại không giới hạn. Graph trong sổ phải rất tốt. Và ai duyệt Area?" Shaper đo mức lan, đề xuất bốn luật chặn lan và giữ luật duyệt Area đã có (mục 3). Chờ owner.
 - 2026-12-30, vòng 30, owner: duyệt bốn luật chặn lan và cách duyệt Area; shaper đã nói trước rằng đồng ý thì ghi luôn hướng sổ do máy dựng (KD-D14 đến KD-D16). Đây không phải câu duyệt kết thúc thảo luận. Shaper đo 468 trang cũ và hỏi: A, cất cả khối làm tư liệu cũ; B, đọc và phân loại hết; C, xóa (mục 3). Khuyến nghị A. Chờ owner.
 - 2026-12-31, vòng 31, owner: "làm B." (đọc và phân loại hết). Shaper ghi KD-D17; việc này sẽ là một hạng mục của plan, shaper không tự sửa trang. Đề xuất bốn ngăn và cách làm theo từng Area (mục 3), hỏi owner có đồng ý cả việc xóa trang ở ngăn 4 không. Chờ owner.
+- 2026-12-31, vòng 32, owner (tóm ý): hỏi lo lắng về rủi ro của B là gì, thảo luận có đang chệch mục tiêu không. Shaper: mục tiêu không đổi, nhưng câu vòng 31 đã đi quá sâu vào cách làm; phần đó để cho plan. Thảo luận chỉ còn cần owner cho biết trang hết giá trị có được xóa không, rồi tới việc tách Spec dài. Chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
