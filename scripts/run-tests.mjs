@@ -27,6 +27,7 @@ import { configEntries, repositoryDirs, worktreeRegistrationsUnder } from './lib
 import { pruneGoneCheckouts } from './lib/git-ports.mjs';
 import { lexSource } from './lib/js-source-lexer.mjs';
 import { spec as specReporter, tap as tapReporter } from 'node:test/reporters';
+import { Readable } from 'node:stream';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
 import { uniqueTmpTag } from './lib/fs-safe.mjs';
@@ -167,7 +168,8 @@ export default async function* caseCountReporter(source) {
     }
   })();
   try {
-    yield* (process.stdout.isTTY ? specReporter : tapReporter)(counted);
+    // `spec` is a stream, not a generator: called on the events it reads none of them, so they are piped into it.
+    yield* process.stdout.isTTY ? Readable.from(counted).compose(new specReporter()) : tapReporter(counted);
   } finally {
     const log = process.env[CASE_COUNT_LOG_ENV];
     if (log) { try { fs.writeFileSync(log, JSON.stringify(counts)); } catch { /* no record: the check skips */ } }
@@ -1169,7 +1171,11 @@ export function runSelectedTests(files, {
   }
 
   // A run refused before any test started has no witness record to read; it has nothing to attribute.
-  const fgosDiff = witness ? diffFgosWrites(witness.touched, fgosDir, allowedFgosMutations) : { added: [], modified: [], deleted: [], leaked: false };
+  // The dependency record the caller asked for is this run's own output, also when it sits in this checkout's .fgos.
+  const allowed = env[DEP_RECORD_ENV]
+    ? new Set([...allowedFgosMutations, path.relative(fgosDir, path.resolve(env[DEP_RECORD_ENV]))])
+    : allowedFgosMutations;
+  const fgosDiff = witness ? diffFgosWrites(witness.touched, fgosDir, allowed) : { added: [], modified: [], deleted: [], leaked: false };
   result.fgosDiff = fgosDiff;
   if (witness && relFiles.length && witness.loads === 0 && !spawnFailed) {
     fgosDiff.leaked = true;
