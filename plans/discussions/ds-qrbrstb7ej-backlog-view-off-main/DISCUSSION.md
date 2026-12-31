@@ -56,6 +56,26 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 | Phụ thuộc vào git | Lúc khảo sát, kho ở fg-server không đẩy được lên git khoảng 15 giờ (`p-d7sfq3qsvm`, đã báo supervisor) mà đường nối hai máy vẫn chạy. Supervisor gỡ xong khoảng 09:00 cùng ngày. Bản in đăng qua git sẽ cũ đi trong lúc như vậy, nên không việc gì được chờ nó |
 | Chủ của phần này | `work-item` giữ kho việc và bản in, `git` giữ cổng đẩy nhánh (`fgos coding authority locate`). Không cần component mới |
 
+### Checkpoint hôm nay làm gì (vòng 8, đọc `apps/fgos/src/wiring/backlog_checkpoint.rs`) {#checkpoint-jobs}
+
+| # | Việc | Về đâu trong đề xuất |
+|---|---|---|
+| 1 | Kéo main về bằng origin | bước land có sẵn |
+| 2 | Ghi footprint widen vào `plan.md` | sự kiện của plan trong kho |
+| 3 | Xét plan vừa `done` và đóng các việc của nó | lệnh đóng plan, một lần ghi kho |
+| 4 | Nhập chỗ sửa tay vào kho, kể cả tệp chưa commit ở main checkout | chỉ qua `fgos backlog import` |
+| 5 | Hai bên cùng sửa một trường thì hỏi owner | hết lý do, vì không còn tự nhập |
+| 6 | In trạng thái, người giữ vào việc, plan, discussion | việc: bản in theo giờ; plan, discussion: trạng thái cuối theo land của tác giả |
+| 7 | Đưa tệp của việc mới lên main | chữ vào kho, tệp là bản in |
+| 8 | In bảng `plans/backlog.md` | giữ, theo giờ |
+| 9 | Chuyển việc đã đóng sang kho lưu trữ và sửa liên kết | **chưa quyết**: sửa liên kết cũng là ghi vào tệp của người khác |
+| 10 | Commit và đẩy lên main | giữ, chỉ cho tệp in |
+| 11 | Ghi kết quả vào kho, xoá tệp chờ, cập nhật sổ in theo máy | bỏ gần hết |
+
+204 checkpoint trong 7 ngày: bảng backlog 193 tệp, việc mới 278, việc cập nhật 104, chuyển lưu trữ 163, `plan.md` 241, `DISCUSSION.md` 93.
+
+Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi chạy `workflow start coding/discover --item`, tiến trình đó gọi `run_land` (`item_discovery.rs:895`); 261 commit `docs(discovery)` lên main trong 7 ngày. Chưa thử: đưa lên qua worktree riêng thay vì ghi vào main checkout.
+
 ### Chưa kiểm
 
 - Cách ghi lên main một cây đã dựng sẵn mà không ghi vào main checkout trước: các mảnh có trong `packages/git/rust/src/land.rs`, chưa có một thao tác gộp chúng.
@@ -77,6 +97,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 - 2026-12-31, vòng 6. Owner: "cần thảo luận thêm với advisor [...] một góc nhìn là tầng xuất và thời điểm lên main có vẻ không đúng. bỏ checkpoint là bỏ hết trước giờ (anh không từ chối) nhưng cần suy xét kỹ lại, những tổng quát lại đặc biệt là như cầu sử dụng và thởi điểm sử dụng thông tin để có khoảnh khắc đồng bộ phù hợp." Shaper mở lại dòng 12 và nhờ advisor.
 - 2026-12-31, vòng 6. Owner: "về thông tin của shaper, chưa thảo luận xong sao lại liên tục đưa lên main?" Shaper tra ra quy trình hỏi duyệt đòi land trước; ghi dòng 13.
 - 2026-12-31, vòng 7. Advisor thứ hai trả lời; shaper đếm lại và đổi thứ tự (land trước, ghi `settled` sau), bỏ ý in người giữ lúc land.
+- 2026-12-31, vòng 8. Owner: "Kiểm đi đã và lệnh backlog checkpoint hiện làm bao nhiêu việc?" Shaper kiểm quyền land của keeper và liệt kê 11 việc của checkpoint.
 
 ## 6. Thiết kế đã chốt {#design}
 
