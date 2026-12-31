@@ -56,6 +56,13 @@
       "type": "string",
       "enum": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto", "waitsFor", "related", "supersedes"]
     },
+    "sectionChange": {
+      "type": "object",
+      "description": "A whole section written anew, with the text it replaces (empty when it held none).",
+      "additionalProperties": false,
+      "required": ["now", "was"],
+      "properties": { "now": { "type": "string" }, "was": { "type": "string" } }
+    },
     "writer": {
       "type": "object",
       "additionalProperties": false,
@@ -113,7 +120,7 @@
         }
       }
     },
-    "baseVersion": { "type": "string", "description": "The idempotency key of the last accepted event on the target when the writer read it; empty before the first." },
+    "baseVersion": { "type": "string", "description": "The idempotency key of the last accepted event on the target when the writer read it; empty before the first. The word never is the base of a note append and of a text copy: they always apply and never move the version." },
     "origin": {
       "type": "object",
       "additionalProperties": false,
@@ -173,6 +180,12 @@
         "origin": { "$ref": "#/$defs/origin" },
         "created": { "$ref": "#/$defs/date" },
         "createdBy": { "$ref": "#/$defs/text" },
+        "text": {
+          "type": "object",
+          "description": "The row's text as it is created.",
+          "additionalProperties": false,
+          "properties": { "why": { "type": "string" }, "doneWhen": { "type": "string" }, "notes": { "type": "string" } }
+        },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },
@@ -331,7 +344,9 @@
         { "required": ["waitingOn"] },
         { "required": ["host"] },
         { "required": ["preferHost"] },
-        { "required": ["intent"] }
+        { "required": ["intent"] },
+        { "required": ["text"] },
+        { "required": ["noteAppend"] }
       ],
       "properties": {
         "kind": { "const": "work-item.facts-set" },
@@ -353,6 +368,19 @@
           "required": ["word", "by"],
           "properties": { "word": { "enum": ["discuss", "investigate", "plan"] }, "by": { "const": "owner" } }
         },
+        "text": {
+          "type": "object",
+          "description": "Whole sections of the row's text.",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "why": { "$ref": "#/$defs/sectionChange" },
+            "doneWhen": { "$ref": "#/$defs/sectionChange" },
+            "notes": { "$ref": "#/$defs/sectionChange" }
+          }
+        },
+        "noteAppend": { "$ref": "#/$defs/text" },
+        "copied": { "const": true, "description": "text is the one-time copy of a row's old file: it applies only where the row has no text yet." },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },
@@ -465,12 +493,24 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "ref", "writer", "baseVersion", "idempotencyKey", "at"],
-      "anyOf": [{ "required": ["host"] }, { "required": ["preferHost"] }],
+      "anyOf": [{ "required": ["host"] }, { "required": ["preferHost"] }, { "required": ["widen"] }],
       "properties": {
         "kind": { "const": "work-item.artifact-host-set" },
         "ref": { "$ref": "#/$defs/claimableRef" },
         "host": { "type": ["string", "null"], "description": "The machine the artifact is pinned to; null clears the pin." },
         "preferHost": { "type": ["string", "null"], "description": "The machine the artifact prefers; null clears the preference." },
+        "widen": {
+          "type": "object",
+          "description": "Paths a phase of the plan may write beyond its footprint, added or taken back.",
+          "additionalProperties": false,
+          "required": ["op", "phase", "paths", "reason"],
+          "properties": {
+            "op": { "enum": ["add", "withdraw"] },
+            "phase": { "$ref": "#/$defs/text" },
+            "paths": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+            "reason": { "$ref": "#/$defs/text" }
+          }
+        },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },

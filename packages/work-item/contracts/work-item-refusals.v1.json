@@ -13,7 +13,7 @@
       "code": "replayed-key",
       "category": "conflict",
       "verbs": ["add", "set", "link", "import", "claim"],
-      "when": "The idempotencyKey was already recorded for this target.",
+      "when": "The idempotencyKey was already recorded for this target, or is the reserved word never.",
       "carries": ["idempotencyKey"]
     },
     {

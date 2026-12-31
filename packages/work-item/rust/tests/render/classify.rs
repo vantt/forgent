@@ -67,6 +67,9 @@ fn facts_set(title: &str, key: &str) -> Event {
         not_before: None,
         waiting_on: None,
         value: None,
+        text: None,
+        note_append: None,
+        copied: false,
         envelope: envelope(key),
     })
 }

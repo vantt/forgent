@@ -182,6 +182,9 @@ fn value_facts_event(id: String, facts: ValueFacts, envelope: Envelope) -> Event
         waiting_on: None,
         value: Some(Box::new(facts)),
         intent: None,
+        text: None,
+        note_append: None,
+        copied: false,
         envelope,
     })
 }
@@ -419,6 +422,7 @@ impl Door<'_> {
                 who.roles.first().map_or("", String::as_str),
                 who.handle
             )),
+            text: None,
             envelope,
         }));
         // The file first: a failed pending write leaves no item without its file, and a failed append takes the
@@ -544,6 +548,9 @@ impl Door<'_> {
                     waiting_on: None,
                     value: None,
                     intent: Some(intent),
+                    text: None,
+                    note_append: None,
+                    copied: false,
                     envelope,
                 })
             }));
@@ -566,6 +573,9 @@ impl Door<'_> {
                     waiting_on: None,
                     value: None,
                     intent: None,
+                    text: None,
+                    note_append: None,
+                    copied: false,
                     envelope,
                 })
             }));
@@ -689,6 +699,9 @@ impl Door<'_> {
                         waiting_on: waiting_on.map(Some),
                         value: None,
                         intent: None,
+                        text: None,
+                        note_append: None,
+                        copied: false,
                         envelope,
                     })
                 }));
@@ -785,6 +798,9 @@ impl Door<'_> {
                     waiting_on: None,
                     value: None,
                     intent: None,
+                    text: None,
+                    note_append: None,
+                    copied: false,
                     envelope,
                 })
             }));
@@ -832,6 +848,7 @@ impl Door<'_> {
                     artifact: a,
                     host: hosts.host,
                     prefer_host: hosts.prefer_host,
+                    widen: None,
                     envelope,
                 })
             })],
