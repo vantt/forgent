@@ -170,6 +170,15 @@ fn listed(hello: &[u8]) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+/// When the peer opened the link its hello comes over. Every connection of one opened link says the same, and a
+/// restarted peer opens its link anew; a hello that does not say is taken for one opening.
+fn opened(hello: &[u8]) -> u64 {
+    serde_json::from_slice::<Value>(hello)
+        .ok()
+        .and_then(|hello| hello["linkOpenedAtMs"].as_u64())
+        .unwrap_or_default()
+}
+
 /// Which queue of a peer a frame waits in, and how many that queue holds.
 fn lane(frame: &Frame) -> (&'static str, usize) {
     match frame {
@@ -283,12 +292,11 @@ impl Process {
         let states = self.wire.as_ref().map(Wire::states).unwrap_or_default();
         for machine in self.paired_with.clone() {
             let hello = states.get(&machine).and_then(|s| s.hello.as_deref());
-            let up = hello.is_some();
             if let Some(hello) = hello {
                 let actions = self.bus.hello(&machine, listed(hello), now_ms());
                 self.perform(actions);
             }
-            let actions = self.bus.link(&machine, up, now_ms());
+            let actions = self.bus.link(&machine, hello.map(opened), now_ms());
             self.perform(actions);
         }
     }
@@ -452,6 +460,7 @@ impl Process {
         let hello = json!({
             "v": 1,
             "version": env!("CARGO_PKG_VERSION"),
+            "linkOpenedAtMs": now_ms(),
             "channels": channels().iter().map(|c| &c.name).collect::<Vec<_>>(),
         });
         let opened = Wire::open(
