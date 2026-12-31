@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fgosProcess } from '../helpers/cli-entry.mjs';
 import { lockHolders, lockIsFree } from '../helpers/hold-lock-in-child.mjs';
 import { bwrapUsable, createProject, killToken, pidsWithToken, readJson, sleep, startRun, waitUntil } from './support/direct-harness.mjs';
 
@@ -31,6 +32,14 @@ after(() => { for (const t of tokens) killToken(t); });
 
 function attemptLockState(project, dir) {
   return lockIsFree('attempt', { fgosDir: path.join(project.repoDir, '.fgos'), runDir: path.dirname(path.dirname(dir)), NN: path.basename(dir) }) ? 'free' : 'held';
+}
+
+/** What the adopt door says about an attempt, without adopting it. */
+function adoptProbe(project, dir) {
+  const call = fgosProcess(['internal', 'adopt', '--protocol', '1', '--run-dir', dir, '--probe-only'], project.env);
+  const probe = spawnSync(call.command, call.args, { env: call.env, encoding: 'utf8' });
+  assert.equal(probe.status, 0, probe.stderr);
+  return JSON.parse(probe.stdout).state;
 }
 
 /** The first attempt directory that satisfies `where`, waited for at a 5 ms poll. */
@@ -95,6 +104,9 @@ test('3. a supervisor killed midway: the agent runs to its end and the next fgos
   await waitUntil(() => exists(dir, 'gate-exit.json') && readJson(here(dir, 'gate-exit.json')), { timeoutMs: 120_000, what: 'the gate to end the attempt' });
   assert.equal(exists(dir, 'receipt.json'), false, 'no supervisor, no receipt yet');
   assert.equal(exists(dir, 'closed.json'), false);
+  // The gate publishes gate-exit.json before it exits, and it holds the attempt lock until then: a run started
+  // in that window rightly leaves the attempt alone.
+  await waitUntil(() => adoptProbe(project, dir) === 'needs-adopt', { intervalMs: 50, what: 'the gate to be gone and the attempt adoptable' });
   await sweepWith(project, 'crash-supervisor-next');
   assert.equal(readJson(here(dir, 'receipt.json')).synthesizedBy, 'adopt');
   await assertSettledAttempt(project, dir);
