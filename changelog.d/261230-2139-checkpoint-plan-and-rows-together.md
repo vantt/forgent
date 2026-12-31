@@ -1,0 +1,1 @@
+- Fixed: `fgos backlog checkpoint` no longer refuses everything with `drift-done-item-plan-running` when a file of a finished plan cannot be taken; that plan and its rows are held back together, named with the reason in the warnings, and the rest lands.

@@ -1,0 +1,405 @@
+warning: hiding a lifetime that's elided elsewhere is confusing
+    --> packages/yaml-doc/third-party/arraydeque-0.5.1/src/lib.rs:1291:17
+     |
+1291 |     pub fn iter(&self) -> Iter<T> {
+     |                 ^^^^^     ^^^^^^^ the same lifetime is hidden here
+     |                 |
+     |                 the lifetime is elided here
+     |
+     = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+     = note: `#[warn(mismatched_lifetime_syntaxes)]` on by default
+help: use `'_` for type paths
+     |
+1291 |     pub fn iter(&self) -> Iter<'_, T> {
+     |                                +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+    --> packages/yaml-doc/third-party/arraydeque-0.5.1/src/lib.rs:1317:21
+     |
+1317 |     pub fn iter_mut(&mut self) -> IterMut<T> {
+     |                     ^^^^^^^^^     ^^^^^^^^^^ the same lifetime is hidden here
+     |                     |
+     |                     the lifetime is elided here
+     |
+     = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+     |
+1317 |     pub fn iter_mut(&mut self) -> IterMut<'_, T> {
+     |                                           +++
+
+warning: hiding a lifetime that's elided elsewhere is confusing
+    --> packages/yaml-doc/third-party/arraydeque-0.5.1/src/lib.rs:1497:21
+     |
+1497 |     pub fn drain<R>(&mut self, range: R) -> Drain<T, CAP, B>
+     |                     ^^^^^^^^^               ^^^^^^^^^^^^^^^^ the same lifetime is hidden here
+     |                     |
+     |                     the lifetime is elided here
+     |
+     = help: the same lifetime is referred to in inconsistent ways, making the signature confusing
+help: use `'_` for type paths
+     |
+1497 |     pub fn drain<R>(&mut self, range: R) -> Drain<'_, T, CAP, B>
+     |                                                   +++
+
+warning: `arraydeque` (lib) generated 3 warnings (run `cargo fix --lib -p arraydeque` to apply 3 suggestions)
+   Compiling fgos v0.2.0 (/home/vantt/projects/forgent-worktrees/261230-2139-checkpoint-plan-and-rows-together-p01/apps/fgos)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.95s
+     Running tests/backlog_checkpoint.rs (/home/vantt/projects/forgent-worktrees/targets/261230-2139-checkpoint-plan-and-rows-together-p01/debug/deps/backlog_checkpoint-c7771319d56f3a60)
+
+running 24 tests
+test load::a_left_over_done_in_a_plan_file_nobody_judged_is_neither_rendered_nor_shown_in_the_index ... ok
+test driver::an_index_the_generator_refuses_refuses_the_checkpoint_naming_the_rows ... ok
+test driver::a_change_outside_the_portfolio_is_not_the_checkpoints_and_leaves_the_index_alone ... ok
+test driver::a_hand_edited_index_is_replaced_by_the_generators_bytes ... ok
+test driver::a_discussion_edit_lands_with_the_regenerated_index ... ok
+test driver::one_new_row_lands_with_the_regenerated_index_only ... ok
+test driver::a_plan_that_turns_done_closes_its_cited_items_and_regenerates_the_index_in_one_commit ... ok
+test driver::a_plan_turning_done_whose_cited_items_are_all_done_still_regenerates_the_index ... ok
+test verb::backlog_add_then_a_checkpoint_lists_the_new_row_in_the_real_index ... ok
+test verb::a_pending_row_set_todo_checkpoints_through_the_real_index ... ok
+test verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index ... FAILED
+test verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index ... FAILED
+test verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index ... FAILED
+test verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index ... FAILED
+test verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index ... FAILED
+test verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index ... FAILED
+test verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index ... FAILED
+test verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index ... FAILED
+test verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index ... FAILED
+test verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index ... FAILED
+test verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index ... FAILED
+test verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index ... FAILED
+test verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index ... FAILED
+test verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index ... FAILED
+
+failures:
+
+---- verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index stdout ----
+
+thread 'verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index' (129036) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index failed:
+
+running 1 test
+test verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 15.54s
+
+
+
+thread 'verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index' (129073) panicked at apps/fgos/tests/backlog_checkpoint.rs:3780:38:
+called `Result::unwrap()` on an `Err` value: CheckpointRefusal { code: "checkpoint-row-invalid", detail: "item-invalid: drift-done-item-plan-running: backlog item 'p-fghijklmno' is 'done' but citing plan 'demo' is 'running'; rows: p-fghijklmno (drift-done-item-plan-running)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index stdout ----
+
+thread 'verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index' (129037) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index failed:
+
+running 1 test
+test verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 17.27s
+
+
+
+thread 'verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index' (129075) panicked at apps/fgos/tests/backlog_checkpoint.rs:3782:9:
+generator=false parked=false: Landed { main_sha: "cc2fe2b61f198049d82e6d9dba8c962968d6b856", answer: CheckpointAnswer { landed: true, main_sha: Some("cc2fe2b61f198049d82e6d9dba8c962968d6b856"), paths: ["plans/backlog-archive/p-fghijklmno-to-close.md", "plans/backlog.md", "plans/backlog/p-fghijklmno-to-close.md", "plans/third/plan.md"], closed: ["p-fghijklmno"], widens: [], skipped: [SkippedFile { path: "plans/demo/plan.md", code: "land-reverse-load-refused", detail: "plans/demo/plan.md: status: claim-not-held holder=null ref=\"plan:demo\"" }], warnings: [] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index stdout ----
+
+thread 'verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index' (129045) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index failed:
+
+running 1 test
+test verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 18.50s
+
+
+
+thread 'verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index' (129070) panicked at apps/fgos/tests/backlog_checkpoint.rs:3780:38:
+called `Result::unwrap()` on an `Err` value: CheckpointRefusal { code: "checkpoint-row-invalid", detail: "item-invalid: drift-done-item-plan-running: backlog item 'p-fghijklmno' is 'done' but citing plan 'demo' is 'running'; rows: p-fghijklmno (drift-done-item-plan-running)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index stdout ----
+
+thread 'verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index' (129046) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index failed:
+
+running 1 test
+test verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 20.62s
+
+
+
+thread 'verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index' (129071) panicked at apps/fgos/tests/backlog_checkpoint.rs:3782:9:
+generator=false parked=true: Landed { main_sha: "39f8936d8eebe28ee97af2d151a3bd43537cd0a1", answer: CheckpointAnswer { landed: true, main_sha: Some("39f8936d8eebe28ee97af2d151a3bd43537cd0a1"), paths: ["plans/backlog-archive/p-fghijklmno-to-close.md", "plans/backlog.md", "plans/backlog/p-fghijklmno-to-close.md", "plans/third/plan.md"], closed: ["p-fghijklmno"], widens: [], skipped: [SkippedFile { path: "plans/demo/plan.md", code: "land-reverse-load-refused", detail: "plans/demo/plan.md: phase:1: transition-not-allowed condition=\"reason-required\" from=\"done\" to=\"parked\"" }], warnings: [] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index stdout ----
+
+thread 'verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index' (129049) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index failed:
+
+running 1 test
+test verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 22.19s
+
+
+
+thread 'verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index' (129107) panicked at apps/fgos/tests/backlog_checkpoint.rs:3930:9:
+Landed { main_sha: "96c72194cb9e229dc899edfec109d3a98d7c8413", answer: CheckpointAnswer { landed: true, main_sha: Some("96c72194cb9e229dc899edfec109d3a98d7c8413"), paths: ["plans/backlog-archive/p-fghijklmnp-queued.md", "plans/backlog.md", "plans/backlog/p-fghijklmnp-queued.md", "plans/demo/plan.md", "plans/other/plan.md"], closed: ["p-fghijklmno", "p-fghijklmnp"], widens: [], skipped: [SkippedFile { path: "plans/backlog/p-fghijklmno-to-close.md", code: "land-reverse-load-refused", detail: "plans/backlog/p-fghijklmno-to-close.md: status: transition-not-allowed condition=null from=\"backlog\" to=\"blocked\"" }], warnings: [] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index stdout ----
+
+thread 'verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index' (129051) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index failed:
+
+running 1 test
+test verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 22.54s
+
+
+
+thread 'verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index' (129077) panicked at apps/fgos/tests/backlog_checkpoint.rs:3930:9:
+Landed { main_sha: "35bd28eb651e9a0b301fbca1b137c70b0362130e", answer: CheckpointAnswer { landed: true, main_sha: Some("35bd28eb651e9a0b301fbca1b137c70b0362130e"), paths: ["plans/backlog-archive/p-fghijklmnp-queued.md", "plans/backlog.md", "plans/backlog/p-fghijklmnp-queued.md", "plans/demo/plan.md", "plans/other/plan.md"], closed: ["p-fghijklmno", "p-fghijklmnp"], widens: [], skipped: [SkippedFile { path: "plans/backlog/p-fghijklmno-to-close.md", code: "land-reverse-load-refused", detail: "plans/backlog/p-fghijklmno-to-close.md: status: transition-not-allowed condition=null from=\"backlog\" to=\"blocked\"" }], warnings: [] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index stdout ----
+
+thread 'verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index' (129030) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index failed:
+
+running 1 test
+test verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 26.71s
+
+
+
+thread 'verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index' (129072) panicked at apps/fgos/tests/backlog_checkpoint.rs:4012:38:
+called `Result::unwrap()` on an `Err` value: CheckpointRefusal { code: "checkpoint-row-invalid", detail: "item-invalid: drift-done-item-plan-running: backlog item 'p-fghijklmnp' is 'done' but citing plan 'demo' is 'running'; drift-done-item-plan-running: backlog item 'p-fghijklmno' is 'done' but citing plan 'demo' is 'running'; rows: p-fghijklmnp (drift-done-item-plan-running), p-fghijklmno (drift-done-item-plan-running)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index stdout ----
+
+thread 'verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index' (129053) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index failed:
+
+running 1 test
+test verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index ... FAILED
+
+failures:
+
+failures:
+    verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 26.82s
+
+
+
+thread 'verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index' (129063) panicked at apps/fgos/tests/backlog_checkpoint.rs:3868:38:
+called `Result::unwrap()` on an `Err` value: CheckpointRefusal { code: "checkpoint-row-invalid", detail: "item-invalid: drift-done-item-plan-running: backlog item 'p-fghijklmnp' is 'done' but citing plan 'beta' is 'running'; drift-done-item-plan-running: backlog item 'p-fghijklmno' is 'done' but citing plan 'demo' is 'running'; rows: p-fghijklmnp (drift-done-item-plan-running), p-fghijklmno (drift-done-item-plan-running)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index stdout ----
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index' (129043) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index failed:
+
+running 1 test
+test verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 27.15s
+
+
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index' (129108) panicked at apps/fgos/tests/backlog_checkpoint.rs:4012:38:
+called `Result::unwrap()` on an `Err` value: CheckpointRefusal { code: "checkpoint-row-invalid", detail: "item-invalid: drift-done-item-plan-running: backlog item 'p-fghijklmnp' is 'done' but citing plan 'demo' is 'running'; drift-done-item-plan-running: backlog item 'p-fghijklmno' is 'done' but citing plan 'demo' is 'running'; rows: p-fghijklmnp (drift-done-item-plan-running), p-fghijklmno (drift-done-item-plan-running)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index stdout ----
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index' (129038) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index failed:
+
+running 1 test
+test verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 27.93s
+
+
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index' (129084) panicked at apps/fgos/tests/backlog_checkpoint.rs:4012:38:
+called `Result::unwrap()` on an `Err` value: CheckpointRefusal { code: "checkpoint-row-invalid", detail: "item-invalid: drift-done-item-plan-running: backlog item 'p-fghijklmno' is 'done' but citing plan 'demo' is 'running'; rows: p-fghijklmno (drift-done-item-plan-running)" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index stdout ----
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index' (129044) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index failed:
+
+running 1 test
+test verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 29.51s
+
+
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index' (129076) panicked at apps/fgos/tests/backlog_checkpoint.rs:4015:13:
+Landed { main_sha: "1a43e205ccbc1e9a650c82db742cc3ca538dbed6", answer: CheckpointAnswer { landed: true, main_sha: Some("1a43e205ccbc1e9a650c82db742cc3ca538dbed6"), paths: ["plans/backlog-archive/p-fghijklmno-to-close.md", "plans/backlog-archive/p-fghijklmnp-queued.md", "plans/backlog.md", "plans/backlog/p-fghijklmno-to-close.md", "plans/backlog/p-fghijklmnp-queued.md", "plans/other/plan.md", "plans/zeta/plan.md"], closed: ["p-fghijklmno", "p-fghijklmnp"], widens: [], skipped: [SkippedFile { path: "plans/demo/plan.md", code: "land-reverse-load-refused", detail: "plans/demo/plan.md: lead: claim-not-held holder=\"head:lead-other\" ref=\"plan:demo\"" }], warnings: [] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index stdout ----
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index' (129039) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index failed:
+
+running 1 test
+test verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 29.97s
+
+
+
+thread 'verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index' (129093) panicked at apps/fgos/tests/backlog_checkpoint.rs:4015:13:
+Landed { main_sha: "f06dfe137431e1cbab5aec1c33a27f770c7623e8", answer: CheckpointAnswer { landed: true, main_sha: Some("f06dfe137431e1cbab5aec1c33a27f770c7623e8"), paths: ["plans/backlog-archive/p-fghijklmno-to-close.md", "plans/backlog.md", "plans/backlog/p-fghijklmno-to-close.md", "plans/other/plan.md", "plans/zeta/plan.md"], closed: ["p-fghijklmno"], widens: [], skipped: [], warnings: ["plan demo was held back, its done is not rendered: row p-zzzzzzzzzz could not be closed (checkpoint-item-missing: plan demo, row p-zzzzzzzzzz: the plan cites p-zzzzzzzzzz but neither plans/backlog/p-zzzzzzzzzz-*.md nor plans/backlog-archive/p-zzzzzzzzzz-*.md exists)"] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index stdout ----
+
+thread 'verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index' (129054) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index failed:
+
+running 1 test
+test verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index ... FAILED
+
+failures:
+
+failures:
+    verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 30.14s
+
+
+
+thread 'verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index' (129104) panicked at apps/fgos/tests/backlog_checkpoint.rs:3871:13:
+Landed { main_sha: "8f4e8ca96779d4b217d42db00ae9f4fcf647006e", answer: CheckpointAnswer { landed: true, main_sha: Some("8f4e8ca96779d4b217d42db00ae9f4fcf647006e"), paths: ["plans/backlog-archive/p-fghijklmno-to-close.md", "plans/backlog-archive/p-fghijklmnp-queued.md", "plans/backlog.md", "plans/backlog/p-fghijklmno-to-close.md", "plans/backlog/p-fghijklmnp-queued.md", "plans/other/plan.md"], closed: ["p-fghijklmno", "p-fghijklmnp"], widens: [], skipped: [SkippedFile { path: "plans/beta/plan.md", code: "land-reverse-load-refused", detail: "plans/beta/plan.md: lead: claim-not-held holder=\"head:lead-other\" ref=\"plan:beta\"" }, SkippedFile { path: "plans/demo/plan.md", code: "land-reverse-load-refused", detail: "plans/demo/plan.md: lead: claim-not-held holder=\"head:lead-other\" ref=\"plan:demo\"" }], warnings: [] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+---- verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index stdout ----
+
+thread 'verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index' (129033) panicked at apps/fgos/tests/backlog_checkpoint.rs:100:5:
+child test verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index failed:
+
+running 1 test
+test verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index ... FAILED
+
+failures:
+
+failures:
+    verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 30.28s
+
+
+
+thread 'verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index' (129085) panicked at apps/fgos/tests/backlog_checkpoint.rs:4015:13:
+Landed { main_sha: "a6734d0ad853a17875c4fb2c9e4c853ae350587f", answer: CheckpointAnswer { landed: true, main_sha: Some("a6734d0ad853a17875c4fb2c9e4c853ae350587f"), paths: ["plans/backlog-archive/p-fghijklmno-to-close.md", "plans/backlog-archive/p-fghijklmnp-queued.md", "plans/backlog.md", "plans/backlog/p-fghijklmno-to-close.md", "plans/backlog/p-fghijklmnp-queued.md", "plans/other/plan.md", "plans/zeta/plan.md"], closed: ["p-fghijklmno", "p-fghijklmnp"], widens: [], skipped: [SkippedFile { path: "plans/demo/plan.md", code: "land-reverse-load-refused", detail: "plans/demo/plan.md: lead: claim-not-held holder=\"head:lead-other\" ref=\"plan:demo\"" }], warnings: [] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_generator_index
+    verb::a_done_plan_closing_a_row_a_skipped_plan_keeps_open_is_held_with_it_store_index
+    verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_generator_index
+    verb::a_done_plan_last_rendered_elsewhere_is_held_with_its_row_store_index
+    verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_generator_index
+    verb::a_done_plan_sharing_a_row_with_a_plan_the_judge_holds_is_held_with_it_store_index
+    verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_generator_index
+    verb::a_done_plan_sharing_a_row_with_a_skipped_plan_is_held_with_it_store_index
+    verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_generator_index
+    verb::a_done_plan_with_a_phase_parked_elsewhere_is_held_with_its_row_store_index
+    verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_generator_index
+    verb::a_skipped_row_file_holds_its_done_plan_and_the_plans_other_rows_store_index
+    verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_generator_index
+    verb::done_plans_whose_files_the_load_skips_are_held_and_the_rest_lands_store_index
+
+test result: FAILED. 10 passed; 14 failed; 0 ignored; 0 measured; 87 filtered out; finished in 30.28s
+
+error: test failed, to rerun pass `-p fgos --test backlog_checkpoint`
