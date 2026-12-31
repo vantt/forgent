@@ -10,11 +10,26 @@ created: 2026-12-31
 
 discussion: open
 
+## Hand-off
+
+- **Outcome:** `fgos fleet ask` nhận id đầy đủ hoặc tên ngắn của máy, và nói đúng lý do khi không hỏi được.
+- **Constraints:** tra tên ở Identity, một cửa; không đoán khi trùng; không đổi giao thức `message-bus`; bản ghi và gói gửi đi vẫn dùng id đầy đủ.
+- **Non-goals:** tra bằng địa chỉ mạng, bảng máy mới, định danh phiên agent (p-ofj47ikhk4); `fleet start` và `fleet stop` (plan 261229-1210, dùng lại cửa này khi làm).
+- **Acceptance criteria:**
+  1. [core] Tên ngắn của một máy đã nối cho cùng câu trả lời như id đầy đủ, và trường `machine` là id đầy đủ.
+  2. [core] Tên không khớp máy nào đã biết được trả lời `unknown-machine`, kèm danh sách tên các máy đã biết; không gửi gì đi.
+  3. [core] Tên ngắn khớp nhiều máy được trả lời `ambiguous-machine` kèm id của chúng; id đầy đủ luôn khớp trước.
+  4. [core] Tên của chính máy này được trả lời `this-machine`.
+  5. [core] Máy đã biết nhưng chưa nối được vẫn trả lời `unreachable` ngay.
+  6. [core] Phép tra nằm trong crate Identity; mô tả lệnh và spec fleet-coordination nói đúng các từ trên.
+- **Open points:** không có.
+- **Domains:** coding. **Source:** p-oor3otdl4c.
+
 # fgos fleet ask: tên máy nào được nhận, và trả lời gì khi không biết tên
 
 ## 1. Trạng thái hiện tại
 
-Domain: coding. Nguyên nhân lỗi đã chứng minh trên máy thật. Hướng sửa ở §3 là đề xuất, chưa chốt.
+Domain: coding. Nguyên nhân lỗi đã chứng minh trên máy thật. Hướng sửa đã chốt ở §4, chờ owner duyệt.
 Đề tài sổ định danh chung (máy, phiên agent, địa chỉ) đã tách sang p-ofj47ikhk4 theo ý owner (vòng 9); ở đây chỉ còn tên máy của `fleet ask`.
 
 ## 2. Mục tiêu & đề bài
@@ -35,16 +50,21 @@ Nguyên nhân: `run` trong `apps/fgos/src/wiring/fleet/ask.rs` so sánh nguyên 
 
 | # | Điểm | Trạng thái |
 |---|---|---|
-| 1 | Nhận id đầy đủ hoặc tên ngắn; id đầy đủ khớp trước; tên ngắn trùng nhiều máy thì từ chối và liệt kê id (identity spec, quy tắc 4) | đề xuất |
-| 2 | Tên không biết: từ riêng `unknown-machine` kèm danh sách tên; `unreachable` chỉ còn cho máy đã biết mà chưa nối được | đề xuất |
-| 3 | Hỏi chính máy mình: nói rõ là máy này, không nói `unreachable` | đề xuất |
-| 4 | Tên do máy kia tự đặt (alias): sổ live của Identity đã giữ `handle` của máy | đề xuất, chưa kiểm với một máy có alias |
-| 5 | Phép tra tên máy nằm ở Identity, để `fleet start` và `fleet stop` sau này dùng chung | đề xuất |
+| 1 | Nhận id đầy đủ hoặc tên ngắn; id đầy đủ khớp trước; tên ngắn trùng nhiều máy thì từ chối và liệt kê id (identity spec, quy tắc 4) | đã chốt, §4 |
+| 2 | Tên không biết: từ riêng `unknown-machine` kèm danh sách tên; `unreachable` chỉ còn cho máy đã biết mà chưa nối được | đã chốt, §4 |
+| 3 | Hỏi chính máy mình: nói rõ là máy này, không nói `unreachable` | đã chốt, §4 |
+| 4 | Tên do máy kia tự đặt (alias): sổ live của Identity đã giữ `handle` của máy | D3; chưa kiểm với một máy có alias |
+| 5 | Phép tra tên máy nằm ở Identity, để `fleet start` và `fleet stop` sau này dùng chung | đã chốt, §4 |
 | 6 | Định danh agent: một dòng cho mỗi agent, tra được bằng mọi định danh, không trùng, quản lý rotate | đã tách sang p-ofj47ikhk4 (vòng 9) |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+| Id | Quyết định |
+|---|---|
+| D1 | Nhận id đầy đủ hoặc tên ngắn. Id đầy đủ khớp trước; tên ngắn trùng nhiều máy thì từ chối và liệt kê id, không đoán (identity spec, quy tắc 4). |
+| D2 | Ba từ trả lời mới: `unknown-machine`, `ambiguous-machine`, `this-machine`. `unreachable` chỉ còn cho máy đã biết mà chưa nối được. |
+| D3 | Tên ngắn là `handle` máy kia khai trong sổ live của Identity nếu có, và tên suy từ id. |
+| D4 | Phép tra tên máy nằm ở Identity, để `fleet start`, `fleet stop` và p-ofj47ikhk4 dùng lại. |
 
 ## 5. Q&A log
 
@@ -60,8 +80,21 @@ Chưa có.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có.
+Identity có một hàm nhận tên gõ vào và trả về một trong bốn kết quả: một id, không biết (kèm tên các máy đã biết), trùng (kèm các id), hoặc chính máy này. Tập máy đã biết là `presence::known_machines`: máy này và mọi máy đã ghim khoá. Hàm chỉ đọc file tại máy, không gọi mạng. `fleet ask` gọi hàm trước mọi việc khác, rồi dùng id nhận được để tìm trong `usable_peers` như hiện nay.
+
+```mermaid
+flowchart LR
+  T[tên gõ vào] --> R{Identity tra}
+  R -->|không khớp| U[unknown-machine + tên đã biết]
+  R -->|khớp nhiều| A[ambiguous-machine + các id]
+  R -->|chính máy này| S[this-machine]
+  R -->|một máy| P{nối được?}
+  P -->|không| N[unreachable]
+  P -->|có| Q[gửi câu hỏi]
+```
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+### p-oor3otdl4c {#task-fleet-ask-machine-name}
+
+Làm §6 (D1 đến D4) trong một mảnh. Test: mở rộng `packages/identity/rust/tests/` cho phép tra, và `apps/fgos/tests/fleet_query.rs` cho lệnh; ca `gamma-abcdef` ở đó đang đòi `unreachable`, sẽ thành `unknown-machine`. Nháp lệnh kiểm: `cargo test -p fgos-identity && cargo test -p fgos --test fleet_query`.
