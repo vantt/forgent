@@ -139,7 +139,7 @@ Standing rule.
 
 | item | question |
 |---|---|
-| The row's Done-when says a plan whose fact is done renders `done` in the same checkpoint that closes its row. On the recorded trigger this plan delivers "both or neither" (D2): plan and row stay unrendered, with a warning, until the other machine runs a checkpoint. No upper limit; recorded waits were 5 minutes and 8 h 39 min | asked with the approval |
+| The row's Done-when says a plan whose fact is done renders `done` in the same checkpoint that closes its row. On the recorded trigger this plan delivers "both or neither" (D2): plan and row stay unrendered, with a warning, until the other machine runs a checkpoint. No upper limit; recorded waits were 5 minutes and 8 h 39 min | `q-zk33bir4g5`: approved 2026-12-31 |
 
 ### Split
 
@@ -149,7 +149,8 @@ One phase and one land; one revert undoes it.
 
 - `q-co5uyda6us` (direction): the owner chose on 2026-12-31 to move the backlog renders off main. This plan was cut to change 1 for it. Options and measurements:
   [the analysis](reports/analysis-261230-2226-backlog-checkpoint-off-main.md).
-- The approval question is asked after the second reality check, with the item under Beyond the rule.
+- `q-zk33bir4g5` (approval): the owner chose `Approve` on 2026-12-31, with the item under Beyond the rule. Run frame: dispatches=14, mutatingDispatches=6,
+  rigorFloor=standard.
 
 ## Reality check
 
