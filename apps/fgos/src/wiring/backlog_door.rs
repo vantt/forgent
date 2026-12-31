@@ -1079,7 +1079,11 @@ impl Door<'_> {
                 })
             });
             let at = (address, 0);
-            self.push_part(&mut scratch, who, at, opts, part, &mut events)?;
+            let status_opts = WriteOpts {
+                base: opts.base.clone(),
+                key: close_key(opts, address),
+            };
+            self.push_part(&mut scratch, who, at, &status_opts, part, &mut events)?;
         }
         let dir = address.strip_prefix("plan:").unwrap_or(address);
         let (mut rows, mut refused) = (Vec::new(), Vec::new());
@@ -1111,7 +1115,7 @@ impl Door<'_> {
             };
             let row_opts = WriteOpts {
                 base: None,
-                key: opts.key.as_ref().map(|key| format!("{key}@{}", row.id)),
+                key: close_key(opts, address).map(|key| format!("{key}@{}", row.id)),
             };
             match self.item_parts(view, who, &row.id, &what) {
                 Ok(parts) => {
@@ -1140,7 +1144,7 @@ impl Door<'_> {
             let part = claim_released(&claimed, holder.clone(), &who.machine, why);
             let release_opts = WriteOpts {
                 base: None,
-                key: opts.key.as_ref().map(|key| format!("{key}@release")),
+                key: close_key(opts, address).map(|key| format!("{key}@release")),
             };
             let at = (claimed.as_str(), 0);
             self.push_part(&mut scratch, who, at, &release_opts, part, &mut events)?;
@@ -1922,9 +1926,15 @@ fn stamp_claim_epoch(view: &View, event: &mut Event) {
     }
 }
 
-/// What the call that first used this key wrote, when the record holds the key: the answer of its repeat.
-fn closed_by_key(view: &View, address: &str, opts: &WriteOpts) -> Option<Value> {
-    let key = opts.key.as_deref()?;
+/// The caller's key bound to the plan a close closes, the stem of every event key the close writes: the same key
+/// given to another plan, or to another write of this one, finds none of them.
+fn close_key(opts: &WriteOpts, address: &str) -> Option<String> {
+    opts.key.as_ref().map(|key| format!("{key}@{address}"))
+}
+
+/// What the close of `address` that first used this key wrote, when the record holds it: the answer of its repeat.
+pub fn closed_by_key(view: &View, address: &str, opts: &WriteOpts) -> Option<Value> {
+    let key = close_key(opts, address)?;
     let claimed = view.claim_address(address).unwrap_or(address);
     let closed: Vec<&str> = view
         .items
@@ -1933,7 +1943,7 @@ fn closed_by_key(view: &View, address: &str, opts: &WriteOpts) -> Option<Value> 
         .map(String::as_str)
         .collect();
     let release = format!("{key}@release");
-    let versions: Vec<&str> = [(address, key), (claimed, release.as_str())]
+    let versions: Vec<&str> = [(address, key.as_str()), (claimed, release.as_str())]
         .into_iter()
         .filter(|(target, key)| view.key_seen(target, key))
         .map(|(_, key)| key)

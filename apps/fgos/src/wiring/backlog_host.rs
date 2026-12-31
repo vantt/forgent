@@ -1806,20 +1806,24 @@ fn serve_call(
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, payload_root, call, caller)?;
+    let closes = first.strip_prefix("plan:").filter(|_| {
+        call.sub == "set"
+            && call.status.as_deref() == Some("done")
+            && kind_of(first) == Some(ArtifactKind::Plan)
+    });
+    // A close already recorded under this key is answered from the record, whatever became of the plan since. A
+    // record that cannot be read is reported by the write below.
+    let recorded = closes
+        .and_then(|_| view(root, &caller.writer).ok())
+        .and_then(|view| super::backlog_door::closed_by_key(&view, first, &opts));
     // Read before the record lock: the read fetches from origin.
-    let closing = match first.strip_prefix("plan:") {
-        Some(dir)
-            if call.sub == "set"
-                && call.status.as_deref() == Some("done")
-                && kind_of(first) == Some(ArtifactKind::Plan) =>
-        {
-            Some(
-                plan_at_tip(&main_root(root), &caller.writer, dir).map_err(|why| AddRefusal {
-                    code: why.code.clone(),
-                    detail: refusal_text(&why),
-                })?,
-            )
-        }
+    let closing = match closes {
+        Some(dir) if recorded.is_none() => Some(
+            plan_at_tip(&main_root(root), &caller.writer, dir).map_err(|why| AddRefusal {
+                code: why.code.clone(),
+                detail: refusal_text(&why),
+            })?,
+        ),
         _ => None,
     };
     let mut answer = with_door(
@@ -1836,7 +1840,9 @@ fn serve_call(
                     }
                     // The status write and the pin write are two events; each carries its own key.
                     let mut answer = None;
-                    if let Some(plan) = &closing {
+                    if let Some(first_answer) = &recorded {
+                        answer = Some(first_answer.clone());
+                    } else if let Some(plan) = &closing {
                         let mut closed =
                             door.close_plan(first, &plan.cited, call.reason.as_deref(), &opts)?;
                         if let Some(note) = &plan.note {

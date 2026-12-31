@@ -17,6 +17,13 @@ use std::{
 /// The one untracked entry a provisioned worktree carries: its link to the main checkout's installation.
 const INSTALLATION_LINK: &str = ".fgos/installation";
 
+impl GitDriver {
+    /// Whether the repository's configuration names any remote, under any name.
+    pub fn has_remote(&self, repo: &RepoHandle) -> Result<bool> {
+        Ok(!self.checked(repo, &["remote"], Policy::Inspect)?.is_empty())
+    }
+}
+
 /// `<worktree>/.fgos/installation` when it is a link to the main checkout's own; anything else there is not.
 fn installation_link(main: &Path, worktree: &Path) -> Option<PathBuf> {
     let link = worktree.join(INSTALLATION_LINK);

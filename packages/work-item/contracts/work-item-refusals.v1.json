@@ -62,7 +62,7 @@
       "code": "trunk-unreadable",
       "category": "unexpected",
       "verbs": ["set"],
-      "when": "The trunk tip a close reads the plan from could not be read from the repository.",
+      "when": "The trunk tip a close reads the plan from could not be read from the repository, or the repository has a remote and neither a fetched nor a last fetched tip of origin is known.",
       "carries": ["detail"]
     },
     {

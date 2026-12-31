@@ -4947,7 +4947,11 @@ fn closing_scene(label: &str, rows: &[&str]) -> Scene {
 
 /// Writes `plans/<CLOSING>/plan.md` with `front` and publishes it on origin's trunk.
 fn publish_plan(scene: &Scene, front: &str) {
-    let dir = scene.project.join("plans").join(CLOSING);
+    publish_plan_at(scene, CLOSING, front);
+}
+
+fn publish_plan_at(scene: &Scene, plan: &str, front: &str) {
+    let dir = scene.project.join("plans").join(plan);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("plan.md"),
@@ -5212,20 +5216,100 @@ fn close_plan_repeated_under_one_key_answers_the_first_result() {
     ) {
         return;
     }
-    let scene = closing_scene("close-key", &[ROW_A]);
+    const OTHER: &str = "261231-0002-other";
+    let scene = closing_scene("close-key", &[ROW_A, ROW_B]);
     publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    publish_plan_at(&scene, OTHER, &format!("source:\n  - {ROW_B}\n"));
     claim_closing(&scene);
-    let keyed = || portfolio::DoorCall {
-        key: Some("close-1".into()),
-        ..set_call(&format!("plan:{CLOSING}"), "done")
+    let keyed = |plan: &str, key: &str| portfolio::DoorCall {
+        key: Some(key.into()),
+        ..set_call(&format!("plan:{plan}"), "done")
     };
 
-    let first = door_call(&scene, keyed()).unwrap();
+    let first = door_call(&scene, keyed(CLOSING, "close-1")).unwrap();
     let written = recorded(&scene);
-    let repeat = door_call(&scene, keyed()).unwrap();
-
-    assert_eq!(repeat, first);
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
     assert_eq!(recorded(&scene), written);
+
+    // The same key on another plan is that plan's own close.
+    let other = door_call(&scene, keyed(OTHER, "close-1")).unwrap();
+    assert_eq!(other["closed"], serde_json::json!([ROW_B]), "{other}");
+    assert_eq!(row_status(&scene, ROW_B), "done");
+    assert_eq!(door_call(&scene, keyed(OTHER, "close-1")).unwrap(), other);
+
+    // A close that only releases a claim is found by its key too.
+    claim_closing(&scene);
+    let released = door_call(&scene, keyed(CLOSING, "close-2")).unwrap();
+    assert_eq!(released["closed"], serde_json::json!([]), "{released}");
+    assert_eq!(
+        door_call(&scene, keyed(CLOSING, "close-2")).unwrap(),
+        released
+    );
+
+    // What the plan's file became afterwards does not change the answer.
+    publish_plan(&scene, "source: [\n");
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+    git(&scene.project, &["rm", "-qr", &format!("plans/{CLOSING}")]);
+    git(&scene.project, &["commit", "-qm", "plan removed"]);
+    git(&scene.project, &["push", "-q", "origin", "trunk"]);
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+}
+
+// Why no existing test proves it: the offline test above has a fetched tip to fall back on.
+#[test]
+fn close_plan_refuses_where_a_remote_is_configured_and_no_tip_of_origin_is_known() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_NO_TIP";
+    if in_child_process(
+        "close_plan_refuses_where_a_remote_is_configured_and_no_tip_of_origin_is_known",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-no-tip", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    claim_closing(&scene);
+    git(
+        &scene.project,
+        &["update-ref", "-d", "refs/remotes/origin/trunk"],
+    );
+    fs::rename(&scene.remote, scene.base.join("gone.git")).unwrap();
+    let before = recorded(&scene);
+
+    // Whatever the remote is called, its tip is what counts, and none is known.
+    for (from, to) in [("origin", "upstream"), ("upstream", "origin")] {
+        let refused = close(&scene).unwrap_err();
+        assert_eq!(refused.code, "trunk-unreadable", "{refused:?}");
+        assert!(refused.detail.contains("is not known"), "{refused:?}");
+        git(&scene.project, &["remote", "rename", from, to]);
+    }
+    assert_eq!(recorded(&scene), before, "nothing is written");
+    assert!(record_view(&scene)
+        .claim_of(&format!("plan:{CLOSING}"))
+        .is_some());
+}
+
+#[test]
+fn close_plan_reads_the_local_trunk_of_a_repository_with_no_remote() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_NO_REMOTE";
+    if in_child_process(
+        "close_plan_reads_the_local_trunk_of_a_repository_with_no_remote",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-no-remote", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    git(&scene.project, &["remote", "remove", "origin"]);
+
+    let answer = close(&scene).unwrap();
+
+    assert!(
+        answer["planRead"]
+            .as_str()
+            .is_some_and(|note| note.contains("local trunk")),
+        "{answer}"
+    );
+    assert_eq!(row_status(&scene, ROW_A), "done");
 }
 
 #[test]
@@ -5418,6 +5502,10 @@ fn with_log_door<T>(scene: &Scene, log: &dyn ItemLog, serve: impl FnOnce(&Door) 
 }
 
 fn close_over(scene: &Scene, log: &dyn ItemLog) -> Result<Value, Refusal> {
+    close_over_with(scene, log, &WriteOpts::default())
+}
+
+fn close_over_with(scene: &Scene, log: &dyn ItemLog, opts: &WriteOpts) -> Result<Value, Refusal> {
     let cited = [ROW_A, ROW_B].map(|id| backlog_door::CitedRow {
         id: id.into(),
         minted: true,
@@ -5425,7 +5513,7 @@ fn close_over(scene: &Scene, log: &dyn ItemLog) -> Result<Value, Refusal> {
     });
     let address = format!("plan:{CLOSING}");
     with_log_door(scene, log, |door| {
-        door.close_plan(&address, &cited, None, &WriteOpts::default())
+        door.close_plan(&address, &cited, None, opts)
     })
 }
 
@@ -5523,8 +5611,14 @@ fn close_plan_repeated_closes_the_row_whose_done_lost_to_the_other_machine() {
     assert_eq!(view.items[ROW_B].status, "todo", "our done lost");
     assert_eq!(plan_on(&view).as_deref(), Some("done"));
 
-    let answer = close_over(&scene, &scene.log).unwrap();
+    let keyed = WriteOpts {
+        key: Some("repair".into()),
+        ..WriteOpts::default()
+    };
+    let answer = close_over_with(&scene, &scene.log, &keyed).unwrap();
 
     assert_eq!(answer["closed"], serde_json::json!([ROW_B]), "{answer}");
     assert_eq!(backlog_door_view_of(&scene.log).items[ROW_B].status, "done");
+    let again = close_over_with(&scene, &scene.log, &keyed).unwrap();
+    assert_eq!(again, answer, "a repeat of the repair finds it");
 }
