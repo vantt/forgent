@@ -1,13 +1,11 @@
 ---
 id: ds-t4eq5lpzgu
 title: "fgos fleet ask: which machine names it accepts, and what it says for a name it does not know"
-status: open
+status: settled
 domain: coding
 source:
   - p-oor3otdl4c
 created: 2026-12-31
-planner: head:shaper-p-oor3otdl4c
-host: fg-server-sqs7es
 ---
 
 discussion: open
