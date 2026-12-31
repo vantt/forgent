@@ -15,12 +15,12 @@ discussion: open
 ## Hand-off
 
 - **Kết quả cần đạt:** người và agent biết dự án có tài liệu nào, ở đâu, điều gì đang đúng; mỗi Area có một Spec gọn, các Change làm nó đổi và các View viết cho người đọc; tài liệu cũ được dọn một lần. Chi tiết ở §6.
-- **Ràng buộc:** KD-D1 đến KD-D21. Không viết lại bài khi phân loại. Không xóa trang nào trước khi ghi nó đã đi đâu và sửa chỗ trỏ tới. Hai giả định ở §1.
+- **Ràng buộc:** KD-D1 đến KD-D23. Không viết lại bài khi phân loại. Không xóa trang nào trước khi ghi nó đã đi đâu và sửa chỗ trỏ tới. Hai giả định ở §1.
 - **Công cụ và quy trình (owner, vòng 41):** harness chỉ cung cấp công cụ, sự ổn định, tốc độ và dữ liệu chính xác. Ai làm gì, lúc nào nằm trong doctrine, ở một chỗ, đi qua một cửa; các quy trình chỉ trỏ tới đó. Khớp luật `process-outside-code`. **Chủ của doctrine này là component quản lý tài liệu (`documentation`)** (owner, vòng 42); mảng khác chỉ include hoặc gọi. Doctrine tài liệu nói phải làm gì ở từng khoảnh khắc và không nhắc tên quy trình nào; quy trình gọi nó ở lúc của mình.
-- **Ngoài phạm vi:** agent duyệt Area con (Area con nêu ở câu duyệt plan cho tới khi có); bộ mẫu đầy đủ; viết lại các View cũ; bản vá attest và locate của ds-tdrfqhgen4.
+- **Ngoài phạm vi:** agent duyệt component mới; bộ mẫu đầy đủ; viết lại các View cũ; bản vá attest và locate của ds-tdrfqhgen4.
 - **Nghiệm thu:** cuối §7.
 - **Hai plan, để plan 2 không bị quên:** planner viết cả hai trong một lần; plan 2 để `draft`, chờ plan 1. Plan 1 ghi `p-xfmgdaml2u` vào `keepOpen` để dòng việc không đóng theo nó, và bước cuối của nó là đưa bản thử `supervision` cho owner cùng câu duyệt plan 2. Lý do: máy coi thảo luận là đã có người lo ngay khi một plan nhắc tên nó, nên sẽ không tự mở planner lần hai (`packages/supervision/rust/src/pull_order.rs`, hàm `preparation`).
-- **Điểm mở:** không có điểm nào chặn. Chưa kiểm: nội dung từng trang cũ, trang nào thuộc Area nào, khối lượng thật của đợt tách; bản thử `supervision` trả lời.
+- **Điểm mở:** không có điểm nào chặn. Chưa kiểm: nội dung từng trang cũ, trang nào thuộc Area nào (mới đoán theo tiêu đề, mục 3 vòng 43), khối lượng thật của đợt tách; bản thử `supervision` trả lời.
 - **Miền:** coding. **Nguồn:** `p-xfmgdaml2u`. Liên quan: `p-nqu7y7rr3j`, `p-xrnu3b2xj7`, `p-y4b2b4ghha`.
 
 # Three kinds of project knowledge: contributions, current truth, and documents for a reader
@@ -31,9 +31,9 @@ Tách từ `plans/discussions/ds-tdrfqhgen4-attest-only-registered-units/DISCUSS
 
 Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, **View** là mảnh 3. Các dòng cũ trong mục 3, 4, 5 vẫn ghi mảnh 1, 2, 3.
 
-Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16), trang cũ được đọc và phân loại hết một lần (KD-D17), trang hết giá trị được xóa (KD-D18), phép thử Spec hay View (KD-D19), mẫu, skill viết và yêu cầu riêng của View (KD-D20), tách các Spec dài một lần (KD-D21).
+Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16), trang cũ được đọc và phân loại hết một lần (KD-D17), trang hết giá trị được xóa (KD-D18), phép thử Spec hay View (KD-D19), mẫu, skill viết và yêu cầu riêng của View (KD-D20), tách các Spec dài một lần (KD-D21), 11 Area với component bên dưới (KD-D22), nơi giữ danh sách Area (KD-D23).
 
-Không còn điểm mở nào cần owner trả lời riêng. Chờ owner duyệt kết quả cuối (câu duyệt thay cho `q-ryh4kek2zm`). Để lại cho plan: bốn ngăn phân loại trang cũ (mục 3, vòng 31), thứ tự Area, tên trường frontmatter.
+Không còn điểm mở nào cần owner trả lời riêng. Chờ owner duyệt kết quả cuối (câu duyệt thay cho `q-y64nzs7vjf`). Để lại cho plan: bốn ngăn phân loại trang cũ (mục 3, vòng 31), thứ tự Area, tên trường frontmatter.
 
 Giả định shaper tự đặt, owner có thể sửa: (a) mã nói "đang thế nào", quyết định đã duyệt nói "phải thế nào"; lệch nhau thì Spec ghi điều đang có và nêu khoảng cách. (b) Mỗi Change nói rõ nó thêm, sửa, bỏ câu nào của Spec.
 
@@ -117,6 +117,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | KD-D20 | Spec và View đều viết theo mẫu, qua một skill viết và trình bày dùng chung. Spec: một mẫu chung, chặt, máy kiểm được; không có yêu cầu riêng, muốn đổi thì đổi mẫu. View: vài mẫu theo mục tiêu; yêu cầu riêng của owner ghi trong frontmatter của nó, chỉ ghi điều đang có hiệu lực, agent tự ghi khi owner yêu cầu hoặc sửa thẳng, và dùng để dựng lại View. Bắt đầu với một mẫu Spec và một mẫu View. Loại: chỉ dặn agent giữ bố cục | 36-38 | owner nêu thiếu mẫu và skill, và ý frontmatter; shaper bổ sung; owner "ok" vòng 38 |
 | KD-D21 | 17 Spec dài trên 10.000 từ được tách một lần, thử `supervision` trước. Tách theo phần việc, không theo số từ; Spec của Area thành bản đồ ngắn, chi tiết về Area con; dời chữ, không viết lại. Cùng lượt đó đưa lịch sử ra, áp mẫu Spec và phân loại trang cũ của Area (nới KD-D8, vốn chỉ áp cho plan về sau). Loại: tách dần khi plan đụng tới | 33-39 | shaper đo vòng 33, trình bày vòng 38, owner chọn A vòng 39 |
 | KD-D22 | fgOS có 11 Area: Work, Workflow Engine, Điều phối, Liên lạc, Chạy agent, Quyền hạn, Mã nguồn, Tri thức, Nền tảng, Cài đặt, Gateway & UI. Dưới Area là component và component con như đang có; không có Area con. Mỗi component cấp trên cùng khai nó thuộc một Area, component con theo cha; không dời thư mục. Cách xếp ban đầu ở mục 3, vòng 46, sửa vòng 47. Thay phần "Area con" trong KD-D16 và KD-D21: chỗ nào nói Area con thì hiểu là component hoặc component con, duyệt theo luật đã có của component-authority. Loại: bảng 10 Area theo lớp kỹ thuật; giữ 48 mục như nay | 43-49 | owner bác bảng đầu, đưa danh sách 11 Area vòng 46, sửa vòng 47, đồng ý vòng 49 |
+| KD-D23 | Danh sách Area (tên, câu hỏi nó trả lời) do component `documentation` giữ, là dữ liệu của từng dự án. Component-authority giữ component, component con và component thuộc Area nào. Sổ ghép đủ ba tầng cùng Spec, Change, View: một chỗ để xem, mỗi điều một nơi ghi. Loại: component-authority giữ cả ba tầng, vì nó là công cụ của gói coding và dự án không phải code cũng cần Area | 48-50 | shaper đề xuất vòng 48, owner hỏi lại vòng 49, chọn A vòng 50 |
 
 ## 5. Q&A log
 
@@ -169,6 +170,8 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-31, vòng 47, owner: agent-start-context, agent-context-engine không nằm trong Liên lạc. Shaper: đúng, đó là thứ agent nhận khi bắt đầu, không phải tin nhắn; đề xuất chuyển sang Chạy agent. Chờ owner chốt danh sách và ba luật Area con.
 - 2026-12-31, vòng 48, owner: hỏi Area con có phải component không, và component-authority hiện có quản area, module, component và các cấp con không. Shaper tra mô hình, rút đề xuất Area con với luật một tầng ở vòng 46, đề xuất Area > component > component con (mục 3). Chờ owner.
 - 2026-12-31, vòng 49, owner: "đồng ý" (11 Area, bên dưới là component và component con). Mint KD-D22. Owner hỏi tiếp (tóm ý): có nên để component-authority quản cả Area, component, component con để tri thức tập trung một chỗ không. Shaper: tập trung chỗ xem ở sổ, giữ danh sách Area ở `documentation` (mục 3). Chờ owner.
+- 2026-12-31, vòng 50, owner: "A" (danh sách Area ở `documentation`, sổ ghép ba tầng). Mint KD-D23. Shaper cập nhật mục 6, 7 và bàn giao theo vòng 43 đến 50, hỏi duyệt lại thay `q-y64nzs7vjf`.
+- 2026-12-31, vòng 51, owner: sổ này hiện quản lý bằng cách nào, có phải Store không? Shaper: sổ cũ nằm trong Store dưới dạng sự kiện (`topic.*`, `doc.*`); sổ mới không giữ dữ liệu riêng, dựng từ ba nguồn: tài liệu trong git, mô hình của component-authority, trạng thái plan trong Store. Bản đệm nếu có thì xóa dựng lại được. Khớp KD-D14, không có quyết định mới.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -187,20 +190,22 @@ flowchart LR
 
 **Spec** là chính: nó nói điều đang đúng của một Area (phần lâu dài của hệ thống), khớp với mã, và là nơi người và agent tìm sự thật. Nó không kể chuyện cũ; lịch sử nằm ở `decisions/` cạnh nó. **Change** là cả một việc làm Spec thay đổi, gồm Discussion, Plan, báo cáo và mọi tài liệu riêng của việc đó; một Change có thể đổi nhiều Area. Tài liệu của nó được sửa tự do khi plan chạy và đứng yên khi plan đóng; các Change có thể mâu thuẫn nhau theo thời gian. Khi plan được duyệt để làm, tên nó được ghi vào sổ dưới Area nó sẽ đổi, để người đọc Spec biết phải đọc thêm plan. Trước khi đóng, plan cập nhật Spec một lần, thay thẳng câu cũ, hoặc ghi "không đổi" và vì sao. Spec viết cô đọng, chính xác, cho developer và agent. **View** viết cho một mục tiêu sử dụng và một đối tượng: mục tiêu quyết định cấu trúc, đối tượng quyết định cách nói; kể chuyện chỉ dùng khi người đọc cần hiểu vì sao. View chỉ được viết khi có người đọc thật đang cần, mặc định mỗi mục tiêu một bài. Khi phần Spec nó dựa vào thay đổi, nó được đánh dấu "có thể đã cũ" và viết lại khi có người cần. Nó cần cả hai nguồn: điều nói về hiện tại khớp với Spec, chuyện và lý do lấy từ Change. Khi nó lệch với Spec thì Spec đúng.
 
-**Sổ** do máy dựng lại liên tục từ thông tin tài liệu tự khai; dựng sổ chỉ đọc, không sửa tài liệu nào. Tài liệu mới đi qua cửa ghi, cửa tra sổ trước và đòi khai đủ thông tin. Mỗi mối nối có loại; chỉ mối nối "View dựa vào Spec", trỏ tới một mục cụ thể, truyền dấu "có thể đã cũ", và chỉ đi một bước. Area mới do owner duyệt trong câu duyệt plan; Area con do agent độc lập duyệt, khi bước đó đã được xây.
+**Sổ** do máy dựng lại liên tục từ tài liệu trong git, mô hình của component-authority và trạng thái plan trong Store; sổ không giữ dữ liệu riêng, bản đệm nếu có thì xóa dựng lại được; dựng sổ chỉ đọc, không sửa tài liệu nào. Tài liệu mới đi qua cửa ghi, cửa tra sổ trước và đòi khai đủ thông tin. Mỗi mối nối có loại; chỉ mối nối "View dựa vào Spec", trỏ tới một mục cụ thể, truyền dấu "có thể đã cũ", và chỉ đi một bước. Area mới do owner duyệt trong câu duyệt plan.
+
+**Cấu trúc** có ba tầng: Area, component, component con. fgOS có 11 Area: Work, Workflow Engine, Điều phối, Liên lạc, Chạy agent, Quyền hạn, Mã nguồn, Tri thức, Nền tảng, Cài đặt, Gateway & UI. Area trả lời "người đọc tìm ở đâu", component trả lời "ai sở hữu phần này". `documentation` giữ danh sách Area; component-authority giữ component và component thuộc Area nào; sổ ghép lại. Dự án không phải code có thể có Area mà không có component.
 
 **Cách viết**: Spec theo một mẫu chung, máy kiểm được; View theo vài mẫu theo mục tiêu, cộng yêu cầu riêng ghi trong frontmatter của nó để dựng lại được. Cả hai dùng một skill viết và trình bày. View có thể bắt đầu từ bản sao của Spec rồi được owner chỉnh dần; điều hay cho mọi người đọc thì đưa ngược vào Spec.
 
 **Trang cũ** (479 trang của sổ cũ) được đọc và phân loại hết một lần: ý còn đúng về Spec, lý do còn giá trị về `decisions/`, bài có người cần thành View, còn lại xóa. Lượt này chỉ phân loại, không viết lại bài.
 
-**Spec dài**: 17 Spec trên 10.000 từ được tách một lần, theo phần việc. File cũ ngắn lại thành bản đồ ở đúng đường dẫn cũ; chi tiết về Area con; lịch sử về `decisions/`. Mỗi Area được làm trọn trong một lượt: tách, đưa lịch sử ra, áp mẫu, phân loại trang cũ, sửa mọi chỗ trỏ tới, xóa phần thừa. Xong một Area thì không còn link tạm, bản sao hay trang mồ côi. `supervision` làm trước để thử.
+**Spec dài**: 17 Spec trên 10.000 từ được tách một lần, theo phần việc. File cũ ngắn lại thành bản đồ ở đúng đường dẫn cũ; chi tiết về Spec của component con; lịch sử về `decisions/`. Mỗi component được làm trọn trong một lượt: tách, đưa lịch sử ra, áp mẫu, phân loại trang cũ, sửa mọi chỗ trỏ tới, xóa phần thừa. Xong một component thì không còn link tạm, bản sao hay trang mồ côi. `supervision` làm trước để thử.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 Shaper đề nghị hai plan: plan thứ nhất gồm bốn việc đầu; plan thứ hai gồm hai việc sau, chỉ xin duyệt sau khi owner đã xem kết quả thử ở `supervision`. Planner quyết định cuối cùng.
 
 ### Task: sổ do máy dựng {#task-register}
-Dựng sổ từ thông tin tài liệu tự khai: mỗi Area có Spec, các Change và trạng thái, các View. Mối nối có loại, trỏ tới từng mục; đánh dấu View có thể đã cũ. KD-D5, D6, D11, D14, D15. Thuộc thành phần `documentation`, không cần thành phần mới.
+Dựng sổ từ thông tin tài liệu tự khai: Area, component, component con, mỗi phần có Spec, các Change và trạng thái, các View. Danh sách 11 Area ở `documentation`; thêm trường Area cho component trong mô hình của component-authority và xếp đủ mọi component; không dời thư mục. Mối nối có loại, trỏ tới từng mục; đánh dấu View có thể đã cũ. KD-D5, D6, D11, D14, D15, D22, D23. Thuộc thành phần `documentation`, không cần thành phần mới.
 Verify nháp: test dựng sổ từ một bộ tài liệu mẫu; đổi một mục Spec thì chỉ View dựa vào mục đó bị đánh dấu; dựng sổ không đổi file nguồn nào.
 
 ### Task: mẫu, skill viết và cửa ghi {#task-writing}
@@ -211,13 +216,13 @@ Verify nháp: Spec thiếu phần bắt buộc bị báo; View thiếu mục ti�
 Một đoạn doctrine do component `documentation` giữ, nói phải làm gì ở cả bảy khoảnh khắc (mục 3, vòng 41 và 42), đi kèm bản phát hành để dự án khác dùng được; các quy trình `plan`, `deliver`, `retro` chỉ trỏ tới nó. Công cụ trả lời plan còn thiếu gì, qua cửa kiểm sẵn có; cấu hình chọn lúc chạy. Rút bài học thôi ghi vào trang của sổ cũ. KD-D4, D5, D11, D16. Sau hai task trên, trước bản thử.
 Verify nháp: bảy khoảnh khắc chỉ được mô tả ở một chỗ; một plan thật đi từ duyệt tới đóng; sổ không dựng được thì việc khác vẫn chạy.
 
-### Task: làm thử trọn Area supervision {#task-pilot}
-Tách, đưa lịch sử ra, áp mẫu, phân loại trang cũ thuộc Area, dọn sạch, viết một View cho owner. KD-D8, D17, D18, D21. Sau ba task trên. Báo cáo nêu số trang theo từng ngăn, chỗ khó, và ước lượng cho phần còn lại.
+### Task: làm thử trọn component supervision {#task-pilot}
+Tách, đưa lịch sử ra, áp mẫu, dọn sạch, viết một View cho owner. Vì `supervision` gần như không có trang cũ, thêm khoảng 25 trang cũ về cài đặt để thử việc phân loại. KD-D8, D17, D18, D21. Sau ba task trên. Báo cáo nêu số trang theo từng ngăn, chỗ khó, và ước lượng cho phần còn lại.
 Verify nháp: không link chết; mỗi mục cũ và mỗi trang cũ có một dòng ghi đã đi đâu.
 
-### Task: các Area còn lại {#task-rollout}
-16 Spec dài còn lại và các trang cũ còn lại, từng Area một, tránh Area đang có plan khác sửa. KD-D17, D18, D21. Sau khi owner xem bản thử.
-Verify nháp: như bản thử, cho từng Area.
+### Task: các phần còn lại {#task-rollout}
+16 Spec dài còn lại và các trang cũ còn lại, từng component một, đi lần lượt theo Area, tránh component đang có plan khác sửa. KD-D17, D18, D21. Sau khi owner xem bản thử.
+Verify nháp: như bản thử, cho từng component.
 
 ### Task: bỏ sổ cũ {#task-retire-registry}
 Khi mọi trang cũ đã có chỗ: bỏ sổ đăng ký tay 479 mục và đường ghi vào nó. KD-D14. Cuối cùng.
@@ -232,10 +237,11 @@ Dấu là đề xuất của shaper; owner xác nhận khi duyệt.
 3. [core] Tài liệu mới thiếu thông tin sổ cần thì cửa ghi từ chối và nói rõ thiếu gì.
 4. [core] Trước khi plan đóng, phép kiểm sẵn có báo rõ plan chưa cập nhật Spec và cũng chưa ghi "không đổi" cùng lý do; doctrine bảo người dẫn plan xử lý xong mới đóng.
 5. [core] Spec và View mới viết theo mẫu; dựng lại một View giữ được yêu cầu riêng của owner.
-6. [core] `supervision` xong trọn: bản đồ ngắn, Area con, lịch sử ở `decisions/`, không link chết, không link tạm, không bản sao.
+6. [core] `supervision` xong trọn: bản đồ ngắn, Spec của component con, lịch sử ở `decisions/`, không link chết, không link tạm, không bản sao.
 7. [core] Mỗi trang trong 479 trang cũ có một dòng ghi đã đi đâu; không trang nào bị xóa trước khi có dòng đó.
 8. [core] 17 Spec dài đã tách; không câu nào về hiện tại bị mất mà không ghi lý do.
 9. [core] Sổ cũ và đường ghi vào nó không còn.
 10. [debt-ok] Mỗi Spec sau khi tách dưới 10.000 từ, hoặc có lý do vì sao dài hơn.
 11. [core] Một plan thật đi qua đủ từ lúc duyệt tới lúc đóng: sổ, Spec và dấu trên View đều đúng mà không ai phải nhắc.
 12. [core] Bảy khoảnh khắc tích hợp được mô tả ở một đoạn doctrine; các quy trình chỉ trỏ tới. Sổ hỏng hoặc chậm không chặn việc khác; thiếu dữ liệu thì báo thiếu, không đoán.
+13. [core] Sổ hiện đủ 11 Area; mọi component cấp trên cùng thuộc đúng một Area; một dự án không có component vẫn dựng được sổ theo Area.
