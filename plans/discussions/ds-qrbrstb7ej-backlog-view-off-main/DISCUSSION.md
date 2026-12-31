@@ -14,8 +14,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-31). Advisor thứ hai đã xem từ nhu cầu và thời điểm dùng ([báo cáo và cách xử lý](advice-moments-of-synchronisation.md)). Đề xuất mới, chờ ý owner: chữ và trạng thái cuối lên main cùng một lần, do tác giả đưa lên, sau khi owner duyệt;
-trạng thái đang chạy không bao giờ in vào tệp có người viết; chỉ bảng backlog và tệp của việc in theo giờ. D1 giữ nguyên. §6 điểm 4 và 5 sẽ viết lại khi owner đồng ý.
+Vòng 11 (2026-12-31). Owner đồng ý ba ý chính (D2 đến D4). §6 đã viết lại theo đó. Owner yêu cầu soát tổng thể trước khi duyệt: bớt quan liêu, luồng mượt, agent không phải xin nhiều cửa và bị chặn qua chặn lại. Đang soát.
 
 ## 2. Mục tiêu & đề bài
 
@@ -88,6 +87,9 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 | ID | Quyết định | Ngày | Nguồn |
 |---|---|---|---|
 | D1 | Main giữ một bản chụp của kho việc, chỉ để đọc, ghi rõ giờ in, vài lần mỗi ngày: bảng backlog, từng việc kèm chữ mô tả, trạng thái plan và discussion. Không làm nhánh riêng. Chữ mô tả của việc có bản gốc trong kho. Thay phần "đưa hẳn ra khỏi main" của `q-co5uyda6us`; đổi D24 và D27 của ds-3in4yb5thk ở chữ của việc và phần tự nhập ngược | 2026-12-31 | Owner trả lời "A" trong chat cho Q2 (`q-bvmh6ccfrn`) |
+| D2 | Mọi thay đổi về một việc ghi thẳng vào kho qua `fgos backlog add`, `set`, `link`; `set` mở rộng để sửa chữ mô tả, nối ghi chú, tiêu đề, khu vực, mảng | 2026-12-31 | Owner: "đúng backlog set đang quá hạn chế", rồi "đồng ý" (§5 vòng 10, 11) |
+| D3 | Checkpoint rút còn phần in: tệp từng việc, bảng backlog, chuyển việc đã đóng sang lưu trữ, đưa lên main; keeper gọi theo giờ; tên đề xuất `fgos backlog print`, xoá tên cũ. Không quyết định, không nhập dữ liệu, không sửa tệp có người viết | 2026-12-31 | Owner: "đồng ý" (§5 vòng 11); giữ D32 của ds-3in4yb5thk (vòng 9) |
+| D4 | Tác giả đưa nội dung và trạng thái cuối lên main cùng một lần, sau khi owner duyệt trên bản của nhánh. Trạng thái đang chạy, người giữ, máy, phase không in vào tệp có người viết | 2026-12-31 | Owner: "đồng ý" (§5 vòng 11) |
 
 ## 5. Q&A log
 
@@ -102,42 +104,50 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 - 2026-12-31, vòng 8. Owner: "Kiểm đi đã và lệnh backlog checkpoint hiện làm bao nhiêu việc?" Shaper kiểm quyền land của keeper và liệt kê 11 việc của checkpoint.
 - 2026-12-31, vòng 9. Owner: "anh vẫn muốn chuyển nha, cho gọn vì nó quá nhiều." Giữ D32 của ds-3in4yb5thk. Shaper sửa lời sai ở vòng 8: checkpoint không sửa liên kết. Owner hỏi có bỏ lệnh checkpoint không, cụ thể làm gì.
 - 2026-12-31, vòng 10. Owner hỏi verb nào đang in và đưa lên main, `session write` làm gì; rồi: "đúng backlog set đang quá hạn chế". Ghi dòng 14, 15.
+- 2026-12-31, vòng 11. Owner: "đồng ý. tuy nhiên anh cần holistic review xem đã ổn chưa, mục đích bớt quan liêu, flow mượt mà, gì mà agent làm việc mà cứ phải đi vái lạy van xin và vào vèo đủ cửa, chặn qua chặn lại mắt mệt." Ghi D2 đến D4, viết lại §6.
 
 ## 6. Thiết kế đã chốt {#design}
 
-D1 đã chốt; phần còn lại là đề xuất của shaper theo D1.
+Theo D1 đến D4; đang được soát tổng thể.
 
-1. **Kho giữ bản gốc** của mọi thứ về một việc: trạng thái, liên kết, chữ mô tả. Thêm, sửa, đóng việc là một lần ghi kho, không giữ khoá main. Máy kia thấy sau khoảng 1 giây.
-2. **Đóng plan đóng luôn các việc của nó** trong cùng lần ghi đó: tất cả cùng thành công, hoặc bị từ chối kèm tên việc gây ra.
-3. **Mọi quyết định đọc kho.** Chữ do người viết plan ghi (`source`, `keepOpen`, `footprint`) vẫn đọc từ `plan.md`. Widen là sự kiện của plan trong kho.
-4. **Bản chụp trên main** do keeper làm theo nhịp trong cấu hình, chỉ khi có thay đổi. Dựng xong bên ngoài rồi mới lấy khoá main; trong khoá chỉ đồng bộ, đẩy và cập nhật. Dừng giữa chừng không để lại tệp dở.
-5. **Bản in không sửa tệp đang có người viết.** Trạng thái plan và discussion đang chạy ở một tệp in riêng; `plan.md`, `DISCUSSION.md` chỉ nhận trạng thái cuối khi đã kết thúc. **Mỗi tệp in** ghi giờ in, vị trí kho đã đọc và lệnh để sửa đúng cách. Việc có dữ liệu lỗi vẫn được in kèm cảnh báo.
-6. **Sửa tay vào bản chụp** được phát hiện bằng cách so với lần chụp trước trên main (không cần sổ riêng từng máy), được báo tên tệp, và chỉ vào kho qua `fgos backlog import`.
-7. **Xoá theo**: `fgos backlog checkpoint` và quyền gọi nó, khoá `work-item-checkpoint`, tệp chờ của việc mới, tệp chờ widen, sổ `work-render.json`, vòng giữ lại plan, phần tự nhập ngược. Các hướng dẫn cho agent bỏ bước chạy checkpoint.
+**Nguyên tắc.** Mỗi thông tin có một bản gốc; mỗi tệp có một bên ghi tại một lúc; lúc đồng bộ do nhu cầu dùng quyết định.
+
+| Khoảnh khắc | Ai | Làm gì |
+|---|---|---|
+| Ngay khi ghi | agent, bất kỳ máy nào | `add`, `set`, `link` ghi kho, gồm chữ mô tả. Đóng plan đóng luôn các việc của nó, cùng thành công hoặc cùng bị từ chối. Widen là sự kiện của plan. Không giữ khoá main |
+| Khi tác giả xong | shaper, planner, lead | Hỏi duyệt trên commit của nhánh; sau `Approve` land một lần, chữ kèm trạng thái cuối; land xong mới ghi trạng thái cuối vào kho. Tạm dừng cũng land một lần |
+| Theo giờ, khi kho có thay đổi | keeper | `print`: in tệp từng việc, bảng backlog (gồm trạng thái đang chạy của plan và discussion), chuyển lưu trữ, đưa lên main. Việc lỗi in kèm cảnh báo. Mỗi bản in ghi giờ và vị trí kho; máy có kho cũ hơn bỏ lượt |
+| Khi cần đọc | mọi lệnh fgOS, dashboard | đọc kho, không đọc tệp in |
+
+Sửa tay vào bản in được báo tên tệp, chỉ vào kho qua `fgos backlog import`. Chưa thử: in ở worktree riêng của keeper rồi đưa lên bằng land thường.
 
 ```mermaid
 flowchart LR
   A[Agent, máy bất kỳ] -->|add, set, link| S[(Kho trên máy)]
   S <-->|khoảng 1 giây| T[(Kho máy kia)]
-  S --> Q[fgos backlog show, query]
-  S -->|keeper, vài lần mỗi ngày| M[Bản chụp trên main, chỉ để đọc]
-  M --> R[Agent không dùng fgOS, AgentKit, web]
-  R -.->|fgos backlog import| S
+  A -->|một lần, sau khi duyệt| M1[main: plan, discussion, code]
+  S -->|keeper, theo giờ| M2[main: bảng backlog, tệp từng việc]
+  M1 --> R[Người đọc không dùng fgOS]
+  M2 --> R
 ```
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
+### Bước 0: ngừng in tình hình đang chạy vào tệp có người viết {#task-stop-second-writer}
+
+Mục tiêu: checkpoint thôi ghi `lead`, `planner`, `host`, trạng thái đang chạy, bảng phase vào `plan.md` và `DISCUSSION.md`. Quyết định: D4. Đứng riêng được.
+
 ### Bước 1: quyết định đọc từ kho {#task-decide-from-record}
 
-Mục tiêu: §6 điểm 2 và 3 (dòng 3, 8, 10 của §3). Sau bước này không việc nào phải chờ checkpoint.
+Mục tiêu: dòng 3, 8, 10 của §3. Sau bước này không việc nào phải chờ checkpoint.
 
 ### Bước 2: chữ mô tả vào kho {#task-text-in-record}
 
-Mục tiêu: §6 điểm 1; chuyển chữ của khoảng 2.080 việc vào kho một lần. Cần bước 1 trước. Quyết định: D1.
+Mục tiêu: D2, dòng 1 và 14 của §3; chuyển chữ của khoảng 2.080 việc vào kho một lần. Cần bước 1 trước. Quyết định: D1, D2.
 
 ### Bước 3: bản chụp thay checkpoint {#task-snapshot}
 
-Mục tiêu: §6 điểm 4 đến 7. Cần bước 2 trước. Quyết định: D1.
+Mục tiêu: `print` thay checkpoint, quy trình duyệt land một lần, xoá checkpoint và mọi nơi gọi nó. Cần bước 2 trước. Quyết định: D1, D3, D4.
 
 ### Tiêu chí nghiệm thu (nháp, owner chưa duyệt)
 
