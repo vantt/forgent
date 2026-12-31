@@ -242,9 +242,9 @@ Standing rule. The print's private worktree belongs to the print: each run remov
 
 | item | question |
 |---|---|
-| After activation the text of about 2,090 backlog rows is copied into the record and the record becomes the original. Going back later needs both machines and the steps in Risks and rollback. | asked with the plan's approval |
-| The print lands on main without the merge consent; the fixed check of Approach 5 stands in its place. | asked with the plan's approval |
-| Criterion 14 changes from a p50 of 6 s per print to a p50 of 15 s and at most 120 s a day per machine. On 2026-12-30 the checkpoint lock was held about 600 s: 255 s by the checkpoint command and 344 s by the heads' supervisor process, read as row edits through `session write`. This plan removes both. | asked with the plan's approval |
+| After activation the text of about 2,090 backlog rows is copied into the record and the record becomes the original. Going back later needs both machines and the steps in Risks and rollback. | q-gjfphpzv3t |
+| The print lands on main without the merge consent; the fixed check of Approach 5 stands in its place. | q-gjfphpzv3t |
+| Criterion 14 changes from a p50 of 6 s per print to a p50 of 15 s and at most 120 s a day per machine. On 2026-12-30 the checkpoint lock was held about 600 s: 255 s by the checkpoint command and 344 s by the heads' supervisor process, read as row edits through `session write`. This plan removes both. | q-gjfphpzv3t |
 
 ### Split
 
@@ -252,7 +252,7 @@ One change on one plan branch, landed once: staged releases would need two write
 
 ## Owner questions
 
-- The approval question of this plan (stage `approve-end-state`), which carries the three items under Beyond the rule.
+- `q-gjfphpzv3t`: approve this plan with the three items under Beyond the rule. Answered `Approve` by the owner, 2026-12-31.
 
 ## Reality check
 
