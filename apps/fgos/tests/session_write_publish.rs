@@ -1911,3 +1911,38 @@ fn a_staged_edit_and_a_staged_deletion_survive_the_abort_of_a_merge() {
         },
     );
 }
+
+// Why no existing test proves it: every other proof of `fetch_trunk` has one fetch at a time; the keeper's
+// discoveries start together and each reads origin's trunk.
+#[test]
+fn fetches_of_the_trunk_that_start_together_all_get_it() {
+    run_in_child(
+        "fetches_of_the_trunk_that_start_together_all_get_it",
+        || {
+            let scene = Scene::new();
+            for round in 0..8 {
+                scene.move_remote(&format!("moved-{round}.md"));
+                let start = std::sync::Barrier::new(8);
+                let answers: Vec<_> = std::thread::scope(|scope| {
+                    let fetches: Vec<_> = (0..8)
+                        .map(|_| {
+                            scope.spawn(|| {
+                                start.wait();
+                                branch_refresh::fetch_trunk(&scene.project, SHAPER, None)
+                                    .map(|name| name.as_str().to_owned())
+                            })
+                        })
+                        .collect();
+                    fetches.into_iter().map(|f| f.join().unwrap()).collect()
+                });
+                for answer in answers {
+                    assert_eq!(answer, Ok("refs/remotes/origin/trunk".to_owned()));
+                }
+                assert_eq!(
+                    git(&scene.project, &["rev-parse", "origin/trunk"]),
+                    scene.remote_tip()
+                );
+            }
+        },
+    );
+}

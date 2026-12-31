@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fgos_git::{
     wal::{OperationKind, OsFileSystem, Outcome, Wal, WAL_SCAN_BOUND},
@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 const REMOTE: &str = "origin";
 /// The fetch of a refresh: a head's request ends at 60 s.
 const FETCH_BUDGET: Duration = Duration::from_secs(15);
+const FETCH_BUSY_PAUSE: Duration = Duration::from_millis(50);
 const PAGE: usize = 4096;
 const MAX_PAGES: usize = 250;
 /// The largest blob the Git door reads for one path.
@@ -345,7 +346,9 @@ struct Pending {
     recorded: bool,
 }
 
-/// Fetches the trunk's remote-tracking ref of `root` through the Git door, as `writer`, and names it.
+/// Fetches the trunk's remote-tracking ref of `root` through the Git door, as `writer`, and names it. Another
+/// process fetching it at the same time holds the ref, so a retryable refusal is asked again: for `budget`, or for
+/// the busy ceiling when the caller names none.
 pub fn fetch_trunk(root: &Path, writer: &str, budget: Option<Duration>) -> Result<RefName, String> {
     let (mut driver, repo) = GitDriver::open_at(root)
         .map_err(|e| e.cause)?
@@ -364,17 +367,24 @@ pub fn fetch_trunk(root: &Path, writer: &str, budget: Option<Duration>) -> Resul
         name: REMOTE.to_owned(),
         pinned_url: Inspect::remote_url(&driver, &repo, REMOTE).map_err(|e| e.cause)?,
     };
-    driver
-        .fetch_refs(
+    let wait = budget.unwrap_or(Duration::from_millis(fgos_holder_lock::BUSY_CEILING_MS));
+    let deadline = Instant::now() + wait;
+    loop {
+        match driver.fetch_refs(
             &repo,
             vec![],
             &grant,
-            &[mapping],
+            std::slice::from_ref(&mapping),
             writer,
             &operation_id("fetch"),
-        )
-        .map(|_| tracking)
-        .map_err(|e| e.cause)
+        ) {
+            Ok(_) => return Ok(tracking),
+            Err(e) if e.retryable && Instant::now() < deadline => {
+                std::thread::sleep(FETCH_BUSY_PAUSE)
+            }
+            Err(e) => return Err(e.cause),
+        }
+    }
 }
 
 fn trunk_branch(driver: &GitDriver, repo: &RepoHandle) -> Result<String, String> {
