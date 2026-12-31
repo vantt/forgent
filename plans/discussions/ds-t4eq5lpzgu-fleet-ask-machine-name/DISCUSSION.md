@@ -15,7 +15,7 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Domain: coding. Nguyên nhân lỗi đã chứng minh trên máy thật. Hướng sửa ở §3 là đề xuất, chưa chốt.
-Owner vừa hỏi về một đề tài rộng hơn: định danh agent (vòng 2). Đang chờ owner chọn nơi bàn đề tài đó; phần tên máy ở đây không phụ thuộc vào nó.
+Owner mở đề tài rộng hơn: sổ định danh chung cho máy và phiên agent (vòng 2 đến 6). Đề xuất đưa vào p-ofj47ikhk4, chờ owner đồng ý; phần tên máy ở đây không phụ thuộc vào nó.
 
 ## 2. Mục tiêu & đề bài
 
@@ -50,6 +50,10 @@ Chưa có.
 
 - 2026-12-31 (vòng 1) — Shaper: tái hiện lỗi, tìm ra nguyên nhân (§2), ghi hướng sửa (§3).
 - 2026-12-31 (vòng 2) — Owner: "Chổ này có phải là dùng để bàn về định danh hay không? Địn danh máy hay định danh agent? bảng định danh này nên quản lý tất cả các khả năng định danh của 1 agent ở các mức độ, đảm bảo không trùng định danh, tìm được bằng bất ký định danh nào để suy ra 1 dòng duy nhất. Quản lý được rotate (agent mới rotate thay thế agent cũ). Hiện có bao nhiêu fields liên quan đến định danh?" Shaper: ở đây chỉ là tên máy. Bản ghi agent (`packages/identity/rust/src/directory.rs`) có 32 trường, 12 trường tra được, thêm nhãn tab đọc trực tiếp. Chỉ handle và vai được chặn trùng khi ghi; rotate tạo bản ghi mới và chuyển vai, bản ghi không có trường trỏ về đời trước.
+- 2026-12-31 (vòng 3) — Owner: "nếu gom thì giải luôn vấn đề gốc?" Shaper: chỉ khi p-ofj47ikhk4 thêm ba điều kiện: định danh do hệ thống cấp chỉ một phiên sống được giữ; rotate ghi ai thay ai; mọi nơi tra từ sổ này. Lỗi mở hai phiên (p-ncbcwj56cz) vẫn phải sửa riêng ở chỗ khởi động phiên; lỗi trùng pane (p-dt57cqoozc) chưa rõ nguyên nhân.
+- 2026-12-31 (vòng 4) — Owner: "vậy sổ máy riêng và sổ phiên riêng hay chung?" Shaper đề xuất: một sổ, hai bảng (máy, phiên), một cửa tra; phiên trỏ về một máy.
+- 2026-12-31 (vòng 5) — Owner: "cái địa chỉ có thể có nhiều địa chỉ trỏ tới 1 máy đúng không và làm sao để chống trùng địa chỉ và dùng địa chỉ loại nào cũng có thể tìm ra máy." Shaper: đúng, hiện 1 đến 16 IP cho mỗi máy. Đề xuất: địa chỉ là đường tới, không phải danh tính; bảng con địa chỉ trỏ về id máy; tranh chấp thì ai chứng minh được khoá ở địa chỉ đó mới giữ; IP nội bộ trùng thì liệt kê.
+- 2026-12-31 (vòng 6) — Owner: "lúc nãy em nói phần địa chỉ phiên thì không thuộc phần thỏa luận này, hay cover chung được?" Shaper: cover chung được trong p-ofj47ikhk4, cùng một cơ chế; thảo luận này giữ phần tên máy của `fleet ask`. Chưa ghi gì vào p-ofj47ikhk4, chờ owner đồng ý.
 
 ## 6. Thiết kế đã chốt {#design}
 
