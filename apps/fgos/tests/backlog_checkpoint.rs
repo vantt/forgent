@@ -212,7 +212,12 @@ mod load {
     struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
 
     impl ItemLog for MemoryLog {
-        fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, Refusal> {
+        fn append_all_onto(
+            &self,
+            _: &mut View,
+            _: &[Event],
+            _: &dyn Fn(&View) -> bool,
+        ) -> Result<bool, Refusal> {
             Err(Refusal::new("store-unavailable"))
         }
         fn append(&self, event: &Event) -> Result<(), Refusal> {

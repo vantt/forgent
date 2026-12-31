@@ -1385,7 +1385,12 @@ struct SnapshotLog<'a> {
 }
 
 impl ItemLog for SnapshotLog<'_> {
-    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, fgos_work_item::Refusal> {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, fgos_work_item::Refusal> {
         Err(fgos_work_item::Refusal::new(
             "land-checkpoint-store-readonly",
         ))
@@ -1407,7 +1412,12 @@ impl ItemLog for SnapshotLog<'_> {
 
 impl ItemLog for OverlayLog<'_> {
     /// A checkpoint closes no plan, so it never writes a list.
-    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, fgos_work_item::Refusal> {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, fgos_work_item::Refusal> {
         Err(fgos_work_item::Refusal::new(
             "land-checkpoint-store-readonly",
         ))

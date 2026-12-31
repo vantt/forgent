@@ -45,8 +45,14 @@ pub trait ItemLog {
     }
     /// Appends every event of `events` or none, under one guard: after reading what arrived, the base version and key
     /// of every target are checked, in order. `view` is brought up to the stream as it is then; `false` when nothing
-    /// was written because one event lost a race.
-    fn append_all_onto(&self, view: &mut View, events: &[Event]) -> Result<bool, Refusal>;
+    /// was written because one event lost a race, or because `holds` answered false on that view: it judges what the
+    /// write rests on and no event of it guards.
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        events: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal>;
 }
 
 /// Who is calling, as Identity resolves it.

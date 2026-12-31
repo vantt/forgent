@@ -78,10 +78,15 @@ fn git(dir: &Path, args: &[&str]) -> String {
 struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
 
 impl ItemLog for MemoryLog {
-    fn append_all_onto(&self, view: &mut View, list: &[Event]) -> Result<bool, Refusal> {
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        list: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
         let mut events = self.0.lock().unwrap();
         *view = View::fold_converging(events.clone());
-        if !view.apply_all_converging(list) {
+        if !holds(view) || !view.apply_all_converging(list) {
             return Ok(false);
         }
         for event in list {
@@ -414,7 +419,12 @@ fn backlog_door_view_of(log: &MemoryLog) -> fgos_work_item::model::view::View {
 struct ReorderingLog(Arc<Mutex<Vec<Event>>>);
 
 impl ItemLog for ReorderingLog {
-    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, Refusal> {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
         Err(Refusal::new("store-append-failed"))
     }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
@@ -739,7 +749,12 @@ struct FailingLog {
 }
 
 impl ItemLog for FailingLog {
-    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, Refusal> {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
         Err(Refusal::new("store-append-failed"))
     }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
@@ -1179,7 +1194,12 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
 struct OneAppendLog(MemoryLog);
 
 impl ItemLog for OneAppendLog {
-    fn append_all_onto(&self, _: &mut View, _: &[Event]) -> Result<bool, Refusal> {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
         Err(Refusal::new("store-append-failed"))
     }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
@@ -5479,11 +5499,16 @@ impl ItemLog for RacingLog {
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
         self.log.read_since(sequence)
     }
-    fn append_all_onto(&self, view: &mut View, events: &[Event]) -> Result<bool, Refusal> {
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        events: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
         if let Some(write) = self.before.lock().unwrap().take() {
             write(&self.log);
         }
-        self.log.append_all_onto(view, events)
+        self.log.append_all_onto(view, events, holds)
     }
 }
 
@@ -5586,6 +5611,60 @@ fn close_plan_writes_nothing_when_the_other_write_left_a_row_unclosable() {
     let view = backlog_door_view_of(&scene.log);
     assert_eq!(view.items[ROW_B].status, "backlog");
     assert_eq!(plan_on(&view), None);
+}
+
+// A plan already `done` gets no status event from the close, so no version of the plan guards the rows' append.
+#[test]
+fn close_plan_leftover_writes_nothing_when_a_reopen_lands_between_its_check_and_its_append() {
+    let scene = two_rows("close-reopen-race");
+    let address = format!("plan:{CLOSING}");
+    let set_plan = |log: &dyn ItemLog, status: &str| {
+        with_log_door(&scene, log, |door| {
+            door.set_artifact(&address, status, None, None, &WriteOpts::default())
+                .unwrap();
+        });
+    };
+    set_plan(&scene.log, "draft");
+    let mut done = scene.log.read_since(0).unwrap().pop().unwrap().1;
+    if let Event::ArtifactStatusSet(e) = &mut done {
+        e.status = "done".into();
+        e.envelope.base_version = e.envelope.idempotency_key.clone();
+        e.envelope.idempotency_key = "bare-done".into();
+    }
+    scene.log.append(&done).unwrap();
+    let reopened = {
+        let mut reopened = done.clone();
+        if let Event::ArtifactStatusSet(e) = &mut reopened {
+            e.status = "draft".into();
+            e.envelope.base_version = "bare-done".into();
+            e.envelope.idempotency_key = "reopened".into();
+        }
+        reopened
+    };
+    let racing = RacingLog {
+        log: scene.log.clone(),
+        before: Mutex::new(Some(Box::new(move |log: &MemoryLog| {
+            log.append(&reopened).unwrap();
+        }))),
+    };
+    let before = scene.log.read_since(0).unwrap().len();
+    let cited = [ROW_A, ROW_B].map(|id| backlog_door::CitedRow {
+        id: id.into(),
+        minted: true,
+        file: None,
+    });
+
+    let answer = with_log_door(&scene, &racing, |door| {
+        door.close_rows_of_done_plan(&address, &cited)
+    })
+    .unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([]), "{answer}");
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(plan_on(&view).as_deref(), Some("draft"));
+    assert_eq!(view.items[ROW_A].status, "backlog");
+    assert_eq!(view.items[ROW_B].status, "backlog");
+    assert_eq!(scene.log.read_since(0).unwrap().len(), before + 1);
 }
 
 // The other machine wrote before our append and its event arrives after it: it sorts first, so the fold drops our

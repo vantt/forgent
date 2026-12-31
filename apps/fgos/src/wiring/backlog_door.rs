@@ -1079,6 +1079,13 @@ impl Door<'_> {
             if only_done && status != Some("done") {
                 return Ok(json!({ "target": address, "versions": [], "closed": [] }));
             }
+            // A plan not yet done gets a status event, which a reopen beats. A plan already done gets none, so the
+            // append itself judges that it is still done.
+            let already_done = status == Some("done");
+            let still_done = |at: &View| {
+                !already_done
+                    || at.artifacts.get(address).and_then(|a| a.status.as_deref()) == Some("done")
+            };
             check_artifact_status(&view, address, "done", reason, None)?;
             if let Some(base) = &opts.base {
                 check_base_version(&view, address, base)?;
@@ -1088,7 +1095,10 @@ impl Door<'_> {
                 return Err(Refusal::new("nothing-to-set").with("id", address));
             }
             let mut fresh = view.clone();
-            if !self.log.append_all_onto(&mut fresh, &close.events)? {
+            if !self
+                .log
+                .append_all_onto(&mut fresh, &close.events, &still_done)?
+            {
                 if std::mem::take(&mut first_try) {
                     continue;
                 }
@@ -2096,7 +2106,7 @@ impl Door<'_> {
     /// Appends the events of one text write together, or nothing; answers the view after it.
     fn append_text(&self, view: &View, events: &[Event]) -> Result<View, Refusal> {
         let mut fresh = view.clone();
-        if !self.log.append_all_onto(&mut fresh, events)? {
+        if !self.log.append_all_onto(&mut fresh, events, &|_| true)? {
             let target = events.last().map_or("", Event::target);
             return Err(Refusal::new(code::STALE_BASE_VERSION)
                 .with("expected", view.version(target))

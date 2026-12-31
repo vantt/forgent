@@ -225,7 +225,12 @@ impl ItemLog for StoreItemLog {
         Ok(applied)
     }
 
-    fn append_all_onto(&self, view: &mut View, events: &[Event]) -> Result<bool, Refusal> {
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        events: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
         let (mut read_to, current) = self.current()?;
         *view = current;
         let records = events.iter().map(written).collect::<Result<Vec<_>, _>>()?;
@@ -239,7 +244,7 @@ impl ItemLog for StoreItemLog {
                     }
                 }
                 let mut next = view.clone();
-                let all = next.apply_all_converging(events);
+                let all = holds(view) && next.apply_all_converging(events);
                 folded = all.then_some(next);
                 all
             })
