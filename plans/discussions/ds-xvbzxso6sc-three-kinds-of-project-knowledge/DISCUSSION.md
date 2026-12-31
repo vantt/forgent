@@ -18,6 +18,7 @@ discussion: open
 - **Ràng buộc:** KD-D1 đến KD-D21. Không viết lại bài khi phân loại. Không xóa trang nào trước khi ghi nó đã đi đâu và sửa chỗ trỏ tới. Hai giả định ở §1.
 - **Ngoài phạm vi:** agent duyệt Area con (Area con nêu ở câu duyệt plan cho tới khi có); bộ mẫu đầy đủ; viết lại các View cũ; bản vá attest và locate của ds-tdrfqhgen4.
 - **Nghiệm thu:** cuối §7.
+- **Hai plan, để plan 2 không bị quên:** planner viết cả hai trong một lần; plan 2 để `draft`, chờ plan 1. Plan 1 ghi `p-xfmgdaml2u` vào `keepOpen` để dòng việc không đóng theo nó, và bước cuối của nó là đưa bản thử `supervision` cho owner cùng câu duyệt plan 2. Lý do: máy coi thảo luận là đã có người lo ngay khi một plan nhắc tên nó, nên sẽ không tự mở planner lần hai (`packages/supervision/rust/src/pull_order.rs`, hàm `preparation`).
 - **Điểm mở:** không có điểm nào chặn. Chưa kiểm: nội dung từng trang cũ, trang nào thuộc Area nào, khối lượng thật của đợt tách; bản thử `supervision` trả lời.
 - **Miền:** coding. **Nguồn:** `p-xfmgdaml2u`. Liên quan: `p-nqu7y7rr3j`, `p-xrnu3b2xj7`, `p-y4b2b4ghha`.
 
@@ -31,7 +32,7 @@ Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, 
 
 Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16), trang cũ được đọc và phân loại hết một lần (KD-D17), trang hết giá trị được xóa (KD-D18), phép thử Spec hay View (KD-D19), mẫu, skill viết và yêu cầu riêng của View (KD-D20), tách các Spec dài một lần (KD-D21).
 
-Không còn điểm mở nào cần owner trả lời riêng. Chờ owner duyệt kết quả cuối (câu duyệt ở kho câu hỏi). Để lại cho plan: bốn ngăn phân loại trang cũ (mục 3, vòng 31), thứ tự Area, tên trường frontmatter.
+Không còn điểm mở nào cần owner trả lời riêng. Chờ owner duyệt kết quả cuối (`q-ryh4kek2zm`). Để lại cho plan: bốn ngăn phân loại trang cũ (mục 3, vòng 31), thứ tự Area, tên trường frontmatter.
 
 Giả định shaper tự đặt, owner có thể sửa: (a) mã nói "đang thế nào", quyết định đã duyệt nói "phải thế nào"; lệch nhau thì Spec ghi điều đang có và nêu khoảng cách. (b) Mỗi Change nói rõ nó thêm, sửa, bỏ câu nào của Spec.
 
@@ -147,6 +148,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-31, vòng 37, owner (tóm ý, câu hỏi xác nhận): thực chất mỗi tài liệu được sửa thủ công sẽ có frontmatter ghi lại yêu cầu của nó? Shaper: đúng, kèm ba điều (mục 3). Câu vòng 36 vẫn chờ owner.
 - 2026-12-31, vòng 38, owner: "ok" (mẫu chung, một skill viết, yêu cầu riêng của View trong frontmatter). Mint KD-D19, KD-D20. Shaper hỏi điểm cuối: A, tách một lần các Spec trên 10.000 từ; B, tách dần khi plan đụng tới. Khuyến nghị A. Chờ owner.
 - 2026-12-31, vòng 39, owner: "A." (tách một lần). Hỏi thêm: tách xong là xử luôn file cũ để không tạo rác? Shaper: đúng, trong cùng lượt từng Area (mục 3). Mint KD-D21; viết danh mục việc và phần bàn giao; hỏi duyệt kết thúc sau khi nhánh lên main.
+- 2026-12-31, vòng 40: shaper hỏi duyệt kết thúc (`q-ryh4kek2zm`). Owner: một thảo luận ra 2 plan có bình thường trong hệ này không, có được không? Shaper đo plan có trong repo: 106 thảo luận được plan nhắc tên trong phần đầu, 19 có từ hai plan, trong đó 13 không tính plan đã rút. Được, nhưng máy không tự mở planner cho plan thứ hai, nên thêm cách giữ vào phần bàn giao. Câu duyệt vẫn chờ.
 
 ## 6. Thiết kế đã chốt {#design}
 
