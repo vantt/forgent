@@ -16,6 +16,7 @@ discussion: open
 
 - **Kết quả cần đạt:** người và agent biết dự án có tài liệu nào, ở đâu, điều gì đang đúng; mỗi Area có một Spec gọn, các Change làm nó đổi và các View viết cho người đọc; tài liệu cũ được dọn một lần. Chi tiết ở §6.
 - **Ràng buộc:** KD-D1 đến KD-D21. Không viết lại bài khi phân loại. Không xóa trang nào trước khi ghi nó đã đi đâu và sửa chỗ trỏ tới. Hai giả định ở §1.
+- **Công cụ và quy trình (owner, vòng 41):** harness chỉ cung cấp công cụ, sự ổn định, tốc độ và dữ liệu chính xác. Ai làm gì, lúc nào nằm trong doctrine, ở một chỗ, đi qua một cửa; các quy trình chỉ trỏ tới đó. Khớp luật `process-outside-code`.
 - **Ngoài phạm vi:** agent duyệt Area con (Area con nêu ở câu duyệt plan cho tới khi có); bộ mẫu đầy đủ; viết lại các View cũ; bản vá attest và locate của ds-tdrfqhgen4.
 - **Nghiệm thu:** cuối §7.
 - **Hai plan, để plan 2 không bị quên:** planner viết cả hai trong một lần; plan 2 để `draft`, chờ plan 1. Plan 1 ghi `p-xfmgdaml2u` vào `keepOpen` để dòng việc không đóng theo nó, và bước cuối của nó là đưa bản thử `supervision` cho owner cùng câu duyệt plan 2. Lý do: máy coi thảo luận là đã có người lo ngay khi một plan nhắc tên nó, nên sẽ không tự mở planner lần hai (`packages/supervision/rust/src/pull_order.rs`, hàm `preparation`).
@@ -32,7 +33,7 @@ Tên gọi đã chốt (KD-D7): **Spec** là mảnh 2, **Change** là mảnh 1, 
 
 Đã chốt: ba loại tri thức (KD-D1 đến KD-D3), thời điểm nhập Change vào Spec (KD-D4), hai mốc đăng ký Change (KD-D5), Spec là mục chính của sổ (KD-D6), tên gọi (KD-D7), lịch sử ra khỏi Spec (KD-D8), nguồn của View (KD-D9), luật viết View (KD-D10), View khi Spec đổi (KD-D11), Change là cả một việc (KD-D12), Area là từ cho mảng (KD-D13), sổ do máy dựng (KD-D14), bốn luật chặn lan (KD-D15), ai duyệt Area (KD-D16), trang cũ được đọc và phân loại hết một lần (KD-D17), trang hết giá trị được xóa (KD-D18), phép thử Spec hay View (KD-D19), mẫu, skill viết và yêu cầu riêng của View (KD-D20), tách các Spec dài một lần (KD-D21).
 
-Không còn điểm mở nào cần owner trả lời riêng. Chờ owner duyệt kết quả cuối (`q-ryh4kek2zm`). Để lại cho plan: bốn ngăn phân loại trang cũ (mục 3, vòng 31), thứ tự Area, tên trường frontmatter.
+Không còn điểm mở nào cần owner trả lời riêng. Chờ owner duyệt kết quả cuối (câu duyệt thay cho `q-ryh4kek2zm`). Để lại cho plan: bốn ngăn phân loại trang cũ (mục 3, vòng 31), thứ tự Area, tên trường frontmatter.
 
 Giả định shaper tự đặt, owner có thể sửa: (a) mã nói "đang thế nào", quyết định đã duyệt nói "phải thế nào"; lệch nhau thì Spec ghi điều đang có và nêu khoảng cách. (b) Mỗi Change nói rõ nó thêm, sửa, bỏ câu nào của Spec.
 
@@ -80,6 +81,7 @@ Agent ghi tài liệu liên tục nên tài liệu dễ trùng, manh mún và r�
 | Thiếu hướng dẫn cách viết, mẫu tài liệu, hoặc skill định dạng và trình bày (vòng 36) | Đồng ý, cả Spec và View đều cần, nhưng khác nhau. Spec: một mẫu chung, chặt, máy kiểm được. View: vài mẫu theo mục tiêu, sửa được. Thêm một phần: tùy chỉnh của owner được ghi thành bản hướng dẫn riêng của View (bố cục, danh sách hình và góc nhìn, giọng văn), để khi làm hỏng thì dựng lại được; thay cho điểm 2 vòng 35, vốn chỉ là lời dặn. Một skill dùng chung, mẫu là dữ liệu của nó. Owner tùy chỉnh giống nhau nhiều lần thì đề xuất đưa vào mẫu chung. Bắt đầu với một mẫu Spec và một mẫu View, thử ở supervision | đo 61 spec: 60 dàn bài khác nhau, 2 spec có mermaid; `doc-writer-door/spec.md` 6.3 đã định "live templates" và skill, còn ở trạng thái planned; mẫu cũ nằm ở `docs/platform/documentation/history/templates/` |
 | Bản hướng dẫn riêng nằm ở đâu? (vòng 37) | Owner hiểu là frontmatter của chính tài liệu, ghi lại yêu cầu của nó; shaper đồng ý: đi cùng file nên không lạc, máy đọc được để dựng sổ. Gồm mẫu đang dùng, mục tiêu, đối tượng, mục Spec dựa vào, và danh sách yêu cầu ngắn. Ba điều kèm theo: ghi yêu cầu đang có hiệu lực, không ghi nhật ký; owner sửa thẳng vào bài thì lần làm mới sau agent so với bản trước, rút ra yêu cầu và ghi vào; chỉ View có yêu cầu riêng, Spec chỉ khai mẫu, muốn đổi thì đổi mẫu chung | KD-D11, KD-D14; vòng 36 |
 | Tách xong thì xử lý file cũ thế nào? (vòng 39) | Owner đề nghị xử lý luôn để không tạo rác; shaper đồng ý, làm trong cùng lượt với từng Area. File Spec cũ không bỏ đi: nó ngắn lại thành bản đồ, giữ nguyên đường dẫn. Mục đã dời chỉ để link tạm; sửa hết chỗ đang trỏ tới rồi xóa link tạm trước khi Area đó xong. Trang cũ của sổ: ý đã về chỗ mới hoặc đã ghi là bỏ, chỗ trỏ tới đã sửa, thì xóa. Cần sửa cửa ghi, vì luật hiện nay bắt chỗ cũ giữ tiêu đề và link | `core/skills/_shared/doc-writer-door.md` dòng 61; `doc-writer-door/spec.md` dòng 102, 178 |
+| Các khoảnh khắc tích hợp nằm ở đâu? (vòng 41) | Bảy khoảnh khắc: soạn và duyệt plan (khai Area); plan được duyệt (sổ hiện tên plan); trước khi plan đóng (cập nhật Spec hoặc "không đổi" và vì sao); Spec đổi (đánh dấu View); cần đọc View (làm mới); có tài liệu mới (tra sổ, khai đủ); rút bài học (vào Spec hoặc `decisions/`, thôi ghi vào sổ cũ). Doctrine: một đoạn chung, mở rộng `doc-writer-door.md`, giữ cả bảy; `plan`, `deliver`, `retro` chỉ trỏ tới. Công cụ: dựng sổ, đánh dấu, kiểm thông tin khai, trả lời "plan này còn thiếu gì"; phép kiểm chạy qua cửa kiểm sẵn có, lúc nào chạy do cấu hình; sổ hỏng hay chậm không chặn việc khác; thiếu dữ liệu thì báo thiếu, không đoán | tìm chữ trong `domains/coding/workflows/{plan,deliver,retro}.yaml` và các skill coding: không thấy dòng nào bảo plan cập nhật Spec của Area; `fgos-coding-knowledge` vẫn ghi vào trang có trong sổ cũ; vòng 11: 14 trên 41 lần đưa code lên main không đụng tài liệu |
 
 ## 4. Quyết định đã chốt
 
@@ -149,6 +151,7 @@ Các vòng 2 đến 7 chuyển nguyên văn từ thảo luận cũ; "vòng 1" �
 - 2026-12-31, vòng 38, owner: "ok" (mẫu chung, một skill viết, yêu cầu riêng của View trong frontmatter). Mint KD-D19, KD-D20. Shaper hỏi điểm cuối: A, tách một lần các Spec trên 10.000 từ; B, tách dần khi plan đụng tới. Khuyến nghị A. Chờ owner.
 - 2026-12-31, vòng 39, owner: "A." (tách một lần). Hỏi thêm: tách xong là xử luôn file cũ để không tạo rác? Shaper: đúng, trong cùng lượt từng Area (mục 3). Mint KD-D21; viết danh mục việc và phần bàn giao; hỏi duyệt kết thúc sau khi nhánh lên main.
 - 2026-12-31, vòng 40: shaper hỏi duyệt kết thúc (`q-ryh4kek2zm`). Owner: một thảo luận ra 2 plan có bình thường trong hệ này không, có được không? Shaper đo plan có trong repo: 106 thảo luận được plan nhắc tên trong phần đầu, 19 có từ hai plan, trong đó 13 không tính plan đã rút. Được, nhưng máy không tự mở planner cho plan thứ hai, nên thêm cách giữ vào phần bàn giao. Câu duyệt vẫn chờ.
+- 2026-12-31, vòng 41, owner: hỏi plan 1 gồm gì, rồi các khoảnh khắc tích hợp được làm ở đâu. Shaper nhận là danh mục còn thiếu, đề xuất một việc riêng trong plan 1 và một tiêu chí. Owner (tóm ý, lưu ý quan trọng): harness cung cấp công cụ, sự ổn định, tốc độ và dữ liệu chính xác; quy trình đưa vào doctrine, hạn chế rải rác, đi qua một cửa. Shaper hiểu là làm việc đó theo nguyên tắc này; sửa bàn giao, thêm việc và tiêu chí, hỏi duyệt lại thay `q-ryh4kek2zm`.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -177,18 +180,22 @@ flowchart LR
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Shaper đề nghị hai plan: plan thứ nhất gồm ba việc đầu; plan thứ hai gồm hai việc sau, chỉ xin duyệt sau khi owner đã xem kết quả thử ở `supervision`. Planner quyết định cuối cùng.
+Shaper đề nghị hai plan: plan thứ nhất gồm bốn việc đầu; plan thứ hai gồm hai việc sau, chỉ xin duyệt sau khi owner đã xem kết quả thử ở `supervision`. Planner quyết định cuối cùng.
 
 ### Task: sổ do máy dựng {#task-register}
 Dựng sổ từ thông tin tài liệu tự khai: mỗi Area có Spec, các Change và trạng thái, các View. Mối nối có loại, trỏ tới từng mục; đánh dấu View có thể đã cũ. KD-D5, D6, D11, D14, D15. Thuộc thành phần `documentation`, không cần thành phần mới.
 Verify nháp: test dựng sổ từ một bộ tài liệu mẫu; đổi một mục Spec thì chỉ View dựa vào mục đó bị đánh dấu; dựng sổ không đổi file nguồn nào.
 
 ### Task: mẫu, skill viết và cửa ghi {#task-writing}
-Một mẫu Spec, một mẫu View "để hiểu một Area", một skill viết và trình bày, yêu cầu riêng trong frontmatter của View. Cửa ghi đòi khai đủ thông tin cho sổ và cho phép dọn link tạm; plan khai đã đổi mục Spec nào hoặc "không đổi" và vì sao; câu duyệt plan nêu Area mới. KD-D4, D7, D10, D16, D19, D20. Dùng lại phần "live templates" và skill đã có trong `doc-writer-door/spec.md` 6.3.
+Một mẫu Spec, một mẫu View "để hiểu một Area", một skill viết và trình bày, yêu cầu riêng trong frontmatter của View. Cửa ghi đòi khai đủ thông tin cho sổ và cho phép dọn link tạm. KD-D7, D10, D19, D20. Dùng lại phần "live templates" và skill đã có trong `doc-writer-door/spec.md` 6.3.
 Verify nháp: Spec thiếu phần bắt buộc bị báo; View thiếu mục tiêu, đối tượng hay mục Spec bị báo; dựng lại một View vẫn giữ yêu cầu riêng.
 
+### Task: nối vào quy trình hằng ngày {#task-integration}
+Một đoạn doctrine chung giữ cả bảy khoảnh khắc (mục 3, vòng 41); các quy trình `plan`, `deliver`, `retro` chỉ trỏ tới nó. Công cụ trả lời plan còn thiếu gì, qua cửa kiểm sẵn có; cấu hình chọn lúc chạy. Rút bài học thôi ghi vào trang của sổ cũ. KD-D4, D5, D11, D16. Sau hai task trên, trước bản thử.
+Verify nháp: bảy khoảnh khắc chỉ được mô tả ở một chỗ; một plan thật đi từ duyệt tới đóng; sổ không dựng được thì việc khác vẫn chạy.
+
 ### Task: làm thử trọn Area supervision {#task-pilot}
-Tách, đưa lịch sử ra, áp mẫu, phân loại trang cũ thuộc Area, dọn sạch, viết một View cho owner. KD-D8, D17, D18, D21. Sau hai task trên. Báo cáo nêu số trang theo từng ngăn, chỗ khó, và ước lượng cho phần còn lại.
+Tách, đưa lịch sử ra, áp mẫu, phân loại trang cũ thuộc Area, dọn sạch, viết một View cho owner. KD-D8, D17, D18, D21. Sau ba task trên. Báo cáo nêu số trang theo từng ngăn, chỗ khó, và ước lượng cho phần còn lại.
 Verify nháp: không link chết; mỗi mục cũ và mỗi trang cũ có một dòng ghi đã đi đâu.
 
 ### Task: các Area còn lại {#task-rollout}
@@ -196,7 +203,7 @@ Verify nháp: không link chết; mỗi mục cũ và mỗi trang cũ có một 
 Verify nháp: như bản thử, cho từng Area.
 
 ### Task: bỏ sổ cũ {#task-retire-registry}
-Khi mọi trang cũ đã có chỗ: bỏ sổ đăng ký tay 479 mục và đường ghi vào nó; quy trình rút kinh nghiệm ghi qua cửa ghi mới. KD-D14. Cuối cùng.
+Khi mọi trang cũ đã có chỗ: bỏ sổ đăng ký tay 479 mục và đường ghi vào nó. KD-D14. Cuối cùng.
 Verify nháp: không còn mã hay quy trình nào đọc hoặc ghi sổ cũ.
 
 ### Tiêu chí nghiệm thu
@@ -206,10 +213,12 @@ Dấu là đề xuất của shaper; owner xác nhận khi duyệt.
 1. [core] Từ sổ, với một Area bất kỳ, thấy được Spec, Change đang chạy và đã xong, và các View của nó; không ai đăng ký tay.
 2. [core] Đổi một mục Spec thì chỉ các View dựa vào mục đó được đánh dấu; không tài liệu nào tự bị sửa.
 3. [core] Tài liệu mới thiếu thông tin sổ cần thì cửa ghi từ chối và nói rõ thiếu gì.
-4. [core] Plan không đóng được khi chưa cập nhật Spec hoặc chưa ghi "không đổi" và vì sao.
+4. [core] Trước khi plan đóng, phép kiểm sẵn có báo rõ plan chưa cập nhật Spec và cũng chưa ghi "không đổi" cùng lý do; doctrine bảo người dẫn plan xử lý xong mới đóng.
 5. [core] Spec và View mới viết theo mẫu; dựng lại một View giữ được yêu cầu riêng của owner.
 6. [core] `supervision` xong trọn: bản đồ ngắn, Area con, lịch sử ở `decisions/`, không link chết, không link tạm, không bản sao.
 7. [core] Mỗi trang trong 479 trang cũ có một dòng ghi đã đi đâu; không trang nào bị xóa trước khi có dòng đó.
 8. [core] 17 Spec dài đã tách; không câu nào về hiện tại bị mất mà không ghi lý do.
 9. [core] Sổ cũ và đường ghi vào nó không còn.
 10. [debt-ok] Mỗi Spec sau khi tách dưới 10.000 từ, hoặc có lý do vì sao dài hơn.
+11. [core] Một plan thật đi qua đủ từ lúc duyệt tới lúc đóng: sổ, Spec và dấu trên View đều đúng mà không ai phải nhắc.
+12. [core] Bảy khoảnh khắc tích hợp được mô tả ở một đoạn doctrine; các quy trình chỉ trỏ tới. Sổ hỏng hoặc chậm không chặn việc khác; thiếu dữ liệu thì báo thiếu, không đoán.
