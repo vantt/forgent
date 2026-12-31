@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Backlog facts and text live in the record, any head closes its own work, and main keeps a dated print"
-status: ready
+status: running
 blockedBy: []
 footprint:
   - plans/261231-1228-backlog-view-off-main/**
@@ -68,7 +68,8 @@ source:
   - plans/discussions/ds-qrbrstb7ej-backlog-view-off-main/DISCUSSION.md
   - p-e5hfbk7yuj
 created: 2026-12-31
-base: 7d4d629573ddcc90f617606fa453c5b164a4c056
+base: 90f2a744d4a757c6fe78b9f40dcdda7af74bd3d3
+lead: head:lead-forgent-261231-1228-backlo-888f2
 host: fg-server-sqs7es
 ---
 
