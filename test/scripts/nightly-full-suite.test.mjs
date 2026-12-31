@@ -52,7 +52,7 @@ test('the daily full run certifies each trunk tip once, in a tree carrying .fgos
 
   assert.equal(once(), 1);
   assert.ok(calls.some((c) => c.startsWith('fgos worktree create') && c.endsWith(`--detach --base ${tip}`)));
-  assert.ok(calls.includes('fgos coding test run --base HEAD'));
+  assert.ok(calls.includes('fgos coding test run --base HEAD --record'));
   assert.ok(calls.some((c) => c.startsWith('fgos supervisor raise --kind coordination-help --ref release')));
   assert.deepEqual(seen, ['first: 1\n']);
 
@@ -66,7 +66,7 @@ test('the daily full run certifies each trunk tip once, in a tree carrying .fgos
   }
   suite = 0;
   assert.equal(once(), 0);
-  assert.ok(calls.includes('fgos coding test run --base HEAD'), 'a tip that did not run is tried again');
+  assert.ok(calls.includes('fgos coding test run --base HEAD --record'), 'a tip that did not run is tried again');
   assert.equal(seen.at(-1), 'second: 2\n');
   assert.ok(!calls.some((c) => c.startsWith('fgos supervisor')));
   assert.equal(created, 6);
