@@ -349,6 +349,7 @@ fn pins_list_by_machine_forget_one_and_refuse_what_they_do_not_hold() {
     let other_version = fs::read_to_string(&pin_file)
         .unwrap()
         .replace("\"v\":1", "\"v\":2");
+    let valid = fs::read_to_string(&pin_file).unwrap();
     let again = signing::sign(&machine("alpha-aaaaaa"), BYTES).unwrap();
     for broken in ["garbage", other_version.as_str()] {
         fs::write(&pin_file, broken).unwrap();
@@ -362,11 +363,13 @@ fn pins_list_by_machine_forget_one_and_refuse_what_they_do_not_hold() {
     }
     #[cfg(unix)]
     {
+        // A valid pin of another key, so only the failed read can be what refuses.
+        fs::write(&pin_file, &valid).unwrap();
         set_mode(&pin_file, 0o000);
         let unreadable = signing::verify(&verifier, BYTES, &again);
         set_mode(&pin_file, 0o600);
         assert_eq!(refusal_of(unreadable).reason, "pins-unreadable");
-        assert_eq!(fs::read_to_string(&pin_file).unwrap(), other_version);
+        assert_eq!(fs::read_to_string(&pin_file).unwrap(), valid);
 
         // A name that reads as absent yet cannot be installed over ends in a refusal.
         fs::remove_file(&pin_file).unwrap();

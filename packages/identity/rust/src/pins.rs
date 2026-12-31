@@ -22,13 +22,10 @@ use std::path::{Path, PathBuf};
 /// fields, and a file without `state` reads as `seen`.
 const VERSION: u32 = 1;
 /// Registry name of the lock that serialises [`confirm`] and [`forget`], so a
-/// confirm never resurrects a forgotten pin.
+/// confirm never resurrects a forgotten pin. [`record`] takes it only after it
+/// lost an install, to hold a forget off while it settles.
 const LOCK_NAME: &str = "identity-pins";
 const LOCK_WAIT_MS: u64 = 10_000;
-/// Turns [`record`] takes before it gives up on a pin name that the install
-/// finds taken and the read finds absent. A forget costs one turn; a name that
-/// stays so (a dangling link) is not a pin file.
-const RECORD_ATTEMPTS: u32 = 8;
 
 /// How far a pinned key is trusted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +120,11 @@ pub fn record(state_root: &Path, pin: &Pin) -> Result<Recorded, Refusal> {
     let path = dir.join(&pin.machine_id);
     let mut bytes = serde_json::to_vec(pin).expect("Pin always serializes");
     bytes.push(b'\n');
-    for _ in 0..RECORD_ATTEMPTS {
+    // Three turns settle it: after a lost install no forget can run, so only
+    // another first sighting can still win, and the last turn reads its pin. A
+    // name that stays taken yet absent (a dangling link) is not a pin file.
+    let mut forget_held_off = None;
+    for _ in 0..3 {
         match fs::read_to_string(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             read => {
@@ -138,8 +139,12 @@ pub fn record(state_root: &Path, pin: &Pin) -> Result<Recorded, Refusal> {
         match fgos_durable_file::install_once_with_mode(&dir, &pin.machine_id, &bytes, 0o600) {
             Ok(fgos_durable_file::Installed::Created) => return Ok(Recorded::Created),
             // Another first sighting won: the next turn reads its pin, or pins
-            // again if a forget removed it in between.
-            Ok(fgos_durable_file::Installed::AlreadyExists) => {}
+            // again if a forget removed it before the lock was taken.
+            Ok(fgos_durable_file::Installed::AlreadyExists) => {
+                if forget_held_off.is_none() {
+                    forget_held_off = Some(lock(state_root)?);
+                }
+            }
             Err(e) => return Err(refuse("pin-write-failed", e.to_string())),
         }
     }
