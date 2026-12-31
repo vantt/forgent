@@ -58,6 +58,11 @@ pub struct LandCommand {
     pub target: Option<String>,
     pub message: String,
     pub squash: bool,
+    /// A branch land ends once origin holds the candidate: the local target and the main checkout are not moved,
+    /// no publish is attempted, the session is released as an abandoned one is and the merge slot is freed. The
+    /// land is delivered with the local target behind, which the ordinary catch-up closes. A paths land does not
+    /// read it.
+    pub leave_local_behind: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -536,8 +541,9 @@ fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<
 #[allow(clippy::large_enum_variant)]
 enum Attempt {
     Landed(LandOutcome),
-    /// Origin holds the commit but the local target is not known to hold it (the publish failed, or the target
-    /// could not be read after it): delivered, with the branch and its worktree left in place.
+    /// Origin holds the commit but the local target is not known to hold it (the publish failed, the target could
+    /// not be read after it, or the caller asked for no publish): delivered, with the branch and its worktree left
+    /// in place.
     LandedLocalBehind(LandOutcome),
     /// The remote moved first: the push was rejected and nothing was published.
     RemoteMoved,
@@ -1766,7 +1772,12 @@ impl Lander<'_> {
             Err(refusal) => return Err(refusal),
         };
         let mut live = Some(prepared);
-        let attempt = self.drive((&target, &dest, target_branch), &mut live, races);
+        let attempt = self.drive(
+            (&target, &dest, target_branch),
+            &mut live,
+            races,
+            command.leave_local_behind,
+        );
         if let Some((session, id)) = live.take() {
             // Nothing may stay pending after a refusal or a lost race: the door settles its own
             // operation. A crash never reaches here, and `fgos git recover` owns that case.
@@ -1924,13 +1935,14 @@ impl Lander<'_> {
         name_recovery(refusal)
     }
 
-    /// Everything after prepare: push, publish. `live` holds the session until it publishes; whatever is still in
-    /// it when this returns is settled by the caller.
+    /// Everything after prepare: push, then publish unless `leave_local_behind`. `live` holds the session until it
+    /// is published or released; whatever is still in it when this returns is settled by the caller.
     fn drive(
         &self,
         (target, dest, target_branch): (&Oid, &str, &str),
         live: &mut Option<(fgos_git::LandSession, String)>,
         races: u32,
+        leave_local_behind: bool,
     ) -> Result<Attempt, LandRefusal> {
         let p = self.ports;
         let no_candidate = || {
@@ -1976,6 +1988,26 @@ impl Lander<'_> {
                 }
             }
             Err(refusal) => return Err(self.unsettled(live, refusal)),
+        }
+        if leave_local_behind {
+            // Nothing is published, so no target attempt exists: a process that dies here leaves a chain any
+            // later land may settle.
+            let (session, id) = live.take().ok_or_else(no_candidate)?;
+            let released = self.abandon(session, &id);
+            self.note_release_load();
+            let mut outcome = outcome(&candidate.candidate, changed, races);
+            outcome.push_record_warning = push_record_warning;
+            // Origin holds the commit, so a release that fails never turns the land into a refusal.
+            outcome.checkout_warning = released.err().map(|e| {
+                format!(
+                    "the land is delivered, but its candidate was not released ({}: {})",
+                    e.code, e.detail
+                )
+            });
+            outcome.slot_wait_ms = self.hold.wait_millis();
+            outcome.slot_held_ms = self.hold.millis();
+            self.progress("tail");
+            return Ok(Attempt::LandedLocalBehind(outcome));
         }
         // The evidence is the candidate alone: land verifies nothing, so no gate run is part of it.
         let digest = Sha256::digest(candidate.candidate.as_bytes());

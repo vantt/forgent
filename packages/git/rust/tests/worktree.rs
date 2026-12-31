@@ -984,6 +984,61 @@ mod wal_backed {
         }
     }
 
+    /// The discard of a generated branch's checkout: whatever its state, and no other checkout.
+    #[test]
+    fn discarding_a_generated_worktree_takes_only_a_linked_checkout_under_the_prefix() {
+        let f = Fixture::new();
+        let add = |name: &str, branch: &str| {
+            let path = f.root.join(name);
+            git(
+                &f.path,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    branch,
+                    path.to_str().unwrap(),
+                ],
+            );
+            path
+        };
+        let generated = add("generated", "gen/one");
+        let other = add("other", "work/one");
+        let detached = f.root.join("detached");
+        f.create(&detached);
+        // Dirty, holding a commit nobody has, and locked.
+        fs::write(generated.join("made"), "made").unwrap();
+        git(&generated, &["add", "made"]);
+        git(&generated, &["commit", "-qm", "made"]);
+        fs::write(generated.join("binary"), "dirty").unwrap();
+        git(&f.path, &["worktree", "lock", generated.to_str().unwrap()]);
+
+        let discard = |path: &Path, prefix: &str| {
+            f.driver
+                .discard_generated_worktree(&f.repo, vec![], path, prefix)
+        };
+        for (path, prefix) in [
+            (&f.path, "refs/heads/gen/"),
+            (&other, "refs/heads/gen/"),
+            (&detached, "refs/heads/gen/"),
+            (&f.root.join("absent"), "refs/heads/gen/"),
+            (&generated, "refs/heads/"),
+            (&generated, "refs/heads/gen"),
+        ] {
+            let cause = discard(path, prefix).unwrap_err().cause;
+            assert!(
+                cause.starts_with("worktree-discard-refused"),
+                "{} {prefix}: {cause}",
+                path.display()
+            );
+        }
+        assert!(other.exists() && detached.exists() && generated.exists());
+        discard(&generated, "refs/heads/gen/").unwrap();
+        assert!(!generated.exists());
+        assert!(!f.repo.common_dir().join("worktrees/generated").exists());
+    }
+
     #[test]
     fn committed_state_refuses_main_checkout_and_untouched_checkout_removes_cleanly() {
         let f = Fixture::new();

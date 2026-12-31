@@ -145,6 +145,7 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
         derived: Vec::new(),
         target: call.value("target").map_err(validation)?,
         squash: call.switch("squash").map_err(validation)?,
+        leave_local_behind: false,
     })
 }
 
@@ -259,6 +260,14 @@ pub(crate) struct Reached {
     pub refusal: Option<LandRefusal>,
 }
 
+/// The consent a land onto the trunk asks for.
+pub(crate) enum Consent<'a> {
+    /// The plan-file guard, then the Iron Law and the human gate's merge consent.
+    Merge,
+    /// The caller's own fixed check of the diff, in their place (the backlog print's).
+    Check(&'a fgos_land::land::ConsentFn<'a>),
+}
+
 /// Runs the land. `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that
 /// holds an uncommitted edit in the main checkout must not sit on a held slot while that edit waits. `reached` receives
 /// what the land reached, whether it was delivered or refused, so the caller's record carries it even when the answer
@@ -267,6 +276,7 @@ pub(crate) fn run_land(
     root: &Path,
     command: &LandCommand,
     slot_wait_ms: u64,
+    consent: Consent<'_>,
     reached: &mut Reached,
 ) -> Result<Value, CategorisedRefusal> {
     // Below the machine's free-disk floor a land is refused before anything is made, and asked again before each
@@ -293,7 +303,7 @@ pub(crate) fn run_land(
     // The trunk boundary: the plan files the branch changes keep their marker and claim lines (the plan-file guard
     // under the plan models the shipped packs declare, the same port a head's land frame asks), then the Iron Law
     // and the human gate door's merge consent, on the branch's own diff.
-    let consent = |change: &TrunkChange| {
+    let merge_consent = |change: &TrunkChange| {
         if change
             .writes
             .iter()
@@ -324,6 +334,10 @@ pub(crate) fn run_land(
             code: refusal.code,
             detail: refusal.detail,
         })
+    };
+    let consent: &fgos_land::land::ConsentFn<'_> = match consent {
+        Consent::Merge => &merge_consent,
+        Consent::Check(check) => check,
     };
     let writer = writer();
     // Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
@@ -356,7 +370,7 @@ pub(crate) fn run_land(
         slot_wait_ms,
         load_1m: Some(&fgos_process::facts::load_average_1m),
         capacity: Some(&capacity),
-        consent: Some(&consent),
+        consent: Some(consent),
         sibling: served
             .is_some()
             .then_some(&sibling as &fgos_land::land::SiblingFn<'_>),
@@ -779,6 +793,7 @@ pub fn answer(
                 root,
                 command,
                 fgos_holder_lock::BUSY_CEILING_MS,
+                Consent::Merge,
                 &mut reached,
             );
             let elapsed = started.elapsed();
