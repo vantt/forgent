@@ -389,15 +389,13 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             .is_some_and(|free| free <= 0);
         let item = items.get(entry.phase.item.as_str()).map(|(_, item)| *item);
         if let Some(item) = item.filter(|_| full) {
-            let gave = graph.giver(item, |machine, room| {
+            let gave = graph.giver(item, &directed, |machine, room| {
                 machine == entry.machine
                     && run
                         .heard(machine)
                         .is_some_and(|m| Listed::frees(m, room, phase, &s.limits))
             });
-            if let Some((giver, room)) =
-                gave.filter(|(giver, _)| directed.iter().all(|(entry, ..)| *entry != giver.entry))
-            {
+            if let Some((giver, room)) = gave {
                 listed.give(&giver.machine, room);
                 directed.push((&giver.entry, Action::Pause, GIVEN_ROOM));
             }
@@ -508,7 +506,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             && awaited.contains(c.item.id.as_str())
             && run.offers(c, &listed, true).is_err())
         .then(|| {
-            graph.giver(c.item, |machine, room| {
+            graph.giver(c.item, &directed, |machine, room| {
                 let Some(m) = run.heard(machine) else {
                     return false;
                 };
