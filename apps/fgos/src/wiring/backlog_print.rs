@@ -20,7 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use fgos_git::{
     CommitRequest, GitDriver, HeadFact, Inspect, Oid, PathValue, RefMapping, RefName, RefValue,
-    RemoteGrant, RepoHandle, ResolveRepo, ResultCode, WorktreeCreate,
+    RemoteGrant, RepoHandle, ResolveRepo, ResultCode,
 };
 use fgos_holder_lock::{Acquire, BorrowedHandle, LockScope, ScopeError, Wait};
 use fgos_host_runtime::CategorisedRefusal;
@@ -29,6 +29,7 @@ use fgos_work_item::render::{archive_moves, render_index, render_item_over};
 use serde_json::Value;
 
 use super::land::{run_land, Consent, Reached};
+use super::worktree::WorktreeRequest;
 use super::{backlog_host, identity_log, portfolio};
 
 /// Every print branch is under this prefix; what is on one is generated and may be discarded.
@@ -347,7 +348,7 @@ pub fn print(root: &Path, observe: &dyn Fn(Step)) -> Result<Printed, Categorised
         return Ok(Printed::OlderRecord);
     }
 
-    let printed = in_worktree(&trunk, &branch, &tip, |checkout| {
+    let printed = in_worktree(&trunk, &name, &tip, |checkout| {
         observe(Step::Worktree);
         let Some(writes) = render(&trunk.main, checkout, &on_trunk, &positions)? else {
             return Ok(Printed::NothingToPrint);
@@ -389,21 +390,13 @@ fn in_worktree(
     std::fs::create_dir_all(&worktrees).map_err(|why| refused("print-write-failed", why))?;
     // A name of its own, so a half-made checkout of a dead print never holds the next one's place.
     let path = worktrees.join(operation_id());
-    trunk
-        .driver
-        .create_worktree(
-            &trunk.repo,
-            vec![],
-            &WorktreeCreate {
-                path: path.clone(),
-                branch: Some(RefName::parse(branch).map_err(|w| refused("print-git-failed", w))?),
-                base: tip.clone(),
-                session_id: None,
-            },
-            &trunk.writer,
-            &operation_id(),
-        )
-        .map_err(git_failed("create the print worktree"))?;
+    super::worktree::run(&WorktreeRequest::Create {
+        cwd: trunk.main.clone(),
+        path: path.to_string_lossy().into_owned(),
+        branch: Some(branch.to_owned()),
+        base: Some(tip.as_str().to_owned()),
+        bare: true,
+    })?;
     work(&path)
 }
 
