@@ -25,7 +25,7 @@ impl wal::FileSystem for Barrier {
         Ok(())
     }
 }
-/// The files the move writes that the checkout already holds, in the matrix's second run.
+/// The files the move writes that the checkout already holds, in the matrix over files already at the incoming content.
 const EQUAL: [(&str, &str); 2] = [("b", "incoming b\n"), ("arrived", "incoming arrived\n")];
 #[test]
 #[ignore = "invoked as a child with stdin configuration by the crash matrix"]

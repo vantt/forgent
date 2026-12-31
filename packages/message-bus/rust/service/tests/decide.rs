@@ -403,9 +403,9 @@ fn link_states_are_told_at_start_each_minute_and_on_change_the_latest_winning() 
     assert_eq!(start.items[0].from.as_deref(), Some("b"));
 
     // While that one runs, up and lost wait as one.
-    assert!(runs(&bus.link("b", true, 1)).is_empty());
-    assert!(runs(&bus.link("b", false, 2)).is_empty());
-    assert!(runs(&bus.link("b", true, 3)).is_empty());
+    assert!(runs(&bus.link("b", Some(1), 1)).is_empty());
+    assert!(runs(&bus.link("b", None, 2)).is_empty());
+    assert!(runs(&bus.link("b", Some(1), 3)).is_empty());
     let next = one_run(&bus.ended(start.id, End::Done, 4));
     assert_eq!(next.items.len(), 1);
     assert_eq!(next.items[0].body["up"], true);
@@ -420,7 +420,8 @@ fn link_states_are_told_at_start_each_minute_and_on_change_the_latest_winning() 
 }
 
 #[test]
-fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_is_up_and_each_minute() {
+fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_comes_up_or_the_peer_has_restarted_and_each_minute(
+) {
     let mut bus = event_bus(&[("/one", "p")]);
     let events = |actions: &[Action]| -> Vec<Run> {
         runs(actions)
@@ -432,17 +433,26 @@ fn the_store_of_each_shared_project_is_told_to_compare_when_the_link_is_up_and_e
         events(&bus.tick(0)).is_empty(),
         "nothing while the link is down"
     );
-    let up = events(&bus.link("b", true, 1));
+    let up = events(&bus.link("b", Some(1), 1));
     assert_eq!(dirs(&up), [Path::new("/one")]);
     assert_eq!(up[0].items[0].body, json!({ "kind": "link", "up": true }));
     assert_eq!(up[0].items[0].from.as_deref(), Some("b"));
     bus.ended(up[0].id, End::Done, 2);
     assert!(events(&bus.tick(59_000)).is_empty());
-    assert_eq!(events(&bus.tick(60_001)).len(), 1);
+    let minute = events(&bus.tick(60_001));
+    assert_eq!(minute.len(), 1);
+    bus.ended(minute[0].id, End::Done, 60_002);
+
+    // The peer restarted and came back before its old connection was dropped, so the link was never seen down.
+    assert!(events(&bus.link("b", Some(1), 60_003)).is_empty());
+    assert_eq!(
+        dirs(&events(&bus.link("b", Some(2), 60_004))),
+        [Path::new("/one")]
+    );
 
     // A peer that takes no events has no store to compare with.
     let mut silent = self::bus(&[("/one", "p")]);
-    assert!(events(&silent.link("b", true, 1)).is_empty());
+    assert!(events(&silent.link("b", Some(1), 1)).is_empty());
 }
 
 #[test]
@@ -535,7 +545,23 @@ fn a_project_catching_up_keeps_a_send_window_and_holds_up_no_other_project() {
 }
 
 #[test]
-fn a_place_in_the_send_window_frees_at_the_deadline_when_no_confirmation_comes() {
+fn a_place_in_the_send_window_frees_at_the_deadline_or_once_the_run_it_was_sent_to_is_gone() {
+    // A peer that restarted, or whose link is lost, confirms nothing it was sent before.
+    for gone in [Some(2), None] {
+        let mut bus = event_bus(&[("/a", "a")]);
+        bus.link("b", Some(1), 0);
+        for n in 0..EVENT_WINDOW {
+            bus.offer(Path::new("/a"), event(&format!("lost{n}"), false, 0), 0);
+        }
+        assert!(sent_items(&bus.offer(Path::new("/a"), event("next", false, 0), 0)).is_empty());
+        let mut sent = sent_items(&bus.link("b", gone, 1_000));
+        if gone.is_none() {
+            assert!(sent.is_empty(), "nothing goes out on a lost link");
+            sent = sent_items(&bus.hello("b", listed(&["store-sync"]), 2_000));
+        }
+        assert_eq!(sent, ["next"]);
+    }
+
     let mut bus = event_bus(&[("/a", "a")]);
     for n in 0..EVENT_WINDOW {
         bus.offer(Path::new("/a"), event(&format!("lost{n}"), false, 0), 0);
@@ -753,8 +779,8 @@ fn a_peer_that_does_not_list_events_is_sent_none() {
         ["e1"],
         "a newer bus takes what still waits"
     );
-    bus.link("b", true, 1);
-    bus.link("b", false, 2);
+    bus.link("b", Some(1), 1);
+    bus.link("b", None, 2);
     assert!(sent_items(&bus.offer(Path::new("/a"), event("e2", false, 2), 2)).is_empty());
 }
 
@@ -807,8 +833,8 @@ fn pair_of_buses() -> (Bus, Bus) {
     let (mut a, mut b) = (Bus::new(), Bus::new());
     a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
     b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
-    a.link("b", true, 0);
-    b.link("a", true, 0);
+    a.link("b", Some(1), 0);
+    b.link("a", Some(1), 0);
     (a, b)
 }
 
@@ -919,23 +945,23 @@ fn a_link_lost_briefly_loses_nothing_and_lost_for_long_ends_both_sides() {
     let (mut a, mut b) = pair_of_buses();
     let run = serving(&mut a, &mut b, "q");
     for bus in [(&mut a, "b"), (&mut b, "a")] {
-        bus.0.link(bus.1, true, 0);
-        bus.0.link(bus.1, false, 1_000);
+        bus.0.link(bus.1, Some(1), 0);
+        bus.0.link(bus.1, None, 1_000);
     }
     let part = frames(&b.answered(run.id, line("q", "part", 1), 2_000));
     assert!(heard(&a.tick(10_000))
         .iter()
         .all(|(word, _)| word != "unreachable"));
-    a.link("b", true, 11_000);
-    b.link("a", true, 11_000);
+    a.link("b", Some(1), 11_000);
+    b.link("a", Some(1), 11_000);
     let delivered = a.receive("b", part[0].clone(), 11_001);
     assert_eq!(heard(&delivered), [("part".to_owned(), Some(1))]);
     for run in runs(&delivered) {
         a.ended(run.id, End::Done, 11_002);
     }
 
-    a.link("b", false, 20_000);
-    b.link("a", false, 20_000);
+    a.link("b", None, 20_000);
+    b.link("a", None, 20_000);
     let gone = a.tick(35_000);
     assert!(
         heard(&gone).contains(&told_of("unreachable")),
@@ -1091,7 +1117,7 @@ fn any_query_channel_of_the_table_behaves_as_one_whatever_its_name() {
     let (mut a, mut b) = (Bus::with_channels(table), Bus::with_channels(table));
     a.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
     b.set_world(vec![project("/b", "p")], vec![peer("a", &["p"])]);
-    a.link("b", true, 0);
+    a.link("b", Some(1), 0);
     let asked = Item {
         channel: "other-query".to_owned(),
         ..asked("q")
@@ -1172,7 +1198,7 @@ fn a_call_to_a_machine_that_is_not_connected_is_unreachable_at_once() {
     let mut never = Bus::new();
     never.set_world(vec![project("/a", "p")], vec![peer("b", &["p"])]);
     let (mut lost, _) = pair_of_buses();
-    lost.link("b", false, 1);
+    lost.link("b", None, 1);
     for (mut bus, channel) in [(never, "fleet-query"), (lost, "fleet-command")] {
         let call = Item {
             channel: channel.to_owned(),
