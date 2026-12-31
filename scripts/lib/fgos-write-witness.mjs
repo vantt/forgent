@@ -146,12 +146,15 @@ function install(logFile, fgosDir) {
 }
 
 // For tests that drive a runner with a fake `spawn`: wraps it so the child it stands for leaves the
-// load record the real preload writes. Without the witness env value in the child's env it is a no-op.
+// load record the real preload writes and the case counts the real reporter writes (empty, so no file is judged
+// for vanished cases). Without those env values in the child's env it is a no-op.
 export function asWitnessedSpawn(spawnFn) {
   if (typeof spawnFn !== 'function') return spawnFn;
   return function witnessedSpawn(execPath, argv, opts) {
     const log = opts?.env?.[WITNESS_LOG_ENV];
     if (log) fs.appendFileSync(log, `${JSON.stringify({ kind: 'load', pid: process.pid })}\n`);
+    const counts = opts?.env?.FGOS_TEST_CASE_COUNT_LOG;
+    if (counts) fs.writeFileSync(counts, '');
     return spawnFn.call(this, execPath, argv, opts);
   };
 }

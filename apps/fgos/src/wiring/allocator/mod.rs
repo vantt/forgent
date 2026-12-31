@@ -91,7 +91,7 @@ impl Record {
     }
 
     /// What the workflow seam is fed, each with the item it stands for.
-    fn fed(&self) -> Vec<phases::Fed> {
+    fn fed(&self, main: &Path) -> Vec<phases::Fed> {
         let pull = &self.order;
         let done: Vec<String> = self
             .plans
@@ -121,7 +121,7 @@ impl Record {
                 .into_iter()
                 .map(|record| (record.key, record.item)),
         );
-        supervision::seam_items(&self.plans, &self.work, pull)
+        supervision::seam_items(main, &self.plans, &self.work, pull)
             .into_iter()
             .filter_map(|facts| {
                 let item = of_record.get(&facts.item)?.clone();
@@ -353,7 +353,7 @@ impl Items for Adapters {
 impl Phases for Adapters {
     fn phases(&self, items: &[Item]) -> Result<Vec<Phase>, PortError> {
         let record = self.record("phases")?;
-        let fed = record.fed();
+        let fed = record.fed(&self.main);
         let decisions = OnceCell::new();
         let rounds = |key: &str, step: &str| -> Result<usize, String> {
             if decisions.get().is_none() {

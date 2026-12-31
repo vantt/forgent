@@ -202,14 +202,15 @@ pub trait CheckoutPorts {
     }
 }
 
-/// What a red check adds to its result: the log it wrote to and the failing test names found in its own output
-/// (from byte `from` on). Both are empty when the ports keep no log.
-fn red_evidence(ports: &dyn CheckoutPorts, from: u64) -> (Option<PathBuf>, Vec<String>) {
+/// What a red check adds to its result: the log it wrote to, the failing test names found in its own output (from
+/// byte `from` on) and whether a part of the failure names none. All are empty when the ports keep no log.
+fn red_evidence(ports: &dyn CheckoutPorts, from: u64) -> (Option<PathBuf>, Vec<String>, bool) {
     let failing = ports
         .log_reader(from)
         .map(failing_tests)
         .unwrap_or_default();
-    (ports.log_path(), failing)
+    let unnamed = ports.log_reader(from).is_some_and(has_unnamed_failure);
+    (ports.log_path(), failing, unnamed)
 }
 
 /// The external calls of a release run.
@@ -645,7 +646,7 @@ fn check_ended(
     match ran {
         Ok(0) => None,
         Ok(exit) => {
-            let (log, failing) = red_evidence(ports, from);
+            let (log, failing, _) = red_evidence(ports, from);
             Some(Outcome::ChecksFailed {
                 argv: check.to_vec(),
                 exit,
@@ -977,39 +978,156 @@ const MAX_TEST_NAME_CHARS: usize = 200;
 /// [`MAX_FAILING_TESTS`]: `not ok <n> - <name>` lines (node TAP) and `test <name> ... FAILED` lines (cargo). A
 /// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure. Read line by line; an unreadable line
 /// ends the read.
+///
+/// Between a `running <n> test(s)` line and the next `test result:` line the output is cargo's, where a `not ok`
+/// line that no `---` block follows is something a test's child printed, and is not named. A line with its block is
+/// named wherever it stands, so the reader errs towards a false red. The one exception: a real failure line cut off
+/// from its block inside cargo output, by another writer of the same log or a runner that prints no block, is lost;
+/// [`has_unnamed_failure`] sees that loss where node's summary counts the failures.
 pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    for line in output.split(b'\n') {
-        let Ok(line) = line else { break };
-        let line = String::from_utf8_lossy(&line);
-        let line = line.trim();
+    read_failures(output, |_, name| {
+        if let Some(name) = name {
+            let name: String = name.chars().take(MAX_TEST_NAME_CHARS).collect();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names.len() < MAX_FAILING_TESTS
+    });
+    names
+}
+
+/// The one reading of a check's output: calls `on_line` with each line and the failing test it names, if any (see
+/// [`failing_tests`]), until it answers `false`.
+fn read_failures(
+    output: impl std::io::BufRead,
+    mut on_line: impl FnMut(&str, Option<&str>) -> bool,
+) {
+    let mut in_cargo_output = false;
+    let mut lines = output.split(b'\n').map_while(Result::ok).peekable();
+    while let Some(raw) = lines.next() {
+        let raw = String::from_utf8_lossy(&raw);
+        let line = raw.trim();
+        if is_cargo_run_header(line) {
+            in_cargo_output = true;
+        } else if line.starts_with("test result:") {
+            in_cargo_output = false;
+        }
         let name = if let Some(rest) = line.strip_prefix("not ok ") {
+            let bare = !lines.peek().is_some_and(|next| next.trim_ascii() == b"---");
             let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-            rest.strip_prefix(" - ").and_then(|tail| {
-                let mut parts = tail.split(" # ");
-                let name = parts.next().unwrap_or(tail);
-                let excused = parts.any(|directive| {
-                    let directive = directive.trim_start().to_ascii_uppercase();
-                    directive.starts_with("TODO") || directive.starts_with("SKIP")
-                });
-                (!excused).then_some(name)
-            })
+            rest.strip_prefix(" - ")
+                .filter(|_| !(in_cargo_output && bare))
+                .and_then(|tail| {
+                    let mut parts = tail.split(" # ");
+                    let name = parts.next().unwrap_or(tail);
+                    let excused = parts.any(|directive| {
+                        let directive = directive.trim_start().to_ascii_uppercase();
+                        directive.starts_with("TODO") || directive.starts_with("SKIP")
+                    });
+                    (!excused).then_some(name)
+                })
         } else {
             line.strip_prefix("test ")
                 .and_then(|rest| rest.strip_suffix(" ... FAILED"))
         };
-        let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
-            continue;
-        };
-        let name: String = name.chars().take(MAX_TEST_NAME_CHARS).collect();
-        if !names.contains(&name) {
-            names.push(name);
-            if names.len() == MAX_FAILING_TESTS {
-                break;
-            }
+        let name = name.map(str::trim).filter(|name| !name.is_empty());
+        if !on_line(raw.trim_end(), name) {
+            break;
         }
     }
-    names
+}
+
+/// A check prints a line starting with this, followed by the part's name, when a part of it failed and it can name no
+/// failing test for that part. Such a red is never compared with the branch point, so it can never read as trunk red.
+pub const UNNAMED_FAILURE_LINE: &str = "check failure without test names:";
+
+/// Whether a red check's output says that some part of the failure names no test, so that [`failing_tests`] is not
+/// the whole of it: a [`UNNAMED_FAILURE_LINE`], a cargo compile, build-script or manifest error, a process cargo reports as killed by a
+/// signal, more failures counted by the `test result:` lines than `test ... FAILED` lines, more failures counted by
+/// node's `# fail` and `# cancelled` summary lines (all runs in the log together) than named `not ok` lines of tests
+/// (a failure line lost from its block), more failed cargo targets
+/// than failed `test result:` lines, or a failed target that no closing
+/// `N target(s) failed` line counts: cargo stopped there (it runs without `--no-fail-fast`), so later targets did not
+/// run. A line a test merely echoed counts too: this errs
+/// towards a false red.
+pub fn has_unnamed_failure(output: impl std::io::BufRead) -> bool {
+    let (mut failed_targets, mut failed_results, mut closed_targets) = (0usize, 0usize, 0usize);
+    let (mut counted_failures, mut named_failures) = (0usize, 0usize);
+    // Node's TAP: the failures its summaries count, the `not ok` lines named for them, and whether the last result
+    // line was one of those (a suite's is taken back: node counts no suite).
+    let (mut node_counted, mut node_named, mut last_named) = (0usize, 0usize, false);
+    let mut unnamed = false;
+    read_failures(output, |raw, name| {
+        // A summary stands at the line's start; a quoted or echoed one inside a block is indented.
+        if let Some(count) = raw
+            .strip_prefix("# fail ")
+            .or_else(|| raw.strip_prefix("# cancelled "))
+        {
+            node_counted += count.parse::<usize>().unwrap_or(0);
+        }
+        let line = raw.trim_start();
+        if line.starts_with("not ok ") {
+            last_named = name.is_some();
+            node_named += usize::from(last_named);
+        } else if line.starts_with("ok ") {
+            last_named = false;
+        } else if line == "type: 'suite'" && std::mem::take(&mut last_named) {
+            node_named -= 1;
+        }
+        if [
+            UNNAMED_FAILURE_LINE,
+            "error: could not compile ",
+            "error: failed to run custom build command ",
+            "error: failed to load manifest ",
+            "error: failed to parse manifest ",
+        ]
+        .iter()
+        .any(|start| line.starts_with(start))
+            || (line.starts_with("process didn't exit successfully: ")
+                && line.contains("(signal: "))
+        {
+            unnamed = true;
+            return false;
+        }
+        if ["error: test failed, ", "error: doctest failed, "]
+            .iter()
+            .any(|start| line.starts_with(start))
+        {
+            failed_targets += 1;
+        } else if line.starts_with("test result: FAILED") {
+            failed_results += 1;
+            counted_failures += line
+                .split(';')
+                .find_map(|part| part.trim().strip_suffix(" failed"))
+                .and_then(|count| count.rsplit(' ').next()?.parse::<usize>().ok())
+                .unwrap_or(0);
+        } else if line.starts_with("test ") && line.ends_with(" ... FAILED") {
+            named_failures += 1;
+        } else if let Some(count) = line.strip_prefix("error: ").and_then(|rest| {
+            rest.strip_suffix(" target failed:")
+                .or_else(|| rest.strip_suffix(" targets failed:"))
+        }) {
+            closed_targets += count.parse::<usize>().unwrap_or(0);
+        }
+        true
+    });
+    unnamed
+        || failed_targets > failed_results
+        || failed_targets > closed_targets
+        || counted_failures > named_failures
+        || node_counted > node_named
+}
+
+/// Whether `line` is the `running <n> test(s)` line a cargo test binary starts its output with.
+fn is_cargo_run_header(line: &str) -> bool {
+    line.strip_prefix("running ")
+        .and_then(|rest| {
+            rest.strip_suffix(" tests")
+                .or_else(|| rest.strip_suffix(" test"))
+        })
+        .is_some_and(|count| count.parse::<u64>().is_ok())
 }
 
 /// The files `verify.regenerate.files` declares, out of the `data` of `fgos config show --path verify.regenerate.files
@@ -1069,8 +1187,24 @@ pub struct CheckResult {
     pub log: Option<PathBuf>,
     /// The failing test names read from the check's own output; empty on a green check.
     pub failing: Vec<String>,
+    /// Some part of the failure names no test (see [`has_unnamed_failure`]).
+    pub unnamed: bool,
     /// Where the check's red came from; set on a red check only.
     pub origin: Option<Origin>,
+}
+
+impl CheckResult {
+    /// Whether [`CheckResult::failing`] stands for all of a red check's failure. A list that reached
+    /// [`MAX_FAILING_TESTS`], or holds a name that may be cut, may hide a failure, so it does not.
+    pub fn names_whole_failure(&self) -> bool {
+        !self.failing.is_empty()
+            && !self.unnamed
+            && self.failing.len() < MAX_FAILING_TESTS
+            && self
+                .failing
+                .iter()
+                .all(|name| name.chars().count() < MAX_TEST_NAME_CHARS)
+    }
 }
 
 /// What a checks-only run answers: every check with its result, green only when every one exited 0, and no new red
@@ -1183,6 +1317,7 @@ pub fn run_checks_in(
                     error: None,
                     log: None,
                     failing: Vec::new(),
+                    unnamed: false,
                     origin: None,
                 })
                 .collect(),
@@ -1288,8 +1423,8 @@ fn run_listed(
                 Ok(exit) => (Some(exit), None),
                 Err(why) => (None, Some(why)),
             };
-            let (log, failing) = if exit == Some(0) {
-                (None, Vec::new())
+            let (log, failing, unnamed) = if exit == Some(0) {
+                (None, Vec::new(), false)
             } else {
                 red_evidence(ports, from)
             };
@@ -1299,6 +1434,7 @@ fn run_listed(
                 error,
                 log,
                 failing,
+                unnamed,
                 origin: None,
             }
         })
@@ -1310,7 +1446,7 @@ fn run_listed(
 /// A check that could not run is `environment`. The
 /// others are judged at the branch point: a tip that is its own branch point inherits its red; a recorded green run
 /// of the branch point for the same checks and environment makes each red `introduced`; otherwise only the red
-/// checks run once more, narrowed to their failing tests (see `names_to_rerun`), in a check checkout of the branch point removed on every path. With no branch point, or
+/// checks run once more, narrowed to their failing tests, in a check checkout of the branch point removed on every path. With no branch point, or
 /// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
 /// naming why the branch point was not measured, or a checkout that was not removed.
 pub fn mark_origins(
@@ -1364,34 +1500,47 @@ pub fn mark_origins(
         set(checks, Origin::Introduced);
         return None;
     }
+    // Names that are not the whole failure prove nothing by failing on both sides: such a red counts as it is, and
+    // running it again could not change that.
+    let (red, unnamed): (Vec<usize>, Vec<usize>) = red
+        .into_iter()
+        .partition(|&i| checks[i].names_whole_failure());
+    for &i in &unnamed {
+        checks[i].origin = Some(Origin::Incomplete);
+    }
+    let unnamed_note = (!unnamed.is_empty()).then(|| {
+        "a red check names no failing test for all or part of its failure, so it was not compared with the branch point"
+            .to_string()
+    });
+    if red.is_empty() {
+        return unnamed_note;
+    }
     let checkout = match ports.make_check_checkout(&base) {
         Ok(checkout) => checkout,
         Err(why) => {
-            set(checks, Origin::Incomplete);
-            return Some(format!(
-                "the branch point {base} was not checked out: {why}"
-            ));
+            for &i in &red {
+                checks[i].origin = Some(Origin::Incomplete);
+            }
+            let why = format!("the branch point {base} was not checked out: {why}");
+            return Some(
+                unnamed_note
+                    .into_iter()
+                    .chain([why])
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            );
         }
     };
     let guard = CheckoutGuard::new(ports, checkout.clone(), &base, false);
     let argvs: Vec<Vec<String>> = red.iter().map(|&i| checks[i].argv.clone()).collect();
-    let only: Vec<Vec<String>> = red
-        .iter()
-        .map(|&i| names_to_rerun(&checks[i].failing))
-        .collect();
+    let only: Vec<Vec<String>> = red.iter().map(|&i| checks[i].failing.clone()).collect();
     let at_base = run_listed(ports, &argvs, guard.path(), parallel, &only);
     let removal_err = guard.finish();
-    let mut unnamed = false;
     for (&i, at_base) in red.iter().zip(at_base) {
         let check = &mut checks[i];
         check.origin = Some(match at_base.exit {
             Some(0) => Origin::Introduced,
             None => Origin::Incomplete,
-            // Red on both sides with nothing to compare: never read as the trunk's own red.
-            Some(_) if check.failing.is_empty() => {
-                unnamed = true;
-                Origin::Incomplete
-            }
             Some(_)
                 if check
                     .failing
@@ -1403,11 +1552,7 @@ pub fn mark_origins(
             Some(_) => Origin::Introduced,
         });
     }
-    let notes: Vec<String> = unnamed
-        .then(|| {
-            "a check red on the tip and on the branch point names no failing test, so the two reds were not compared"
-                .to_string()
-        })
+    let notes: Vec<String> = unnamed_note
         .into_iter()
         .chain(removal_err.map(|why| {
             format!(
@@ -1417,18 +1562,4 @@ pub fn mark_origins(
         }))
         .collect();
     (!notes.is_empty()).then(|| notes.join("; "))
-}
-
-/// The names the branch point's run is narrowed to: all of a red check's failing names, or none (a full run) when
-/// the list is not known to be whole, having reached [`MAX_FAILING_TESTS`] or holding a name that may be cut.
-fn names_to_rerun(failing: &[String]) -> Vec<String> {
-    let whole = failing.len() < MAX_FAILING_TESTS
-        && failing
-            .iter()
-            .all(|name| name.chars().count() < MAX_TEST_NAME_CHARS);
-    if whole {
-        failing.to_vec()
-    } else {
-        Vec::new()
-    }
 }

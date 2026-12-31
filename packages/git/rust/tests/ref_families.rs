@@ -426,3 +426,125 @@ fn records_of_a_family_published_under_event_seal_are_finished() {
         assert_eq!(world.chains(), 0, "{stop}");
     }
 }
+
+const MIRRORED_MAIL: &[RefFamily] = &[RefFamily {
+    published: true,
+    ..RefFamily::local("refs/fgos/mail-bodies/", "event-seal")
+}];
+
+impl World {
+    /// A mail-body fetch as an earlier release made it (the publication port, under `event-seal`), stopped after
+    /// the download; `settled` records its outcome and compacts nothing, as `git recover` does.
+    fn left_fetch(&self, body: &RefName, settled: bool) {
+        let url = self.root.join("remote").display().to_string();
+        let path = self.root.join("repo");
+        git(&self.root, &["init", "-q", "--bare", "remote"]);
+        git(&path, &["remote", "add", "origin", &url]);
+        let spec = format!("{}:refs/fgos/mail-bodies/other", body.as_str());
+        git(&path, &["push", "-q", "origin", &spec]);
+        let (mut handle, seal) = self.lock("event-seal");
+        let authority = HolderAuthority::new(
+            &self.repo,
+            &mut handle,
+            &seal,
+            MIRRORED_MAIL,
+            body.clone(),
+            "mailbox-body",
+        )
+        .unwrap();
+        let port = PublicationPort::with_filesystem(&self.driver, authority, Stop("after-fetch"))
+            .with_remote(RemoteGrant {
+                name: "origin".into(),
+                pinned_url: url,
+            });
+        let mapping = "+refs/fgos/mail-bodies/*:refs/fgos/remotes/origin/mail-bodies/*";
+        let id = port
+            .fetch_refs(&self.repo, "origin", &[mapping.into()])
+            .unwrap_err()
+            .operation_id
+            .unwrap();
+        drop(port);
+        drop(handle);
+        if settled {
+            self.driver
+                .recover_transfer(&self.repo, vec![], "mailbox-body", &id)
+                .unwrap();
+        }
+    }
+    /// The journal now goes by another name of the same directory, as after a renumbered disk was repaired: the
+    /// records already on disk keep the earlier one.
+    fn rename_journal(&self) {
+        use std::os::unix::fs::MetadataExt;
+        let common = self.repo.common_dir();
+        let record = common.join("fgos/identity.json");
+        let mut identity: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        let ino = std::fs::metadata(common).unwrap().ino();
+        identity["journalIdentity"] = format!("7:{ino}").into();
+        std::fs::write(&record, serde_json::to_vec(&identity).unwrap()).unwrap();
+    }
+}
+
+/// A mail-body record that carries an earlier name of the repository is still this repository's: it is finished like
+/// any other record of the retired lock, whether its attempt has an outcome or not.
+#[test]
+fn records_under_an_earlier_repository_name_are_finished() {
+    for settled in [false, true] {
+        let world = World::new();
+        let body = name("refs/fgos/mail-bodies/machine");
+        world
+            .swap(
+                EARLIER,
+                &body,
+                "mailbox-body",
+                "",
+                "first",
+                &ExpectedTip::Absent,
+            )
+            .unwrap();
+        world.left_fetch(&body, settled);
+        world.rename_journal();
+
+        assert!(has_retired_chains(&world.repo, families::FAMILIES, &body, &world.seal).unwrap());
+        let drain = world.drain();
+
+        assert_eq!(drain.left, Vec::<String>::new(), "{settled}");
+        assert_eq!(world.chains(), 0, "{settled}");
+        let tip = world.tip(&body);
+        assert!(world
+            .swap(families::FAMILIES, &body, "mailbox-body", "", "after", &tip)
+            .unwrap());
+    }
+}
+
+/// A transfer never writes the local ref, so one recorded under an authority this publication cannot rebuild (here
+/// another writer) never refuses the ref's next publication.
+#[test]
+fn a_transfer_of_another_authority_never_refuses_a_local_publication() {
+    for settled in [false, true] {
+        let world = World::new();
+        let body = name("refs/fgos/mail-bodies/machine");
+        let path = world.root.join("repo");
+        git(
+            &path,
+            &[
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@b",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "c",
+            ],
+        );
+        git(&path, &["update-ref", body.as_str(), "HEAD"]);
+        world.left_fetch(&body, settled);
+
+        let tip = world.tip(&body);
+        let won = world.swap(families::FAMILIES, &body, "other-writer", "", "next", &tip);
+
+        assert!(won.unwrap(), "{settled}");
+    }
+}

@@ -77,6 +77,13 @@ pub struct Record {
         skip_serializing_if = "Option::is_none"
     )]
     pub outcome: Option<Outcome>,
+    /// Why the router chose this step, when a route chose it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

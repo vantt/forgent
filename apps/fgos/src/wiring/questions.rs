@@ -1092,6 +1092,22 @@ impl OperationProvider for QuestionsProvider {
 pub struct HostFacts;
 
 impl fgos_questions::facts::Facts for HostFacts {
+    /// What the claims of the head roles say, read as the land reads it; claims that cannot be read name none.
+    fn claimed_discussions(&self, root: &Path, roles: &[String]) -> Vec<String> {
+        let dirs: Vec<String> = std::fs::read_dir(root.join("plans/discussions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        roles
+            .iter()
+            .filter(|role| role.starts_with("head:"))
+            .filter_map(|role| super::head_claim::discussion_claims(root, role).ok())
+            .flat_map(|claims| dirs.iter().filter(move |dir| claims.owns(dir)).cloned())
+            .collect()
+    }
+
     fn now(&self) -> String {
         fgos_identity::text::iso_utc_now()
     }

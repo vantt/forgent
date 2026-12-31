@@ -124,21 +124,26 @@ fn phase_file_exists(root: &Path, dir: &str, nn: &str) -> bool {
 /// The run-id prefix of the case ref the head request door mints for a window's own question.
 const HEAD_WINDOW_PREFIX: &str = "head-window-";
 
-/// Whether `origin` is a discussion ref of the discussion whose branch (`discussion/<dir>`) the caller's own checkout
-/// `root` is on, and was recorded on that same branch. The ref names it by the branch's directory name or by that
-/// directory's topic. A discussion that merely exists in the checkout (landed on main earlier) is not the caller's
-/// own, and neither is another id with the same topic.
-pub fn is_own_discussion(facts: &dyn Facts, root: &Path, origin: &Ref) -> bool {
+/// Whether `origin` is a discussion ref of a discussion of the caller's own, recorded on the discussion branch the
+/// caller's own checkout `root` is on: the discussion that branch (`discussion/<dir>`) names, or one a holder of
+/// `roles` claims. The ref names it by its directory name or by that directory's topic. A discussion that merely exists
+/// in the checkout (landed on main earlier) is not the caller's own, and neither is another id with the same topic.
+pub fn is_own_discussion(facts: &dyn Facts, root: &Path, origin: &Ref, roles: &[String]) -> bool {
     let Ok(Target::Discussion { topic }) = parse(&origin.value) else {
         return false;
     };
     let Ok((branch, _)) = facts.checkout_head(root) else {
         return false;
     };
+    let names = |dir: &str| dir == topic || topic_of_dir(dir) == topic;
     origin.branch == branch
-        && branch
-            .strip_prefix("discussion/")
-            .is_some_and(|dir| dir == topic || topic_of_dir(dir) == topic)
+        && branch.strip_prefix("discussion/").is_some_and(|dir| {
+            names(dir)
+                || facts
+                    .claimed_discussions(root, roles)
+                    .iter()
+                    .any(|claimed| names(claimed))
+        })
 }
 
 /// Checks `value` against the four forms and against the files of the checkout `root`:

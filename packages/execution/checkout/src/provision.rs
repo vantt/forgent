@@ -373,10 +373,45 @@ pub fn provision(
             disposable,
         },
     )?;
-    point_cargo_at_seat_target(&driver, worktree, repo_root, state_root)?;
+    point_cargo_at_own_target(&driver, worktree, repo_root, state_root)?;
     steps
 }
 const CARGO_CONFIG: &str = ".cargo/config.toml";
+
+/// Whether `line` is the one an earlier release wrote into a worktree's cargo config: `target-dir` naming exactly
+/// the directory all worktrees of `repo_root` shared.
+fn names_shared_directory(line: &str, repo_root: &Path) -> bool {
+    let shared = fgos_convention::build_directory("seat").path.as_str();
+    let shared = [
+        repo_root.join(shared),
+        Path::new(&record::realpath_or_self(repo_root)).join(shared),
+    ];
+    line.split_once('=')
+        .filter(|(key, _)| key.trim() == "target-dir")
+        .and_then(|(_, value)| serde_json::from_str::<String>(value.trim()).ok())
+        .is_some_and(|value| shared.iter().any(|dir| dir.to_string_lossy() == value))
+}
+
+/// Whether the cargo config of `worktree` still names the build directory all worktrees shared.
+pub fn has_shared_cargo_line(worktree: &Path, repo_root: &Path) -> bool {
+    fs::read_to_string(worktree.join(CARGO_CONFIG))
+        .is_ok_and(|text| text.lines().any(|l| names_shared_directory(l, repo_root)))
+}
+
+/// Point an existing linked worktree that still names the shared build directory at its own; returns whether it
+/// changed the file. Any other worktree, and any other line, is left as it is. The caller keeps this away from a
+/// worktree a build is running in.
+pub fn repoint_shared_cargo_line(
+    worktree: &Path,
+    repo_root: &Path,
+    state_root: &Path,
+) -> Result<bool> {
+    if !has_shared_cargo_line(worktree, repo_root) {
+        return Ok(false);
+    }
+    let driver = git::driver(state_root)?;
+    point_cargo_at_own_target(&driver, worktree, repo_root, state_root)
+}
 
 /// Whether the repository tracks `rel`, read through the Git port.
 fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> {
@@ -384,26 +419,37 @@ fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> 
     Ok(tracked.iter().any(|p| p.as_slice() == rel.as_bytes()))
 }
 
-/// Make cargo builds in `worktree` use the one seat target of the main checkout, so no worktree grows a target of its
-/// own and a seat-run cargo and a host-run cargo in a unit worktree share one directory.
+/// Make cargo builds in `worktree` use the worktree's own build directory, so a cargo run without
+/// `CARGO_TARGET_DIR` (by hand, or by an uncaged worker) never takes another checkout's artifacts for its own.
 ///
-/// The seat target (the declared `seat` build directory) is the one the confinement resolver binds read-write into a
-/// confined seat. The land target stays out of the cage, so a confined worker's build outputs never enter the target
-/// land gates and release checks trust.
+/// The directory is the workers one Convention names below the project's worktrees directory, the one the
+/// confinement resolver binds into a confined writer. The gates' directories stay out of its reach.
 ///
 /// The carrier is the worktree's own `.cargo/config.toml` `[build] target-dir`: cargo reads it for every build
 /// started there, with no environment to hand on. A target the file already names is kept (the land door likewise
-/// keeps a caller's own). The checkout stays clean: a file the repository tracks is marked skip-worktree, and a
+/// keeps a caller's own), except the directory all worktrees shared, which is replaced. The checkout stays clean: a file the repository tracks is marked skip-worktree, and a
 /// file of our own is git-excluded and recorded as placed, so remove takes it back with the rest of provisioning.
-fn point_cargo_at_seat_target(
+fn point_cargo_at_own_target(
     driver: &GitDriver,
     worktree: &Path,
     repo_root: &Path,
     state_root: &Path,
-) -> Result<()> {
-    let io = |e: std::io::Error| Error::io("pointing cargo at the seat target", &e).at(worktree);
+) -> Result<bool> {
+    let io =
+        |e: std::io::Error| Error::io("pointing cargo at its build directory", &e).at(worktree);
     let repo = git::open(driver, worktree, repo_root)?;
-    let target = repo_root.join(&fgos_convention::build_directory("seat").path);
+    let Some(target) =
+        fgos_git::root_dir("worktrees", Path::new(&record::realpath_or_self(repo_root)))
+            .and_then(|worktrees| {
+                fgos_convention::worktree_build_directories(
+                    &worktrees,
+                    Path::new(&record::realpath_or_self(worktree)),
+                )
+            })
+            .map(|directories| directories.workers)
+    else {
+        return Ok(false);
+    };
     let line = format!(
         "target-dir = {}",
         serde_json::to_string(&target.to_string_lossy())
@@ -412,8 +458,19 @@ fn point_cargo_at_seat_target(
     let config = worktree.join(CARGO_CONFIG);
     let tracked = is_tracked(driver, &repo, CARGO_CONFIG)?;
     let existing = fs::read_to_string(&config).ok();
+    let names_shared = |l: &str| names_shared_directory(l, repo_root);
     let text = match existing.as_deref() {
-        Some(t) if t.contains("target-dir") => return Ok(()),
+        Some(t) if t.lines().any(names_shared) => t
+            .split_inclusive('\n')
+            .map(|l| {
+                if names_shared(l) {
+                    format!("{line}\n")
+                } else {
+                    l.to_owned()
+                }
+            })
+            .collect(),
+        Some(t) if t.contains("target-dir") => return Ok(false),
         Some(t) if t.lines().any(|l| l.trim() == "[build]") => {
             let mut out = String::new();
             let mut done = false;
@@ -439,9 +496,10 @@ fn point_cargo_at_seat_target(
     }
     fs::write(&config, text).map_err(io)?;
     if tracked {
-        return driver
+        driver
             .mark_skip_worktree(&repo, vec![], &[CARGO_CONFIG])
-            .map_err(Error::git);
+            .map_err(Error::git)?;
+        return Ok(true);
     }
     let exclude = repo.common_dir().join("info/exclude");
     let entry = format!("/{CARGO_CONFIG}");
@@ -470,5 +528,5 @@ fn point_cargo_at_seat_target(
         });
         record::write(state_root, worktree, &rec)?;
     }
-    Ok(())
+    Ok(true)
 }

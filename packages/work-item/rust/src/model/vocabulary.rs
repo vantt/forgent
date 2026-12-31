@@ -62,6 +62,8 @@ pub struct Vocabulary {
     pub layer_a_statuses: BTreeMap<String, LayerA>,
     pub transitions: Vec<Transition>,
     pub artifacts: BTreeMap<String, ArtifactKind>,
+    /// The words an owner's intent on an item may take, each with the root stage it reaches.
+    pub intents: BTreeMap<String, String>,
 }
 
 /// The vocabulary; the embedded document is validated by the `vocabulary` test.

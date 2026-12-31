@@ -6,6 +6,7 @@
 pub struct Report {
     pub ran: u64,
     pub failed: Vec<String>,
+    pub passed: Vec<String>,
 }
 
 /// `None` when `xml` holds no `<testsuite` at all: not a report.
@@ -48,6 +49,8 @@ pub fn read(xml: &str) -> Option<Report> {
                         report.ran += 1;
                         if red {
                             report.failed.push(name);
+                        } else {
+                            report.passed.push(name);
                         }
                     }
                 }
@@ -108,7 +111,8 @@ mod tests {
             read(xml),
             Some(Report {
                 ran: 2,
-                failed: vec!["m::red<u8>".to_owned()]
+                failed: vec!["m::red<u8>".to_owned()],
+                passed: vec!["m::green".to_owned()]
             })
         );
         assert_eq!(read("error: no tests"), None);

@@ -2,7 +2,6 @@
 //! the rule set pinned for its unit run. The engine renders the assignment block (data only) and passes it here as the
 //! `assignment` payload; a start that cannot be composed is refused, and the worker is not launched.
 
-use std::io::Write;
 use std::path::Path;
 
 use fgos_agent_context_engine::when_keys::ValueSource;
@@ -57,16 +56,18 @@ fn pinned_sets(root: &Path, pin_dir: &Path) -> Result<(Option<Vec<u8>>, Vec<u8>)
             "project": project.as_deref().map(json_of).transpose()?,
             "shipped": json_of(SHIPPED_RULES)?,
         });
-        let temp = pin_dir.join(format!(".{PIN_FILE}.{}", std::process::id()));
+        // An install never replaces: of two seats starting at once, the first pin is the one both read.
         let written = std::fs::create_dir_all(pin_dir)
-            .and_then(|()| std::fs::File::create(&temp))
-            .and_then(|mut file| file.write_all(sets.to_string().as_bytes()))
-            // A link never replaces: of two seats starting at once, the first pin is the one both read.
-            .and_then(|()| match std::fs::hard_link(&temp, &pin) {
-                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(e),
-                _ => Ok(()),
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                fgos_durable_file::install_once_with_mode(
+                    pin_dir,
+                    PIN_FILE,
+                    sets.to_string().as_bytes(),
+                    0o644,
+                )
+                .map_err(|e| e.to_string())
             });
-        let _ = std::fs::remove_file(&temp);
         written.map_err(|e| {
             invalid(&format!(
                 "cannot pin the rule sets at {}: {e}",
@@ -256,6 +257,24 @@ mod tests {
         (root, run)
     }
 
+    /// Owns the pin under seats that start at once on threads of one process, as a panel's seats do.
+    #[test]
+    fn seats_starting_at_once_all_read_the_one_pin() {
+        let (root, run) = project("pin-race");
+        for round in 0..50 {
+            let pin_dir = run.join(round.to_string());
+            std::thread::scope(|scope| {
+                let seats: Vec<_> = (0..8)
+                    .map(|_| scope.spawn(|| pinned_sets(&root, &pin_dir).map(drop)))
+                    .collect();
+                for seat in seats {
+                    assert!(seat.join().unwrap().is_ok(), "round {round}");
+                }
+            });
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     fn options(root: &Path, run: &Path) -> PromptOptions {
         PromptOptions {
             repo_root: Some(root.to_path_buf()),
@@ -375,12 +394,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The shipped set built into the binary is this tree's core rule units, no more and no less.
+    /// The shipped set built into the binary is this tree's core rule units, no more and no less. A replaced unit
+    /// whose last day has passed is out of force, so it counts on neither side, whenever the set was last built.
     #[test]
     fn the_shipped_set_is_the_core_rule_units_of_this_tree() {
         use fgos_agent_context_engine::rule::RuleFile;
         use fgos_agent_context_engine::set::{EffectiveRule, EffectiveSet};
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let today = fgos_observe::time::now_iso()[..10].to_owned();
+        let mut expired = std::collections::BTreeSet::new();
         let mut units: Vec<EffectiveRule> = std::fs::read_dir(repo.join("core/instructions"))
             .unwrap()
             .flatten()
@@ -395,14 +417,24 @@ mod tests {
                         .unwrap()
                         .to_json()
                         .unwrap();
-                let mut unit =
-                    EffectiveRule::from_file(&RuleFile::read(&frontmatter, body, &source).unwrap());
+                let file = RuleFile::read(&frontmatter, body, &source).unwrap();
+                if file
+                    .unit
+                    .valid_to
+                    .as_ref()
+                    .is_some_and(|last| *last < today)
+                {
+                    expired.insert(file.unit.id.clone());
+                }
+                let mut unit = EffectiveRule::from_file(&file);
                 unit.body = unit.body.trim().to_owned();
                 unit
             })
             .collect();
+        units.retain(|unit| !expired.contains(&unit.id));
         units.sort_by(|a, b| a.id.cmp(&b.id));
         let mut shipped = EffectiveSet::read(SHIPPED_RULES).unwrap().rules;
+        shipped.retain(|rule| !expired.contains(&rule.id));
         shipped.sort_by(|a, b| a.id.cmp(&b.id));
         for rule in &mut shipped {
             rule.body = rule.body.trim().to_owned();

@@ -1,0 +1,486 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T07:03:16.229Z",
+  "data_hash": "3ac0097bc131314c164c635dda8a8ca871557a6a208fbdb072a3ae817caffbcf",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/knowledge/why-fgos-events-jsonl-can-silently-lose-lines-under-concurre/events-jsonl-lost-update-race-under-concurrent-session-writes.md",
+            "title": "events-jsonl-lost-update-race-under-concurrent-session-writes",
+            "section": [
+              "Why `.fgos/events.jsonl` can silently lose lines under concurrent session writes",
+              "Two candidate causes, and why the investigation started with the wrong one"
+            ],
+            "excerpt": "...in the file — raw log\n  lines disappearing, not a stale rebuild. This matches t",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/how-to/author-a-plan-loop-track.md",
+            "title": "author-a-plan-loop-track",
+            "section": [
+              "How To: Author A Plan-Loop Track",
+              "Execution Inputs"
+            ],
+            "excerpt": "... date; commit; and **the exact names of every already-failing\n  test** as \"known baseline failures\" — a count or a category summary\n  alone (e.g. \"103 failures in test/rust-host\") does",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "16. Lịch sử quyết định"
+            ],
+            "excerpt": "...name the tip reports to fail at the branch point too, so a flaky check rarely reads inherited by chance. Accepted remainder: a red gate takes up to twice as long (only its r",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/knowledge/why-merge-s-ephemeral-worktree-checks-out-a-scratch-ref-not/why-merge-checks-out-a-scratch-ref-instead-of-the-real-branch-name.md",
+            "title": "why-merge-checks-out-a-scratch-ref-instead-of-the-real-branch-name",
+            "section": [
+              "Why merge's ephemeral worktree checks out a scratch ref, not the real branch name",
+              "Second-order regression (`tsk-46a`): the fix traded a loud failure for a silent one under concurrency"
+            ],
+            "excerpt": "... briefly — bottlenecking every\nwriter in the repo f",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+            "title": "assignment-run-runresult",
+            "section": [
+              "Assignment, Run, And RunResult Contract",
+              "RunResult",
+              "Dispatch Operability Addendum"
+            ],
+            "excerpt": "...The outcome category and reason of a classification are\n  derived once, by the Run Result crate (`derive_outcome`), which Node calls\n  through the combin",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "obligation"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/platform/agent-coordination/verification/step-08-standalone-coordination/P06.1.md",
+            "title": "P06.1",
+            "section": [
+              "Cell P06.1 — Recovery, quorum, retry/replacement, cancellation (Phase 06 R1-R4)",
+              "Review history (full rigor — this class of work matches P01.1's own"
+            ],
+            "excerpt": "...the previously-\nabsorbed actor (`c`) is confirmed to remain independently evaluated in",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P10-KERNEL-FIX-redteam-recheck-report.md",
+            "title": "P10-KERNEL-FIX-redteam-recheck-report",
+            "section": [
+              "P10-KERNEL-FIX — Red-Team Recheck of Fix Round 1",
+              "NEW-LOW-D — the second half of the predecessor's MEDIUM-5 was dropped by `§6` and is not recorded in Gaps"
+            ],
+            "excerpt": "...named and a disposition silently dropped should be a Gaps\nline, not an omission",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 8,
+            "path": "docs/knowledge/avoid-a-vacuous-pass-from-node-test-test-name-pattern/avoid-vacuous-pass-with-node-test-test-name-pattern.md",
+            "title": "avoid-vacuous-pass-with-node-test-test-name-pattern",
+            "section": [
+              "Avoid a vacuous pass from `node --test --test-name-pattern`",
+              "How to avoid it"
+            ],
+            "excerpt": "...\nGrep for the specific test's own **description line** (the `✔`/`ok` line\nNode prints per test), not the aggregate counts:\n\n```\nout=$(node --test --test-name-p",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 9,
+            "path": "docs/platform/packaging-distribution/contracts/setup-doctor-registry.md",
+            "title": "setup-doctor-registry",
+            "section": [
+              "Contract: Setup Doctor Registry",
+              "3. Doctor Contract",
+              "Scope"
+            ],
+            "excerpt": "...its scope, and its `ok`, `next` and `--strict` are unchanged. The scope only decides what stops a release: the closing step of `fgctl init`, `upgrade` and `repair` (so a releas",
+            "axes": {
+              "area": "packaging-distribution",
+              "question": "obligation"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 10,
+            "path": "docs/platform/agent-coordination/verification/step-08-standalone-coordination/P01.1.md",
+            "title": "P01.1",
+            "section": [
+              "Cell P01.1 — CoordinationSession store, schema, events, direct cutover (Phase 01 R1-R4)",
+              "Review",
+              "LOW — Doer's \"no new failure beyond baseline\" full-suite claim did not reproduce exactly; one failure title not in the 11-item baseline surfaced on my own full-suite run"
+            ],
+            "excerpt": "Cell P01.1 — CoordinationSession store, schema, events, direct cutover (Phase 01 R1-R4) > Review > LOW — Doer's \"no new failure beyond baseline\" full-suite claim did not reproduce exactly; one failure title not in the 11-item baseline surfa",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "platform",
+            "home": "docs/",
+            "candidates": 4
+          },
+          {
+            "axis": "area",
+            "value": "agent-coordination",
+            "home": "docs/platform/agent-coordination/",
+            "candidates": 4
+          },
+          {
+            "axis": "area",
+            "value": "packaging-distribution",
+            "home": "docs/platform/packaging-distribution/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "proof",
+            "home": null,
+            "candidates": 3
+          },
+          {
+            "axis": "question",
+            "value": "obligation",
+            "home": null,
+            "candidates": 2
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 1
+          }
+        ],
+        "mentions": [
+          {
+            "term": "not ok",
+            "total": 4,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/knowledge/how-to-diagnose-a-fgos-return-blocked-by-a-verify-failure-un/diagnose-a-blocked-return-from-an-unrelated-verify-failure.md",
+                "section": [
+                  "How to diagnose a `fgos return` blocked by a verify failure unrelated to your change",
+                  "Steps"
+                ],
+                "line": 34,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/how-to-diagnose-an-fgos-approve-blocked-by-verify-fail-post/diagnose-a-verify-fail-post-merge-block-on-approve.md",
+                "section": [
+                  "How to diagnose an `fgos approve` blocked by `verify-fail-post-merge`",
+                  "Steps"
+                ],
+                "line": 38,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/how-to-fix-a-verify-command-that-mixes-prose-with-a-real-com/fix-a-verify-command-broken-by-mixed-in-prose.md",
+                "section": [
+                  "How to fix a verify command that mixes prose with a real command",
+                  "Steps"
+                ],
+                "line": 36,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P07.2.md",
+                "section": [
+                  "P07.2 — Aggregation Outcome Classification And Adversarial Fixtures",
+                  "Design notes (why this shape, not another)"
+                ],
+                "line": 141,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "---",
+            "total": 1847,
+            "truncated": true,
+            "sections": [
+              {
+                "path": "docs/decisions/index.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/decisions/index.md",
+                "section": [
+                  "Decisions index"
+                ],
+                "line": 12,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/agy-permission-denylist-not-allowlist.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/approve-cas-mismatch-block.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/approve-lock-lost-mid-merge-guard.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/approve-owns-self-recovery-merge-loop-thin-caller.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/assert-plan-evidence-current-tree-fallback.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/branch-content-mismatch-fgos-exclusion.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/build-skills-mirror-dev-skills-into-plugin.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-manual-merge-fgos-write-rejected-deadlock.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-movework-reopens-fgos-divergence.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-self-recovery-shared-reference.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/catchup-spurious-not-uptodate-merge-refusal.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/checkpoint-commit-self-collides-own-lock-holder.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-baseline-cleanup-calibration-slice.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-drift-backlog-scope-split-with-tsk-56w.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-drift-remaining-docs-cleanup.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/citation-drift-runner-md-cleanup.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/claim-ambiguous-lock-inline-self-heal.md",
+                "section": [],
+                "line": 1,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "has_unnamed_failure",
+            "total": 1,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 225,
+                "missedBySearch": false
+              }
+            ]
+          },
+          {
+            "term": "# fail",
+            "total": 7,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+                "section": [
+                  "How to install fgOS in a project and use fgos doctor",
+                  "4. Every doctor check",
+                  "4.4. Confinement",
+                  "4.4.1. Linux host setup for the bwrap rows"
+                ],
+                "line": 304,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/avoid-a-vacuous-pass-from-node-test-test-name-pattern/avoid-vacuous-pass-with-node-test-test-name-pattern.md",
+                "section": [
+                  "Avoid a vacuous pass from `node --test --test-name-pattern`",
+                  "The trap"
+                ],
+                "line": 35,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/knowledge/avoid-a-vacuous-pass-from-node-test-test-name-pattern/avoid-vacuous-pass-with-node-test-test-name-pattern.md",
+                "section": [
+                  "Avoid a vacuous pass from `node --test --test-name-pattern`",
+                  "Update (tsk-12t): the reporter-format variant of this trap is now mechanically rejected"
+                ],
+                "line": 119,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/knowledge/make-a-hardcoded-stage-check-domain-aware-via-stageforstep/make-discover-decompose-domain-aware-via-stageforstep.md",
+                "section": [
+                  "Make a hardcoded stage check domain-aware via `stageForStep`",
+                  "Variant: a NEW child item created from a PARENT item's context (`addWork`)",
+                  "Watch out for: Node's TAP summary line format changed across versions"
+                ],
+                "line": 161,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P00.1.md",
+                "section": [
+                  "P00.1 — Baseline And Handoff Audit",
+                  "Proof Matrix"
+                ],
+                "line": 18,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P00.1.md",
+                "section": [
+                  "P00.1 — Baseline And Handoff Audit",
+                  "Gap"
+                ],
+                "line": 148,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P09.2.md",
+                "section": [
+                  "P09.2 — Authorization, Binding, And Replay (Phase 09, MVP9)",
+                  "4. Commands"
+                ],
+                "line": 221,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "# cancelled",
+            "total": 0,
+            "truncated": false,
+            "sections": []
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 14,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": {
+      "path": "docs/how-to/use-fast-test-feedback-commands.md",
+      "section": "`fgos coding verify`"
+    }
+  }
+}

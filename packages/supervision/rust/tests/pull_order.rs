@@ -42,6 +42,7 @@ fn item(id: &str, created: &str) -> Item {
         value: Default::default(),
         host: None,
         prefer_host: None,
+        intent: None,
     }
 }
 

@@ -26,6 +26,7 @@
       "reviewed",
       "active",
       "ceiling",
+      "intent",
       "priority",
       "area",
       "parkReason",
@@ -204,6 +205,13 @@
       "x-fgos-owner": "store",
       "x-fgos-reverse-load": true,
       "description": "Store-owned inclusive commitment ceiling (root stage). Never hand-written except via reverse load."
+    },
+    "intent": {
+      "type": "string",
+      "enum": ["discuss", "investigate", "plan"],
+      "x-fgos-owner": "store",
+      "x-fgos-reverse-load": false,
+      "description": "Store-owned: what the owner wants done with the item, written only by `backlog set --intent`; a file that changes it is refused (hand-written-stage)."
     },
     "parkReason": {
       "type": "string",

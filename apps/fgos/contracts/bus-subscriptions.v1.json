@@ -1,0 +1,6 @@
+{
+  "contract": { "id": "fgos/bus-subscriptions", "version": 1 },
+  "subscriptions": [
+    { "subscriber": "watcher", "names": ["land.main-moved", "questions.answered"] }
+  ]
+}

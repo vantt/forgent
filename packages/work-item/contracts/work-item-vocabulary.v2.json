@@ -5,6 +5,7 @@
   "renamedStages": { "exploring": "shape" },
   "itemLevels": ["initiative", "phase"],
   "priorities": ["P0"],
+  "intents": { "discuss": "shape", "investigate": "discover", "plan": "plan" },
   "bodySections": ["Why", "Done when", "Notes"],
   "linkRelations": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto", "waitsFor", "related", "supersedes"],
   "statusCategories": ["backlog", "todo", "in-progress", "review", "completed", "canceled"],

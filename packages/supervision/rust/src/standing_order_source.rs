@@ -254,6 +254,7 @@ impl Source for StandingOrders<'_> {
                 needs: None,
                 hold: None,
                 outcome: None,
+                reason: None,
             }],
             Standing::Current { .. } | Standing::Idle(_) => vec![],
         })

@@ -1,0 +1,258 @@
+{
+ "query": "A `CARGO_TARGET_DIR` shared by two checkouts lets cargo compile one tree against the other's crates, so a check can fail or pass wrongly; fgOS gives each linked worktree and its ticketed verify their own directory, but not a value exported by hand.",
+ "candidates": [
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "why_not": "States the gate directory and release target as the component contract; not the reader-facing pitfall of one value shared by several checkouts."
+  },
+  {
+   "path": "docs/platform/packaging-distribution/spec.md",
+   "section": [
+    "Spec: Packaging-Distribution",
+    "6. Doctor And Fix"
+   ],
+   "why_not": "Already carries the per-worktree directory rule, its cause and cleanup as contract; nothing to change. Not where someone running tests looks."
+  },
+  {
+   "path": "docs/platform/packaging-distribution/contracts/setup-doctor-registry.md",
+   "section": [
+    "Contract: Setup Doctor Registry",
+    "Retained Distribution Source Detail",
+    "Contributor hooks setup"
+   ],
+   "why_not": "About setup and doctor rows, not build directories of checks."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+   "section": [
+    "How to install fgOS in a project and use fgos doctor",
+    "1. The two layers and who owns what"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/measure-a-real-case.md",
+   "section": [
+    "How-To: Measure a Real Case with Observe Metrics",
+    "5. Staging & Verifying the Host Runtime"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/recover-main-checkout-after-ignored-files-wipe.md",
+   "section": [
+    "Recover the main checkout after its ignored paths were deleted",
+    "3. Cargo build"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-confinement/spec.md",
+   "section": [
+    "Spec: Agent Confinement Authority",
+    "9. Default implementation \u0111\u1ea7u ti\u00ean",
+    "9.5 Build directory c\u1ee7a worktree \u2014 build ra \u0111\u0129a, kh\u00f4ng ra `/tmp` c\u1ee7a l\u1ed3ng"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-confinement/spec.md",
+   "section": [
+    "Spec: Agent Confinement Authority",
+    "9. Default implementation \u0111\u1ea7u ti\u00ean",
+    "9.6 Build directory c\u1ee7a head \u2014 m\u1ed9t th\u01b0 m\u1ee5c cargo ghi \u0111\u01b0\u1ee3c cho m\u1ed7i role"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/packaging-distribution/spec.md",
+   "section": [
+    "Spec: Packaging-Distribution",
+    "6. Doctor And Fix"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "16. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/session-host/spec.md",
+   "section": [
+    "Session Host Component Specification",
+    "8. Head sessions and rotation",
+    "8.9 The confined door: ticket verbs, `session stop`, `forQuestion`"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding test plan` and `run`"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding verify`"
+   ],
+   "missedBySearch": false,
+   "handling": "updated"
+  },
+  {
+   "path": "docs/platform/architecture-map.md",
+   "section": [
+    "Architecture Map",
+    "6. Component Registry"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "6. Settled facts"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Check v\u00e0 moment l\u00e0 hai c\u1ea5u h\u00ecnh c\u1ee7a coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Toolchain port v\u00e0 default ladder trong coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Ch\u1ecdn test v\u00e0 verify th\u00e0nh verb c\u1ee7a coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-boundary.md",
+   "section": [
+    "Component Boundary",
+    "4. Current High-Level Components"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "5. Flows"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "8. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/system-overview/spec.md",
+   "section": [
+    "Spec: System Overview",
+    "Shared Entities"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "6. Business Rules"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "18. Pointers",
+    "L\u1ec7nh c\u1ed5ng cu\u1ed1i khai tr\u00ean activity integrate (owner 2026-12-25, row `p-bii76twi4s`)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/reading-map.md",
+   "section": [
+    "Documentation Reading Map",
+    "5. Detailed Product And Source Map"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/session-host/spec.md",
+   "section": [
+    "Session Host Component Specification",
+    "8. Head sessions and rotation",
+    "8.10 Sleeping heads and the agents view"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  }
+ ]
+}

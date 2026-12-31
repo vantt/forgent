@@ -12,7 +12,11 @@ properties:
     type: integer
     minimum: 0
   releaseTargetBudgetGb:
-    description: Size budget in GiB of the shared release-check build target (.fgos/runtime/release/cargo-target); trimmed the same way as the land target; 0 sets no budget.
+    description: Size budget in GiB of the shared release-check build target (.fgos/runtime/release/cargo-target), and of each further gate-seat directory (.fgos/runtime/gate-seat); trimmed the same way as the land target; 0 sets no budget.
+    type: integer
+    minimum: 0
+  branchPointCacheBudgetGb:
+    description: Size budget in GiB of each persistent directory of the pre-land verify's branch-point run (.fgos/runtime/branch-point/<variable>), one budget per directory; an idle directory over it is trimmed the same way as the land target; 0 sets no budget.
     type: integer
     minimum: 0
   diskFreeFloorGb:
@@ -20,7 +24,7 @@ properties:
     type: integer
     minimum: 0
   seatTargetBudgetGb:
-    description: Size budget in GiB of the seat's shared build target (.fgos/runtime/seat/cargo-target); trimmed the same way as the land target; 0 sets no budget.
+    description: Size budget in GiB of each worktree's own build directory (<worktrees>/targets/<name> and gate-<name>), one budget per directory; an idle directory over it is trimmed the same way as the land target; 0 sets no budget.
     type: integer
     minimum: 0
   headTargetBudgetGb:

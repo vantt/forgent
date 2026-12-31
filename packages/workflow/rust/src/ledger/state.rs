@@ -138,8 +138,14 @@ impl Fold {
                     assign(unit, "unitRunId", p.get("unitRunId").cloned());
                 }
             }
+            "unit.waiting" => {
+                if let Some(unit) = self.unit(p) {
+                    assign(unit, "waiting", p.get("reason").cloned());
+                }
+            }
             "unit.complete" => {
                 if let Some(unit) = self.unit(p) {
+                    unit.shift_remove("waiting");
                     unit.insert("status".into(), json!("completed"));
                     unit.insert("unitRunId".into(), or_null(p.get("unitRunId")));
                     assign(unit, "outcome", p.get("outcome").cloned());
@@ -161,6 +167,9 @@ impl Fold {
                 }
             }
             "gate.park" => {
+                if let Some(unit) = self.unit(p) {
+                    unit.shift_remove("waiting");
+                }
                 let step_id = p.get("stepId").cloned();
                 if let Some(step) = self.step(p) {
                     step.insert("status".into(), json!("parked"));

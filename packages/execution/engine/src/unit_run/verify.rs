@@ -202,6 +202,26 @@ pub fn with_report(mut verified: Verified, report: Report) -> Verified {
     verified
 }
 
+/// `CARGO_TARGET_DIR` for a command run over the checkout at `cwd`, when that is a linked worktree: the worktree's own
+/// workers directory. It goes after the inherited environment, so a caller's shared directory never makes one
+/// worktree's check take another's artifacts for its own. `None` in a main checkout and outside a repository, which
+/// keep what they inherit. A project without Cargo never reads it.
+pub fn build_target_env(cwd: &std::path::Path) -> Option<(String, String)> {
+    let repo = fgos_git::GitDriver::topology_at(cwd).ok()??;
+    let real = |path: &std::path::Path| std::fs::canonicalize(path).ok();
+    let tree = real(repo.work_tree()?)?;
+    let main = real(repo.trusted_main_root())?;
+    if tree == main {
+        return None;
+    }
+    let worktrees = fgos_git::root_dir("worktrees", &main)?;
+    let directories = fgos_convention::worktree_build_directories(&worktrees, &tree)?;
+    Some((
+        "CARGO_TARGET_DIR".to_owned(),
+        directories.workers.to_string_lossy().into_owned(),
+    ))
+}
+
 /// Run `command` in `cwd` through the platform shell with the `contract` variables of
 /// [`fgos_host_runtime::verify_contract`], bounded by `timeout`, and classify it. Never fails: a command that
 /// cannot start is `not-run`.
@@ -226,7 +246,8 @@ pub fn run_argv(argv: &[String], cwd: &std::path::Path, timeout: Duration) -> Ve
     let started = Instant::now();
     let outcome = match argv.split_first() {
         Some((program, args)) => {
-            run_bounded(program, args, &child_env(&[]), Some(cwd), None, timeout)
+            let target: Vec<(String, String)> = build_target_env(cwd).into_iter().collect();
+            run_bounded(program, args, &child_env(&target), Some(cwd), None, timeout)
         }
         None => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,

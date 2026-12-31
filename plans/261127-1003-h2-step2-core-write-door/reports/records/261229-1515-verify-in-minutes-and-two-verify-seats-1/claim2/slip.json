@@ -1,0 +1,10 @@
+{
+ "captureId": "261229-1515-verify-in-minutes-and-two-verify-seats",
+ "claim": "A checkout of the merge base has no diff, so `fgos coding test run` there plans the whole suite; the branch-point run must plan from the branch changed paths in `FGOS_VERIFY_CHANGED_FILES` to run the same selection as the branch.",
+ "decision": "grow",
+ "docPath": "docs/how-to/use-fast-test-feedback-commands.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "corrections": []
+}

@@ -182,6 +182,15 @@
           "reason": "a bug is planned only once its cause is proven"
         }
       }
+    },
+    "onIntent": {
+      "*": {
+        "item:init": {
+          "discuss": "coding/shape",
+          "investigate": "coding/investigate",
+          "plan": "coding/plan"
+        }
+      }
     }
   },
   "workflows": {
@@ -1205,9 +1214,9 @@
       "purpose": "Turn what a done coding plan taught into knowledge claims, each added to the unit that carries it.",
       "milestones": [
         {
-          "id": "plan-done",
-          "subject": "the done plan",
-          "evidence": "plan status done on main",
+          "id": "request-received",
+          "subject": "the request text",
+          "evidence": "intake record",
           "acceptedBy": "runner"
         },
         {
@@ -1222,7 +1231,7 @@
           "id": "compound-learn",
           "operation": "retrospective/compound-learn",
           "entry": [
-            "plan-done"
+            "request-received"
           ],
           "produces": [
             "learning-recorded"
@@ -1237,7 +1246,7 @@
       ],
       "decisions": [
         {
-          "at": "plan-done",
+          "at": "request-received",
           "should": "compound-learn",
           "reason": "a lesson nobody writes down is met again by the next agent"
         }
@@ -1378,6 +1387,12 @@
         "maxRounds": 1
       },
       "person": "during",
+      "land": {
+        "scope": [
+          "own",
+          "new:plans/discussions"
+        ]
+      },
       "steps": [
         {
           "id": "shape",
@@ -1401,6 +1416,15 @@
               "reason": "consult",
               "skills": [
                 "fgos-coding-investigating"
+              ]
+            },
+            {
+              "id": "judge-ambiguity",
+              "taskSpec": "judge-ambiguity",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-coding-discovering"
               ]
             },
             {
@@ -1502,6 +1526,19 @@
           "unit": {
             "persona": "researcher"
           }
+        },
+        {
+          "id": "judge-ambiguity",
+          "operation": "shape/judge-ambiguity",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [],
+          "effects": "none",
+          "proof": "none",
+          "unit": {
+            "persona": "researcher"
+          }
         }
       ],
       "decisions": [
@@ -1511,7 +1548,8 @@
           "reason": "the owner settles what the machine pass could not",
           "mayInstead": [
             "resolve-question",
-            "answer-question"
+            "answer-question",
+            "judge-ambiguity"
           ],
           "variants": {
             "bug": {
@@ -1519,7 +1557,8 @@
               "reason": "a bug is shaped on a proven cause; a discussion that already carries a rooted report has it",
               "mayInstead": [
                 "resolve-question",
-                "answer-question"
+                "answer-question",
+                "judge-ambiguity"
               ]
             }
           }
@@ -1562,7 +1601,7 @@
     },
     "retro": {
       "path": "domains/coding/workflows/retro.yaml",
-      "sha256": "3cb0870e88dab65c87524a75346856b1a7dc8d823eb1a6b6ef09930e2093c37b"
+      "sha256": "36149d76a416bc0f0b07db8a970954c188ed6ba65a89ede8742efec63c4a3030"
     },
     "review": {
       "path": "domains/coding/workflows/review.yaml",
@@ -1570,7 +1609,7 @@
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "9143dab652146fc2b2c3e5ab4a530e6b48c27541975503c173ca6197d3f4bedd"
+      "sha256": "75f5375598d2205a1c2ea96dd19693e59a91cf47eba11ce53392831a7b92347d"
     }
   },
   "loosened": {

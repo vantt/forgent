@@ -117,9 +117,10 @@ rejected (collides with the existing `design` skill's branding meaning);
 ## No new index file
 
 There is deliberately no per-parent index file across a feature's child
-tasks. Reuse the existing `parent` field, the live `fgos rollup <id>`
-command, and `fgos-coding-planning` step 5's own mandatory split-list section in
-`plan.md` instead — verified directly against all 162 pre-existing
+tasks. Reuse the existing `parent` field and `fgos backlog query goal <id>`;
+a discussion that grows too large is split as `fgos-shaping`'s split reference
+says (`core/skills/fgos-shaping/references/split.md`). This was verified directly
+against all 162 pre-existing
 `docs/history/*/` folders at design time, none of which carried an
 index/README file; adding one here would have been a second, driftable
 source of truth alongside the item store.

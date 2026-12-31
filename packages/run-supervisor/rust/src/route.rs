@@ -39,7 +39,19 @@ type CatchUpFn = dyn Fn(&Path, &str) -> Result<(), CatchUpRefusal> + Send + Sync
 type PathCleanFn = dyn Fn(&Path, &str) -> Result<bool, PublishRefusal> + Send + Sync;
 type PathOidFn = dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync;
 type PublishFn = dyn Fn(&Path, &str, &str, &str) -> Result<String, PublishRefusal> + Send + Sync;
-type SaveFn = dyn Fn(&Path, &[String], &str, &str) -> Result<String, PublishRefusal> + Send + Sync;
+type SaveFn = dyn Fn(&Path, &[String], &str, &SaveBy<'_>) -> Result<serde_json::Value, PublishRefusal>
+    + Send
+    + Sync;
+
+/// Who a `session save` commits for.
+pub struct SaveBy<'a> {
+    pub writer: &'a str,
+    /// The head's role.
+    pub role: &'a str,
+    /// The head's writes when its working checkout is its session's own worktree, whose branch the save keeps
+    /// current; `None` for a head that only writes a worktree.
+    pub session_writes: Option<&'a [String]>,
+}
 
 /// The port a head's `session write` is published through, filled by the composition root (`apps/fgos`) with the
 /// paths land and handed to [`main`] as a parameter. This crate commits, fetches and pushes nothing itself.
@@ -47,7 +59,9 @@ type SaveFn = dyn Fn(&Path, &[String], &str, &str) -> Result<String, PublishRefu
 /// - `path_clean(root, path)`: `path` has no uncommitted change in that main checkout.
 /// - `path_oid(root, path)`: the git blob id of the content `path` has in that main checkout, read through the Git port.
 /// - `publish(root, path, role, writer)`: commit only `path`, push without force, return the commit.
-/// - `save(checkout, paths, message, writer)`: commit exactly `paths` on the checked-out branch of `checkout` (which must be a linked worktree) with `message`, returning the commit sha.
+/// - `save(checkout, paths, message, by)`: commit exactly `paths` on the checked-out branch of `checkout` (which must
+///   be a linked worktree) with `message`, keep a session worktree's branch current, and return the reply data:
+///   `{commit, paths}`, with `merged` for a merge the save concluded and `refresh` for what the trunk came to.
 #[derive(Clone)]
 pub struct WritePublisher {
     pub catch_up: Arc<CatchUpFn>,

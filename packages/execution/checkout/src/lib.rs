@@ -27,7 +27,10 @@ pub use create::{create, CreateRequest, Created, Provision};
 pub use error::{Error, ErrorKind};
 pub use leftovers::{list_leftovers, Leftover};
 pub use orphan::{prune_missing_checkout, reclaim_orphaned_checkout, Reclaimed};
-pub use provision::{provision, provision_dependencies, provision_skill_roots, run_setup_commands};
+pub use provision::{
+    has_shared_cargo_line, provision, provision_dependencies, provision_skill_roots,
+    repoint_shared_cargo_line, run_setup_commands,
+};
 pub use remove::{
     delete_merged_branch, remove, BranchDeleted, BranchRequest, RemoveRequest, Removed, SCRATCH_DIR,
 };

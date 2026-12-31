@@ -6,10 +6,12 @@
 //! docs tree and the config, and write through the store and into the tree the way the Node arms did.
 #![cfg(target_os = "linux")]
 
+use fgos_semantic_search::{stop, SpaceId, DOC_LOCATE};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::Duration;
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -116,6 +118,12 @@ impl Scene {
 
 impl Drop for Scene {
     fn drop(&mut self) {
+        // A scene that called `doc locate` has an index worker.
+        let _ = stop(
+            &SpaceId::parse(DOC_LOCATE).unwrap(),
+            &self.project(),
+            Duration::from_secs(30),
+        );
         let _ = fs::remove_dir_all(&self.root);
     }
 }
@@ -321,4 +329,114 @@ fn a_handoff_request_naming_a_backlog_row_is_accepted_and_an_unknown_id_is_refus
     // The stream folds again with the row's handoff in it: a later read still resolves the request item.
     let status = scene.run(&args(&["knowledge", "status"]));
     assert!(status.status.success(), "knowledge status: {status:?}");
+}
+
+fn words(list: &[&str]) -> Vec<String> {
+    list.iter().map(|a| (*a).to_owned()).collect()
+}
+
+/// The answer of `doc locate` and the mark it gives each page that mentions `zzmarker`.
+fn locate_marks(scene: &Scene) -> (Value, std::collections::BTreeMap<String, String>) {
+    let out = scene.run(&words(&[
+        "doc",
+        "locate",
+        "--draft",
+        "a claim about the marker",
+        "--exact",
+        "zzmarker",
+    ]));
+    assert!(out.status.success(), "doc locate: {out:?}");
+    let envelope: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let data = envelope["data"].clone();
+    let marks = data["parts"][0]["mentions"][0]["sections"]
+        .as_array()
+        .expect("mention sections")
+        .iter()
+        .map(|at| {
+            (
+                at["path"].as_str().unwrap().to_owned(),
+                at["registration"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    (data, marks)
+}
+
+/// One registry, both verbs: what `doc locate` marks `registered` is what `knowledge attest` accepts.
+#[test]
+fn a_page_locate_marks_registered_is_attested_and_one_it_marks_unregistered_is_refused() {
+    let scene = Scene::new(usize::MAX - 1);
+    for path in ["docs/a.md", "docs/old.md", "docs/outside.md"] {
+        scene.commit(path, "# Page\n\nThe zzmarker rule.\n");
+    }
+    fs::write(
+        scene.project().join(".fgos/config.json"),
+        json!({"docRegistry": {"enforce": true}}).to_string(),
+    )
+    .unwrap();
+    for set_up in [
+        &["topic", "register", "t1", "--purpose-slug", "marker"][..],
+        &[
+            "doc",
+            "register",
+            "t1",
+            "guide",
+            "docs/a.md",
+            "--aliases",
+            "docs/old.md",
+        ][..],
+    ] {
+        let out = scene.run(&words(set_up));
+        assert!(out.status.success(), "{set_up:?}: {out:?}");
+    }
+
+    let (_, marks) = locate_marks(&scene);
+    for (path, mark, refusal) in [
+        ("docs/a.md", "registered", None),
+        ("docs/old.md", "unregistered", Some("is an ALIAS")),
+        ("docs/outside.md", "unregistered", Some("is not registered")),
+    ] {
+        assert_eq!(
+            marks.get(path).map(String::as_str),
+            Some(mark),
+            "{path}: {marks:?}"
+        );
+        let out = scene.run(&words(&[
+            "knowledge",
+            "attest",
+            "--doc-path",
+            path,
+            "--capture-id",
+            "c1",
+        ]));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        match refusal {
+            None => assert!(out.status.success(), "{path}: {out:?}"),
+            Some(why) => assert!(
+                out.status.code() == Some(4) && stderr.contains(why),
+                "{path}: {out:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn locate_over_a_registry_whose_history_does_not_fold_answers_with_unknown_marks() {
+    let scene = Scene::new(usize::MAX - 2);
+    scene.commit("docs/a.md", "# Page\n\nThe zzmarker rule.\n");
+    scene.event("topic.retire", json!({"topicId": "gone"}));
+
+    let (data, marks) = locate_marks(&scene);
+    assert_eq!(
+        marks.get("docs/a.md").map(String::as_str),
+        Some("unknown"),
+        "{data}"
+    );
+    assert!(
+        data["action"]
+            .as_str()
+            .is_some_and(|a| a.contains("knowledge registry could not be read")
+                && a.contains("does not fold")),
+        "{data}"
+    );
 }

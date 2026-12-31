@@ -21,3 +21,5 @@ The cause of git-spawn-failed under a used-up /tmp quota is measured. The keeper
 Serves goal p-o63guh5vrp. Plan together with p-e2cj4h32jl. Source: supervisor events 4c06f69ec3e63171, e1d1490aa7351e17 and 928f7212457e6969.
 
 Measured 2026-12-29 about 06:50: 14 GB of the 19 GB was 17 leftover `/tmp/mb-*` folders made by `apps/fgos/tests/message_bus_world`, every one from a test process that had died (its `Drop` never ran). Removing them left 5.2 GB used.
+
+Seen again 2026-12-30 22:23:44 (+07), supervisor event 8d21ca4e9b31b9ee: the keeper's catch-up step refused `git-spawn-failed: namespace-unavailable: bwrap ended without reporting a gate pid (user namespaces unavailable?)`. It did not last: the main checkout of fg-server2 moved to the new trunk commit at 22:27:57. The event names no machine, and the use of the host's /tmp was not measured, so a full /tmp is not shown to be the cause this time.

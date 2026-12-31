@@ -6,7 +6,8 @@ use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
 use fgos_host_runtime::verify_contract::{
-    BASE_ENV, BRANCH_SCOPE, ENV_NAMES, REPORT_ENV, SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
+    BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, REPORT_ENV, SCOPE_ENV, UNIT_SCOPE,
+    WAIT_FILE_ENV,
 };
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use std::ffi::OsString;
@@ -280,6 +281,20 @@ fn test_verb(
             .ok_or_else(|| Failure::Usage(format!("--defer-over takes seconds, got \"{raw}\"")))?,
     };
     let weights = crate::settings::weights(main, &settings).map_err(settings_refusal)?;
+    // The names a comparison narrows to, and the changed paths of the branch it compares, when it gives both.
+    let only_tests = std::env::var(ONLY_TESTS_VAR)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default();
+    let named_paths = std::env::var_os(CHANGED_FILES_ENV)
+        .filter(|_| !only_tests.is_empty())
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|list| {
+            list.lines()
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect()
+        });
     let outcome = plan::plan(&plan::PlanInput {
         root,
         base: &base,
@@ -289,6 +304,7 @@ fn test_verb(
         map_path: main.join(depmap::DEP_MAP_PATH),
         graph: &graph,
         toolchains: &toolchains,
+        named_paths,
     });
     if sub == "plan" {
         return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));
@@ -299,11 +315,7 @@ fn test_verb(
             "--only takes node or rust, got \"{only}\""
         )));
     }
-    // Read once and removed, so no test this run starts narrows its own nested runs.
-    let only_tests = std::env::var(ONLY_TESTS_VAR)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
-        .unwrap_or_default();
+    // Read above and removed, so no test this run starts narrows its own nested runs.
     std::env::remove_var(ONLY_TESTS_VAR);
     // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
     let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
@@ -370,6 +382,24 @@ fn host_call(main: &std::path::Path, words: &[&str]) -> Result<(), String> {
     .to_owned())
 }
 
+/// The build variables the branch-point run of the project at `root` overrides.
+fn branch_point_env(
+    root: &std::path::Path,
+    main: &std::path::Path,
+) -> Result<crate::branch_point::BuildEnv, Failure> {
+    let languages = crate::test::toolchain::project_languages(root).map_err(settings_refusal)?;
+    let toolchain: Vec<&str> = crate::test::toolchain::toolchains(&languages)
+        .iter()
+        .flat_map(|t| t.cache_env().iter().copied())
+        .collect();
+    crate::branch_point::BuildEnv::new(
+        crate::settings::branch_point_cache_env(root).map_err(settings_refusal)?,
+        &toolchain,
+        crate::settings::gate_build_env(main).map_err(settings_refusal)?,
+    )
+    .map_err(|why| settings_refusal(format!("verify.branchPoint.cacheEnv: {why}")))
+}
+
 fn verify_verb(
     call: &Call,
     root: &std::path::Path,
@@ -388,22 +418,13 @@ fn verify_verb(
     let now =
         || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
     let _caught = fgos_process::interrupt::catch();
-    // Beside the project, never inside it; the name says whose it is.
-    let checkout = |tip: &str| {
-        let name = main
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("project");
-        let parent = main.parent().ok_or("the project root has no parent")?;
-        let path = parent
-            .join(format!("{name}-worktrees"))
-            .join(format!("verify-base-{}", std::process::id()));
+    let build_env = branch_point_env(root, main)?;
+    let checkout = |path: &std::path::Path, tip: &str| {
         fgos_session_host::check_checkout::make_check_checkout(
             &|words| host_call(main, words),
-            &path,
+            path,
             tip,
-        )?;
-        Ok(path)
+        )
     };
     let remove_checkout = |path: &std::path::Path, tip: &str| {
         fgos_session_host::check_checkout::remove_check_checkout(
@@ -420,6 +441,7 @@ fn verify_verb(
             moment,
             ladder: &ladder,
             tests_digest: &tests_digest,
+            build_env: &build_env,
         },
         &VerifyPorts {
             spawn: &crate::test::run::spawn_child,

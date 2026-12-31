@@ -21,6 +21,12 @@ pub trait Facts {
     /// read (not a repository, no commit yet, unreadable).
     fn checkout_head(&self, root: &Path) -> Result<(String, String), String>;
 
+    /// The discussion directories of the checkout `root` that a holder of one of `roles` owns by its claims: how a head
+    /// whose branch names no discussion (one opened on a backlog row) has one of its own. None by default.
+    fn claimed_discussions(&self, _root: &Path, _roles: &[String]) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Durably replaces `file` in `dir` (created when missing) with `bytes`, or the worded reason it cannot.
     fn replace_file(&self, dir: &Path, file: &str, bytes: &[u8]) -> Result<(), String>;
 }

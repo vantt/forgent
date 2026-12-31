@@ -655,13 +655,20 @@ fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate
 fn deliver_notice(scene: &Scene) -> Vec<String> {
     let project = scene.project();
     let mut child = scene
-        .command(&["internal", "message-bus", "deliver", "--channel", "notice"])
+        .command(&[
+            "internal",
+            "message-bus",
+            "deliver",
+            "--channel",
+            "broadcast",
+        ])
         .args(["--dir", project.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let item = r#"{"v":1,"id":"n1","channel":"notice","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
+    let item =
+        r#"{"v":1,"id":"n1","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
     writeln!(child.stdin.take().unwrap(), "{item}").unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
@@ -1195,6 +1202,101 @@ fn a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once
     );
 }
 
+// The wiring of the per-worktree rules to the verb: the cap of those directories stays outside the other budgets, and a
+// project with no Cargo manifest, where cargo cannot clean, still gets a gone worktree's directory back.
+#[test]
+fn worktree_directories_never_shrink_the_other_budgets_and_a_gone_one_goes_without_a_cargo_project()
+{
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: worktree_directories_never_shrink_the_other_budgets: running under the fgOS gate");
+        return;
+    }
+    // A budget no disk holds: counted with the others, it would shrink them.
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  seatTargetBudgetGb: 1000000000\n");
+    let scene = Scene::new("lane-budget", &config);
+    let project = scene.project();
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            "../project-worktrees/open",
+        ],
+    );
+    let targets = scene.root.join("project-worktrees/targets");
+    let mark = "Signature: 8a477f597d28d172789f06886806bc55\n";
+    for name in (0..30)
+        .map(|i| format!("open-{i}"))
+        .chain(["gone".to_owned()])
+    {
+        fs::create_dir_all(targets.join(&name).join("debug")).unwrap();
+        fs::write(targets.join(&name).join("CACHEDIR.TAG"), mark).unwrap();
+    }
+    let answer = scene.data(&["worktree", "targets", "--reap", "--json"]);
+    assert!(!targets.join("gone").exists(), "{answer}");
+    assert!(targets.join("open-0").exists(), "{answer}");
+    let trimmed = &answer["landTarget"];
+    assert_eq!(trimmed["clamped"], false, "{answer}");
+    assert_eq!(
+        trimmed["laneTargets"].as_array().map(Vec::len),
+        Some(30),
+        "{answer}"
+    );
+}
+
+// The wiring of the repoint verb: which worktrees it changes, which a running build keeps, and that a rerun is empty.
+// The line replacement itself is owned by the checkout door's tests.
+#[cfg(target_os = "linux")]
+#[test]
+fn repoint_moves_idle_worktrees_off_the_shared_build_directory_and_leaves_a_building_one() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: repoint_moves_idle_worktrees: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("repoint", WATCHER_CONFIG);
+    let project = fs::canonicalize(scene.project()).unwrap();
+    let shared = project.join(".fgos/runtime/seat/cargo-target");
+    let line = format!("[build]\ntarget-dir = \"{}\"\n", shared.display());
+    let trees = scene.root.join("project-worktrees");
+    for name in ["idle", "building"] {
+        let at = format!("../project-worktrees/{name}");
+        git(&project, &["worktree", "add", "-q", "--detach", &at]);
+        fs::create_dir_all(trees.join(name).join(".cargo")).unwrap();
+        fs::write(trees.join(name).join(".cargo/config.toml"), &line).unwrap();
+    }
+    // A shell under the name `cargo`, waiting on its input inside the worktree.
+    let cargo = scene.root.join("cargo");
+    fs::copy("/bin/sh", &cargo).unwrap();
+    let mut build = std::process::Command::new(&cargo)
+        .args(["-c", "read _"])
+        .current_dir(trees.join("building"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let answer = scene.data(&["worktree", "targets", "--repoint", "--json"]);
+    let again = scene.data(&["worktree", "targets", "--repoint", "--json"]);
+    build.kill().unwrap();
+    build.wait().unwrap();
+
+    let text =
+        |name: &str| fs::read_to_string(trees.join(name).join(".cargo/config.toml")).unwrap();
+    assert!(text("idle").contains("targets/idle"), "{answer}");
+    assert_eq!(text("building"), line, "{answer}");
+    assert_eq!(
+        answer["repointed"].as_array().map(Vec::len),
+        Some(1),
+        "{answer}"
+    );
+    assert_eq!(answer["busy"].as_array().map(Vec::len), Some(1), "{answer}");
+    assert_eq!(
+        again["repointed"].as_array().map(Vec::len),
+        Some(0),
+        "{again}"
+    );
+}
+
 /// A release-check checkout of `id` next to the project, detached at the trunk tip, and the settled `failed`
 /// ticket that names it (no `result.tip`, as a check that never ran leaves it).
 fn settled_check_checkout(scene: &Scene, id: &str) -> PathBuf {
@@ -1396,23 +1498,11 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
 /// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
 /// admission reads the record, so a fixture that wants an admissible plan writes it there.
 /// The coding route table and the Workflows it routes into: the seam reads them.
-fn install_coding_routes(scene: &Scene) {
-    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
-    let domain = scene.project().join("domains/coding");
-    fs::create_dir_all(domain.join("workflows")).unwrap();
-    for file in ["registry.yaml", "compiled.json"] {
-        fs::copy(shipped.join(file), domain.join(file)).unwrap();
-    }
-    for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
-        fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
-    }
-}
-
 fn seed_ready_plan(scene: &Scene) {
     // The owner's commitment (D14, D17): a row whose ceiling reaches `execute` names the plan.
     let item = add_backlog_row(scene, "Committed work");
     // The domain the allocator routes by rides the seed's commit, so the checkout stays clean.
-    install_coding_routes(scene);
+    give_coding_routes(scene);
     git(&scene.project(), &["add", "-f", "domains/coding"]);
     git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
     // Only a machine whose watcher starts things lists, and admission starts from the list.
@@ -1526,6 +1616,30 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
     )
 }
 
+/// Gives the scene's project the coding route table and the Workflows it routes into, as an installed release does:
+/// the seam, the fast lane and the standing order ask them which head runs a thing.
+fn give_coding_routes(scene: &Scene) {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+    let domain = scene.project().join("domains/coding");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    for file in ["registry.yaml", "compiled.json"] {
+        fs::copy(shipped.join(file), domain.join(file)).unwrap();
+    }
+    for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+        fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+    }
+}
+
+/// [`give_coding_routes`] as a commit of the scene's trunk, so the main checkout stays clean.
+fn commit_coding_routes(scene: &Scene) {
+    give_coding_routes(scene);
+    git(&scene.project(), &["add", "-f", "domains/coding"]);
+    git(
+        &scene.project(),
+        &["commit", "-q", "-m", "the coding route table"],
+    );
+}
+
 fn add_backlog_row_text(scene: &Scene, title: &str, why: &str, done_when: &str) -> String {
     let domain = scene.project().join("domains/coding");
     fs::create_dir_all(&domain).unwrap();
@@ -1604,6 +1718,7 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "--status",
         "running",
     ]);
+    commit_coding_routes(&scene);
     let first = add_backlog_row(&scene, "Fix one hunk");
     let second = add_backlog_row(&scene, "Fix another hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
@@ -1713,11 +1828,13 @@ exec sleep 300
         !project.join("probe.txt").exists(),
         "the main checkout was written: {seen}"
     );
+    // The lead builds in its own worktree's directory.
+    let built_in = format!("project-worktrees/targets/{PLAN}-plan");
     for line in [
         "tree=written",
         "gitfile=refused",
         "fgos=refused",
-        "seat/cargo-target",
+        built_in.as_str(),
         "save=0",
     ] {
         assert!(seen.contains(line), "{line}: {seen}");
@@ -1741,6 +1858,7 @@ fn fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_pl
     let scene = Scene::new("fast-lane-intake", WATCHER_CONFIG);
     release(&scene.root, STUB_CODING);
     let _heads = scene.serve_heads();
+    commit_coding_routes(&scene);
     let live = add_backlog_row_text(
         &scene,
         "Prove it live",
@@ -1812,6 +1930,7 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
     let heads = scene.serve_heads();
     // A repeated call resumes a running plan whose lead is gone, so the lead must stay.
     heads.keep_briefed_heads_running();
+    commit_coding_routes(&scene);
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let args = ["supervisor", "fast-lane", row.as_str(), "--json"];
@@ -5155,7 +5274,7 @@ fn a_held_discussion_starts_its_head_only_after_the_release(status: &str, person
         format!("---\nid: ds-aaaaaaaaaa\nstatus: {status}\nsource: [{row}]\n---\n"),
     )
     .unwrap();
-    install_coding_routes(&scene);
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "plans", "domains/coding"]);
     git(&project, &["commit", "-q", "-m", "a discussion"]);
     git(&project, &["push", "-q", "origin", "main"]);
@@ -5695,6 +5814,7 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
         "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Then one release, no row named.\n",
     )
     .unwrap();
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "."]);
     git(
         &project,
@@ -5840,7 +5960,7 @@ fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
         format!("---\nid: ds-aaaaaaaaaa\nstatus: settled\nsource: [{row}]\n---\n"),
     )
     .unwrap();
-    install_coding_routes(&scene);
+    give_coding_routes(&scene);
     git(&project, &["add", "-f", "plans", "domains/coding"]);
     git(
         &project,
@@ -5892,6 +6012,7 @@ fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_le
     );
     let scene = Scene::new("fast-lane-refused", &config);
     // No `serve_heads`: the lead persona is not there, so the start is refused after the claim.
+    commit_coding_routes(&scene);
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let held = scene.data(&["supervisor", "fast-lane", &row, "--json"]);
@@ -6810,7 +6931,7 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             .join(".fgos/runtime/session-rotation/shaper-demo-ds-ffffffffff-loom");
         fs::create_dir_all(&placed).unwrap();
         fs::write(placed.join("placement.json"), "{}").unwrap();
-        install_coding_routes(&scene);
+        give_coding_routes(&scene);
         scene.set_global(WATCHER_ON);
         // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
         scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);

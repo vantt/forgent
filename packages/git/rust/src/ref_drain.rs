@@ -62,12 +62,7 @@ fn family_ref<'a>(chain: &'a Chain, families: &[RefFamily]) -> Option<&'a str> {
 }
 
 /// Whether `chain` was recorded under the retired lock of its family, at `retired_path`.
-fn under_retired_lock(
-    repo_identity: &str,
-    chain: &Chain,
-    families: &[RefFamily],
-    retired_path: &Path,
-) -> Result<bool> {
+fn under_retired_lock(chain: &Chain, families: &[RefFamily], retired_path: &Path) -> Result<bool> {
     let intent = chain.intent();
     let Some(name) = family_ref(chain, families) else {
         return Ok(false);
@@ -80,7 +75,14 @@ fn under_retired_lock(
         return Ok(false);
     };
     Ok(intent.authority_binding
-        == wal::canonical_digest(&(repo_identity, lock, path, name, &intent.writer_identity))?)
+        // The name the record was made under: `retained` answers only records that carry one of this repository's.
+        == wal::canonical_digest(&(
+            &intent.repo_identity,
+            lock,
+            path,
+            name,
+            &intent.writer_identity,
+        ))?)
 }
 
 /// Whether a retained chain of `reference` was recorded under the lock its family retired. Read it before taking the
@@ -95,10 +97,9 @@ pub fn has_retired_chains(
     if chains.is_empty() {
         return Ok(false);
     }
-    let identity = Wal::open(repo)?.repository_identity().to_owned();
     for chain in chains {
         if family_ref(&chain, families) == Some(reference.as_str())
-            && under_retired_lock(&identity, &chain, families, retired_path)?
+            && under_retired_lock(&chain, families, retired_path)?
         {
             return Ok(true);
         }
@@ -211,7 +212,6 @@ fn settle_ref(
     inner_path: &Path,
     drain: &mut RefDrain,
 ) -> Result<()> {
-    let identity = Wal::open(repo)?.repository_identity().to_owned();
     for chain in retained(repo)? {
         if family_ref(&chain, families) != Some(reference.as_str()) {
             continue;
@@ -220,7 +220,7 @@ fn settle_ref(
         let writer = chain.intent().writer_identity.clone();
         // Authority of the lock the chain was recorded under. A chain of another door (a Remote transfer) is left to
         // that door's own rules below.
-        let authority = if under_retired_lock(&identity, &chain, families, retired_path)? {
+        let authority = if under_retired_lock(&chain, families, retired_path)? {
             match outer.as_deref_mut() {
                 Some(handle) => Some(HolderAuthority::retired(
                     repo,

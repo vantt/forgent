@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 const PACKAGED_RULES: &str = include_str!("../../contracts/convention.rules.v1.json");
@@ -69,6 +70,90 @@ pub fn build_directory(kind: &str) -> &'static BuildDirectory {
         .iter()
         .find(|directory| directory.kind == kind)
         .unwrap_or_else(|| panic!("packaged convention rules declare no `{kind}` build directory"))
+}
+
+/// The variable cargo reads its build directory from: the Rust side's one name for it, which the Rust toolchain
+/// adapter and the gate's default environment names both take from here.
+pub const CARGO_TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
+
+/// The variables a gate step points at its own build directories, from the value of `release.buildDirEnv`: unset
+/// (anything but a list) means cargo's.
+pub fn build_dir_env_names(configured: &serde_json::Value) -> Vec<String> {
+    match configured.as_array() {
+        Some(names) => names
+            .iter()
+            .filter_map(|name| name.as_str().map(String::from))
+            .collect(),
+        None => vec![CARGO_TARGET_DIR_ENV.to_string()],
+    }
+}
+
+/// Whether `name` is an environment variable name, and so also safe as part of a directory name.
+fn is_env_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The persistent directory, below the main checkout, that the branch-point run names in the variable `env`.
+/// `None` when `env` is not a variable name.
+pub fn branch_point_cache_directory(env: &str) -> Option<String> {
+    is_env_name(env).then(|| build_directory("branch-point").path_for(env))
+}
+
+/// The directory, below the main checkout, that a step of gate seat `seat` names in the variable `env`. Seat 0 keeps
+/// cargo's build in the `release` directory; every other seat and variable has its own. `None` when `env` is not a
+/// variable name.
+pub fn gate_seat_directory(seat: u64, env: &str) -> Option<String> {
+    if !is_env_name(env) {
+        return None;
+    }
+    if seat == 0 && env == CARGO_TARGET_DIR_ENV {
+        return Some(build_directory("release").path.clone());
+    }
+    Some(build_directory("gate-seat").path_for(&format!("{seat}-{env}")))
+}
+
+/// The two build directories of one worktree, both of the declared `lane` kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeBuildDirectories {
+    /// Where the worktree's workers build.
+    pub workers: PathBuf,
+    /// Where the pre-land verify of the worktree builds; no confined agent is given it.
+    pub gate: PathBuf,
+}
+
+/// The build directories of the checkout at `worktree`, below the project's linked-worktrees directory
+/// `worktrees`. Both paths are compared as given, so a caller passes canonical ones. The name is the checkout's
+/// directory name; a checkout outside `worktrees`, or one named like a head's or a gate's directory, gets a digest
+/// of its path in front, so no checkout can name another's directory. `None` when the path has no name.
+pub fn worktree_build_directories(
+    worktrees: &Path,
+    worktree: &Path,
+) -> Option<WorktreeBuildDirectories> {
+    let lane = build_directory("lane");
+    let name = worktree.file_name()?.to_string_lossy().into_owned();
+    let reserved = |prefix: &str| name.starts_with(prefix);
+    let name = if worktree.parent() != Some(worktrees) || reserved("head-") || reserved("gate-") {
+        format!("{}-{name}", path_digest(worktree))
+    } else {
+        name
+    };
+    Some(WorktreeBuildDirectories {
+        workers: worktrees.join(lane.path_for(&name)),
+        gate: worktrees.join(lane.path_for(&format!("gate-{name}"))),
+    })
+}
+
+/// FNV-1a of the path, as eight hex digits: short, and the same in every release that names these directories.
+fn path_digest(path: &Path) -> String {
+    let hash = path
+        .to_string_lossy()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{:08x}", hash >> 32)
 }
 
 /// The file name of a definition (`wf.<name>.yaml`, `agent.<name>.yaml`): a fixed prefix and suffix

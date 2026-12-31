@@ -598,6 +598,7 @@ dependencies = [
  "fgos-execution",
  "fgos-execution-engine",
  "fgos-fgosd",
+ "fgos-fleet-coordination",
  "fgos-git",
  "fgos-graph",
  "fgos-holder-lock",
@@ -737,6 +738,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
  "fgos-config",
+ "fgos-convention",
  "fgos-durable-file",
  "fgos-fgosd",
  "fgos-git",
@@ -763,6 +765,7 @@ name = "fgos-config"
 version = "0.2.0"
 dependencies = [
  "fgos-canonical-json",
+ "fgos-config",
  "fgos-durable-file",
  "fgos-git",
  "fgos-holder-lock",
@@ -903,6 +906,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-fleet-coordination"
+version = "0.2.0"
+dependencies = [
+ "fgos-store-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fgos-git"
 version = "0.2.0"
 dependencies = [
@@ -996,6 +1008,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-machine-link"
+version = "0.2.0"
+dependencies = [
+ "quinn",
+ "ring",
+ "rustls",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "fgos-mailbox"
 version = "0.2.0"
 dependencies = [
@@ -1031,18 +1055,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fgos-message-bus-link"
-version = "0.2.0"
-dependencies = [
- "quinn",
- "ring",
- "rustls",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
 name = "fgos-message-bus-program"
 version = "0.2.0"
 dependencies = [
@@ -1051,8 +1063,8 @@ dependencies = [
  "fgos-fgosd",
  "fgos-holder-lock",
  "fgos-identity",
+ "fgos-machine-link",
  "fgos-message-bus",
- "fgos-message-bus-link",
  "fgos-process",
  "serde_json",
  "tokio",

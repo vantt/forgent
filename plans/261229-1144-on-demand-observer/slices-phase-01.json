@@ -1,0 +1,26 @@
+{
+  "request": "Phase 1 of plans/261229-1144-on-demand-observer: the observer's permission row, its proofs, the proof that a scheduler wake is never capped, and the two gone-head definitions.",
+  "slices": [
+    {
+      "id": "permission-row",
+      "objective": "Do all steps of plans/261229-1144-on-demand-observer/phase-01-permission-row.md. Add the observer persona row to the head permission table, extend its owning tests, prove that a sender with no head keeps waking past the lifetime cap, name head:observer- in the two gone-head definitions, and say so in the two specs. The phase 2 file lists the fgos commands the observer's skill will call: the permission test must cover each of them, and none may answer ask or deny. No Rust source outside tests may change; if one seems needed, stop and say why. Do not put plan ids, phase numbers or decision labels in test names or code comments. Do not edit files of phase 2.",
+      "writes": [
+        "packages/session-host/contracts/head-permissions.v1.json",
+        "packages/session-host/rust/tests/permissions.rs",
+        "packages/mailbox/rust/core/tests/wake.rs",
+        "packages/supervision/rust/tests/definitions.rs",
+        "core/watcher/definitions/session-gone.query.json",
+        "core/attention/definitions/head-gone.query.json",
+        "docs/platform/session-host/spec.md",
+        "docs/platform/agent-confinement/spec.md"
+      ],
+      "verify": "cargo test -p fgos-session-host --test permissions && cargo test -p fgos-mailbox-core && cargo test -p fgos-supervision --test all definitions",
+      "inputs": [
+        "plans/261229-1144-on-demand-observer/phase-01-permission-row.md",
+        "plans/261229-1144-on-demand-observer/phase-02-persona-and-skill.md",
+        "plans/261229-1144-on-demand-observer/plan.md",
+        "plans/discussions/ds-avdi52hegu-on-demand-observer/DISCUSSION.md"
+      ]
+    }
+  ]
+}

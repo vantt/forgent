@@ -1,0 +1,1 @@
+- Fixed: `fgos coding test` no longer turns a run green when a guard of the test runner (a killed runner, leftovers, a suite-report failure) failed it together with a test file that passes on a second run; the runner now exits 2 for such a red, and only exit 1 is rerun.

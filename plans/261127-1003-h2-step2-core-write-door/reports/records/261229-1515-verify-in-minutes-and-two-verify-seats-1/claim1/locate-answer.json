@@ -1,0 +1,561 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T06:48:13.384Z",
+  "data_hash": "e0f7838c2243eb443ecbe030e43808f746d2bdce97518e02ad9651fb1757a9c0",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/how-to/use-fast-test-feedback-commands.md",
+            "title": "use-fast-test-feedback-commands",
+            "section": [
+              "Use The Fast Test-Feedback Commands",
+              "`fgos coding verify`"
+            ],
+            "excerpt": "... [tests]]\n```\n\nEvery check of a group runs and all its reds are reported together. A red check\nruns again in a clean checkout of the merge base (only red checks do; its build\nout",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "5. Supervisor and gate",
+              "5.4 Lane pool (top-level worker seats)"
+            ],
+            "excerpt": "... removed and inside the same gate seat. A tip that is its own branch point inherits its red. A recorded green run of the branch poin",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/knowledge/why-fgos-checks-repo-invariants-at-return-and-merge-instead/why-fgos-checks-repo-invariants-at-return-and-merge-instead-of-the-full-test-suite.md",
+            "title": "why-fgos-checks-repo-invariants-at-return-and-merge-instead-of-the-full-test-suite",
+            "section": [
+              "Why `fgos` checks repo invariants at `return` and merge instead of running the full test suite"
+            ],
+            "excerpt": "`fgos approve`/`fgos-coding-implement`'s re-verify only ever re-ran one\nitem's own narrow `item.verify` command, never the full `npm test`\nsuite",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/platform/packaging-distribution/contracts/setup-doctor-registry.md",
+            "title": "setup-doctor-registry",
+            "section": [
+              "Contract: Setup Doctor Registry",
+              "3. Doctor Contract"
+            ],
+            "excerpt": "...the registry);\n- should tell the user what command or fix path applies when a check fails; in a project with no ready activation record a failing row points to `fgctl init` (activation",
+            "axes": {
+              "area": "packaging-distribution",
+              "question": "obligation"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+            "title": "install-fgos-in-a-project-and-use-doctor",
+            "section": [
+              "How to install fgOS in a project and use fgos doctor",
+              "4. Every doctor check"
+            ],
+            "excerpt": "...A test\nfails when one of them names an id the registry no longer has. Some read-only checks\nlist the failing file or key in their message; the message always na",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P10-KERNEL-FIX-redteam-recheck-report.md",
+            "title": "P10-KERNEL-FIX-redteam-recheck-report",
+            "section": [
+              "P10-KERNEL-FIX — Red-Team Recheck of Fix Round 1",
+              "NEW-HIGH-B — MEDIUM-5's new regression test is a phantom: reverting the fix it is named for leaves it green"
+            ],
+            "excerpt": "...test is not:\nits `analyst-actor` has a **second**, ordinary binding (`analyse`",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/knowledge/why-the-agy-cli-executor-needs-new-project-in-its-invocation/why-agy-dispatch-needed-new-project-and-still-isnt-fully-reliable.md",
+            "title": "why-agy-dispatch-needed-new-project-and-still-isnt-fully-reliable",
+            "section": [
+              "Why `agy` dispatch needed `--new-project`, and still isn't fully reliable",
+              "The second failure mode's root cause found (`tsk-1up`)"
+            ],
+            "excerpt": "... with a\nfresh `agy` invocation succeeded cleanly on the second attempt. This\ncloses part of the \"only one",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 8,
+            "path": "docs/platform/agent-context-engine/spec.md",
+            "title": "spec",
+            "section": [
+              "Agent Context Engine Component Specification",
+              "6. Write-time checks",
+              "6.2 Pre-commit hook"
+            ],
+            "excerpt": "...are printed as warnings. The hook calls the activated host the way its other native calls do. A host that\ndoes not carry the door, prints no answer",
+            "axes": {
+              "area": "agent-context-engine",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 9,
+            "path": "docs/platform/packaging-distribution/spec.md",
+            "title": "spec",
+            "section": [
+              "Spec: Packaging-Distribution",
+              "area: distribution\nupdated: 2026-10-16\nsources: [distribution-packaging, str76-runner-bootstrap, str77-79-doc-gap-fixes, str87-fgos-install-ux, str88-fgos-pnpm-lifecycle, str87-fgos-setup-doctor]\ndecisions: [12aedbc8, 469f4c79, 5d669ff6, 38f7e0b8, ea8b9a8d, cbb4736a, 862ac01f, b799cbaa, 563db0a9, e52cc667, e8852403, 4cb11e46, 589eb4b0, 175cfc08, 1005dae0, 4206a0a6, 7d982955, ef531b22]\ncoverage: full",
+              "Spec: Distribution",
+              "Data Dictionary"
+            ],
+            "excerpt": "Spec: Packaging-Distribution > area: distribution\nupdated: 2026-10-16\nsources: [distribution-packaging, str76-runner-bootstrap, str77-79-doc-gap-fixes, str87-fgos-install-ux, str88-fgos-pnpm-lifecycle, str87-fgos-setup-doctor]\ndecisions: [1",
+            "axes": {
+              "area": "packaging-distribution",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 10,
+            "path": "docs/platform/component-boundary.md",
+            "title": "component-boundary",
+            "section": [],
+            "excerpt": null,
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "platform",
+            "home": "docs/",
+            "candidates": 5
+          },
+          {
+            "axis": "area",
+            "value": "packaging-distribution",
+            "home": "docs/platform/packaging-distribution/",
+            "candidates": 2
+          },
+          {
+            "axis": "area",
+            "value": "agent-context-engine",
+            "home": "docs/platform/agent-context-engine/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "agent-coordination",
+            "home": "docs/platform/agent-coordination/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 3
+          },
+          {
+            "axis": "question",
+            "value": "obligation",
+            "home": null,
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "proof",
+            "home": null,
+            "candidates": 1
+          }
+        ],
+        "mentions": [
+          {
+            "term": "fgos coding verify",
+            "total": 16,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding test plan` and `run`"
+                ],
+                "line": 105,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding verify`"
+                ],
+                "line": 146,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/architecture-map.md",
+                "section": [
+                  "Architecture Map",
+                  "6. Component Registry"
+                ],
+                "line": 290,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "6. Settled facts"
+                ],
+                "line": 335,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Check và moment là hai cấu hình của coding pack"
+                ],
+                "line": 351,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Toolchain port và default ladder trong coding pack"
+                ],
+                "line": 357,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Chọn test và verify thành verb của coding pack"
+                ],
+                "line": 369,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-boundary.md",
+                "section": [
+                  "Component Boundary",
+                  "4. Current High-Level Components"
+                ],
+                "line": 82,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 225,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "16. Lịch sử quyết định"
+                ],
+                "line": 420,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "5. Flows"
+                ],
+                "line": 303,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "8. Lịch sử quyết định"
+                ],
+                "line": 410,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/system-overview/spec.md",
+                "section": [
+                  "Spec: System Overview",
+                  "Shared Entities"
+                ],
+                "line": 144,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "6. Business Rules"
+                ],
+                "line": 375,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "18. Pointers",
+                  "Lệnh cổng cuối khai trên activity integrate (owner 2026-12-25, row `p-bii76twi4s`)"
+                ],
+                "line": 1106,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/reading-map.md",
+                "section": [
+                  "Documentation Reading Map",
+                  "5. Detailed Product And Source Map"
+                ],
+                "line": 227,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "incomplete",
+            "total": 108,
+            "truncated": true,
+            "sections": [
+              {
+                "path": "docs/explanation/dispatch-activation-and-handoff-redesign.md",
+                "section": [
+                  "Why dispatch activation and handoff got redesigned (tsk-2uf)",
+                  "The problem, measured"
+                ],
+                "line": 41,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/operate-dispatch-runtime-inspection-and-reconciliation.md",
+                "section": [
+                  "Operate Dispatch Runtime Inspection And Reconciliation"
+                ],
+                "line": 12,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/operate-dispatch-runtime-inspection-and-reconciliation.md",
+                "section": [
+                  "Operate Dispatch Runtime Inspection And Reconciliation",
+                  "Inspect Runtime State"
+                ],
+                "line": 26,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/gate-bypass-config/gate-bypass-config.md",
+                "section": [
+                  "Gate-bypass config",
+                  "Completeness scan (`hasOpenItems`)"
+                ],
+                "line": 88,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/how-to-recover-a-blocked-item-with-fgos-catchup-from-inside/recover-a-blocked-item-with-fgos-catchup-from-inside-its-own-worktree.md",
+                "section": [
+                  "How to recover a `blocked` item with `fgos catchup` from inside its own worktree",
+                  "Why `fgos return` won't work here"
+                ],
+                "line": 26,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/how-to-self-resolve-a-merge-block-reported-as-verify-timeout/self-resolve-verify-timeout-integration-drift-and-unclassified-merge-failures.md",
+                "section": [
+                  "Self-resolve verify-timeout, integration-drift, and unclassified merge failures",
+                  "`integration-drift`"
+                ],
+                "line": 53,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-a-leaf-claim-can-now-be-refused-and-why-status-done-alre/pick-leaf-fork-and-sibling-merge-guard.md",
+                "section": [
+                  "Why a leaf claim can now be refused, and why status:done already proves the merge happened",
+                  "Why `take` doesn't need the same guard"
+                ],
+                "line": 77,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-a-single-done-status-split-into-delivered-retrospective/why-done-split-into-delivered-retrospective-cleanup-done.md",
+                "section": [
+                  "Why a single `done` status split into delivered → retrospective → cleanup → done",
+                  "No backfill — old `done` items keep their real (incomplete) history"
+                ],
+                "line": 163,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-checkretrospectivecontent-s-cleanup-to-done-gate-reads-o/why-the-retrospective-content-gate-checked-the-wrong-fields.md",
+                "section": [
+                  "Why the retrospective content gate checked the wrong fields",
+                  "Two more engine writers slipped through the `kind: engine` fix (`tsk-4kw`)"
+                ],
+                "line": 96,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-fgos-retired-fgos-runner-json-entirely-instead-of-fixing/why-fgos-retired-the-fgos-runner-json-legacy-config-fallback.md",
+                "section": [
+                  "Why fgOS retired `.fgos-runner.json` entirely instead of fixing its fallback chain",
+                  "The bug that triggered it: a direct read with zero fallback awareness"
+                ],
+                "line": 30,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-gate-bypass-is-shaped-the-way-it-is/gate-bypass-design.md",
+                "section": [
+                  "Why gate-bypass is shaped the way it is",
+                  "The global-install crash D8 split off (tsk-65q)"
+                ],
+                "line": 276,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-plugin-skills-need-a-cli-path-fallback/plugin-skill-cli-path-resolution-fallback.md",
+                "section": [
+                  "Why plugin skills need a CLI path fallback",
+                  "Why the fallback existed only halfway"
+                ],
+                "line": 38,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/knowledge/why-resolveplan-s-pass-through-path-now-checks-planapproveve/why-resolveplans-pass-through-path-now-checks-planapproveverify-before-executing.md",
+                "section": [
+                  "Why `resolvePlan`'s pass-through path now checks `planApproveVerify` before `executing`",
+                  "The fix touches four call sites, not one"
+                ],
+                "line": 90,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-context-engine/spec.md",
+                "section": [
+                  "Agent Context Engine Component Specification",
+                  "6. Write-time checks"
+                ],
+                "line": 122,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+                "section": [
+                  "Runtime Recovery And Work Continuity",
+                  "10. Proof Matrix"
+                ],
+                "line": 259,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+                "section": [
+                  "Assignment, Run, And RunResult Contract",
+                  "RunResult",
+                  "Dispatch Operability Addendum"
+                ],
+                "line": 266,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/playbooks/prompts/master-coordinator.md",
+                "section": [
+                  "Master Multi-Agent Implementation Coordinator Prompt",
+                  "Master Prompt"
+                ],
+                "line": 494,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P01.3/decision-request.md",
+                "section": [
+                  "Verdict: no Decision Request sent yet — reasoning below"
+                ],
+                "line": 14,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P01.3/dialogue/1-impact.md",
+                "section": [
+                  "dialogue/1-impact.md — Lead Advisor interpretation of the human turn",
+                  "4. Does kongming's verdict change what the panel is on the hook for?"
+                ],
+                "line": 69,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P01.3/prompts/alternative-shaper.md",
+                "section": [
+                  "4. Alternative Shaper",
+                  "Bad Example"
+                ],
+                "line": 221,
+                "missedBySearch": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 13,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": {
+      "path": "docs/how-to/use-fast-test-feedback-commands.md"
+    }
+  }
+}

@@ -130,6 +130,7 @@ fn plan_of(root: &Path, base: &str) -> PlanOutcome {
         map_path: root.join(DEP_MAP_PATH),
         graph: &no_graph,
         toolchains: &both(),
+        named_paths: None,
     })
 }
 
@@ -667,6 +668,33 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         serde_json::json!(["test/t1.test.mjs"])
     );
     assert_eq!(line["nodeStatus"], 0);
+
+    // Only status 1 says "tests failed". Any other red (a guard of the runner, a signal) stands for more than the
+    // named files, so a green rerun of those files must not clear it.
+    for red in [2, 137] {
+        let ran = RefCell::new(0);
+        let spawn = |spec: &ChildSpec| {
+            *ran.borrow_mut() += 1;
+            let Some(log) = env_of(spec, FAILED_FILES_ENV) else {
+                return 0;
+            };
+            let named = format!("{}\n", root.join("test/t1.test.mjs").display());
+            fs::write(log, named).unwrap();
+            red
+        };
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            toolchains: &both(),
+        };
+        assert_eq!(run(&plan, &args(false, &[]), &settings(), &ports), Ok(red));
+        assert_eq!(*ran.borrow(), 1, "status {red}");
+    }
 
     // A cargo run is judged the same way, by the targets cargo names: each runs once more, alone, under the first
     // run's filters. Red again stays red; no name, or more than the limit, is not rerun.
@@ -1418,11 +1446,13 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
 ) {
     let root = temp("junit-runner");
     write(&root, "Cargo.toml", "[workspace]\n");
-    let report = root.join("junit.xml");
+    let report = root.join("out/junit.xml");
+    fs::create_dir_all(root.join("out")).unwrap();
     let settings = TestSettings {
         rust_junit: Some(fgos_coding::settings::JunitRunner {
             run: strings(&["fake-runner", "run"]),
-            report: report.display().to_string(),
+            // Relative to the project root, where nextest writes, wherever cargo builds.
+            report: "out/junit.xml".into(),
         }),
         ..TestSettings::default()
     };
@@ -1471,5 +1501,323 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
             strings(&["cargo", "test", "--no-fail-fast", "--doc", "--workspace"]),
         ]
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Owns the doctest side of a junit runner: `cargo test --doc` takes the runner's own package choice but no name
+/// filter (a doctest name holds spaces, which `--exact` never matches), and a red doctest is named by its own lines,
+/// so it is not reported as a failure without a name.
+#[test]
+fn doctests_beside_a_junit_runner_follow_its_selection_and_filters() {
+    let root = temp("junit-doc");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: "junit.xml".into(),
+        }),
+        ..TestSettings::default()
+    };
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        calls.borrow_mut().push(spec.args.clone());
+        if spec.program == "fake-runner" {
+            fs::write(root.join("junit.xml"), "<testsuite></testsuite>").unwrap();
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &toolchains(&strings(&["rust"])),
+    };
+    let mut plan = light_plan(&[]);
+    plan.all_tests = Vec::new();
+    let asked = RunArgs {
+        only_tests: strings(&["src/lib.rs - f (line 3)"]),
+        ..args(false, &[])
+    };
+    run(&plan, &asked, &settings, &ports).unwrap();
+    assert_eq!(
+        calls.borrow().last().unwrap(),
+        &strings(&["test", "--no-fail-fast", "--doc", "-p", "one"])
+    );
+
+    // A red doctest is named by cargo's own lines, so the run records its target and no failure without a name.
+    let red = |spec: &ChildSpec| {
+        if let Some(copy) = &spec.stderr_copy {
+            if spec.args.iter().any(|a| a == "--doc") {
+                fs::write(
+                    copy,
+                    "error: doctest failed, to rerun pass `-p one --doc`\n",
+                )
+                .unwrap();
+                return 101;
+            }
+        }
+        spawn(spec)
+    };
+    let ports = RunPorts {
+        spawn: &red,
+        ..ports
+    };
+    assert_eq!(run(&plan, &asked, &settings, &ports), Ok(101));
+    let lines = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
+    let last: serde_json::Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        last["cargoFailedTargets"],
+        serde_json::json!(["-p one --doc"])
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Owns the flaky names of a junit rerun that stays red: a name that passed the second time is still said to be flaky.
+#[test]
+fn a_junit_rerun_that_stays_red_still_records_the_names_that_passed_as_flaky() {
+    let root = temp("junit-flaky");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: "junit.xml".into(),
+        }),
+        ..TestSettings::default()
+    };
+    let spawn = |spec: &ChildSpec| {
+        if spec.program != "fake-runner" {
+            return 0;
+        }
+        let first = !spec.args.iter().any(|a| a == "--exact");
+        let shaky = if first { "<failure/>" } else { "" };
+        fs::write(
+            root.join("junit.xml"),
+            format!(
+                "<testsuite><testcase name=\"m::broken\"><failure/></testcase>\
+                 <testcase name=\"m::shaky\">{shaky}</testcase></testsuite>"
+            ),
+        )
+        .unwrap();
+        100
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &toolchains(&strings(&["rust"])),
+    };
+    assert_eq!(
+        run(&full_plan(0), &args(false, &[]), &settings, &ports),
+        Ok(100)
+    );
+    let lines = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
+    let last: serde_json::Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    assert_eq!(last["cargoRerun"]["flaky"], serde_json::json!(["m::shaky"]));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// One run of a junit runner over a full plan: `first` and `again` are the report and stderr of the first run and of
+/// the rerun. Answers the exit status, the runner calls (doctests left out) and the run's metrics line.
+fn junit_run(
+    label: &str,
+    first: (&str, &str, i32),
+    again: (&str, &str, i32),
+) -> (i32, usize, serde_json::Value) {
+    let root = temp(label);
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: "junit.xml".into(),
+        }),
+        ..TestSettings::default()
+    };
+    let calls = std::cell::Cell::new(0);
+    let spawn = |spec: &ChildSpec| {
+        if spec.program != "fake-runner" {
+            return 0;
+        }
+        calls.set(calls.get() + 1);
+        let (cases, said, status) = if calls.get() == 1 { first } else { again };
+        fs::write(
+            root.join("junit.xml"),
+            format!("<testsuite>{cases}</testsuite>"),
+        )
+        .unwrap();
+        if let Some(copy) = &spec.stderr_copy {
+            fs::write(copy, said).unwrap();
+        }
+        status
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &toolchains(&strings(&["rust"])),
+    };
+    let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+    let lines = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
+    let last = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    let _ = fs::remove_dir_all(&root);
+    (status, calls.get(), last)
+}
+
+const RED: &str = "<testcase name=\"m::t\"><failure/></testcase>";
+const GREEN: &str = "<testcase name=\"m::t\"/>";
+
+/// Owns a junit run cut short: its report lists only the tests that started, so no rerun can clear its red.
+#[test]
+fn a_junit_run_cut_short_stays_red_and_is_not_rerun() {
+    for said in [
+        "warning: 94/151 tests were not run due to global timeout\n",
+        "\u{1b}[33;1mwarning\u{1b}[0m: \u{1b}[1m3\u{1b}[0m/\u{1b}[1m9\u{1b}[0m tests were not run due to \u{1b}[1msignal\u{1b}[0m\n",
+    ] {
+        let (status, calls, line) = junit_run("junit-cut", (RED, said, 100), (GREEN, "", 0));
+        assert_eq!((status, calls), (100, 1), "{said:?}");
+        assert!(line["cargoRerun"].is_null(), "{line}");
+    }
+    // A test's own output, indented by the runner, says nothing about the run.
+    let echoed = "    warning: 1/2 tests were not run due to signal\n";
+    let (status, calls, _) = junit_run("junit-echo", (RED, echoed, 100), (GREEN, "", 0));
+    assert_eq!((status, calls), (0, 2));
+}
+
+/// Owns what clears a junit red: the rerun's report shows every failed name ran and passed.
+#[test]
+fn a_junit_rerun_clears_a_red_only_for_names_it_ran_and_passed() {
+    for again in ["", "<testcase name=\"m::t\"><skipped/></testcase>"] {
+        let (status, _, line) = junit_run("junit-gone", (RED, "", 100), (again, "", 0));
+        assert_eq!(status, 100, "{again:?}");
+        assert!(line["cargoRerun"]["flaky"].is_null(), "{line}");
+    }
+}
+
+/// Owns a narrowed `cargo test` run that asks for a doctest: `--exact` never matches its spaced name, so the doctests
+/// of the chosen packages run without a name filter.
+#[test]
+fn a_narrowed_cargo_run_that_names_a_doctest_runs_the_doctests_unfiltered() {
+    let root = temp("doc-narrowed");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        calls.borrow_mut().push(spec.args.clone());
+        if spec.args.iter().any(|a| a == "--doc") {
+            if let Some(copy) = &spec.stderr_copy {
+                fs::write(
+                    copy,
+                    "error: doctest failed, to rerun pass `-p one --doc`\n",
+                )
+                .unwrap();
+            }
+            return 101;
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &toolchains(&strings(&["rust"])),
+    };
+    let mut plan = light_plan(&[]);
+    plan.all_tests = Vec::new();
+    let asked = RunArgs {
+        only_tests: strings(&["src/lib.rs - f (line 3)"]),
+        ..args(false, &[])
+    };
+    assert_eq!(
+        run(&plan, &asked, &TestSettings::default(), &ports),
+        Ok(101)
+    );
+    assert_eq!(
+        calls.borrow().last().unwrap(),
+        &strings(&["test", "--no-fail-fast", "--doc", "-p", "one"])
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Owns the fallback from a declared nextest runner the checkout cannot use: the config is read from the trusted main
+/// checkout, so a branch without the junit setting, or a machine with a nextest too old for the flags, runs
+/// `cargo test` instead of failing for want of a report.
+#[cfg(unix)]
+#[test]
+fn a_nextest_runner_the_checkout_cannot_use_falls_back_to_cargo_test() {
+    let root = temp("junit-unusable");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let runner = |status: i32| {
+        let path = root.join(format!("cargo-{status}"));
+        fgos_process::test_support::install_script(
+            &path,
+            format!("#!/bin/sh\nexit {status}\n").as_bytes(),
+        );
+        path.display().to_string()
+    };
+    let program_of = |program: String| {
+        let settings = TestSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: vec![program, "nextest".into(), "run".into()],
+                report: "junit.xml".into(),
+            }),
+            ..TestSettings::default()
+        };
+        let first: RefCell<Option<String>> = RefCell::new(None);
+        let spawn = |spec: &ChildSpec| {
+            first.borrow_mut().get_or_insert(spec.program.clone());
+            fs::write(root.join("junit.xml"), "<testsuite></testsuite>").unwrap();
+            0
+        };
+        let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            toolchains: &toolchains(&strings(&["rust"])),
+        };
+        assert_eq!(
+            run(&full_plan(0), &args(false, &[]), &settings, &ports),
+            Ok(0)
+        );
+        let program = first.borrow().clone().unwrap();
+        program
+    };
+    let works = runner(0);
+    assert_eq!(program_of(works.clone()), "cargo", "no nextest config");
+    write(
+        &root,
+        ".config/nextest.toml",
+        "[profile.default]\n# junit\n",
+    );
+    assert_eq!(program_of(works.clone()), "cargo", "no junit setting");
+    write(
+        &root,
+        ".config/nextest.toml",
+        "[profile.default.junit]\npath = \"junit.xml\"\n",
+    );
+    assert_eq!(program_of(works.clone()), works);
+    assert_eq!(program_of(runner(2)), "cargo", "flags refused");
     let _ = fs::remove_dir_all(&root);
 }

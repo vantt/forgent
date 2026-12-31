@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use fgos_execution_engine::unit_run::verify::{classify, run_verify, with_report, Ran, Verified};
+use fgos_execution_engine::unit_run::verify::{
+    build_target_env, classify, run_verify, with_report, Ran, Verified,
+};
 use fgos_git::{DiffScope, DiffSides, GitDriver, Ignored, Oid, Submodules, TrunkFact, Untracked};
 use fgos_holder_lock::Handle;
 use fgos_host_runtime::verify_contract::{
@@ -95,6 +97,7 @@ impl Offer {
             WAIT_FILE_ENV.to_owned(),
             wait_file.map_or_else(String::new, |v| v.to_string_lossy().into_owned()),
         ));
+        env.extend(build_target_env(cwd));
         Offer { dir, env }
     }
 
@@ -317,6 +320,57 @@ mod tests {
             (Verdict::Findings, Some(0))
         );
         let _ = std::fs::remove_dir_all(&work);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod build_directory_wiring_tests {
+    use super::verify;
+    use fgos_execution_engine::unit_run::verify::Verdict;
+    use std::path::Path;
+
+    fn git(cwd: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .current_dir(cwd)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    }
+
+    // No other test proves this: a unit's verify is handed its own worktree's build directory, and a main checkout
+    // is handed none. What the directory does for cargo is the engine's proof.
+    #[test]
+    fn a_units_verify_builds_in_its_worktrees_own_directory() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-verify-build-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let main = root.join("main");
+        std::fs::create_dir_all(&main).unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        git(
+            &main,
+            &["worktree", "add", "-q", "-b", "w", "../main-worktrees/w"],
+        );
+        let tree = root.join("main-worktrees/w");
+        let told = |at: &Path| {
+            let out = root.join("told");
+            let command = format!("printf %s \"$CARGO_TARGET_DIR\" > '{}'", out.display());
+            assert_eq!(
+                verify(&command, at, Some(60_000), None).verdict,
+                Verdict::Pass
+            );
+            std::fs::read_to_string(out).unwrap()
+        };
+        let own = std::fs::canonicalize(&root)
+            .unwrap()
+            .join("main-worktrees/targets/w");
+        assert_eq!(told(&tree), own.to_string_lossy());
+        assert_ne!(told(&main), own.to_string_lossy());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

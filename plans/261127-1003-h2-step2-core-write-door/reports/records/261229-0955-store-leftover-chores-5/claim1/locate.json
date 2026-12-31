@@ -1,0 +1,160 @@
+{
+ "query": "A watcher or keeper pass still reads each observe source once per window, but answers the observe definitions one at a time, not at the same time: each definition builds its own working set over the shared records, and running them all at once stacked those sets at the memory peak.",
+ "candidates": [
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "1. Overview and boundaries"
+   ],
+   "why_not": "Describes the pass scheduling of the daemon and scheduler; says nothing about how definitions are answered. The sentence this claim changes is in subsection 1.4 of the same spec."
+  },
+  {
+   "path": "docs/platform/session-host/spec.md",
+   "section": [
+    "Session Host Component Specification",
+    "9. Lịch sử quyết định"
+   ],
+   "why_not": "Session Host decision history about CLI version pins; unrelated to observe definitions or pass memory."
+  },
+  {
+   "path": "docs/platform/documentation/subcomponents/document-identity/spec.md",
+   "section": [
+    "Document Identity Specification",
+    "8. Behaviors And Operations",
+    "8.2. The search view"
+   ],
+   "why_not": "Describes the search view's worker process; unrelated to observe definitions or pass memory."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/platform/git/spec.md",
+   "section": [
+    "Git Component Specification",
+    "9. Land: candidate, verification, publication"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/git/spec.md",
+   "section": [
+    "Git Component Specification",
+    "20. Lịch sử quyết định"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/holder-lock/spec.md",
+   "section": [
+    "Holder-lock Component Specification",
+    "7. Registry"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/scheduler/spec.md",
+   "section": [
+    "Scheduler Component Specification",
+    "5. Job table contract"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "1. Overview and boundaries"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "1. Overview and boundaries",
+    "Owns"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "1. Overview and boundaries",
+    "1.2 Admission, the keeper and the periodic review"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "1. Overview and boundaries",
+    "1.4 How long a pass takes"
+   ],
+   "missedBySearch": false,
+   "handling": "updated"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "3. Storage model"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "4. Commands and routing"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "8. Lịch sử quyết định"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/work-state/spec.md",
+   "section": [
+    "Work State Specification",
+    "1a. The Work Item Record"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/reading-map.md",
+   "section": [
+    "Documentation Reading Map",
+    "5. Detailed Product And Source Map"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  }
+ ]
+}

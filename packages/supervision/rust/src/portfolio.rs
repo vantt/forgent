@@ -601,10 +601,16 @@ pub trait ArtifactRecord {
         why: &str,
     ) -> Result<(), String>;
     /// [`ArtifactRecord::claim`] that takes a paused discussion up again: once the claim ref is this holder's, and in
-    /// the same write, `open` is recorded before the claim. A refused claim records neither.
+    /// the same write, `open` is recorded before the claim. A refused claim records neither, and a status that cannot
+    /// be written gives the ref back.
     fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String>;
     /// `set <address> --status <status>`.
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
+    /// `claim <address> --holder <holder> --release --reason <why>`.
+    fn release(&self, address: &str, holder: &str, why: &str) -> Result<(), String>;
+    /// `(host, holder)` of the claim ref origin holds of `address`, `None` when it holds none. `Err` when origin
+    /// cannot be read.
+    fn holder_on_origin(&self, address: &str) -> Result<Option<(String, String)>, String>;
 }
 
 /// A plan read from its file, with status, lead and host taken from the record, and each phase's status where the
@@ -701,6 +707,28 @@ pub const SHAPER_INPUT: PlannerInput = PlannerInput {
     not_ready: "discussion-not-open",
 };
 
+/// What a head must hold to publish a discussion it shapes: the claim also of one its own work has just settled or
+/// paused, taken without reopening it.
+pub const PUBLISH_INPUT: PlannerInput = PlannerInput {
+    kind: "discussion",
+    ready: &["open", "paused", "settled"],
+    unrecorded_ready: true,
+    reopens: None,
+    needs_heading: None,
+    not_ready: "discussion-not-open",
+};
+
+/// The input of a head that opens on a row whose discussion it makes itself (which heads do is read from the
+/// workflows, never here): a proposed row, which needs no `Done when`.
+pub const UNSHAPED_ROW_INPUT: PlannerInput = PlannerInput {
+    kind: "backlog",
+    ready: &["proposed"],
+    unrecorded_ready: false,
+    reopens: None,
+    needs_heading: None,
+    not_ready: "row-not-ready",
+};
+
 /// The role a discovery of row `id` holds the row's claim under: the start that claims and the run it starts name the
 /// same one, so the run adopts the claim.
 pub fn discovery_holder(id: &str) -> String {
@@ -722,6 +750,29 @@ pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
 /// and claims after.
 pub fn work_closed(status: Option<&str>) -> bool {
     matches!(status, Some("done" | "withdrawn"))
+}
+
+/// Whether the claim of a backlog row held for its discussions has ended: there is one, and every one is settled or
+/// paused. `statuses` is the recorded status of each discussion the claim stands on.
+pub fn row_claim_ended(statuses: &[Option<String>]) -> bool {
+    !statuses.is_empty()
+        && statuses
+            .iter()
+            .all(|status| matches!(status.as_deref(), Some("settled" | "paused")))
+}
+
+/// The judgement of a claim over a record read at one moment.
+pub type ClaimEnded<'a> =
+    dyn Fn(&std::collections::BTreeMap<String, ArtifactFacts>) -> Result<bool, String> + 'a;
+
+/// Whether a claim a pass judges ended still is when it comes to release it: `ended` is asked of `read`, the record as
+/// the pass read it at its start, and then of the record as it is now. A discussion reopened meanwhile keeps its claim.
+pub fn still_ended(
+    record: &dyn ArtifactRecord,
+    read: &std::collections::BTreeMap<String, ArtifactFacts>,
+    ended: &ClaimEnded<'_>,
+) -> Result<bool, String> {
+    Ok(ended(read)? && ended(&record.artifacts()?)?)
 }
 
 /// Whether a planner's claim of the discussion or row `address` has ended: some plan names it under `source`, and
@@ -792,6 +843,21 @@ pub fn claim_planner_on_record(
     machine: &str,
     input: &PlannerInput,
 ) -> Result<PlannerClaim, String> {
+    claim_head_on_record(record, address, planner, machine, input, None)
+}
+
+/// [`claim_planner_on_record`] for any head, recording `base` as what the holder's work stands on. An input that
+/// reopens its status does so on every take, one the head already holds included, so a start cut off between the claim
+/// and the reopening finishes it; a reopening that fails leaves no claim taken for it
+/// ([`ArtifactRecord::claim_reopening`]).
+pub fn claim_head_on_record(
+    record: &dyn ArtifactRecord,
+    address: &str,
+    planner: &str,
+    machine: &str,
+    input: &PlannerInput,
+    base: Option<&str>,
+) -> Result<PlannerClaim, String> {
     let artifacts = record.artifacts()?;
     // The claim may be recorded under the other address form of a discussion.
     let facts = artifacts
@@ -807,13 +873,38 @@ pub fn claim_planner_on_record(
         .unwrap_or_default();
     if let Some(host) = &facts.host {
         let held = facts.holder.clone().unwrap_or_default();
-        return Ok(if host != machine {
-            PlannerClaim::Refused(fgos_work_item::held_other_machine_text(host))
-        } else if held == planner {
-            PlannerClaim::Ours
-        } else {
-            PlannerClaim::Refused(fgos_work_item::held_claimed_text(&held))
-        });
+        if host != machine {
+            return Ok(PlannerClaim::Refused(
+                fgos_work_item::held_other_machine_text(host),
+            ));
+        }
+        if held != planner {
+            return Ok(PlannerClaim::Refused(fgos_work_item::held_claimed_text(
+                &held,
+            )));
+        }
+        // The record alone reserves nothing: a release cut off after it deleted the ref leaves the record naming a
+        // holder origin no longer does. Then the claim is taken again, and origin decides who gets it.
+        match record.holder_on_origin(address)? {
+            Some((host, _)) if host != machine => {
+                return Ok(PlannerClaim::Refused(
+                    fgos_work_item::held_other_machine_text(&host),
+                ))
+            }
+            Some((_, held)) if held != planner => {
+                return Ok(PlannerClaim::Refused(fgos_work_item::held_claimed_text(
+                    &held,
+                )))
+            }
+            Some(_) => {
+                let status = discussion_status_on_record(&artifacts, address);
+                if status.is_some() && status.as_deref() == input.reopens {
+                    record.set_status(address, "open")?;
+                }
+                return Ok(PlannerClaim::Ours);
+            }
+            None => {}
+        }
     }
     let status = if input.kind == "discussion" {
         discussion_status_on_record(&artifacts, address)
@@ -828,11 +919,12 @@ pub fn claim_planner_on_record(
         return Err(input.not_ready.to_owned());
     }
     // A reopening writes the status before the claim (see [`work_closed`]), and in one write with it: taken back in a
-    // second write, it could pause the discussion another start had claimed in between.
+    // second write, it could pause the discussion another start had claimed in between. A reopened artifact is a
+    // discussion, whose claim stands on no base.
     let taken = if input.reopens.is_some() && status.as_deref() == input.reopens {
         record.claim_reopening(address, planner, "planner-take")
     } else {
-        record.claim(address, planner, None, "planner-take")
+        record.claim(address, planner, base, "planner-take")
     };
     match taken {
         Ok(()) => Ok(PlannerClaim::Claim),

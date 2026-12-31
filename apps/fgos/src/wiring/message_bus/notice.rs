@@ -115,7 +115,7 @@ mod tests {
 
     fn item() -> Item {
         serde_json::from_str(
-            r#"{"v":1,"id":"n","channel":"notice","createdAtMs":1,"deadlineMs":2,"body":{}}"#,
+            r#"{"v":1,"id":"n","channel":"broadcast","createdAtMs":1,"deadlineMs":2,"body":{}}"#,
         )
         .unwrap()
     }

@@ -24,12 +24,12 @@ steps:
 kind: guide
 purpose: Turn what a done coding plan taught into knowledge claims, each added to the unit that carries it.
 milestones:
-  - { id: plan-done, subject: the done plan, evidence: plan status done on main, acceptedBy: runner }
+  - { id: request-received, subject: the request text, evidence: intake record, acceptedBy: runner }
   - { id: learning-recorded, subject: the knowledge claims, evidence: compound-learn report, acceptedBy: runner }
 activities:
-  - { id: compound-learn, operation: retrospective/compound-learn, entry: [plan-done], produces: [learning-recorded], effects: writes, proof: none, unit: { pattern: solo, persona: docs-manager } }
+  - { id: compound-learn, operation: retrospective/compound-learn, entry: [request-received], produces: [learning-recorded], effects: writes, proof: none, unit: { pattern: solo, persona: docs-manager } }
 decisions:
-  - at: plan-done
+  - at: request-received
     should: compound-learn
     reason: a lesson nobody writes down is met again by the next agent
 frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }

@@ -154,7 +154,7 @@ Cho một ghế agent, theo thứ tự:
 3. **Nguồn hiển thị.** Binding record, run evidence và `explain` mang `tierSource` (đường config chính xác, `workflow:<id>/<unit>/<seat>` hoặc `override`). Khi giá trị chọn khác khuyến nghị của workflow, chúng mang cả khuyến nghị, ví dụ `workflow recommends frontier, project config sets flagship (personas.system-lens.tier)`.
 4. **Trần ngân sách.** `maxTier` = `cap.maxTier` ?? `prefix.maxTier` ?? `maxTier` toàn cục; giá trị của capability được phép cố ý vượt giá trị toàn cục. Tier đã giải cao hơn `maxTier` thì **bị hạ xuống `maxTier`, hiển thị**: `tierSource`, `loweredFrom` và lý do `max-tier-cap` (gọi tên dòng `maxTier`) vào `explain`, binding record và run evidence.
 5. **Cell.** Family không có cell ở tier cuối thì bị bỏ qua trong walk. Nếu không candidate được phép nào có cell ở tier đó, ghế bị từ chối `tier-cell-missing`, gọi tên dòng config cần đổi (khoá tier đã đặt nó, hoặc danh sách `prefer` đã hạn chế). Ghế ghim cứng vào family không có cell đó cũng bị từ chối như vậy. Thiếu cell không bao giờ hạ tier.
-6. **Liên tục.** Ghế chạy nhiều round trong một unit (Delphi `sameSeat`, rebuttal của debate) giữ executor + model + effort. Xoay account trong cùng pool được phép nếu giữ được ghim đó; không thì ghế bị từ chối `seat-continuity-unavailable`.
+6. **Liên tục.** Ghế chạy nhiều round trong một unit (Delphi `sameSeat`, rebuttal của debate) giữ executor + model + effort. Xoay account trong cùng pool được phép nếu giữ được ghim đó; không thì ghế bị từ chối `seat-continuity-unavailable`. Invocation chỉ bị so khi nó được ghim (`prefer` hoặc override): invocation không ghim lấy theo môi trường của driver hiện tại (pane herdr hay process thường), như mọi round đầu, nên chạy tiếp từ một terminal khác không làm mất ghế. Candidate đã hỏng vẫn là hỏng dù chỉ invocation không ghim của nó khác. Lời từ chối gọi tên điều khác đầu tiên (executor không còn là candidate, model, pool, effort, invocation ghim, hoặc đã hỏng), giá trị đã giữ, giá trị đang có, và dòng config nếu có; khi ghế còn đúng danh tính nhưng không chạy được thì nói lý do bên trong (ví dụ pool và vì sao account của nó đã hết). Nơi engine nhận lời từ chối này, nó thêm trường `resume` (cách gỡ nguyên nhân và lệnh `fgos run --resume <id>`), tách khỏi lời từ chối; engine không biết playbook: khi Workflow kết thúc step vì lời từ chối này, nó chỉ nói là cần case mới và ledger của case không giữ trường `resume`.
 
 Tên tier sai trong config là lỗi load. Việc hạ tier duy nhất từng xảy ra là `max-tier-cap` hiển thị; không gì hạ tier âm thầm.
 
@@ -435,6 +435,8 @@ Lỗi sống ngoài spec này: `{objective}` rò vào `roleTasks` của checker 
 - Đổi luật "project thắng": chỉ owner; lý do gốc ở mục 15.
 
 ## 15. Lịch sử quyết định
+
+- 2026-12-29 — Luật liên tục (mục 5.4 điểm 6) chưa bao giờ giữ invocation, nhưng bộ lọc trong crate so cả invocation từ lúc viết. Một unit bị chặn, chạy tiếp trong herdr sau khi chạy lần đầu ngoài herdr, vì thế bị từ chối ghế dù executor, model và effort còn nguyên. Sửa theo spec: chỉ so invocation được ghim.
 
 ### D-ADR0081 (Persona pool key: a persona leases only from its own account pool) — một khoá tuỳ chọn `runner.personas.<name>.pool` để persona thuê account từ pool riêng
 

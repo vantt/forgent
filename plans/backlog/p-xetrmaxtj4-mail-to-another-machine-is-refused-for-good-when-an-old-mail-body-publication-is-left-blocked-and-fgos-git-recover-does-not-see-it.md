@@ -19,3 +19,4 @@ With a mail-body publication left unfinished by a dead writer, the next send eit
 # Notes
 
 Not proven: why it blocks now. `fgos mailbox status` showed five cross-machine mails received within 2 s, the latest 11 hours earlier, and release f99980d7 was activated at 13:14 the same day, so a change in that release is a candidate. The refusal is built in packages/git/rust/src/publication.rs near lines 309 and 323. Seen while handling help event 83b20c761ef9a2f5.
+Seen again 2026-12-29 19:14 to 19:23 (+07) on fg-server, release 5ad2690fe5: the same operation id refused every mail of head:shaper-ds-manamp7ukt to fg-server2, before and after fgos git recover, which again named nothing to recover. fgos git status gave no answer in 60 s. Mail from fg-server2 to fg-server still arrived.
