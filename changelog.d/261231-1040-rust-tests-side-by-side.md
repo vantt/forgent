@@ -3,3 +3,6 @@
 - Changed: the repository's own tests are ready to run side by side with cargo-nextest: waits that depended on a quiet machine now wait for their condition, and the two tests that measure a response time run alone.
 - Fixed: a `junit` rerun that stays red still says which tests passed the second time (flaky).
 - Fixed: seats of a panel that start at once no longer fail with "cannot pin the rule sets".
+- Fixed: a `junit` run cut short (a signal, a timeout) stays red, and a rerun clears a red only for tests its report shows ran and passed.
+- Fixed: a narrowed run that names a failing doctest runs the doctests of the chosen packages, instead of matching none.
+- Fixed: a checkout whose nextest config names no JUnit file, or a nextest too old for the flags, runs `cargo test` instead of failing for want of a report.

@@ -144,7 +144,7 @@ properties:
               type: string
               minLength: 1
           results:
-            description: "How the runner reports: libtest (cargo test's own lines) or junit (a JUnit XML file). With junit, doctests still run by cargo test, and a `cargo <name>` runner the machine lacks falls back to cargo test."
+            description: "How the runner reports: libtest (cargo test's own lines) or junit (a JUnit XML file). With junit, doctests still run by cargo test, and a `cargo <name>` runner the machine lacks, or a nextest runner the checkout cannot use (no JUnit path in .config/nextest.toml, or a flag the installed nextest refuses), falls back to cargo test."
             type: string
             enum: [libtest, junit]
           report:
