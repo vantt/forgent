@@ -352,6 +352,8 @@ fn a_second_project_stays_off_the_third_machine_and_two_clones_of_one_never_mix_
     );
 
     // While the second machine catches up with much of project A, what is new in project B passes.
+    // The restart below may be quicker than the neighbours' notice of the stop: the new connection replaces the old one
+    // and has to make them compare numbers all the same.
     three.world.b.kill();
     let filler = "x".repeat(900);
     let much: Vec<String> = (0..3000).map(|n| format!("w-much-{n}-{filler}")).collect();

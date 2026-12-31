@@ -74,7 +74,7 @@ pub struct WritePublisher {
 }
 
 /// The records of green `release check` runs, filled by the composition root (it owns the Store): the
-/// original run of exactly `(tip, checks, env)` as its machine and instant, or the write of such a record.
+/// original run of exactly `(inputs, checks, env)`; the `tip` argument carries the inputs as its machine and instant, or the write of such a record.
 pub trait CheckRecords: Send + Sync {
     fn find(&self, root: &Path, tip: &str, checks: &str, env: &str) -> Option<(String, String)>;
     fn record(&self, root: &Path, tip: &str, checks: &str, env: &str);

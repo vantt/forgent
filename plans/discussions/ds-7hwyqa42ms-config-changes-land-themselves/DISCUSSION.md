@@ -1,13 +1,11 @@
 ---
 id: ds-7hwyqa42ms
 title: "Config changes land themselves: a changed project config file never waits in the main checkout"
-status: open
+status: settled
 domain: coding
 source:
   - p-hhswbrlecm
 created: 2026-12-31
-planner: head:shaper-p-hhswbrlecm
-host: fg-server-sqs7es
 ---
 
 discussion: open
