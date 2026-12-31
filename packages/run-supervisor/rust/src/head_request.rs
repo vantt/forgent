@@ -4519,8 +4519,9 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
         let dir_name = checkout_dir_name(&self.request.verb, &self.request.id)
             .ok_or_else(|| format!("unsupported release verb: {}", self.request.verb))?;
         let path = parent.join(format!("{name}-worktrees")).join(dir_name);
-        // Every caller runs on its own thread or job, never the request loop, so the creation, which checks out
-        // the whole tree, gets a release step's bound. Any other call made here keeps the verb timeout.
+        // Every caller runs on its own thread or job, never the request loop, so the creation (lock wait, checkout,
+        // install, setup) gets a release step's bound; `git worktree add` inside it keeps the Git port's own limit.
+        // Any other call made here keeps the verb timeout.
         fgos_session_host::check_checkout::make_check_checkout(
             &|words| {
                 let bound = match words {
