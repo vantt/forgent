@@ -10,6 +10,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { globalConfigPath, projectConfigExists, writeGlobalConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
+import { linkReleaseTree, replaceFile } from '../helpers/link-release-tree.mjs';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 import { releaseTargetForHost } from '../../scripts/lib/release-targets.mjs';
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
@@ -61,18 +62,19 @@ export function activated(run) {
 }
 
 /**
- * Restamps a release directory into a new temp directory with a new digest computed
- * under the digest of the edited manifest, as the build computes it. Returns its dir and digest.
+ * Restamps a release directory into a new temp directory (files hard-linked, the manifest its own) with a new digest computed
+ * under the digest of the edited manifest, as the build computes it. Returns its dir and digest. An `edit` that
+ * changes another file of the tree does it through `replaceFile`.
  */
 export function restampRelease(fromDir, prefix, edit) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  fs.cpSync(fromDir, dir, { recursive: true });
+  linkReleaseTree(fromDir, dir);
   const manifestPath = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   if (edit) edit(manifest, dir);
   delete manifest.artifactDigest;
   manifest.artifactDigest = computeArtifactDigest(manifest);
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+  replaceFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   return { dir, digest: manifest.artifactDigest };
 }
 

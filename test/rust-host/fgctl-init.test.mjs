@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { REPO_ROOT, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
-import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
+import { holdLockUntilKilled } from '../helpers/hold-lock-in-child.mjs';
 import { activated, pinInitTimers, useReleaseFixture, useInitializedWorkspace, FGCTL_BIN, fixture, releaseDirName, runFgctl, runShim, waitForProcess, withoutActiveRelease, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
@@ -107,7 +107,7 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
 
   // 10. Re-running init at the same digest is idempotent (R9) and skips stage_release entirely: a real process
   // holding the release store's install.lock through the kernel lock does not stop it.
-  const holder = await holdLockInChild('install', { lockRoot: path.join(tempState, 'locks') });
+  const holder = await holdLockUntilKilled('install', { lockRoot: path.join(tempState, 'locks') });
   let rerunRes;
   try {
     rerunRes = runFgctl(['init', '--from', fixture.releaseDir], {
@@ -143,7 +143,7 @@ test('main checkout held through the kernel lock refuses init; once the holder d
     // A v1 record naming a live process: the old reader refused on it. Init decides on the kernel lock alone, in
     // both directions.
     fs.writeFileSync(path.join(fgosDir, 'main-checkout.lock'), JSON.stringify({ pid: process.pid, ts: Date.now() }));
-    const holder = await holdLockInChild('main-checkout', { fgosDir });
+    const holder = await holdLockUntilKilled('main-checkout', { fgosDir });
     try {
       const refused = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
       assert.notEqual(refused.status, 0, 'a holder of the main checkout must refuse fgctl init');

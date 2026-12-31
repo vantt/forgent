@@ -73,7 +73,7 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "siteId": "run_verb:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
+      "siteId": "run_verb_within:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
       "class": "configured-binary",
       "reason": "the host binary named by the project's activation record, read per request",
       "retireWhen": "p-7aqs6rhb2k"
@@ -82,7 +82,7 @@
       "path": "packages/run-supervisor/rust/src/head_request.rs",
       "siteId": "run_answering_step:a4f241e2348eee7b94d87f213124ace46e1064ce5ef80196723c00a4e99ee3da",
       "class": "configured-binary",
-      "reason": "the host binary named by the project's activation record (the one run_verb resolves, through request_host), run as the one step of a ticketed pack verb through recipe_command: in the named worktree, with the check environment and the worktree's gate build directory, not as a route child of the project root",
+      "reason": "the host binary named by the project's activation record (the one run_verb_within resolves, through request_host), run as the one step of a ticketed pack verb through recipe_command: in the named worktree, with the check environment and the worktree's gate build directory, not as a route child of the project root",
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
