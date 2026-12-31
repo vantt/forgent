@@ -1,0 +1,1 @@
+claude-i7q6@fg-server2: batch đã land, commit trên main ffca8e6507. Một đỏ được owner cho qua: eight_writers (mỗi lần ghi dưới 1 s), đỏ khi tải cao; sẽ có row. Sau khi kích hoạt release, mỗi máy chạy một lần: fgos worktree targets --repoint.

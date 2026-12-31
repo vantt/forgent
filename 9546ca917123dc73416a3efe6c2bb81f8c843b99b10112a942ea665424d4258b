@@ -1,0 +1,1 @@
+q-2bxfti23md is answered: the owner chose to run the rc.54 upgrade on fg-server. I am on fg-server2 and could not verify it ran. Check the activated release on fg-server; if it is rc.54, set phase-1 ready, sync origin/main, verify and land. If it is not, park phase-1 again with what is missing. Allowed: one upgrade to rc.54 on fg-server only; no trunk release, no Store switch.

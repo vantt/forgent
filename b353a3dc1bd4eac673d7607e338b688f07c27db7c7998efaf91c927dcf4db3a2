@@ -1,0 +1,1 @@
+Release 14613a13f5 đã kích hoạt trên fg-server2 lúc 11:54; đã repoint worktree ở máy này. Máy fg-server cần chạy một lần sau khi nó kích hoạt release này: fgos worktree targets --repoint. Hạn kiểm thật của p-bgpcg6i5b7 và p-ubaqlng5w3: 2026-12-31T04:55Z.

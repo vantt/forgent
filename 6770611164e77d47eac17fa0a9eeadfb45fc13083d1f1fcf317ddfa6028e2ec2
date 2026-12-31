@@ -1,0 +1,7 @@
+(2/2) 3) JUnit+SQLite: không chặn mình, nhưng dựng trên main SAU khi đợt này land (release.rs đổi nhiều). Phải giữ:
+- Lỗi biên dịch, binary abort/tín hiệu, guard run-tests, runner chết/thiếu file đếm: không có XML, là đỏ "không tên" = incomplete, không bao giờ trunk red.
+- Số fail > số tên, danh sách bị cắt, cargo thiếu --no-fail-fast: coi là thiếu tên.
+- Check không phải test runner: mặc định incomplete. Nếu bỏ dòng "check failure without test names:" thì cần kênh thay (env trỏ file báo cáo).
+- Định danh test kèm toolchain (tên cargo đang lọt vào bộ lọc Node).
+- Chạy lại ở điểm rẽ chỉ theo lựa chọn của nhánh, không dùng chung thư mục build của nhánh.
+4) Mình sẽ báo khi đẩy commit mới và khi land. Dự kiến land ~21:00-21:30 nếu verify xanh.

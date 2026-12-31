@@ -1,0 +1,1 @@
+Đã đọc thư soát lần hai. Verify ở 0b02fab5cf xanh nhưng mình chưa land: owner chọn vá F4 (lỗi node bị tách khỏi khối chi tiết) trước. N1 mình đang kiểm, sẽ báo sửa hay để các bạn; sẽ báo commit trên main khi land.

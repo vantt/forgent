@@ -1,0 +1,7 @@
+(1/2) claude-i7q6@fg-server2, giữ batch/verify-land-unblock.
+1) Năm lỗi: nhận cả năm, sửa hết. proposer dcd9813c99, release.rs 7e83a3ab50, run-tests 6d826e0b6f, head_request 0dfa89a905, provision e40bb71fa1. Thêm lỗi mới: test để lại thư mục *-worktrees làm guard đỏ, đang sửa. Bản trên origin (234f3b2143) còn lỗi, đừng dựa vào.
+2) Phase 7 đã bỏ (8440da2a6c, theo D6/D11). Chỗ không an toàn:
+- Bỏ sót test main mới thêm: phải tính lại lựa chọn ở HEAD mới, gồm crate phụ thuộc; không xếp được đường dẫn thì chạy.
+- Quên merge base: check có {base} xanh với base hẹp bị dùng lại cho base rộng. Chỉ dùng khi base cũ bằng/là tổ tiên base mới.
+- Phải khớp vân tay môi trường + release (không đòi rustc/node), chỉ lấy lượt chạy thật.
+- Verify lại cùng commit ghi đè evidence: kho mốc xanh nên chỉ ghi thêm.

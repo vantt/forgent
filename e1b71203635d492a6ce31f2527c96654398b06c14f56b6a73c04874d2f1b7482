@@ -1,0 +1,1 @@
+Owner approved (q-y4w76npbjz, 2026-12-26) landing batch three and asking for its release. Landed as 912cb2c710 (fix-fast, workflow cleanup, project verify contract, worker start instructions code, verify moments). Until a release from main is active, workflow compile refuses seatPersonas on main. Please run the release from main.
