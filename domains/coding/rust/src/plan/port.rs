@@ -72,8 +72,11 @@ fn show_record(
     name: &str,
 ) -> Result<Option<Record>, String> {
     let address = format!("plan:{name}");
-    show_item(host, root, &address, "address")?
-        .map(serde_json::from_value)
+    as_record(&address, show_item(host, root, &address, "address")?)
+}
+
+fn as_record(address: &str, item: Option<serde_json::Value>) -> Result<Option<Record>, String> {
+    item.map(serde_json::from_value)
         .transpose()
         .map_err(|e| format!("fgos backlog show {address} gave no record: {e}"))
 }
@@ -209,6 +212,11 @@ impl HostPort {
         crate::host::answer_data(&output.stdout).map_err(|_| said())
     }
 
+    /// [`show_item`] through this port's host.
+    fn show(&self, address: &str, named: &str) -> Result<Option<serde_json::Value>, String> {
+        show_item(&self.host, &self.root, address, named)
+    }
+
     fn verdict(&self, args: &[&str], cwd: &Path) -> Result<Verdict, String> {
         let data = self.call(args, cwd)?;
         serde_json::from_value(data).map_err(|_| {
@@ -282,7 +290,8 @@ impl PlanPort for HostPort {
     }
 
     fn record(&self, name: &str) -> Result<Option<Record>, String> {
-        show_record(&self.host, &self.root, name)
+        let address = format!("plan:{name}");
+        as_record(&address, self.show(&address, "address")?)
     }
 
     fn records(&self, names: &[String]) -> BTreeMap<String, Result<Option<Record>, String>> {
@@ -308,14 +317,12 @@ impl PlanPort for HostPort {
     }
 
     fn row_status(&self, id: &str) -> Result<Option<String>, String> {
-        Ok(
-            show_item(&self.host, &self.root, id, "id")?.and_then(|row| {
-                row["status_b"]
-                    .as_str()
-                    .or_else(|| row["status"].as_str())
-                    .map(str::to_owned)
-            }),
-        )
+        Ok(self.show(id, "id")?.and_then(|row| {
+            row["status_b"]
+                .as_str()
+                .or_else(|| row["status"].as_str())
+                .map(str::to_owned)
+        }))
     }
 
     fn machines(&self) -> Result<BTreeSet<String>, String> {

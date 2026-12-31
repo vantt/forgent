@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const MARKER: &str = "FGOS_TEST_RECORD_ROOT";
 
+// `mod.rs` compiles this module for tests only; the gate is repeated here, on its one program spawn that is not the
+// test binary itself.
+#[cfg(test)]
 pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -63,18 +66,18 @@ pub(crate) fn machines(module: &str, name: &str) -> Option<Machines> {
         .env(MARKER, &root)
         .env("FGOS_STATE_ROOT", root.join("state"))
         .env("HOME", root.join("home"))
-        .env("FGOS_SESSION_ID", std::process::id().to_string())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1");
-    for key in [
-        "CLAUDE_CODE_SESSION_ID",
-        "CODEX_THREAD_ID",
-        "PI_SESSION_ID",
-        "FGOS_HEAD_PERSONA",
-        "FGOS_STATE_HOME",
-    ] {
+    // The child is an agent of its own: it gets this writer id and none of the caller's.
+    let identity = fgos_identity::launcher_env(&std::process::id().to_string(), None).unwrap();
+    for key in identity
+        .unset
+        .into_iter()
+        .chain(["FGOS_HEAD_PERSONA", "FGOS_STATE_HOME"])
+    {
         child.env_remove(key);
     }
+    child.envs(identity.set);
     let out = child.output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(
