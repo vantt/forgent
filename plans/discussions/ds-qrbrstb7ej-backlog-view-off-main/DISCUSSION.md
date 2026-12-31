@@ -14,7 +14,8 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 11 (2026-12-31). Owner đồng ý ba ý chính (D2 đến D4). §6 đã viết lại theo đó. Owner yêu cầu soát tổng thể trước khi duyệt: bớt quan liêu, luồng mượt, agent không phải xin nhiều cửa và bị chặn qua chặn lại. Đang soát.
+Vòng 12 (2026-12-31). Soát tổng thể xong ([kết quả và cách xử lý](review-agent-flow.md)): thiết kế ổn cho phạm vi của nó, nhưng một mình nó chưa đủ làm luồng mượt. Đã nhận 10 điểm sửa vào §6. D1 đến D4 giữ nguyên.
+Chờ owner: hai hướng ngoài phạm vi thiết kế này (agent tự mở đường nhanh cho việc nhỏ; gộp hai lần duyệt).
 
 ## 2. Mục tiêu & đề bài
 
@@ -105,6 +106,7 @@ Keeper đưa tệp lên main được không: có đường sẵn. Nó khởi ch
 - 2026-12-31, vòng 9. Owner: "anh vẫn muốn chuyển nha, cho gọn vì nó quá nhiều." Giữ D32 của ds-3in4yb5thk. Shaper sửa lời sai ở vòng 8: checkpoint không sửa liên kết. Owner hỏi có bỏ lệnh checkpoint không, cụ thể làm gì.
 - 2026-12-31, vòng 10. Owner hỏi verb nào đang in và đưa lên main, `session write` làm gì; rồi: "đúng backlog set đang quá hạn chế". Ghi dòng 14, 15.
 - 2026-12-31, vòng 11. Owner: "đồng ý. tuy nhiên anh cần holistic review xem đã ổn chưa, mục đích bớt quan liêu, flow mượt mà, gì mà agent làm việc mà cứ phải đi vái lạy van xin và vào vèo đủ cửa, chặn qua chặn lại mắt mệt." Ghi D2 đến D4, viết lại §6.
+- 2026-12-31, vòng 12. Người soát độc lập trả lời; shaper kiểm lại và nhận 10 điểm, bác 1.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -118,6 +120,17 @@ Theo D1 đến D4; đang được soát tổng thể.
 | Khi tác giả xong | shaper, planner, lead | Hỏi duyệt trên commit của nhánh; sau `Approve` land một lần, chữ kèm trạng thái cuối; land xong mới ghi trạng thái cuối vào kho. Tạm dừng cũng land một lần |
 | Theo giờ, khi kho có thay đổi | keeper | `print`: in tệp từng việc, bảng backlog (gồm trạng thái đang chạy của plan và discussion), chuyển lưu trữ, đưa lên main. Việc lỗi in kèm cảnh báo. Mỗi bản in ghi giờ và vị trí kho; máy có kho cũ hơn bỏ lượt |
 | Khi cần đọc | mọi lệnh fgOS, dashboard | đọc kho, không đọc tệp in |
+
+**Để agent không phải đi xin** (từ [soát tổng thể](review-agent-flow.md)):
+
+- Kiểm plan đọc người giữ từ kho, không đòi dòng `lead` trong tệp.
+- Discussion được ghi vào kho (trạng thái, việc gốc, người giữ) ngay khi tạo, không chờ lên main.
+- Câu duyệt gắn với commit đã duyệt; ghi cả commit đã land. Trộn main vào không làm mất hiệu lực duyệt; đổi kết quả hoặc tiêu chí thì hỏi lại.
+- Đóng plan bị từ chối thì nêu tên việc, và lead tự gỡ trong một lệnh. `source`, `keepOpen` đọc ở bản mới nhất trên origin.
+- Ghi kho hết giờ thì thử lại một lần với cùng `--key`, rồi đi tiếp. Nối ghi chú không cần `--base`. Sửa chữ giữ lại bản trước trong sự kiện, không thêm cửa xin phép.
+- Báo cáo kết thúc của lead lên main cùng lần giao cuối.
+- Bản in ngừng chạy thì dòng sẵn có của `fgos doctor` cho thấy; không giao agent nào canh.
+- Planner chưa có nhánh riêng nên vẫn land bản nháp một lần trước khi hỏi duyệt.
 
 Sửa tay vào bản in được báo tên tệp, chỉ vào kho qua `fgos backlog import`. Chưa thử: in ở worktree riêng của keeper rồi đưa lên bằng land thường.
 
