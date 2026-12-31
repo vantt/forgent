@@ -761,12 +761,16 @@ pub fn row_claim_ended(statuses: &[Option<String>]) -> bool {
             .all(|status| matches!(status.as_deref(), Some("settled" | "paused")))
 }
 
+/// The judgement of a claim over a record read at one moment.
+pub type ClaimEnded<'a> =
+    dyn Fn(&std::collections::BTreeMap<String, ArtifactFacts>) -> Result<bool, String> + 'a;
+
 /// Whether a claim a pass judges ended still is when it comes to release it: `ended` is asked of `read`, the record as
 /// the pass read it at its start, and then of the record as it is now. A discussion reopened meanwhile keeps its claim.
 pub fn still_ended(
     record: &dyn ArtifactRecord,
     read: &std::collections::BTreeMap<String, ArtifactFacts>,
-    ended: &dyn Fn(&std::collections::BTreeMap<String, ArtifactFacts>) -> Result<bool, String>,
+    ended: &ClaimEnded<'_>,
 ) -> Result<bool, String> {
     Ok(ended(read)? && ended(&record.artifacts()?)?)
 }

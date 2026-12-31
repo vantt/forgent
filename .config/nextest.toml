@@ -13,3 +13,13 @@ threads-required = "num-test-threads"
 # Eight writer processes, no write waits over a second.
 filter = "package(=fgos-store-sqlite) and binary(=eight_writers) and test(=eight_processes_write_without_losing_an_event_or_waiting_a_second)"
 threads-required = "num-test-threads"
+
+# The longest tests start first: one that starts near the end of a run leaves the other threads idle behind it. The
+# names are the slowest of a measured run; a name that no longer matches costs only its head start.
+[[profile.default.overrides]]
+filter = "binary(=store_link) | (package(=fgos) & binary(=supervision_verbs) & test(/^(max_discoveries|a_head_whose_wakes|wake_with_no_live|a_keeper_run_moves|a_keeper_run_defaults|old_mail_survives|a_failed_addon_build)/))"
+priority = 100
+
+[[profile.default.overrides]]
+filter = "(package(=fgos-fgosd) & binary(=pulse)) | test(/^mailbox_routes::(a_hundred_mails|a_failed_body_fetch)/) | test(/^land_crash_matrix::sigkill/)"
+priority = 90
