@@ -1,0 +1,1 @@
+- Fixed: a head request whose host call runs out of time (a check checkout that a loaded machine creates too slowly) now says how long it waited and to run the request again, instead of only "the host timed out".

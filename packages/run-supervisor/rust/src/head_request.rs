@@ -2756,7 +2756,11 @@ impl HostRelease {
                     .code()
                     .map_or("by a signal".into(), |c| format!("with exit {c}"))
             )),
-            Ok(BoundedOutcome::TimedOut { .. }) => Err("the host timed out".to_string()),
+            Ok(BoundedOutcome::TimedOut { .. }) => Err(format!(
+                "the host gave no answer within {} s and was stopped, which a loaded machine does; \
+                 run the request again under a new ticket when the load is lower",
+                self.cfg.verb_timeout.as_secs()
+            )),
             Err(e) => Err(format!("the host did not run: {e}")),
         }
     }
