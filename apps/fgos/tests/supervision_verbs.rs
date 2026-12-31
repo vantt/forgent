@@ -5336,6 +5336,7 @@ fn fast_lane_under_a_hold_refuses_another_head_and_passes_the_secretary_with_the
     let heads = scene.serve_heads();
     heads.keep_briefed_heads_running();
     let row = add_backlog_row(&scene, "Fix one hunk");
+    commit_coding_routes(&scene);
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let hold = hold_all(&scene, "no-new");
     let fast_lane = ["supervisor", "fast-lane", row.as_str(), "--json"];
