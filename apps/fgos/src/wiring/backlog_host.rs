@@ -1625,7 +1625,6 @@ impl Pins {
         view: &fgos_work_item::model::view::View,
         address: &str,
     ) -> Option<Pin> {
-        use fgos_work_item::render::{entries, split};
         let dir = address.strip_prefix("plan:")?.split('#').next()?;
         let plan = self.plans.iter().find(|p| p.dir == dir)?;
         let whole = format!("plan:{dir}");
@@ -1635,21 +1634,20 @@ impl Pins {
         }
         let file = self.main.join("plans").join(dir).join("plan.md");
         let text = std::fs::read_to_string(file).ok()?;
-        let front = entries(split(&text)?.front);
-        let value = |key: &str| {
-            front
-                .iter()
-                .find(|e| e.key == key)
-                .and_then(|e| e.field.text())
-                .filter(|v| !v.is_empty())
-        };
-        if value("lead").is_some() {
+        let front = super::portfolio::yaml_front(&text)?;
+        let value = |key: &str| front.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        use fgos_yaml_doc::Value as Yaml;
+        let empty = |v: &Yaml| *v == Yaml::Null || *v == Yaml::Str(String::new());
+        if value("lead").is_some_and(|lead| !empty(lead)) {
             return None;
         }
-        Some(Pin {
-            host: value("host")?.to_owned(),
-            written_in: Some(dir.to_owned()),
-        })
+        match value("host")? {
+            Yaml::Str(host) if !host.is_empty() => Some(Pin {
+                host: host.clone(),
+                written_in: Some(dir.to_owned()),
+            }),
+            _ => None,
+        }
     }
 }
 

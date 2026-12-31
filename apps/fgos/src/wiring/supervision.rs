@@ -1565,9 +1565,12 @@ pub(super) fn keeper_decisions(root: &Path) -> Result<Vec<keeper::Decision>, Str
 }
 
 /// What this machine's limits leave now, by the same counts admission and the keeper start by. The running plans in
-/// `released` (by directory) take no lead's room. `None` when a fact cannot be read; all zeros while the watcher
-/// starts nothing.
-pub(super) fn room_facts(root: &Path) -> Option<super::allocator::rooms::Measured> {
+/// `released` (by directory) take no lead's room. `known` are the plans of the checkout when the caller has read them.
+/// `None` when a fact cannot be read; all zeros while the watcher starts nothing.
+pub(super) fn room_facts(
+    root: &Path,
+    known: Option<&[Plan]>,
+) -> Option<super::allocator::rooms::Measured> {
     use super::allocator::rooms::Measured;
     let admission = HostAdmission {
         root: root.to_path_buf(),
@@ -1582,11 +1585,16 @@ pub(super) fn room_facts(root: &Path) -> Option<super::allocator::rooms::Measure
         &fgos_holder_lock::state_root().0,
     )?;
     let capacity = wake::Admission::capacity(&admission).ok()?;
-    let plans = HostPortfolio {
-        root: root.to_path_buf(),
-    }
-    .read()
-    .ok()?;
+    let plans = match known {
+        Some(plans) => Cow::Borrowed(plans),
+        None => Cow::Owned(
+            HostPortfolio {
+                root: root.to_path_buf(),
+            }
+            .read()
+            .ok()?,
+        ),
+    };
     let machine = machine_id().ok()?;
     let nothing_started = RefCell::new(BTreeSet::new());
     let load = current_lead_load(root, &nothing_started, &plans).ok()?;

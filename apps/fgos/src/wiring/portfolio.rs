@@ -955,7 +955,7 @@ pub fn discussion_id(dir: &str) -> Option<String> {
 }
 
 /// The frontmatter of a plan file's text as YAML entries; `None` when it has none or is not a mapping.
-fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
+pub(super) fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
     let front = fgos_work_item::render::split(text)?.front;
     let doc =
         fgos_yaml_doc::parse(front.as_bytes(), fgos_yaml_doc::Profile::Tool, "plan.md").ok()?;

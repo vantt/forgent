@@ -1,7 +1,7 @@
 //! The items port: the open items in value order, as the work-item record holds them. The order is the owner lens's
 //! and no other is computed here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fgos_supervision::allocator::ports::{Items, PortError};
 use fgos_supervision::allocator::snapshot::{Claim, Item};
@@ -52,6 +52,19 @@ pub fn blocked_by(view: &View, row: &Row) -> Vec<String> {
         .collect()
 }
 
+/// The addresses whose claim origin is not asked for: the record names one already, or the work is closed and no
+/// claim of it is read. Each claim asked for costs a signature check.
+pub(super) fn unasked(view: &View) -> BTreeSet<String> {
+    view.artifacts
+        .iter()
+        .filter(|(_, artifact)| {
+            artifact.claim.is_some()
+                || fgos_supervision::portfolio::work_closed(artifact.status.as_deref())
+        })
+        .map(|(address, _)| address.clone())
+        .collect()
+}
+
 /// The record as this port reads it.
 pub struct Listing<'a> {
     pub plans: &'a [Plan],
@@ -87,26 +100,26 @@ impl Listing<'_> {
             {
                 continue;
             }
-            let recorded = self
-                .work
-                .view
-                .claim_of(address)
-                .map(|claim| (claim.host.clone(), claim_ref(claim)));
+            let recorded = self.work.view.claim_of(address).map(|claim| {
+                let holder = claim.holder.clone();
+                (claim.host.clone(), holder, claim_ref(claim))
+            });
             let held = recorded.or_else(|| {
                 let held = self.unrecorded.iter().find(|h| h.address == *address)?;
                 let claim = ClaimRef {
                     id: held.holder.clone(),
                     epoch: 1,
                 };
-                Some((held.host.clone(), claim))
+                Some((held.host.clone(), held.holder.clone(), claim))
             });
-            if let Some((machine, claim)) = held {
+            if let Some((machine, holder, claim)) = held {
                 // Two forms of one address name one claim.
                 if !claims.iter().any(|c| c.claim == claim) {
                     claims.push(Claim {
                         artifact: address.clone(),
                         machine,
                         claim,
+                        holder: Some(holder),
                     });
                 }
             }
@@ -218,6 +231,29 @@ mod tests {
             doc[key] = value.clone();
         }
         (id.to_owned(), serde_json::from_value(doc).unwrap())
+    }
+
+    #[test]
+    fn origin_is_not_asked_for_the_leftover_claim_of_closed_work_and_is_for_open_work() {
+        let artifacts = [
+            ("plan:over", "done"),
+            ("discussion:gone", "withdrawn"),
+            ("plan:open", "running"),
+            // Opened again after it was done.
+            ("plan:again", "draft"),
+        ]
+        .map(|(address, status)| {
+            let doc = json!({ "address": address, "status": status });
+            (address.to_owned(), serde_json::from_value(doc).unwrap())
+        });
+        let view = View {
+            artifacts: artifacts.into(),
+            ..View::default()
+        };
+        assert_eq!(
+            unasked(&view),
+            ["plan:over", "discussion:gone"].map(str::to_owned).into()
+        );
     }
 
     #[test]

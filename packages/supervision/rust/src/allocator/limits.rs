@@ -1,6 +1,6 @@
 //! The limits of the two resources, a machine and the person: what is in use, what is listed ahead and what queues.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fgos_identity::text::iso_utc_secs;
 
@@ -14,6 +14,8 @@ pub const PLAN_CAP: usize = 2;
 #[derive(Debug, Clone, Default)]
 pub(super) struct Listed {
     rooms: BTreeMap<(String, RoomKind), i64>,
+    /// The heads with a room listed, by machine.
+    heads: BTreeSet<(String, String)>,
 }
 
 impl Listed {
@@ -26,6 +28,23 @@ impl Listed {
 
     pub(super) fn take(&mut self, machine: &str, kind: RoomKind) {
         *self.rooms.entry((machine.to_owned(), kind)).or_default() += 1;
+    }
+
+    /// Whether `head` already has a room listed on `machine`: a head is one session however many claims it holds, so
+    /// it takes one room of its machine.
+    pub(super) fn has_head(&self, machine: &str, head: Option<&str>) -> bool {
+        head.is_some_and(|head| self.heads.contains(&(machine.to_owned(), head.to_owned())))
+    }
+
+    /// [`Listed::take`] for work under a claim of `head`, once for that head.
+    pub(super) fn take_of(&mut self, machine: &str, kind: RoomKind, head: Option<&str>) {
+        if self.has_head(machine, head) {
+            return;
+        }
+        if let Some(head) = head {
+            self.heads.insert((machine.to_owned(), head.to_owned()));
+        }
+        self.take(machine, kind);
     }
 
     /// A room that a pause frees.

@@ -217,7 +217,7 @@ pub fn working_with_person(snapshot: &Snapshot) -> u32 {
             .iter()
             .any(|p| p.key == e.phase && p.person == Some(WithPerson::During))
     });
-    u32::try_from(during.count()).unwrap_or(u32::MAX)
+    snapshot.places(during.map(|e| e.claim.as_ref()))
 }
 
 /// What a reason waits on; a claim elsewhere and a missing phase wait on nothing that has a word.

@@ -63,15 +63,8 @@ impl Record {
 
     /// The items, with the claims origin holds: asked only here, so a reader of the queues asks origin nothing.
     fn items(&self, main: &Path, looking: bool) -> Result<Vec<Item>, PortError> {
-        let recorded = self
-            .work
-            .view
-            .artifacts
-            .iter()
-            .filter(|(_, artifact)| artifact.claim.is_some())
-            .map(|(address, _)| address.clone())
-            .collect();
-        let unrecorded: Vec<HeldClaim> = match super::head_claim::unrecorded_claims(main, &recorded)
+        let unasked = items::unasked(&self.work.view);
+        let unrecorded: Vec<HeldClaim> = match super::head_claim::unrecorded_claims(main, &unasked)
         {
             Ok(claims) => claims,
             // A view shows what this clone knows when origin does not answer.
@@ -264,7 +257,7 @@ pub fn queued_behind(main: &Path, running: &[String]) -> BTreeSet<String> {
 /// What this machine publishes it can take: `free_leads` as the record already carried it, and its rooms. A fact
 /// that cannot be read leaves the rooms out.
 pub fn offer(main: &Path, free_leads: Option<u32>) -> Offer {
-    match supervision::room_facts(main) {
+    match supervision::room_facts(main, None) {
         Some(measured) => measured.offer(free_leads),
         None => Offer {
             free_leads,
@@ -391,7 +384,10 @@ impl Rooms for Adapters {
             name: fgos_identity::current::machine_info(&state)
                 .ok()
                 .map(|m| m.handle),
-            measured: supervision::room_facts(&self.main),
+            measured: supervision::room_facts(
+                &self.main,
+                self.record.get().map(|record| record.plans.as_slice()),
+            ),
             lines,
         }
         .machines()

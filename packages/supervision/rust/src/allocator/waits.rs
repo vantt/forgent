@@ -307,13 +307,19 @@ impl<'a> Graph<'a> {
             .find(|(e, room)| fits(&e.machine, *room))
     }
 
-    /// The room a pause already told, and not yet taken, will free.
+    /// The room a pause already told, and not yet taken, will free: one for a head, however many of its entries are
+    /// told to pause.
     pub(super) fn give_back_pausing(&self, listed: &mut Listed, resumed: &BTreeSet<&str>) {
+        let mut heads = BTreeSet::new();
         for e in &self.snapshot.ledger.entries {
             if e.status == Status::Running
                 && e.directed.as_ref().map(|d| d.action) == Some(Action::Pause)
                 && !resumed.contains(e.phase.item.as_str())
             {
+                let head = e.claim.as_ref().and_then(|c| self.snapshot.head_of(c));
+                if head.is_some_and(|head| !heads.insert((e.machine.as_str(), head))) {
+                    continue;
+                }
                 if let Some(phase) = row(self.snapshot, e) {
                     listed.give(&e.machine, phase.room);
                 }

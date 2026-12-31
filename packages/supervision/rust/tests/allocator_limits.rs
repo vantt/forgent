@@ -1,8 +1,9 @@
 //! The limits of the person and of the machines.
 
+use fgos_supervision::allocator::board::working_with_person;
 use fgos_supervision::allocator::snapshot::{PersonLoad, Phase, Project, RoomKind, WithPerson};
 use fgos_supervision::allocator::Reason;
-use fgos_supervision::ledger::{Body, PlaceRequest, Status, Wait};
+use fgos_supervision::ledger::{Action, Body, Directive, HoldLevel, PlaceRequest, Status, Wait};
 
 use crate::allocator::*;
 
@@ -176,6 +177,59 @@ fn the_person_works_with_three_entries_at_most_over_all_projects() {
     assert_eq!(assigned(&d), pairs(&[("b", "m-a")]));
     assert_eq!(reason(&d, "c"), Some(Reason::PersonRunning));
     assert_eq!(d.unreadable, ["quiet"]);
+}
+
+// Why the test above does not prove it: each of its entries is a session of its own.
+#[test]
+fn a_head_holding_a_row_and_its_discussion_takes_one_of_the_persons_places() {
+    let phases: Vec<Phase> = ["a", "b", "c", "d"].map(talk).to_vec();
+    let items = phases.iter().map(|p| item(&p.key.item)).collect();
+    let mut s = snapshot(items, phases, vec![roomy("m-a")]);
+    s.limits.person_running = 2;
+    for (at, id) in [(0, "row"), (1, "topic")] {
+        let mut held = claim(&s.phases[at].key.artifact, "m-a");
+        held.claim.id = id.into();
+        held.holder = Some("head:shaper-t-x".into());
+        let mut running = entry(id, s.phases[at].key.clone(), "m-a", Status::Running);
+        running.claim = Some(held.claim.clone());
+        s.items[at].claims.push(held);
+        s.ledger.entries.push(running);
+    }
+    assert_eq!(working_with_person(&s), 1);
+    let d = run(&s);
+    assert_eq!(assigned(&d), pairs(&[("c", "m-a")]));
+    assert_eq!(reason(&d, "d"), Some(Reason::PersonRunning));
+
+    // Its two entries resumed take one room of the machine: the one ahead is still open to another start.
+    let mut resumed = s.clone();
+    for entry in &mut resumed.ledger.entries {
+        entry.status = Status::Paused;
+    }
+    resumed.machines[0].rooms = rooms(&[(RoomKind::Session, 1)]);
+    assert_eq!(assigned(&run(&resumed)), pairs(&[("c", "m-a")]));
+
+    // Its two entries told to pause free one room: that one and the one ahead make two starts.
+    let mut pausing = s;
+    pausing.phases.push(talk("e"));
+    pausing.items.push(item("e"));
+    for phase in &mut pausing.phases[2..] {
+        phase.person = None;
+    }
+    for entry in &mut pausing.ledger.entries {
+        entry.directed = Some(Directive {
+            action: Action::Pause,
+            step: 1,
+        });
+    }
+    for id in ["a", "b"] {
+        let mut hold = crate::allocator_holds::item_hold(id);
+        hold.level = HoldLevel::Pause;
+        pausing.ledger.holds.push(hold);
+    }
+    pausing.machines[0].rooms = rooms(&[(RoomKind::Session, 0)]);
+    let d = run(&pausing);
+    assert_eq!(assigned(&d), pairs(&[("c", "m-a"), ("d", "m-a")]));
+    assert_eq!(reason(&d, "e"), Some(Reason::NoRoom));
 }
 
 #[test]

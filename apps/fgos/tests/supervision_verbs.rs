@@ -5427,6 +5427,10 @@ fn a_pause_hold_mails_the_running_head_the_holds_words() {
     let mail = String::from_utf8(mail).unwrap();
     assert!(mail.contains("the owner's hold stops"), "{mail}");
     assert!(mail.contains(&format!("release-hold {hold}")), "{mail}");
+    assert!(
+        mail.contains("Waiting on other work, and being told to pause"),
+        "{mail}"
+    );
 }
 
 #[test]

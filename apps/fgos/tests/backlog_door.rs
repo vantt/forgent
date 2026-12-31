@@ -3721,6 +3721,9 @@ fn a_host_a_plan_file_writes_pins_the_plan_unless_a_claim_wrote_it_or_the_record
 
     assert_eq!(pinned("host: m9\n").as_deref(), Some("m9"));
     assert_eq!(pinned(""), None);
+    // A comment is no part of the value.
+    assert_eq!(pinned("host: m9 # why\n").as_deref(), Some("m9"));
+    assert_eq!(pinned("lead: a # x\nhost: m9\n"), None);
     // The lines a claim rendered, still in the file after the claim ended.
     assert_eq!(pinned("lead: lead\nhost: m9\nbase: b\n"), None);
     assert_eq!(written("running", "host: m9\n"), None, "a running plan");
