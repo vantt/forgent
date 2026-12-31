@@ -53,7 +53,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 | Commit lên main trong 7 ngày | 2.545, trong đó checkpoint 215 và sửa chữ của việc trong backlog 98 |
 | Liên kết markdown trỏ tới tệp của việc | 289 (288 trong `plans/`, 1 ở chỗ khác) |
 | Dựng cây của bản chụp ngoài main checkout | Khoảng 0,5 giây cho 2.083 tệp, thử trong kho git tạm; chưa gồm đọc kho việc và định dạng |
-| Phụ thuộc vào git | Lúc khảo sát, kho ở fg-server không đẩy được lên git khoảng 15 giờ (`p-d7sfq3qsvm`, đã báo supervisor) mà đường nối hai máy vẫn chạy. Kho đẩy lại được lúc 10:29 cùng ngày. Bản in đăng qua git sẽ cũ đi trong lúc như vậy, nên không việc gì được chờ nó |
+| Phụ thuộc vào git | Lúc khảo sát, kho ở fg-server không đẩy được lên git khoảng 15 giờ (`p-d7sfq3qsvm`, đã báo supervisor) mà đường nối hai máy vẫn chạy. Supervisor gỡ xong khoảng 09:00 cùng ngày. Bản in đăng qua git sẽ cũ đi trong lúc như vậy, nên không việc gì được chờ nó |
 | Chủ của phần này | `work-item` giữ kho việc và bản in, `git` giữ cổng đẩy nhánh (`fgos coding authority locate`). Không cần component mới |
 
 ### Chưa kiểm
