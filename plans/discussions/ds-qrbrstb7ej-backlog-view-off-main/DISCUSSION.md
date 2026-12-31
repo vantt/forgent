@@ -14,12 +14,13 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-31). Hướng chung owner đã chọn ở `q-co5uyda6us`: đưa các tệp trạng thái ra khỏi main, theo ba bước. Discussion này thiết kế chi tiết hướng đó, không hỏi lại.
+Vòng 2 (2026-12-31). Owner nêu lo ngại về bước 3: agent không dùng fgOS sẽ không đọc đúng backlog từ main. Bước 3 vì vậy đang được xem lại, đã nhờ advisor độc lập; chờ báo cáo.
+Hướng chung owner đã chọn ở `q-co5uyda6us`: đưa các tệp trạng thái ra khỏi main, theo ba bước. Discussion này thiết kế chi tiết hướng đó, không hỏi lại.
 Đã khảo sát code và số đo; §6 là bản đề xuất đầu, chưa chốt gì mới.
 
 Câu hỏi đang mở cho owner: Q1, `q-p7sgdm4qmw` (chữ mô tả của một việc nằm ở đâu), xem §3 dòng 1.
 
-Không chờ Q1: các dòng 2 đến 8 của §3.
+Bước 1 và 2 không phụ thuộc kết quả xem lại; Q1 có thể phụ thuộc (dòng 9).
 
 ## 2. Mục tiêu & đề bài
 
@@ -40,6 +41,7 @@ code chỉ cho công cụ nhanh và giữ các điều không được sai.
 | 6 | Một việc có dữ liệu lỗi | đề xuất | Vẫn in, kèm dấu cảnh báo ngay trên việc đó. Không việc nào làm hỏng cả lô |
 | 7 | Công cụ không có fgOS sửa tay một tệp | **chưa rõ** | Trên main không còn dòng trạng thái để sửa. Cần quyết: một dòng trạng thái ai đó vẫn ghi lên main thì nhập vào kho hay từ chối lúc land |
 | 8 | Chỗ quyết định còn đọc tệp | rõ | `citing_of` (đóng việc, ghim máy, kiểm ý định), `backlog_row_path` và `has_done_when` (nhận việc), `plan_texts` (tên head tìm ra plan), `head_session/start.rs:558`. Bước 1 phải chuyển hết phần trạng thái sang kho |
+| 9 | Agent và công cụ không dùng fgOS đọc backlog bằng cách nào sau bước 3 | **đang xem lại** | Trên main sẽ không còn trạng thái, bảng backlog, và nội dung việc nếu Q1 chọn chuyển vào kho. Vẫn đọc được bằng git ở nhánh riêng, nhưng phải biết nhánh đó. Có thể đổi hướng bước 3 |
 
 ### Đã kiểm trong vòng 1
 
@@ -67,6 +69,7 @@ Chưa có D-ID nào của discussion này. Khung kế thừa: owner chọn "Đư
 ## 5. Q&A log
 
 - 2026-12-31, vòng 1. Mở từ row `p-e5hfbk7yuj`. Shaper khảo sát, viết đề xuất đầu, hỏi Q1.
+- 2026-12-31, vòng 2. Owner: "cần nhờ advisor lại chổ này ở Bước 3, vì giờ anh chợt nhớ là các agent khác nếu không dùng hệ của chúng ta sẽ không đọc được đúng không". Shaper: đúng, trừ khi biết đọc nhánh riêng; đã nhờ advisor xem lại bước 3.
 
 ## 6. Thiết kế đã chốt {#design}
 
