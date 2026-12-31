@@ -4,7 +4,7 @@ title: Set supervisor.maxLeads back to 1 on both machines now that the on-demand
 status: proposed
 area: supervision
 workType: task
-notBefore: 2026-12-31T03:00:00Z
+notBefore: 2026-12-31T06:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-30
 createdBy: supervisor:fgos-o5th@fg-server2
