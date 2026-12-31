@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Measure whether the registration mark slows fgos doc locate by more than 0.5 s"
 lane: fast
-status: running
+status: withdrawn
 blockedBy: []
-lead: head:lead-forgent-261231-1543-fast-p-b3037
-host: fg-server-sqs7es
 source:
   - p-6kxvo44tjb
 footprint:
