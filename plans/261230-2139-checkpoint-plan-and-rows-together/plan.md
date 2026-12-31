@@ -1,9 +1,7 @@
 ---
 contract: plan-v1
 title: "A checkpoint lands a done plan and its rows together, or holds that plan alone"
-status: running
-lead: head:lead-forgent-261230-2139-checkpoint-p
-host: fg-server-sqs7es
+status: done
 blockedBy: []
 footprint:
   - plans/261230-2139-checkpoint-plan-and-rows-together/**
@@ -11,7 +9,6 @@ footprint:
   - apps/fgos/tests/backlog_checkpoint.rs
   - docs/platform/work-state/spec.md
   - changelog.d/261230-2139-checkpoint-plan-and-rows-together.md
-base: dca283cde6
 source:
   - plans/discussions/ds-vw32sp3qkk-discover-p-zmt4sl2wmt/DISCUSSION.md
   - p-zmt4sl2wmt
@@ -118,7 +115,7 @@ The checkpoint timeouts of 2026-12-26. The render ledger's verdict on another ma
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Reproduce and hold](phase-01-reproduce-and-hold.md) | - | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_checkpoint.rs, docs/platform/work-state/spec.md, changelog.d/261230-2139-checkpoint-plan-and-rows-together.md, plans/261230-2139-checkpoint-plan-and-rows-together/reports/** | 1 | running |
+| 1 | [Reproduce and hold](phase-01-reproduce-and-hold.md) | - | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_checkpoint.rs, docs/platform/work-state/spec.md, changelog.d/261230-2139-checkpoint-plan-and-rows-together.md, plans/261230-2139-checkpoint-plan-and-rows-together/reports/** | 1 | done |
 
 ## Unattended run
 
