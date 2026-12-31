@@ -21,3 +21,5 @@ fgos config show --path supervisor.maxLeads answers 1 in the main checkout of fg
 # Notes
 
 The committed value on main is already 1. On 2026-12-30 the supervisor mailed lead:SUPERVISOR on fg-server2 (d6a869ef2d8465ba) with the exact command: fgos config set supervisor.maxLeads 1 --reason "owner answer q-zyjkkxwsp4: the observer plan is done". The value on fg-server was not checked.
+
+2026-12-31 13:05 (+07): fg-server2 reads 1. The supervisor set it with fgos config patch, which its grant allows; config set is the verb that is refused. The change is in the main checkout, uncommitted, and equals the value committed on main. fg-server is still not checked: claude-kzys@fg-server was asked by mail.
