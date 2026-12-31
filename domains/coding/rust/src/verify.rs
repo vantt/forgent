@@ -27,7 +27,7 @@ use fgos_host_runtime::verify_contract::{
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use fgos_session_host::release::{
     failing_tests, has_unnamed_failure, mark_origins, CheckPorts, CheckResult, CheckoutPorts,
-    Origin, RunOptions,
+    InputPorts, Origin, RunOptions,
 };
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -215,6 +215,16 @@ impl CheckoutPorts for BranchPoint<'_, '_> {
         let mut file = std::fs::File::open(&self.log).ok()?;
         file.seek(SeekFrom::Start(from)).ok()?;
         Some(Box::new(std::io::BufReader::new(file)))
+    }
+}
+
+// A pre-land verify reuses no release verdict, so it names no record path.
+impl InputPorts for BranchPoint<'_, '_> {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn tracked_files(&self, _commit: &str) -> Result<Vec<String>, String> {
+        Err("a pre-land verify reads no tree".to_string())
     }
 }
 

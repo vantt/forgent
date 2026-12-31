@@ -1,0 +1,6 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc What the project's checks take as input, so a verdict holds for every commit with the same inputs.
+checks:
+  # @fgos:doc Project-relative paths that only record work (a trailing slash covers a directory). The inputs of a check are every tracked file outside them; while two commits hold the same inputs, a green `release check` is reused and a release that failed its checks is not started again by itself. Empty, every file is an input. Default: [].
+  recordPaths: []

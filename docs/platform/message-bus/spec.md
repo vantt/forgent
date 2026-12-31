@@ -137,8 +137,9 @@ The list is closed and each channel states its reason. A new event name never ne
 | `fleet-query` | call | fleet-coordination (not built: answered `not-ready`) | questions about another machine, with their own permissions and record |
 | `fleet-command` | call | fleet-coordination (not built: answered `not-ready`) | requests to act, apart so neither holds up the other, with their own switch |
 
-When the link to a peer that takes `store-sync` comes up, and again each minute, the bus itself hands the store of every
-project shared with that peer the item `{ kind: link, up: true }`, which asks it to compare numbers.
+When the link to a peer that takes `store-sync` comes up, when that peer has restarted even if the link was never seen
+down, and again each minute, the bus itself hands the store of every project shared with that peer the item
+`{ kind: link, up: true }`, which asks it to compare numbers.
 
 The receiver or subscriber of a channel is a component, never an agent or a person.
 

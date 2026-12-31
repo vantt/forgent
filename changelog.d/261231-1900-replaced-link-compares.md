@@ -1,0 +1,1 @@
+- Fixed: after a paired machine restarts, events and number comparisons of a project that was catching up reach it at once, not only after up to a minute: what was sent to it before the restart no longer holds the send window, and a restart is noticed even when the link was never seen down.

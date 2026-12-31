@@ -9,6 +9,7 @@
 //! project root.
 
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 /// A recipe as read from `release.*`.
@@ -135,6 +136,18 @@ pub fn release_subtree(answer: &Value) -> Value {
     find(answer.get("value").unwrap_or(answer)).unwrap_or(Value::Null)
 }
 
+/// The strings of a list value inside the `data` of `fgos config show --path <key> --json`, an entry given as
+/// `{value: x}` reduced to `x`.
+pub fn string_list(answer: &Value) -> Vec<String> {
+    answer["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("value").unwrap_or(entry).as_str())
+        .map(String::from)
+        .collect()
+}
+
 /// Why the lock report (`fgos lock-status --json`, its `data`) holds the merge slot: a `merge-slot` row, or one of
 /// its instances, whose status reads `held` or `unknown` (a slot whose holder cannot be judged is never taken as
 /// free). `None` when the slot is free.
@@ -214,7 +227,7 @@ fn red_evidence(ports: &dyn CheckoutPorts, from: u64) -> (Option<PathBuf>, Vec<S
 }
 
 /// The external calls of a release run.
-pub trait ReleasePorts: CheckoutPorts {
+pub trait ReleasePorts: CheckoutPorts + InputPorts {
     /// The `release` subtree of the effective config (`Null` when nothing is set).
     fn recipe(&self) -> Result<Value, String>;
     /// The trunk tip's commit.
@@ -800,10 +813,52 @@ pub enum Order {
     },
 }
 
+/// The reads that decide what a check verdict stands for.
+pub trait InputPorts {
+    /// `checks.recordPaths` of the effective config.
+    fn record_paths(&self) -> Result<Vec<String>, String>;
+    /// Every file `commit` tracks, as `git ls-tree -r` lines: `<mode> <type> <id>\t<path>`.
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String>;
+}
+
+/// What a check verdict on `commit` stands for: a digest of every tracked file outside `checks.recordPaths`, so
+/// commits that differ only in records share their verdicts. With no record path, or when it cannot be read, the
+/// commit id itself: the verdict then holds for that commit only.
+pub fn inputs_of(ports: &(impl InputPorts + ?Sized), commit: &str) -> String {
+    let digest = || -> Option<String> {
+        let records = ports
+            .record_paths()
+            .ok()
+            .filter(|paths| !paths.is_empty())?;
+        let files = ports.tracked_files(commit).ok()?;
+        let mut hash = Sha256::new();
+        for line in &files {
+            let (_, path) = line.split_once('\t')?;
+            let is_record = records.iter().any(|record| {
+                path == record || (record.ends_with('/') && path.starts_with(record.as_str()))
+            });
+            if !is_record {
+                hash.update(line.as_bytes());
+                hash.update([0]);
+            }
+        }
+        Some(format!("inputs:{:x}", hash.finalize()))
+    };
+    digest().unwrap_or_else(|| commit.to_string())
+}
+
+/// The last failed run a new request is weighed against.
+#[derive(Debug, Clone, Copy)]
+pub struct FailedRun<'a> {
+    pub commit: &'a str,
+    /// The run ended on a red check, not on a gate, host or runner fault.
+    pub checks: bool,
+}
+
 /// The request trigger of an unattended release, before anything is made: a release is declared and reversible, the
-/// trunk tip is new and did not fail already (`failed`: the commit the last failed run tried), and no land holds the
-/// merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
-pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
+/// trunk tip is new and did not fail already (`failed`: the last failed run; after red checks a tip with the same
+/// [`inputs_of`] as its commit counts as the same), and no land holds the merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
+pub fn order(ports: &dyn ReleasePorts, failed: Option<FailedRun<'_>>) -> Order {
     let value = match ports.recipe() {
         Ok(value) => value,
         Err(_) => return Order::Later("config-unreadable"),
@@ -828,8 +883,13 @@ pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
         Ok(_) => {}
         Err(_) => return Order::Later("state-unreadable"),
     }
-    if failed == Some(tip.as_str()) {
-        return Order::Later("commit-failed");
+    if let Some(failed) = failed {
+        if failed.commit == tip {
+            return Order::Later("commit-failed");
+        }
+        if failed.checks && inputs_of(ports, failed.commit) == inputs_of(ports, &tip) {
+            return Order::Later("inputs-unchanged");
+        }
     }
     // The owner applies an irreversible release, asked by a release run a head makes.
     if !recipe.reversible {
@@ -892,7 +952,7 @@ fn rollback_steps(ports: &dyn ReleasePorts, ran: &mut bool) -> Outcome {
 /// The external calls of a checks-only run: reading the recipe, resolving the worktree's committed tip, the check
 /// checkout (the one `release run` uses) and running one argv. Nothing else is reachable from [`run_checks_in`]: no
 /// apply, probe, rollback, merge-slot look or release record.
-pub trait CheckPorts: CheckoutPorts {
+pub trait CheckPorts: CheckoutPorts + InputPorts {
     /// The commit the worktree's `HEAD` names (uncommitted edits are not part of it).
     fn head_tip(&self, worktree: &Path) -> Result<String, String>;
     /// The `release` subtree of the effective config (`Null` when nothing is set).
@@ -932,11 +992,12 @@ pub trait CheckPorts: CheckoutPorts {
     fn record_green(&self, _key: &CheckKey) {}
 }
 
-/// What a green check run is recorded and found by: the committed tip, the project's `release.checks` (as the JSON
-/// text of the argv lists) and the environment fingerprint. A run of any other tip, list or environment never matches.
+/// What a green check run is recorded and found by: its [`inputs_of`], the project's `release.checks` (as the JSON
+/// text of the argv lists) and the environment fingerprint. A run of other inputs, list or environment never matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckKey {
-    pub tip: String,
+    /// [`inputs_of`] the checked commit.
+    pub inputs: String,
     pub checks: String,
     pub env: String,
 }
@@ -1295,7 +1356,7 @@ pub fn run_checks_in(
         .head_tip(worktree)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
     let key = ports.environment().map(|env| CheckKey {
-        tip: tip.clone(),
+        inputs: inputs_of(ports, &tip),
         checks: json!(recipe.checks).to_string(),
         env,
     });
@@ -1322,7 +1383,7 @@ pub fn run_checks_in(
                 })
                 .collect(),
             note: Some(format!(
-                "reused: these checks passed on machine {} at {} for this tip, these checks and this environment; \
+                "reused: these checks passed on machine {} at {} for the same inputs, these checks and this environment; \
                  nothing ran here (--no-reuse runs them again)",
                 reused.machine, reused.at
             )),
@@ -1491,7 +1552,7 @@ pub fn mark_origins(
         .filter(|_| !options.no_reuse)
         .and_then(|key| {
             ports.recorded_green(&CheckKey {
-                tip: base.clone(),
+                inputs: inputs_of(ports, &base),
                 ..key.clone()
             })
         })

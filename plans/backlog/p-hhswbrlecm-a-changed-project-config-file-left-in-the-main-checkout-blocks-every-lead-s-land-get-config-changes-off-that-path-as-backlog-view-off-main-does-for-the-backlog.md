@@ -4,6 +4,8 @@ title: "A changed project config file left in the main checkout blocks every lea
 status: proposed
 area: config
 workType: task
+source:
+  - discussion:ds-7hwyqa42ms
 created: 2026-12-31
 createdBy: secretary:fgos-zcjm@fg-server
 ---
