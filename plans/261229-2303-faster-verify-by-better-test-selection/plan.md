@@ -348,3 +348,11 @@ Windows; configuration of projects on other machines; the state of fg-server2.
   older release.
 - After follow-up step 4: an older release can no longer judge new trees; go back only by reverting step 4 first.
 - On the plan branch, phase merges are reverted in reverse order.
+
+## Delivered 2026-12-31: option A (owner approval)
+
+The speed investigation replaced phase 8 as the way to speed: Rust tests run side by side under nextest at 24 on the released
+selection. Landed 381b7a0dd9 (code) and 0426a768fe (config); release e0cfa37602e3 activated here; fg-server activated by the
+owner. Full Rust suite on this machine: 837 s with nextest, 2583 s with cargo test in the same day release check. Phases 7-8
+are stopped and kept on the local branches p07 and p08; 9 and 10 are deferred. Next (not yet approved): option B of
+reports/speed-investigation/result.md.
