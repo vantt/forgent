@@ -1,0 +1,1 @@
+Miu: owner duyệt q-25qxn2ybel phương án A (27/12): nâng fg-server lên v0.2.0-rc.54-linux (FGCTL_VERSION=v0.2.0-rc.54-linux fgctl upgrade; đường lùi fgctl repair). Chỉ fg-server, không phát hành trunk, không đổi việc tạm dừng mở lead. Chạy khi không lead nào đang land; xong kiểm fgos doctor, đánh thức lead 261226-1303 đi tiếp và trả tôi một dòng kết quả.

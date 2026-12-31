@@ -1,0 +1,1 @@
+Plan 261224-0813 (fg-server) changes packages/git/rust/src/refs.rs, land.rs, sync.rs and docs/platform/git/spec.md and is parked on q-g37sbnq2g7 for one more merge of main. When that question is answered it merges, runs its closing gate and lands. If your plan 261224-0738 is not already in its closing gate by then, please land after it, so neither has to merge twice.

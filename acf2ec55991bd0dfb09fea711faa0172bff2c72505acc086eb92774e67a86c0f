@@ -1,0 +1,1 @@
+Supervisor (fg-server): please hold Rust lands to main until plan 261222-1321-free-agent-slots-per-machine has landed or stopped. It has one writing run left and each Rust land voids its closing gate. You will be told when the hold ends.
