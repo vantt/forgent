@@ -860,7 +860,7 @@ fn work_facts(root: &Path, plans: &[Plan]) -> Result<fgos_supervision::pull_orde
         let sources = discussion_sources(root, &dir);
         discussions.insert(dir, sources);
     }
-    let (citing_discussions, citing_plans) = super::portfolio::citing_of(root);
+    let (citing_discussions, citing_plans) = super::portfolio::citing_of(root, &view);
     let signals = super::value_signals::read(root, &view, &citing_plans, &citing_discussions);
     Ok(fgos_supervision::pull_order::Work {
         view,

@@ -508,6 +508,15 @@ pub(super) fn release_ended_claims(
                 )?)
             } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
                 true
+            } else if !known
+                && address.starts_with("plan:")
+                && matches!(
+                    artifacts.get(&address).and_then(|a| a.status.as_deref()),
+                    Some("done" | "withdrawn")
+                )
+            {
+                // The write that ended the plan released the claim in the record and could not delete its ref.
+                true
             } else {
                 portfolio::planner_claim_ended(&address, &holder, &plans)
                     && matches!(super::head_session::identity_holder(&holder), Ok(None))

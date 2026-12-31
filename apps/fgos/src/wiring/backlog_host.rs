@@ -7,15 +7,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
+use std::time::Duration;
 
+use fgos_git::{Inspect, PathValue};
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
 use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
-use fgos_supervision::portfolio::{body_has_heading, split_frontmatter, ROW_INPUT};
-use fgos_work_item::model::event::Event;
+use fgos_supervision::plan_guard::{frontmatter_entries, string_key_in};
+use fgos_supervision::portfolio::{body_has_heading, split_frontmatter, BacklogRef, ROW_INPUT};
+use fgos_work_item::model::artifact::{kind_of, ArtifactKind};
+use fgos_work_item::model::event::{Event, Widen};
+use fgos_work_item::model::item::LiveWiden;
 use fgos_work_item::model::kept::view_from_rows;
 use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
@@ -27,13 +32,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::backlog_door::{
-    refusal_text, CompiledRegistry, Door, GitClaims, LensInputs, LensQuery, LinkOp, NewRow,
-    SetItem, SystemClock, WriteOpts,
+    open_rows, refusal_text, CitedRow, CompiledRegistry, Door, GitClaims, LensInputs, LensQuery,
+    LinkOp, NewRow, SetItem, SystemClock, WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
-    citing_of, model_search, relays_owner, AddCaller, AddRefusal, BacklogAddEnv, DoorCall,
-    NewBacklogRow, RowSearch,
+    citing_of, classify_backlog_ref, model_search, relays_owner, AddCaller, AddRefusal,
+    BacklogAddEnv, DoorCall, NewBacklogRow, RowSearch,
 };
 use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
 use super::strategic_themes;
@@ -174,6 +179,34 @@ impl ItemLog for StoreItemLog {
         *self.seen.borrow_mut() = Some((read_to, view.clone()));
         Ok(applied)
     }
+
+    fn append_all_onto(&self, view: &mut View, events: &[Event]) -> Result<bool, Refusal> {
+        let (mut read_to, current) = self.current()?;
+        *view = current;
+        let records = events.iter().map(written).collect::<Result<Vec<_>, _>>()?;
+        let mut folded = None;
+        let appended = self
+            .log
+            .append_all_after(&read_to, records, &mut |newer| {
+                for arrived in newer {
+                    if let Ok(e) = work_item_event(&arrived.event_type, arrived.payload.clone()) {
+                        view.apply_converging(view.sequence + 1, &e);
+                    }
+                }
+                let mut next = view.clone();
+                let all = next.apply_all_converging(events);
+                folded = all.then_some(next);
+                all
+            })
+            .map_err(passed)?;
+        let (Some((writer, last)), Some(next)) = (appended, folded) else {
+            return Ok(false);
+        };
+        *view = next;
+        read_to.insert(writer, last);
+        *self.seen.borrow_mut() = Some((read_to, view.clone()));
+        Ok(true)
+    }
 }
 
 /// The type and payload an event is stored as.
@@ -280,7 +313,7 @@ pub fn install_flow_facts(ask: AskFlowFacts) {
 /// the supervisor's pull reads, so every reader of the one order gives the same relative order.
 fn lens_inputs(root: &Path, view: &View) -> LensInputs {
     let main = main_root(root);
-    let (discussions, plans) = citing_of(&main);
+    let (discussions, plans) = citing_of(&main, view);
     let (flow_targets, incidents) = ASK_FLOW_FACTS
         .get()
         .map_or_else(Default::default, |ask| ask(root));
@@ -300,7 +333,7 @@ fn claim_deviation(
     why: Option<&str>,
 ) -> Result<Option<Deviation>, Refusal> {
     let view = door.view()?;
-    let (discussions, plans) = citing_of(&main_root(root));
+    let (discussions, plans) = citing_of(&main_root(root), &view);
     let answered = super::value_signals::resolve(&view, &plans, &discussions, address);
     if answered.is_empty() {
         return Ok(None);
@@ -1373,6 +1406,172 @@ pub fn row(dir: &Path, reader: &str, id: &str) -> Result<Option<Value>, Refusal>
         .map(|item| serde_json::to_value(item).unwrap_or(Value::Null)))
 }
 
+// ---- the plan on the trunk ----------------------------------------------------------------------------------
+
+/// How long a close waits for origin before it reads the last fetched tip.
+const FETCH_BUDGET: Duration = Duration::from_secs(20);
+/// Largest plan or row file read from the trunk.
+const TIP_FILE_LIMIT: usize = 4 * 1024 * 1024;
+/// Where a row's file lives: open, or archived once closed.
+const ROW_DIRS: [&str; 2] = ["plans/backlog/", "plans/backlog-archive/"];
+
+/// What a close reads of a plan: the rows it closes, and, when the tip read is not origin's current one, what was
+/// read instead.
+struct PlanAtTip {
+    cited: Vec<CitedRow>,
+    note: Option<String>,
+}
+
+/// The rows the plan `dir` cites under `source` and does not list under `keepOpen`, as its `plan.md` says at origin's
+/// trunk tip (the last fetched one when origin cannot be reached). The working files of no checkout are read.
+fn plan_at_tip(main: &Path, writer: &str, dir: &str) -> Result<PlanAtTip, Refusal> {
+    let unreadable = |detail: String| Refusal::new("trunk-unreadable").with("detail", detail);
+    let (tip, note) = super::branch_refresh::trunk_commit(main, writer, Some(FETCH_BUDGET))
+        .map_err(unreadable)?;
+    let (driver, repo) = fgos_git::GitDriver::open_at(main)
+        .map_err(|e| unreadable(e.cause))?
+        .ok_or_else(|| unreadable("not a repository".to_owned()))?;
+    let read = |path: &str| -> Result<Option<Vec<u8>>, Refusal> {
+        let mut read = driver
+            .read_paths_at(&repo, &tip, &[path.as_bytes().to_vec()], TIP_FILE_LIMIT)
+            .map_err(|e| unreadable(e.cause))?;
+        match read.pop().map(|r| r.value) {
+            Some(PathValue::Blob(bytes)) => Ok(Some(bytes)),
+            Some(PathValue::Error(e)) => Err(unreadable(e.cause)),
+            _ => Ok(None),
+        }
+    };
+    let file = format!("plans/{dir}/plan.md");
+    let bytes = read(&file)?.ok_or_else(|| {
+        Refusal::new("plan-not-on-trunk")
+            .with("path", file.clone())
+            .with("tip", tip.as_str())
+    })?;
+    let of_file = |refusal: Refusal, detail: String| {
+        refusal.with("path", file.clone()).with("detail", detail)
+    };
+    let bad_source = |why| of_file(Refusal::new("plan-source-invalid"), why);
+    let bad_keep_open = |why| of_file(Refusal::new("plan-keep-open-invalid"), why);
+    let front = frontmatter_entries(&file, &bytes).map_err(bad_source)?;
+    let source = string_list(&front, "source").map_err(bad_source)?;
+    let keep_open = string_list(&front, "keepOpen").map_err(bad_keep_open)?;
+    for kept in &keep_open {
+        let why = match classify_backlog_ref(kept) {
+            BacklogRef::Invalid | BacklogRef::NotBacklog => "is not a backlog id",
+            _ if !source.contains(kept) => "is not in this plan's source",
+            _ => continue,
+        };
+        return Err(bad_keep_open(format!("keepOpen entry '{kept}' {why}")));
+    }
+    // A `p-` entry that is neither minted nor a legacy shape is a typo, not a source to skip. Entries that are not
+    // backlog references (discussion paths, other ids) stay as they are.
+    let mut ids: BTreeMap<String, bool> = BTreeMap::new();
+    for entry in source.into_iter().filter(|e| !keep_open.contains(e)) {
+        match classify_backlog_ref(&entry) {
+            BacklogRef::Invalid => {
+                return Err(bad_source(format!("source '{entry}' is not a backlog id")))
+            }
+            BacklogRef::Minted => drop(ids.insert(entry, true)),
+            BacklogRef::Legacy => drop(ids.insert(entry, false)),
+            BacklogRef::NotBacklog => {}
+        }
+    }
+    let mut row_files: Vec<String> = Vec::new();
+    for prefix in ROW_DIRS.iter().filter(|_| !ids.is_empty()) {
+        let mut cursor = None;
+        loop {
+            let page = driver
+                .list_tree(&repo, &tip, prefix.as_bytes(), cursor, 10_000)
+                .map_err(|e| unreadable(e.cause))?;
+            row_files.extend(
+                page.entries
+                    .into_iter()
+                    .filter_map(|e| String::from_utf8(e.path).ok()),
+            );
+            match page.next_cursor {
+                Some(next) if !page.complete => cursor = Some(next),
+                _ => break,
+            }
+        }
+    }
+    let mut cited = Vec::new();
+    for (id, minted) in ids {
+        let mut file = None;
+        for path in &row_files {
+            let name = path.rsplit('/').next().unwrap_or_default();
+            // A legacy id with dashes also prefixes longer ids' files: the frontmatter id decides.
+            if name.starts_with(&format!("{id}-"))
+                && read(path)?.is_some_and(|b| string_key_in(path, &b, "id").as_ref() == Some(&id))
+            {
+                file = Some(path.clone());
+                break;
+            }
+        }
+        cited.push(CitedRow { id, minted, file });
+    }
+    Ok(PlanAtTip { cited, note })
+}
+
+/// A frontmatter list of strings; an absent or null key is empty.
+fn string_list(
+    entries: &[(String, fgos_yaml_doc::Value)],
+    key: &str,
+) -> Result<Vec<String>, String> {
+    match entries.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+        Some(fgos_yaml_doc::Value::Seq(items)) => items
+            .iter()
+            .map(|v| match v {
+                fgos_yaml_doc::Value::Str(s) => Ok(s.clone()),
+                _ => Err(format!("{key} holds an entry that is not a string")),
+            })
+            .collect(),
+        None | Some(fgos_yaml_doc::Value::Null) => Ok(Vec::new()),
+        Some(_) => Err(format!("{key} is not a list")),
+    }
+}
+
+// ---- what phase 5 of the backlog-view plan reaches the record through ------------------------------------------
+
+/// Records a widen of a plan's footprint, or withdraws paths of earlier ones.
+#[allow(dead_code)]
+pub fn record_widen(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+    address: &str,
+    widen: Widen,
+) -> Result<Value, AddRefusal> {
+    with_door(root, payload_root, caller, true, None, |door, _| {
+        door.set_widen(address, widen, &WriteOpts::default())
+    })
+}
+
+/// The widens of a plan that stand: added and not withdrawn since.
+#[allow(dead_code)]
+pub fn live_widens(dir: &Path, reader: &str, address: &str) -> Result<Vec<LiveWiden>, Refusal> {
+    Ok(view(dir, reader)?
+        .artifacts
+        .get(address)
+        .map(|a| a.widens.clone())
+        .unwrap_or_default())
+}
+
+/// The rows the plan `dir` cites that the record still holds open, for a plan the record calls `done`; none for any
+/// other plan.
+#[allow(dead_code)]
+pub fn rows_left_open(root: &Path, reader: &str, dir: &str) -> Result<Vec<String>, Refusal> {
+    let main = main_root(root);
+    let view = view(&main, reader)?;
+    let status = view
+        .artifacts
+        .get(&format!("plan:{dir}"))
+        .and_then(|a| a.status.as_deref());
+    if status != Some("done") {
+        return Ok(Vec::new());
+    }
+    Ok(open_rows(&view, &plan_at_tip(&main, reader, dir)?.cited))
+}
+
 /// The id a rendered item file names in its frontmatter.
 fn id_of_file(text: &str) -> Option<String> {
     let body = text.strip_prefix("---\n")?;
@@ -1521,7 +1720,8 @@ pub struct Pins {
 
 impl Pins {
     pub fn read(root: &Path) -> Self {
-        let (discussions, plans) = citing_of(&main_root(root));
+        // A pin follows the `source` lists only, so no recorded status is laid over these.
+        let (discussions, plans) = citing_of(&main_root(root), &View::default());
         Self { discussions, plans }
     }
 
@@ -1606,6 +1806,22 @@ fn serve_call(
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, payload_root, call, caller)?;
+    // Read before the record lock: the read fetches from origin.
+    let closing = match first.strip_prefix("plan:") {
+        Some(dir)
+            if call.sub == "set"
+                && call.status.as_deref() == Some("done")
+                && kind_of(first) == Some(ArtifactKind::Plan) =>
+        {
+            Some(
+                plan_at_tip(&main_root(root), &caller.writer, dir).map_err(|why| AddRefusal {
+                    code: why.code.clone(),
+                    detail: refusal_text(&why),
+                })?,
+            )
+        }
+        _ => None,
+    };
     let mut answer = with_door(
         root,
         payload_root,
@@ -1620,7 +1836,14 @@ fn serve_call(
                     }
                     // The status write and the pin write are two events; each carries its own key.
                     let mut answer = None;
-                    if let Some(status) = call.status.as_deref() {
+                    if let Some(plan) = &closing {
+                        let mut closed =
+                            door.close_plan(first, &plan.cited, call.reason.as_deref(), &opts)?;
+                        if let Some(note) = &plan.note {
+                            closed["planRead"] = Value::from(note.as_str());
+                        }
+                        answer = Some(closed);
+                    } else if let Some(status) = call.status.as_deref() {
                         answer = Some(door.set_artifact(
                             first,
                             status,
@@ -1645,14 +1868,15 @@ fn serve_call(
                 "set" => door.set(
                     first,
                     &SetItem {
-                        // The plan files are read for a `done` status only, the one that needs a closing plan; the
-                        // check reads the word `done` in the main checkout's plan files, never the caller's tree.
-                        closed_by_plan: (call.status.as_deref() == Some("done"))
-                            .then(|| {
-                                let (_, plans) = citing_of(&main_root(root));
+                        // The plan files are read for a `done` status only, the one that needs a closing plan: the
+                        // main checkout's, never the caller's tree, under the statuses the record holds.
+                        closed_by_plan: match call.status.as_deref() {
+                            Some("done") => {
+                                let (_, plans) = citing_of(&main_root(root), &door.view()?);
                                 closing_plan(&plans, first).map(str::to_owned)
-                            })
-                            .flatten(),
+                            }
+                            _ => None,
+                        },
                         status: call.status.clone(),
                         reason: call.reason.clone(),
                         status_c: call.layer_c.clone(),

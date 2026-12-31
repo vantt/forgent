@@ -25,7 +25,7 @@ use fgos_work_item::model::checks::{check_goal_target, check_is_goal, check_stra
 use fgos_work_item::model::event::{
     ArtifactClaimReleased, ArtifactClaimSet, ArtifactHostSet, ArtifactStatusSet, CeilingSet,
     Created, Deviation, Envelope, Event, FactsSet, GoalListSet, Imported, Intent, LayerCSet,
-    LinkChange, Links, StageSet, StatusSet, Writer,
+    LinkChange, Links, StageSet, StatusSet, Widen, Writer,
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
@@ -209,6 +209,28 @@ pub struct Door<'a> {
 
 static KEYS: AtomicU64 = AtomicU64::new(0);
 
+/// One event still to be given its envelope.
+type Part<'f> = Box<dyn FnOnce(Envelope) -> Event + 'f>;
+
+/// A backlog row a plan cites under `source` and does not list under `keepOpen`, as the host read it from the plan on
+/// the trunk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CitedRow {
+    pub id: String,
+    /// A minted id names a row; an id of a legacy shape may name nothing.
+    pub minted: bool,
+    /// The row's file on the trunk, when it has one.
+    pub file: Option<String>,
+}
+
+/// What one judged close writes: its events, the ids of the rows they close, and the claim they release (its address
+/// and holder).
+struct Close {
+    events: Vec<Event>,
+    rows: Vec<String>,
+    released: Option<(String, String)>,
+}
+
 impl Door<'_> {
     // ---- the view -------------------------------------------------------------------------------------------
 
@@ -310,16 +332,7 @@ impl Door<'_> {
                 }
             };
             let mut event = make(self.envelope(&view, &who, target, &step_opts, part)?);
-            // A status fact carries the claim epoch the writer saw, so the fold can hold it out when a takeover
-            // has moved the claim on. Writing it never needs origin: the epoch is the local record's.
-            if let Event::ArtifactStatusSet(status) = &mut event {
-                let base = status
-                    .artifact
-                    .split('#')
-                    .next()
-                    .unwrap_or(&status.artifact);
-                status.envelope.claim_epoch = view.claim_of(base).map(|claim| claim.epoch);
-            }
+            stamp_claim_epoch(&view, &mut event);
             let key = event.envelope().idempotency_key.clone();
             if !self.log.append_onto(&mut view, &event)? {
                 return Err(Refusal::new(code::STALE_BASE_VERSION)
@@ -484,13 +497,25 @@ impl Door<'_> {
     pub fn set(&self, id: &str, what: &SetItem, opts: &WriteOpts) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        check_item_exists(&view, id)?;
+        let build = self.item_parts(&view, &who, id, what)?;
+        self.append_all(id, opts, build)
+    }
+
+    /// The events of one `set` of the item `id`, judged against `view`: one builder per fact changed, in a fixed order.
+    fn item_parts<'f>(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        what: &SetItem,
+    ) -> Result<Vec<Part<'f>>, Refusal> {
+        check_item_exists(view, id)?;
         let item = view.items[id].clone();
         let spec = self.registry.domain(&item.domain).ok_or_else(|| {
             Refusal::new(code::UNKNOWN_DOMAIN).with("domain", item.domain.clone())
         })?;
         let id_s = id.to_owned();
-        let mut build: Vec<Box<dyn FnOnce(Envelope) -> Event + '_>> = Vec::new();
+        let mut build: Vec<Part<'f>> = Vec::new();
         let mut status_now = item.status.clone();
         // The ceiling this call writes: the one named, raised to the intent's stage and never lowered by it.
         let mut ceiling = what.ceiling.clone();
@@ -729,7 +754,7 @@ impl Door<'_> {
                 None => None,
                 Some("") => Some(None),
                 Some(goal) => {
-                    check_goal_target(&view, goal)?;
+                    check_goal_target(view, goal)?;
                     Some(Some(goal.to_owned()))
                 }
             };
@@ -808,7 +833,7 @@ impl Door<'_> {
         if build.is_empty() {
             return Err(Refusal::new("nothing-to-set").with("id", id));
         }
-        self.append_all(id, opts, build)
+        Ok(build)
     }
 
     /// `set plan:<dir>|discussion:<id> --host|--no-host|--prefer-host|--no-prefer-host`: one artifact pin event. A
@@ -967,6 +992,216 @@ impl Door<'_> {
             self.append_all(&claimed, &part, vec![release])?;
         }
         Ok(answer)
+    }
+
+    // ---- closing a plan with its rows -----------------------------------------------------------------------
+
+    /// `set plan:<dir> --status done`: the plan's status, the `done` of every cited row still open and the release of
+    /// the plan's claim are appended together, or nothing is. One row that cannot close refuses the whole write and the
+    /// refusal carries every such row. A plan already `done` closes the cited rows still open. The claim ref on origin
+    /// is deleted only after the append; one that cannot be deleted is left to the keeper. A stale guard is retried
+    /// once over a fresh view; a repeat under the same key answers what the first call wrote.
+    pub fn close_plan(
+        &self,
+        address: &str,
+        cited: &[CitedRow],
+        reason: Option<&str>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        let who = self.writer()?;
+        let mut first_try = true;
+        loop {
+            let view = self.view()?;
+            if let Some(first) = closed_by_key(&view, address, opts) {
+                return Ok(first);
+            }
+            check_artifact_status(&view, address, "done", reason, None)?;
+            if let Some(base) = &opts.base {
+                check_base_version(&view, address, base)?;
+            }
+            let close = self.judge_close(&view, &who, address, cited, reason, opts)?;
+            if close.events.is_empty() {
+                return Err(Refusal::new("nothing-to-set").with("id", address));
+            }
+            let mut fresh = view.clone();
+            if !self.log.append_all_onto(&mut fresh, &close.events)? {
+                if std::mem::take(&mut first_try) {
+                    continue;
+                }
+                return Err(Refusal::new(code::STALE_BASE_VERSION)
+                    .with("expected", view.version(address))
+                    .with("actual", fresh.version(address)));
+            }
+            let versions: Vec<&str> = close
+                .events
+                .iter()
+                .filter(|e| e.target() == address)
+                .map(|e| e.envelope().idempotency_key.as_str())
+                .collect();
+            let mut answer =
+                json!({ "target": address, "versions": versions, "closed": close.rows });
+            if let Some((claimed, holder)) = &close.released {
+                match self.claims.delete(claimed, holder) {
+                    Ok(()) => {}
+                    Err(e) if e.code == "claim-not-held" => {}
+                    Err(e) => answer["claimRefLeft"] = json!(refusal_text(&e)),
+                }
+            }
+            return Ok(answer);
+        }
+    }
+
+    fn judge_close(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        address: &str,
+        cited: &[CitedRow],
+        reason: Option<&str>,
+        opts: &WriteOpts,
+    ) -> Result<Close, Refusal> {
+        let mut scratch = view.clone();
+        let mut events = Vec::new();
+        let done = view
+            .artifacts
+            .get(address)
+            .and_then(|a| a.status.as_deref())
+            == Some("done");
+        if !done {
+            let (artifact, reason) = (address.to_owned(), reason.map(str::to_owned));
+            let part: Part = Box::new(move |envelope| {
+                Event::ArtifactStatusSet(ArtifactStatusSet {
+                    artifact,
+                    status: "done".to_owned(),
+                    reason,
+                    lifts: None,
+                    envelope,
+                })
+            });
+            let at = (address, 0);
+            self.push_part(&mut scratch, who, at, opts, part, &mut events)?;
+        }
+        let dir = address.strip_prefix("plan:").unwrap_or(address);
+        let (mut rows, mut refused) = (Vec::new(), Vec::new());
+        for row in cited {
+            let Some(item) = view.items.get(&row.id) else {
+                // A legacy id with no row and no file names nothing to close.
+                if row.minted || row.file.is_some() {
+                    let command = match &row.file {
+                        Some(file) => format!("fgos backlog import {file}"),
+                        None => format!(
+                            "take {} out of `source` of plans/{dir}/plan.md (or list it under keepOpen), land \
+                             that, then run `fgos backlog set {address} --status done` again",
+                            row.id
+                        ),
+                    };
+                    refused.push(
+                        json!({ "row": row.id, "code": code::UNKNOWN_ITEM, "command": command }),
+                    );
+                }
+                continue;
+            };
+            if is_closed(&item.status) {
+                continue;
+            }
+            let what = SetItem {
+                status: Some("done".to_owned()),
+                closed_by_plan: Some(dir.to_owned()),
+                ..SetItem::default()
+            };
+            let row_opts = WriteOpts {
+                base: None,
+                key: opts.key.as_ref().map(|key| format!("{key}@{}", row.id)),
+            };
+            match self.item_parts(view, who, &row.id, &what) {
+                Ok(parts) => {
+                    for (at, part) in parts.into_iter().enumerate() {
+                        let at = (row.id.as_str(), at);
+                        self.push_part(&mut scratch, who, at, &row_opts, part, &mut events)?;
+                    }
+                    rows.push(row.id.clone());
+                }
+                Err(why) => refused.push(json!({
+                    "row": row.id,
+                    "code": why.code,
+                    "detail": refusal_text(&why),
+                    "command": settles(&row.id, &item.status),
+                })),
+            }
+        }
+        if !refused.is_empty() {
+            return Err(Refusal::new("plan-rows-not-closable")
+                .with("ref", address)
+                .with("rows", refused));
+        }
+        let mut released = None;
+        if let Some((holder, why)) = ends_claim(view, address, "done", who) {
+            let claimed = view.claim_address(address).unwrap_or(address).to_owned();
+            let part = claim_released(&claimed, holder.clone(), &who.machine, why);
+            let release_opts = WriteOpts {
+                base: None,
+                key: opts.key.as_ref().map(|key| format!("{key}@release")),
+            };
+            let at = (claimed.as_str(), 0);
+            self.push_part(&mut scratch, who, at, &release_opts, part, &mut events)?;
+            released = Some((claimed, holder));
+        }
+        Ok(Close {
+            events,
+            rows,
+            released,
+        })
+    }
+
+    /// Gives part `part` of the write to `target` its envelope over `scratch`, the view as the events before it leave
+    /// it, and adds it to `events`.
+    fn push_part(
+        &self,
+        scratch: &mut View,
+        who: &CallerInfo,
+        (target, part): (&str, usize),
+        opts: &WriteOpts,
+        make: Part<'_>,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Refusal> {
+        // Only the first part of a target carries the caller's base.
+        let opts = WriteOpts {
+            base: opts.base.clone().filter(|_| part == 0),
+            key: opts.key.clone(),
+        };
+        let mut event = make(self.envelope(scratch, who, target, &opts, part)?);
+        stamp_claim_epoch(scratch, &mut event);
+        scratch.apply_converging(scratch.sequence + 1, &event);
+        events.push(event);
+        Ok(())
+    }
+
+    // ---- widens ----------------------------------------------------------------------------------------------
+
+    /// Records a widen of a plan's footprint, or withdraws paths of earlier ones.
+    pub fn set_widen(
+        &self,
+        address: &str,
+        widen: Widen,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        if kind_of(address) != Some(fgos_work_item::model::artifact::ArtifactKind::Plan) {
+            return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
+        }
+        let artifact = address.to_owned();
+        self.append_all(
+            address,
+            opts,
+            vec![Box::new(move |envelope| {
+                Event::ArtifactHostSet(ArtifactHostSet {
+                    artifact,
+                    host: None,
+                    prefer_host: None,
+                    widen: Some(widen),
+                    envelope,
+                })
+            })],
+        )
     }
 
     /// `claim`: take the cross-machine claim ref first, then record the claim fact. A refusal of the ref (held by
@@ -1671,6 +1906,70 @@ fn mark_stale_proposals(view: &View, item: &fgos_work_item::model::item::Item, o
     };
     for (entry, proposal) in shown.iter_mut().zip(&item.links.proposed) {
         entry["stale"] = json!(pair_digest(view, &item.id, &proposal.to) != proposal.pair_digest);
+    }
+}
+
+/// A status fact carries the claim epoch the writer saw, so the fold can hold it out when a takeover has moved the
+/// claim on. Writing it never needs origin: the epoch is the local record's.
+fn stamp_claim_epoch(view: &View, event: &mut Event) {
+    if let Event::ArtifactStatusSet(status) = event {
+        let base = status
+            .artifact
+            .split('#')
+            .next()
+            .unwrap_or(&status.artifact);
+        status.envelope.claim_epoch = view.claim_of(base).map(|claim| claim.epoch);
+    }
+}
+
+/// What the call that first used this key wrote, when the record holds the key: the answer of its repeat.
+fn closed_by_key(view: &View, address: &str, opts: &WriteOpts) -> Option<Value> {
+    let key = opts.key.as_deref()?;
+    let claimed = view.claim_address(address).unwrap_or(address);
+    let closed: Vec<&str> = view
+        .items
+        .keys()
+        .filter(|id| view.key_seen(id, &format!("{key}@{id}")))
+        .map(String::as_str)
+        .collect();
+    let release = format!("{key}@release");
+    let versions: Vec<&str> = [(address, key), (claimed, release.as_str())]
+        .into_iter()
+        .filter(|(target, key)| view.key_seen(target, key))
+        .map(|(_, key)| key)
+        .collect();
+    (!closed.is_empty() || !versions.is_empty())
+        .then(|| json!({ "target": address, "versions": versions, "closed": closed }))
+}
+
+/// The rows of `cited` that `view` still holds open: what a plan that is `done` left behind.
+pub fn open_rows(view: &View, cited: &[CitedRow]) -> Vec<String> {
+    cited
+        .iter()
+        .filter(|row| {
+            view.items
+                .get(&row.id)
+                .is_some_and(|item| !is_closed(&item.status))
+        })
+        .map(|row| row.id.clone())
+        .collect()
+}
+
+/// Whether a close has nothing to write for a row at `status`.
+fn is_closed(status: &str) -> bool {
+    matches!(status, "done" | "wontfix")
+}
+
+/// The command that settles a row a close refuses at `status`.
+fn settles(id: &str, status: &str) -> String {
+    let keep = "or list it under keepOpen in the plan.md and land that";
+    match status {
+        "awaiting-human" | "blocked" => format!("fgos backlog set {id} --status todo ({keep})"),
+        "awaiting-approval" => {
+            format!("fgos backlog set {id} --status todo --reason <why> ({keep})")
+        }
+        "paused" => format!("the owner runs `fgos backlog set {id} --status todo` ({keep})"),
+        _ => format!("fgos backlog show {id} ({keep})"),
     }
 }
 

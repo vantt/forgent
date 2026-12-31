@@ -563,6 +563,45 @@ fn a_keeper_run_gives_back_a_gone_planners_claim_once_its_plan_left_its_hands() 
     assert_eq!(world.claim_ref(dir), None, "{report}");
 }
 
+// A close appends the release before it deletes the claim ref: a delete origin refuses, or a process that dies
+// between the two, leaves a ref no claim of the record names.
+#[test]
+fn close_plan_claim_ref_left_on_origin_is_given_back_by_the_keeper() {
+    let world = World::new("close-left");
+    let dir = "261226-0000-door";
+    let address = format!("plan:{dir}");
+    let plan = world.a.root.join("plans").join(dir);
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(
+        plan.join("plan.md"),
+        "---\ncontract: plan-v1\nstatus: running\nsource: []\n---\n\n# Door\n",
+    )
+    .unwrap();
+    git(&world.a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    git(&world.a.root, &["add", "plans/261226-0000-door"]);
+    git(&world.a.root, &["commit", "-q", "-m", "plan"]);
+    git(&world.a.root, &["push", "-q", "origin", "HEAD:main"]);
+    data(&world.a.run(&[
+        "backlog", "claim", &address, "--holder", "lead:S1", "--json",
+    ]));
+    let reference = format!("refs/fgos/claims/plan/{dir}");
+    let held = || git(&world.remote, &["for-each-ref", &reference]);
+    let lock = world.remote.join(format!("{reference}.lock"));
+    fs::write(&lock, "").unwrap();
+
+    let answer = data(
+        &world
+            .a
+            .run(&["backlog", "set", &address, "--status", "done", "--json"]),
+    );
+    assert!(answer["claimRefLeft"].is_string(), "{answer}");
+    assert!(!held().is_empty(), "the ref is left");
+
+    fs::remove_file(&lock).unwrap();
+    let report = world.a.keep();
+    assert_eq!(held(), "", "{report}");
+}
+
 // The pin sits on the row only: its discussion address carries none of its own.
 #[test]
 fn a_row_pinned_elsewhere_refuses_the_claim_of_its_discussion_address() {
