@@ -172,16 +172,46 @@ fn a_text_change_that_lost_is_kept_as_not_applied_and_the_previous_text_can_be_r
     );
 }
 
+/// A notes rewrite that names the appends its writer saw.
+fn rewrite(now: &str, was: &str, seen: &[String], base: &str, key: &str) -> Event {
+    let mut event = change("notes", now, was, "m1", base, key);
+    if let Event::FactsSet(e) = &mut event {
+        let notes = e.text.as_mut().unwrap().get_mut(&Section::Notes).unwrap();
+        notes.seen = seen.to_vec();
+    }
+    event
+}
+
 #[test]
-fn a_text_rewrite_of_notes_keeps_the_append_its_writer_never_saw() {
+fn a_notes_rewrite_replaces_only_the_appends_it_names_and_never_judges_them_by_their_text() {
+    // The note the writer saw, one it did not see that a reading of the texts would take for it (a part of it, or
+    // equal to it), and what reads after the rewrite.
+    for (seen, unseen, notes) in [
+        ("x\n\ny", "x", "rewritten\n\nx\n\nlate"),
+        ("same", "same", "rewritten\n\nsame\n\nlate"),
+    ] {
+        let mut events = vec![
+            created(ROW, "backlog"),
+            change("notes", "base", "", "m1", CREATE, "w1"),
+            note(seen, "m1", "seen"),
+        ];
+        let read = row(&events);
+        let (keys, was) = (read.note_keys(), read.all_notes().unwrap());
+        // Before the seen one, in the store's order.
+        events.insert(2, note(unseen, "m2", "unseen"));
+        events.push(rewrite("rewritten", &was, &keys, "w1", "w2"));
+        events.push(note("late", "m2", "late"));
+        let held = row(&events);
+        assert_eq!(held.all_notes().as_deref(), Some(notes));
+        assert_eq!(held.note_keys(), ["unseen", "late"]);
+    }
+    // A rewrite that names nothing repeats a note rather than lose one.
     let held = row(&[
         created(ROW, "backlog"),
-        change("notes", "base", "", "m1", CREATE, "w1"),
-        note("unseen", "m2", "n1"),
-        note("seen", "m1", "n2"),
-        change("notes", "rewritten", "base\n\nseen", "m1", "w1", "w2"),
+        note("kept", "m1", "n1"),
+        rewrite("kept, reworded", "kept", &[], CREATE, "w1"),
     ]);
-    assert_eq!(held.all_notes().as_deref(), Some("rewritten\n\nunseen"));
+    assert_eq!(held.all_notes().as_deref(), Some("kept, reworded\n\nkept"));
 }
 
 #[test]
@@ -208,21 +238,27 @@ fn shared(view: &View) -> Value {
     })
 }
 
-/// The kept view and the kept text rows of a stream folded one event at a time.
-fn kept(events: &[Event]) -> (View, BTreeMap<String, TextRow>) {
-    let (mut view, mut text) = (BTreeMap::new(), BTreeMap::new());
+/// The view a release keeps when it folds a stream one event at a time.
+fn kept_view(events: &[Event]) -> View {
+    let mut rows = BTreeMap::new();
     for event in events {
-        let changed = apply_kept(&mut |key| Ok(view.get(key).cloned()), event).unwrap();
-        view.extend(changed.into_iter().map(|r| (r.key, r.value)));
-        if let Some(r) = apply_text_kept(&mut |key| Ok(text.get(key).cloned()), event).unwrap() {
-            text.insert(r.key, r.value);
+        let changed = apply_kept(&mut |key| Ok(rows.get(key).cloned()), event).unwrap();
+        rows.extend(changed.into_iter().map(|r| (r.key, r.value)));
+    }
+    view_from_rows(rows).unwrap()
+}
+
+/// The kept text rows of a stream folded one event at a time.
+fn kept_text(events: &[Event]) -> BTreeMap<String, TextRow> {
+    let mut rows = BTreeMap::new();
+    for event in events {
+        if let Some(r) = apply_text_kept(&mut |key| Ok(rows.get(key).cloned()), event).unwrap() {
+            rows.insert(r.key, r.value);
         }
     }
-    let text = text
-        .into_iter()
+    rows.into_iter()
         .map(|(id, value)| (id, serde_json::from_value(value).unwrap()))
-        .collect();
-    (view_from_rows(view).unwrap(), text)
+        .collect()
 }
 
 #[test]
@@ -244,9 +280,10 @@ fn a_stream_with_text_facts_reads_the_same_by_an_older_release_in_both_arrival_o
     let m1 = vec![
         note("of m1", "m1", "n1"),
         change("why", "why of m1", "born with it", "m1", CREATE, "w1"),
+        rewrite("of m1, reworded", "of m1", &["n1".into()], "w1", "w3"),
         widen("add", &["a.rs"], "s1", "h1"),
         taken,
-        status_set(ROW, "todo", "w1", "t1"),
+        status_set(ROW, "todo", "w3", "t1"),
     ];
     let m2 = vec![
         note("of m2", "m2", "n2"),
@@ -255,23 +292,26 @@ fn a_stream_with_text_facts_reads_the_same_by_an_older_release_in_both_arrival_o
         link("p-bbbbbbbb", "dependsOn", ROW, "create-p-bbbbbbbb", "l1"),
         status_set(ROW, "paused", "w2", "t2"),
     ];
-    for (first, second, why) in [(&m1, &m2, "why of m1"), (&m2, &m1, "why of m2")] {
+    // Per arrival order: the why, the notes, and how many section changes lost.
+    for (first, second, why, notes, lost) in [
+        (&m1, &m2, "why of m1", "of m1, reworded\n\nof m2", 1),
+        (&m2, &m1, "why of m2", "of m2\n\nof m1", 2),
+    ] {
         let events: Vec<Event> = prefix.iter().chain(first).chain(second).cloned().collect();
+        let older: Vec<Event> = events.iter().map(downgraded).collect();
         let new = View::fold_converging(sequenced(events.clone()));
-        let old = View::fold_converging(sequenced(events.iter().map(downgraded).collect()));
+        let old = View::fold_converging(sequenced(older.clone()));
         assert_eq!(shared(&new), shared(&old));
+        assert_eq!(shared(&kept_view(&older)), shared(&old));
+        assert_eq!(kept_view(&events), new);
         assert!(new.artifacts[PLAN].claim.is_some());
 
         let text = fold_text(&events);
-        assert_eq!(kept(&events), (new.clone(), text.clone()));
+        assert_eq!(kept_text(&events), text);
         let held = &text[ROW];
         assert_eq!(held.version, new.version(ROW));
         assert_eq!(held.why.as_deref(), Some(why));
-        assert_eq!(held.not_applied.len(), 1);
-        let notes = held.all_notes().unwrap();
-        assert!(
-            notes.contains("of m1") && notes.contains("of m2"),
-            "{notes}"
-        );
+        assert_eq!(held.not_applied.len(), lost);
+        assert_eq!(held.all_notes().as_deref(), Some(notes));
     }
 }

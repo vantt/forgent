@@ -63,6 +63,22 @@
       "required": ["now", "was"],
       "properties": { "now": { "type": "string" }, "was": { "type": "string" } }
     },
+    "notesChange": {
+      "type": "object",
+      "description": "A change of the notes section.",
+      "additionalProperties": false,
+      "required": ["now", "was"],
+      "properties": {
+        "now": { "type": "string" },
+        "was": { "type": "string" },
+        "seen": {
+          "type": "array",
+          "description": "Idempotency keys of the appended notes the writer saw, which now stands for; absent when none. An appended note not named stays after now.",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
     "writer": {
       "type": "object",
       "additionalProperties": false,
@@ -376,7 +392,7 @@
           "properties": {
             "why": { "$ref": "#/$defs/sectionChange" },
             "doneWhen": { "$ref": "#/$defs/sectionChange" },
-            "notes": { "$ref": "#/$defs/sectionChange" }
+            "notes": { "$ref": "#/$defs/notesChange" }
           }
         },
         "noteAppend": { "$ref": "#/$defs/text" },

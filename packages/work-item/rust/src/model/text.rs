@@ -48,6 +48,10 @@ pub struct CreatedText {
 pub struct SectionChange {
     pub now: String,
     pub was: String,
+    /// On a notes change only: the keys of the appended notes the writer saw ([`TextRow::note_keys`]), which `now`
+    /// stands for. A note not named here stays after `now`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<String>,
 }
 
 /// Lines of `text` with whether each is inside a fenced block (the fence lines count as inside).
@@ -192,6 +196,8 @@ pub struct Note {
     pub text: String,
     pub writer: String,
     pub at: String,
+    /// The idempotency key of its append: what tells it from a note with the same text.
+    pub key: String,
 }
 
 /// A section change that lost to another write of the row: kept so it can be read and written again.
@@ -263,6 +269,12 @@ impl TextRow {
         }
     }
 
+    /// The keys a rewrite of the notes must name in [`SectionChange::seen`]: those of the appended notes its writer
+    /// reads in this row, and so writes into the new text.
+    pub fn note_keys(&self) -> Vec<String> {
+        self.appended.iter().map(|n| n.key.clone()).collect()
+    }
+
     fn has_text(&self) -> bool {
         self.why.is_some() || self.done_when.is_some() || self.notes.is_some()
     }
@@ -273,30 +285,16 @@ impl TextRow {
                 text: trim_blank(note),
                 writer: e.envelope.writer.handle.clone(),
                 at: e.envelope.at.clone(),
+                key: e.envelope.idempotency_key.clone(),
             });
         }
     }
 
-    /// Writes notes whole. An appended note the writer's `was` does not hold was never seen by that writer, so it
-    /// stays after the new text.
+    /// Writes notes whole. Only the appended notes the writer names as seen give way to the new text; any other stays
+    /// after it, so a writer that names none repeats a note and never loses one.
     fn write_notes(&mut self, change: &SectionChange) {
-        let base = self.notes.as_deref().unwrap_or_default();
-        let mut seen = format!(
-            "\n\n{}\n\n",
-            change
-                .was
-                .strip_prefix(base)
-                .unwrap_or_default()
-                .trim_matches('\n')
-        );
-        self.appended.retain(|note| {
-            let block = format!("\n\n{}\n\n", note.text);
-            let found = seen.contains(&block);
-            if found {
-                seen = seen.replacen(&block, "\n\n", 1);
-            }
-            !found
-        });
+        self.appended
+            .retain(|note| !change.seen.contains(&note.key));
         self.notes = Some(change.now.clone());
     }
 
