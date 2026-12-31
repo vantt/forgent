@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A checkpoint lands a done plan and its rows together, or holds that plan alone"
-status: draft
+status: ready
 host: fg-server-sqs7es
 blockedBy: []
 footprint:
