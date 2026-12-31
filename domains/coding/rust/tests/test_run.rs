@@ -1446,11 +1446,13 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
 ) {
     let root = temp("junit-runner");
     write(&root, "Cargo.toml", "[workspace]\n");
-    let report = root.join("junit.xml");
+    let report = root.join("out/junit.xml");
+    fs::create_dir_all(root.join("out")).unwrap();
     let settings = TestSettings {
         rust_junit: Some(fgos_coding::settings::JunitRunner {
             run: strings(&["fake-runner", "run"]),
-            report: report.display().to_string(),
+            // Relative to the project root, where nextest writes, wherever cargo builds.
+            report: "out/junit.xml".into(),
         }),
         ..TestSettings::default()
     };
@@ -1498,6 +1500,87 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
             strings(&["fake-runner", "run", "--workspace", "--", "--exact", "m::t"]),
             strings(&["cargo", "test", "--no-fail-fast", "--doc", "--workspace"]),
         ]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Owns the doctest side of a junit runner: `cargo test --doc` takes the runner's own package choice and name filters,
+/// and a red doctest is named by its own lines, so it is not reported as a failure without a name.
+#[test]
+fn doctests_beside_a_junit_runner_follow_its_selection_and_filters() {
+    let root = temp("junit-doc");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: "junit.xml".into(),
+        }),
+        ..TestSettings::default()
+    };
+    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        calls.borrow_mut().push(spec.args.clone());
+        if spec.program == "fake-runner" {
+            fs::write(root.join("junit.xml"), "<testsuite></testsuite>").unwrap();
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &toolchains(&strings(&["rust"])),
+    };
+    let mut plan = light_plan(&[]);
+    plan.all_tests = Vec::new();
+    let asked = RunArgs {
+        only_tests: strings(&["src/lib.rs - f (line 3)"]),
+        ..args(false, &[])
+    };
+    run(&plan, &asked, &settings, &ports).unwrap();
+    assert_eq!(
+        calls.borrow().last().unwrap(),
+        &strings(&[
+            "test",
+            "--no-fail-fast",
+            "--doc",
+            "-p",
+            "one",
+            "--",
+            "--exact",
+            "src/lib.rs - f (line 3)"
+        ])
+    );
+
+    // A red doctest is named by cargo's own lines, so the run records its target and no failure without a name.
+    let red = |spec: &ChildSpec| {
+        if let Some(copy) = &spec.stderr_copy {
+            if spec.args.iter().any(|a| a == "--doc") {
+                fs::write(
+                    copy,
+                    "error: doctest failed, to rerun pass `-p one --doc`\n",
+                )
+                .unwrap();
+                return 101;
+            }
+        }
+        spawn(spec)
+    };
+    let ports = RunPorts {
+        spawn: &red,
+        ..ports
+    };
+    assert_eq!(run(&plan, &asked, &settings, &ports), Ok(101));
+    let lines = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
+    let last: serde_json::Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        last["cargoFailedTargets"],
+        serde_json::json!(["-p one --doc"])
     );
     let _ = fs::remove_dir_all(&root);
 }

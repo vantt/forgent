@@ -547,13 +547,6 @@ fn runner_installed(run: &[String]) -> bool {
         .any(|dir| dir.join(&file).is_file())
 }
 
-/// Where the runner writes its report: under the cargo target directory of this run.
-fn junit_path(root: &Path, report: &str) -> PathBuf {
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), |dir| root.join(PathBuf::from(dir)));
-    target.join(report)
-}
-
 fn read_junit(path: &Path) -> Option<super::junit::Report> {
     super::junit::read(&std::fs::read_to_string(path).ok()?)
 }
@@ -1158,7 +1151,7 @@ fn run_body(
         let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
             cargo_spec_of(chosen, args, stderr_copy)
         };
-        let report = junit.map(|runner| junit_path(&ports.root, &runner.report));
+        let report = junit.map(|runner| ports.root.join(&runner.report));
         if let Some(path) = &report {
             let _ = std::fs::remove_file(path);
         }
@@ -1172,12 +1165,14 @@ fn run_body(
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
         load = Some(json!({"start": load_before, "end": fgos_process::facts::load_average_1m()}));
+        // Whether the run is red with no failing test or target to name.
+        let mut unnamed = false;
         let failed = if let Some(path) = &report {
             let _ = std::fs::remove_file(&cargo_stderr);
             let _ = std::fs::remove_file(&cargo_stdout);
             let read = read_junit(path);
             print_junit(read.as_ref());
-            let failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
+            let mut failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
             counts.push(read.as_ref().map(|r| r.ran));
             if read.is_none() && code == 0 {
                 eprintln!(
@@ -1197,12 +1192,15 @@ fn run_body(
                     code = 0;
                 }
             }
-            // The runner builds no doctests: they run beside it, by `cargo test`.
-            if args.only_tests.is_empty() && interrupted().is_none() {
+            unnamed = code != 0 && failed.is_empty();
+            // The runner builds no doctests: they run beside it, by `cargo test`, for the same packages and names.
+            if interrupted().is_none() {
                 let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
                 let mut spec = cargo_spec_of(
                     &plain,
-                    vec!["--doc".to_owned(), "--workspace".to_owned()],
+                    std::iter::once("--doc".to_owned())
+                        .chain(shape.cargo_args.iter().cloned())
+                        .collect(),
                     Some(cargo_stderr.clone()),
                 );
                 spec.stdout_copy = Some(doc_stdout.clone());
@@ -1216,6 +1214,9 @@ fn run_body(
                 let _ = std::fs::remove_file(&cargo_stderr);
                 if status != 0 && !said.contains("no library targets") {
                     code = status;
+                    let targets = failed_cargo_targets(&said);
+                    unnamed |= targets.is_empty();
+                    failed.extend(targets);
                 }
             }
             failed
@@ -1235,9 +1236,10 @@ fn run_body(
                     code = 0;
                 }
             }
+            unnamed = code != 0 && failed.is_empty();
             failed
         };
-        if code != 0 && failed.is_empty() {
+        if unnamed {
             report_unnamed_failure(CARGO_SIDE);
         }
         cargo_status = Some(code);

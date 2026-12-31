@@ -1,0 +1,3 @@
+- Fixed: with a `junit` Rust runner, `verify.tests.rust.report` is read relative to the project root, where nextest writes it, so the report is found when cargo builds elsewhere (`CARGO_TARGET_DIR`).
+- Fixed: the doctests run beside a `junit` runner take the runner's package choice and test names, and a red doctest is compared with the branch point by its name instead of counting as a failure without a name.
+- Changed: the repository's own tests are ready to run side by side with cargo-nextest: waits that depended on a quiet machine now wait for their condition, and the two tests that measure a response time run alone.

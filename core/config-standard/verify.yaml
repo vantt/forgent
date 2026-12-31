@@ -31,7 +31,7 @@ verify:
       run: null
       # @fgos:doc How the runner reports: libtest (cargo test's own lines) or junit (a JUnit XML file). With junit, doctests still run by cargo test, and a `cargo <name>` runner the machine lacks falls back to cargo test. Values: libtest | junit. Default: libtest.
       results: libtest
-      # @fgos:doc The JUnit file the runner writes, relative to the cargo target directory. Null unless results is junit.
+      # @fgos:doc The JUnit file the runner writes, relative to the project root (nextest writes under <root>/target/nextest, even when cargo builds elsewhere). Null unless results is junit.
       report: null
       # @fgos:doc Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package.
       artifacts: {}
