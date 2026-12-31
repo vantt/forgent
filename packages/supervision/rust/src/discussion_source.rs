@@ -104,7 +104,7 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
 
     /// [`Self::settled`] judged by the state the work-item record holds of a discussion, where `recorded` answers one
     /// for its directory: the record is the authority, and the trunk's marker counts only for a discussion it does
-    /// not know.
+    /// not know. A discussion the record calls settled is listed whether or not its file ever had a marker.
     pub fn settled_on_record(
         &self,
         recorded: impl Fn(&str) -> Option<String>,
@@ -112,12 +112,18 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
         if !self.history.has_trunk()? {
             return Err("discussion-trunk-unavailable".to_owned());
         }
-        let (_, states) = self.walk(&ParsedWindow::parse(&Window::default())?)?;
-        let mut dirs: Vec<String> = states
-            .into_values()
-            .filter_map(|(state, path)| {
-                let dir = dir_of(&path)?;
-                (recorded(dir).unwrap_or(state) == SETTLED_STATE).then(|| dir.to_owned())
+        let (_, states, files) = self.walk(&ParsedWindow::parse(&Window::default())?)?;
+        let mut dirs: Vec<String> = files
+            .iter()
+            .filter_map(|(path, subject)| {
+                let dir = dir_of(path)?;
+                let marked = || {
+                    states
+                        .get(subject)
+                        .filter(|(_, marked_at)| marked_at == path)
+                        .map(|(state, _)| state.clone())
+                };
+                (recorded(dir).or_else(marked)? == SETTLED_STATE).then(|| dir.to_owned())
             })
             .collect();
         dirs.sort();
@@ -125,11 +131,20 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
         Ok(dirs)
     }
 
+    /// The flips inside `window`; the last marked state of each subject with the path that stated it; and every
+    /// discussion file the newest commit read still holds, by path, marked or not.
     #[allow(clippy::type_complexity)]
     fn walk(
         &self,
         window: &ParsedWindow,
-    ) -> Result<(Vec<Record>, HashMap<String, (String, String)>), String> {
+    ) -> Result<
+        (
+            Vec<Record>,
+            HashMap<String, (String, String)>,
+            HashMap<String, String>,
+        ),
+        String,
+    > {
         let prefixes = [
             fgos_convention::discussion_root(),
             PRE_MIGRATION_DISCUSSION_ROOT,
@@ -147,16 +162,18 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
             .collect();
         self.history.prefetch(&changed)?;
         let mut states: HashMap<String, (String, String)> = HashMap::new();
+        let mut files: HashMap<String, String> = HashMap::new();
         let mut out = Vec::new();
         for commit in &commits {
             for change in &commit.changes {
                 let Some(subject) = subject_of(&change.path) else {
                     continue;
                 };
-                let marker = self
-                    .history
-                    .blob(&commit.sha, &change.path)?
-                    .and_then(|text| marker_of(&text));
+                let text = self.history.blob(&commit.sha, &change.path)?;
+                if text.is_some() {
+                    files.insert(change.path.clone(), subject.to_owned());
+                }
+                let marker = text.and_then(|text| marker_of(&text));
                 if let Some(source) = &change.from {
                     // A rename is the same discussion under a new name: no flip, the state moves with it.
                     let carried =
@@ -184,21 +201,21 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
         // A discussion the newest commit read no longer holds is not standing.
         if let Some(tip) = commits.last() {
             let mut gone = Vec::new();
-            let standing: Vec<(&str, &str)> = states
-                .values()
-                .map(|(_, path)| (tip.sha.as_str(), path.as_str()))
+            let standing: Vec<(&str, &str)> = files
+                .keys()
+                .map(|path| (tip.sha.as_str(), path.as_str()))
                 .collect();
             self.history.prefetch(&standing)?;
-            for (subject, (_, path)) in &states {
+            for path in files.keys() {
                 if self.history.blob(&tip.sha, path)?.is_none() {
-                    gone.push(subject.clone());
+                    gone.push(path.clone());
                 }
             }
-            for subject in gone {
-                states.remove(&subject);
+            for path in gone {
+                files.remove(&path);
             }
         }
-        Ok((out, states))
+        Ok((out, states, files))
     }
 }
 
@@ -623,7 +640,7 @@ mod tests {
             }])
         }
         fn blob(&self, _: &str, _: &str) -> Result<Option<String>, String> {
-            Ok(Some(format!("discussion: {}\n", self.0)))
+            Ok(Some(self.0.to_owned()))
         }
     }
 
@@ -635,8 +652,12 @@ mod tests {
                 .settled_on_record(|_| Some(recorded.to_owned()))
                 .unwrap()
         };
-        assert_eq!(settled("open", "settled"), ["ds-abcdefghij-a"]);
-        assert!(settled("settled", "open").is_empty());
+        assert_eq!(
+            settled("discussion: open\n", "settled"),
+            ["ds-abcdefghij-a"]
+        );
+        assert!(settled("discussion: settled\n", "open").is_empty());
+        assert_eq!(settled("# never marked\n", "settled"), ["ds-abcdefghij-a"]);
     }
 
     #[test]

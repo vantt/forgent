@@ -7,8 +7,8 @@ use crate::wiring::backlog_host;
 use crate::wiring::session_write_publish::{catch_up_trunk_if_behind, TrunkCatchUp};
 use crate::wiring::workflow;
 use fgos_supervision::keep::{self, Kept};
+use fgos_supervision::keeper;
 use fgos_supervision::portfolio::{ArtifactFacts, ArtifactRecord};
-use fgos_supervision::{keeper, plan_guard};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -149,13 +149,8 @@ pub(super) fn rows(
         if !held {
             continue;
         }
-        // The rows the plan keeps open are no candidates, and a plan with none never asks origin.
-        let kept_open = keep_open_of(main, &plan.dir);
-        if !plan
-            .source
-            .iter()
-            .any(|id| !kept_open.contains(id) && open(id).is_some())
-        {
+        // A plan with no open row never asks origin; which open rows it keeps open is read from origin's tip only.
+        if !plan.source.iter().any(|id| open(id).is_some()) {
             continue;
         }
         let left = match backlog_host::rows_left_open(main, &writer(), &plan.dir) {
@@ -167,9 +162,17 @@ pub(super) fn rows(
         };
         let record = DoorRecord::resolved(main)?;
         for row in left {
-            let Err(code) = record.set_status(&row, "done") else {
+            // The plan's close, not a `done` set: a set judges by the main checkout's plan files.
+            let Err(refusal) = backlog_host::close_row_left_open(
+                main,
+                crate::active_payload_root,
+                &record.caller,
+                &plan.dir,
+                &row,
+            ) else {
                 continue;
             };
+            let code = refusal.code;
             let status = open(&row).map_or("unknown", |item| item.status.as_str());
             keep_in(kept, &row, &format!("plan-row-left-open-{status}"));
             // A failed raise leaves it for the next run's attempt.
@@ -191,16 +194,6 @@ pub(super) fn rows(
         }
     }
     failure.map_or(Ok(()), Err)
-}
-
-/// The rows `plan.md` of the main checkout lists under `keepOpen`; none when it cannot be read.
-fn keep_open_of(main: &Path, dir: &str) -> Vec<String> {
-    let path = main.join("plans").join(dir).join("plan.md");
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| plan_guard::frontmatter_entries("plan.md", &bytes).ok())
-        .and_then(|front| plan_guard::string_list(&front, "keepOpen").ok())
-        .unwrap_or_default()
 }
 
 /// Calls `close` on each candidate whose plans the record, read again right before, still calls done and

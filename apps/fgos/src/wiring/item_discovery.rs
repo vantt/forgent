@@ -1232,8 +1232,8 @@ fn conduct_locked(
             // Nothing left to land (the cut came after the land) is a success of the land door.
             land_discussion(&root, &discussion_path(&dir), item)
                 .map_err(|e| unfinished(&case_id, e.message))?;
-            let stated = front_field(&root, &dir, "status").unwrap_or_else(|| status.to_owned());
-            door.set_discussion(&dir, &stated)?;
+            // The file's status is recorded only where the record still knows none.
+            door.repair_status(&dir)?;
             dir
         }
         (None, Some(dir)) => dir,

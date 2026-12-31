@@ -1002,16 +1002,32 @@ pub fn widened_text_on_record<S: AsRef<str>>(
     )
 }
 
-/// `plan.md` as the widens that stand make it, for a rule that reads the text of a plan (the fast lane's smallness).
-/// A widen whose phase row is gone adds nothing.
-pub fn text_with_widens(text: &str, widens: &[LiveWiden]) -> String {
-    widens.iter().fold(text.to_owned(), |current, widen| {
+/// `plan.md` as the widens that stand make it, for a rule that reads the text of a plan (the fast lane's smallness),
+/// judged by the plan status the record holds where it holds one. A widen whose phase row is gone adds nothing; one
+/// that cannot be written in for any other reason refuses, so none is left out unsaid.
+pub fn text_with_widens(
+    text: &str,
+    widens: &[LiveWiden],
+    recorded_status: Option<&str>,
+) -> Result<String, WidenRefusal> {
+    let mut current = text.to_owned();
+    for widen in widens {
         let path = [widen.path.as_str()];
-        widen_text(&current, &widen.phase, &path, 0, false, None, None)
-            .ok()
-            .and_then(|widened| widened.text)
-            .unwrap_or(current)
-    })
+        match widen_text(
+            &current,
+            &widen.phase,
+            &path,
+            0,
+            false,
+            recorded_status,
+            None,
+        ) {
+            Ok(widened) => current = widened.text.unwrap_or(current),
+            Err(WidenRefusal::PhaseNotFound(_)) => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(current)
 }
 
 /// The edit of [`widened_text`]. With `recheck` false the widen is one already recorded: it passed the plan

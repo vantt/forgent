@@ -1532,7 +1532,8 @@ fn string_list(
 
 // ---- what phase 5 of the backlog-view plan reaches the record through ------------------------------------------
 
-/// Records a widen of a plan's footprint, or withdraws paths of earlier ones.
+/// Records a widen of a plan's footprint, or withdraws paths of earlier ones. `base` is the plan's version the
+/// caller judged the widen on: a plan that moved since refuses `stale-base-version`; `None` takes the current one.
 #[allow(dead_code)]
 pub fn record_widen(
     root: &Path,
@@ -1540,9 +1541,10 @@ pub fn record_widen(
     caller: &AddCaller,
     address: &str,
     widen: Widen,
+    base: Option<String>,
 ) -> Result<Value, AddRefusal> {
     with_door(root, payload_root, caller, true, None, |door, _| {
-        door.set_widen(address, widen, &WriteOpts::default())
+        door.set_widen(address, widen, &WriteOpts { base, key: None })
     })
 }
 
@@ -1570,6 +1572,27 @@ pub fn rows_left_open(root: &Path, reader: &str, dir: &str) -> Result<Vec<String
         return Ok(Vec::new());
     }
     Ok(open_rows(&view, &plan_at_tip(&main, reader, dir)?.cited))
+}
+
+/// Closes one row [`rows_left_open`] listed for the `done` plan `dir`, through the plan's own close. That list, read
+/// at origin's tip, is the evidence: no checkout's `plan.md` is read.
+pub fn close_row_left_open(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+    dir: &str,
+    row: &str,
+) -> Result<(), AddRefusal> {
+    let address = format!("plan:{dir}");
+    let cited = [CitedRow {
+        id: row.to_owned(),
+        minted: true,
+        file: None,
+    }];
+    with_door(root, payload_root, caller, true, None, |door, _| {
+        door.close_plan(&address, &cited, None, &WriteOpts::default())
+    })
+    .map(drop)
 }
 
 /// The id a rendered item file names in its frontmatter.

@@ -938,7 +938,15 @@ fn the_widens_of_the_record_are_in_the_footprint_of_the_plan_read_on_record() {
     assert_eq!(plan.footprint, ["src/**", "lib/one.rs", "lib/gone.rs"]);
     assert_eq!(plan.phases[0].footprint, ["src/**", "lib/one.rs"]);
     assert_eq!(plan.phases[1].footprint, ["src/**"]);
-    let text = text_with_widens(&original, &widens);
+    let text = text_with_widens(&original, &widens, None).unwrap();
+    // The record's status, not the file's word, judges the edited plan; without one the widen is refused by
+    // name, never dropped.
+    let unknown = original.replacen("status: ", "status: unknown-", 1);
+    assert_ne!(unknown, original);
+    let on_record = text_with_widens(&unknown, &widens, Some("running")).unwrap();
+    assert!(on_record.contains("- lib/one.rs"), "{on_record}");
+    let refused = text_with_widens(&unknown, &widens, None).unwrap_err();
+    assert_eq!(refused.code(), "plan-reread-failed", "{refused}");
     assert!(
         text.contains("- lib/one.rs") && text.contains("`lib/one.rs`"),
         "{text}"

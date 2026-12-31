@@ -58,6 +58,7 @@ out="$(dirname "$0")/.."
 : > "$out/argv"
 for a in "$@"; do printf '%s\n' "$a" >> "$out/argv"; done
 cat > "$out/stdin"
+if [ -f "$out/hook" ]; then . "$out/hook"; fi
 cat "$out/answer"
 exit "$(cat "$out/code")"
 "#;
@@ -3594,6 +3595,68 @@ lead: lead:S6A\n\
     assert_eq!(unchecked["data"]["planCheck"], "not-shipped", "{unchecked}");
 }
 
+// No other test makes two widens read the record before either writes.
+#[test]
+fn of_two_widens_at_once_the_later_writer_is_judged_again_over_the_earlier_one() {
+    let scene = Scene::new("widen-race", WATCHER_CONFIG);
+    release(&scene.root, STUB_CODING);
+    let fast =
+        two_phase_plan("running").replacen("status: running", "lane: fast\nstatus: running", 1);
+    commit_plan(&scene, &fast);
+    let release = scene.root.join("release");
+    let passed = serde_json::json!({ "data": { "ok": true, "plans": [] } });
+    fs::write(release.join("answer"), passed.to_string()).unwrap();
+    fs::write(release.join("code"), "0").unwrap();
+    let refused = serde_json::json!({ "data": { "ok": false, "plans": [{ "dir": PLAN, "errors":
+        [{ "code": "fast-lane-not-small", "message": "both widens together" }] }] } });
+    fs::write(release.join("refused"), refused.to_string()).unwrap();
+    // The first check waits; a later one refuses a plan that holds both paths.
+    fs::write(
+        release.join("hook"),
+        r#"if [ ! -f "$out/reached" ]; then
+  : > "$out/reached"
+  n=0
+  while [ ! -f "$out/go" ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+elif grep -q lib/one.rs "$out/stdin" && grep -q lib/two.rs "$out/stdin"; then
+  cat "$out/refused"
+  exit 1
+fi
+"#,
+    )
+    .unwrap();
+    let first = scene
+        .command(&widen_args(&["lib/one.rs"], &["--criterion", "1"]))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for _ in 0..600 {
+        if release.join("reached").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(
+        release.join("reached").exists(),
+        "the first widen was never judged"
+    );
+    let second = scene.run(&widen_args(&["lib/two.rs"], &["--criterion", "1"]));
+    fs::write(release.join("go"), "").unwrap();
+    let first = first.wait_with_output().unwrap();
+
+    assert!(second.status.success(), "{}", text(&second));
+    assert!(!first.status.success(), "{}", text(&first));
+    assert!(
+        text(&first).contains("both widens together"),
+        "{}",
+        text(&first)
+    );
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    let listed = footprint["footprint"].to_string();
+    assert!(listed.contains("lib/two.rs"), "{footprint}");
+    assert!(!listed.contains("lib/one.rs"), "{footprint}");
+}
+
 /// A fake request socket: answers the first request with `reply` and returns the request it read.
 fn fake_socket(path: &Path, reply: Value) -> std::thread::JoinHandle<Value> {
     let listener = UnixListener::bind(path).unwrap();
@@ -5874,6 +5937,12 @@ fn a_keeper_run_closes_the_rows_a_done_plan_left_open_and_a_paused_one_holds_up_
     git(&project, &["add", "-f", "plans"]);
     git(&project, &["commit", "-q", "-m", "a plan citing two rows"]);
     git(&project, &["push", "-q", "origin", "main"]);
+    // The main checkout is not origin's tip: what its file keeps open decides nothing.
+    let stale = fs::read_to_string(&file).unwrap().replace(
+        "created: 2026-12-31",
+        &format!("created: 2026-12-31\nkeepOpen:\n  - {paused}\n  - {open}"),
+    );
+    fs::write(&file, stale).unwrap();
 
     let report = keep(&scene);
 

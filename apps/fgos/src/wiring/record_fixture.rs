@@ -222,7 +222,7 @@ impl Machines {
             paths: vec![path.to_owned()],
             reason: "criterion 1".into(),
         };
-        backlog_host::record_widen(clone, payload, &caller(), address, widen).unwrap();
+        backlog_host::record_widen(clone, payload, &caller(), address, widen, None).unwrap();
     }
 
     /// Adds row `id` to the record of `project`, leaving no file of it.

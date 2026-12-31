@@ -5413,6 +5413,7 @@ fn close_plan_leftovers_and_widens_are_listed_for_a_done_plan() {
                 paths: paths.iter().map(|p| (*p).to_owned()).collect(),
                 reason: "needed".into(),
             },
+            None,
         )
         .unwrap();
     };
