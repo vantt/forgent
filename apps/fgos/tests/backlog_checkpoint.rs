@@ -86,6 +86,13 @@ fn item_text(id: &str, title: &str) -> String {
     )
 }
 
+/// The row's file in the checkout, as a writer of the file leaves it: `add` records the row's text and writes none.
+fn write_row_file(root: &Path, path: &str, text: &str) {
+    let full = root.join(path);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    fs::write(full, text).unwrap();
+}
+
 fn run_in_child(test_name: &str, body: impl FnOnce()) {
     const CHILD: &str = "FGOS_TEST_CHILD_PROCESS";
     if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
@@ -355,6 +362,7 @@ mod load {
                 )
                 .unwrap();
             });
+            super::write_row_file(&self.main, PATH, &row_file());
         }
 
         /// One land: the checkpoint over `committing`, its files written into the checkout, the pending files
@@ -1446,6 +1454,8 @@ mod load {
         for i in 0..COUNT {
             let id = format!("p-item{:06}", i);
             let path = format!("plans/backlog/{id}-row-{i}.md");
+            let prose = format!("---\nid: {id}\ntitle: Row {i}\n---\n\n# Why\n\nbecause\n");
+            super::write_row_file(&scene.main, &path, &prose);
             scene.with_door(|door, _| {
                 door.add(
                     &NewRow {
@@ -1456,7 +1466,7 @@ mod load {
                         domain: "coding".into(),
                         work_type: "task".into(),
                         path: path.clone(),
-                        prose: format!("---\nid: {id}\ntitle: Row {i}\n---\n\n# Why\n\nbecause\n"),
+                        prose,
                         discovered_from: None,
                         value: None,
                     },
@@ -1776,18 +1786,21 @@ mod verb {
 
         fn add_row(&self, id: &str, title: &str, slug: &str) -> String {
             let path = format!("plans/backlog/{id}-{slug}.md");
+            let prose = "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n";
             let row = NewBacklogRow {
                 id: id.into(),
                 title: title.into(),
                 priority: "P2".into(),
                 area: "supervision".into(),
                 path: path.clone(),
-                prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+                prose: prose.into(),
                 discovered_from: None,
                 value: None,
                 work_type: None,
             };
             backlog_host::record_row(&self.project, Self::shipped, &row, &self.caller()).unwrap();
+            let file = format!("---\nid: {id}\ntitle: {title}\n---\n\n{prose}");
+            super::write_row_file(&self.project, &path, &file);
             path
         }
 

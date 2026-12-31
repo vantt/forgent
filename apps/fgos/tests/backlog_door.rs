@@ -1038,7 +1038,8 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
         record: Arc::new(move |root, row, caller| {
             backlog_host::record_row(root, shipped, row, caller)
         }),
-        near: Arc::new(|_, _, _, _| Err("off in this test".to_owned())),
+        near: Arc::new(|_, _, _, _, _| Err("off in this test".to_owned())),
+        recorded: Arc::new(backlog_host::recorded_rows),
     };
     let add = |title: &str, value: Option<Value>| {
         let mut input = json!({
@@ -1140,7 +1141,7 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
     assert_eq!(events().len(), recorded, "a refused add records no row");
     assert_eq!(pending.list().unwrap().len(), files, "and no row file");
 
-    // The facts append fails after the row is recorded: the row and its file stay, and the refusal names it.
+    // The facts append fails after the row is recorded: the row stays, and the refusal names it.
     let half = Scene::new("add-value-half");
     let (me, claims, pending) = (
         who("m1", false),
@@ -1170,7 +1171,7 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
     let carried = format!("{refused:?}");
     assert!(carried.contains("p-aaaaaaaaaa"), "{carried}");
     assert!(door.view().unwrap().items.contains_key("p-aaaaaaaaaa"));
-    assert_eq!(pending.list().unwrap().len(), 1, "the row file stays");
+    assert!(pending.list().unwrap().is_empty(), "and no row file");
 }
 
 /// A log that takes one event and fails every later append.
@@ -1651,7 +1652,7 @@ fn add_makes_no_commit() {
         .door(&me, &claims, &cache_a, &pending)
         .add(&row("p-aaaaaaaaaa"), &WriteOpts::default())
         .unwrap();
-    assert_eq!(out["pending"], true);
+    assert_eq!(out["id"], "p-aaaaaaaaaa");
     assert_eq!(scene.head(), head, "no new commit on main");
     assert!(
         !scene
@@ -1668,15 +1669,13 @@ fn add_makes_no_commit() {
         shown["title"], "A row",
         "the row is visible to a second session"
     );
+    let text = scene.log.text_row("p-aaaaaaaaaa").unwrap();
     assert_eq!(
-        shown["pendingFile"], "plans/backlog/p-aaaaaaaaaa-a-row.md",
-        "show names the pending file"
+        text.why.as_deref(),
+        Some("because"),
+        "the record holds its text"
     );
-    let held = pending
-        .find("plans/backlog/p-aaaaaaaaaa-a-row.md")
-        .unwrap()
-        .unwrap();
-    assert_eq!(held.bytes, b"# Why\n\nbecause\n");
+    assert!(pending.list().unwrap().is_empty(), "no pending file");
 }
 
 #[test]
@@ -5621,4 +5620,469 @@ fn close_plan_repeated_closes_the_row_whose_done_lost_to_the_other_machine() {
     assert_eq!(backlog_door_view_of(&scene.log).items[ROW_B].status, "done");
     let again = close_over_with(&scene, &scene.log, &keyed).unwrap();
     assert_eq!(again, answer, "a repeat of the repair finds it");
+}
+
+// ---- the text of a row: two clones of one remote, each with its own Store, through the host's door ---------------
+
+mod text {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    const ROW: &str = "p-aaaaaaaaaa";
+    /// What a shell or a renderer would mangle: it reads back as written.
+    const HARD: &str =
+        "Run `git log` for $HOME.\n\n| a | b |\n|---|---|\n| 1 | $(x) |\n\n```sh\n# not a heading\necho \"$1\"\n```";
+
+    /// Two clones of one remote, `m1` and `m2`, each with its own Store.
+    struct Two {
+        scene: Scene,
+        other: PathBuf,
+    }
+
+    fn admit(state: &Path, clone: &Path, machine: &str) {
+        git(clone, &["config", "user.name", "Fixture"]);
+        git(clone, &["config", "user.email", "fixture@example.invalid"]);
+        git(clone, &["config", "fgos.machineid", machine]);
+        fs::write(clone.join(".git/info/exclude"), ".fgos/\n").unwrap();
+        fixture_fence(clone);
+        fs::create_dir_all(clone.join(".git/fgos/events/locks")).unwrap();
+        for dir in [
+            ".git",
+            ".git/fgos",
+            ".git/fgos/events",
+            ".git/fgos/events/locks",
+        ] {
+            fs::set_permissions(clone.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        use fgos_git::RepositoryConfig;
+        let driver = fgos_git::GitDriver::new(state).unwrap();
+        let fgos_git::ResolveRepo::Repository(repo) = driver.resolve_repo(clone, clone).unwrap()
+        else {
+            panic!("a repository")
+        };
+        let mappings = fgos_git::publication_fetch_mappings("origin").unwrap();
+        driver
+            .ensure_fetch_mapping(&repo, "origin", &mappings, "test-mapping")
+            .unwrap();
+    }
+
+    fn two(label: &str) -> Two {
+        let scene = Scene::with_store(label);
+        let state = scene.base.join("state");
+        fgos_identity::signing::mint_key(&state).unwrap();
+        admit(&state, &scene.project, "m1");
+        git(&scene.base, &["clone", "-q", "remote.git", "other"]);
+        let other = scene.base.join("other");
+        admit(&state, &other, "m2");
+        Two { scene, other }
+    }
+
+    fn caller(machine: &str) -> portfolio::AddCaller {
+        portfolio::AddCaller {
+            persona: "lead".into(),
+            handle: "sam".into(),
+            writer: format!("att-{machine}"),
+            machine: machine.into(),
+            is_agent: true,
+        }
+    }
+
+    impl Two {
+        fn clone_of(&self, machine: &str) -> &Path {
+            if machine == "m1" {
+                &self.scene.project
+            } else {
+                &self.other
+            }
+        }
+
+        /// Both clones hold every event either wrote.
+        fn sync(&self) {
+            for clone in ["m1", "m2", "m1"] {
+                identity_log::sync_events(self.clone_of(clone), "origin", false, false).unwrap();
+            }
+        }
+
+        fn add(&self, id: &str, body: &str) {
+            let row = portfolio::NewBacklogRow {
+                id: id.into(),
+                title: format!("row {id}"),
+                priority: String::new(),
+                area: "supervision".into(),
+                path: format!("plans/backlog/{id}-a.md"),
+                prose: format!("---\nid: {id}\n---\n{body}"),
+                discovered_from: None,
+                value: None,
+                work_type: None,
+            };
+            backlog_host::record_row(&self.scene.project, repo_payload_root, &row, &caller("m1"))
+                .unwrap();
+        }
+
+        /// One `fgos backlog` call on `machine`, read by the verb's own projector.
+        fn run(
+            &self,
+            machine: &str,
+            words: &[&str],
+            stdin: &str,
+        ) -> Result<Value, portfolio::AddRefusal> {
+            let args: Vec<std::ffi::OsString> = std::iter::once("backlog")
+                .chain(words.iter().copied())
+                .map(std::ffi::OsString::from)
+                .collect();
+            let request = portfolio::project_backlog_request(
+                &args,
+                self.clone_of(machine).to_path_buf(),
+                Some(stdin.as_bytes().to_vec()),
+            )
+            .unwrap();
+            backlog_host::run_call(
+                self.clone_of(machine),
+                repo_payload_root,
+                &request.door.unwrap(),
+                &caller(machine),
+            )
+        }
+
+        fn ok(&self, machine: &str, words: &[&str], stdin: &str) -> Value {
+            self.run(machine, words, stdin)
+                .unwrap_or_else(|e| panic!("{words:?}: {e:?}"))
+        }
+
+        fn section(&self, machine: &str, id: &str, section: &str) -> String {
+            let shown = self.ok(machine, &["show", id, "--section", section], "");
+            shown["text"].as_str().unwrap_or_default().to_owned()
+        }
+
+        fn replace(
+            &self,
+            machine: &str,
+            section: &str,
+            old: &str,
+            new: &str,
+        ) -> Result<Value, portfolio::AddRefusal> {
+            let stdin = serde_json::json!({ "old": old, "new": new }).to_string();
+            self.run(machine, &["set", ROW, "--replace", section], &stdin)
+        }
+
+        fn events(&self) -> usize {
+            backlog_host::StoreItemLog::open(&self.scene.project, "reader")
+                .unwrap()
+                .read_since(0)
+                .unwrap()
+                .len()
+        }
+
+        fn row_file(&self, id: &str, body: &str) {
+            let dir = self.scene.project.join("plans/backlog");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join(format!("{id}-a.md")),
+                format!("---\nid: {id}\ntitle: row\nstatus: proposed\narea: supervision\ncreated: 2026-12-01\n---\n{body}"),
+            )
+            .unwrap();
+        }
+    }
+
+    const BODY: &str = "\n# Why\n\nbecause\n\n# Done when\n\nit works\n\n# Notes\n\nfirst\n";
+
+    #[test]
+    fn text_on_the_other_machine_shows_in_full_with_no_file() {
+        if in_child_process(
+            "text::text_on_the_other_machine_shows_in_full_with_no_file",
+            "FGOS_TEST_TEXT_OTHER_MACHINE",
+        ) {
+            return;
+        }
+        let two = two("text-other");
+        two.add(ROW, BODY);
+        two.sync();
+        let shown = two.ok("m2", &["show", ROW], "");
+        assert_eq!(shown["textSource"], "record", "{shown}");
+        assert_eq!(
+            shown["text"],
+            serde_json::json!({ "why": "because", "doneWhen": "it works", "notes": "first" })
+        );
+        assert!(!two.other.join("plans/backlog").exists(), "no row file");
+    }
+
+    #[test]
+    fn text_commands_write_each_section_and_read_it_back_unchanged() {
+        if in_child_process(
+            "text::text_commands_write_each_section_and_read_it_back_unchanged",
+            "FGOS_TEST_TEXT_COMMANDS",
+        ) {
+            return;
+        }
+        let two = two("text-commands");
+        two.add(ROW, BODY);
+        two.ok(
+            "m1",
+            &["set", ROW, "--rewrite", "why"],
+            &format!("{HARD}\n"),
+        );
+        assert_eq!(two.section("m1", ROW, "why"), HARD);
+        two.replace("m1", "done-when", "it works", HARD).unwrap();
+        assert_eq!(two.section("m1", ROW, "done-when"), HARD);
+        two.ok("m1", &["set", ROW, "--append-note"], HARD);
+        assert_eq!(two.section("m1", ROW, "notes"), format!("first\n\n{HARD}"));
+        // A notes change stands for the appended notes it read: none is repeated after it.
+        two.replace("m1", "notes", "first", "second").unwrap();
+        assert_eq!(two.section("m1", ROW, "notes"), format!("second\n\n{HARD}"));
+        two.ok("m1", &["set", ROW, "--rewrite", "notes"], "# Heading\n");
+        assert_eq!(two.section("m1", ROW, "notes"), "## Heading");
+
+        let shown = two.ok("m1", &["show", ROW, "--section", "why", "--history"], "");
+        assert_eq!(shown["history"]["why"][0]["was"], "because", "{shown}");
+
+        let before = two.events();
+        for (words, stdin, code) in [
+            (
+                &["set", ROW, "--rewrite", "why"][..],
+                "```\nopen",
+                "text-unclosed-fence",
+            ),
+            (&["set", ROW, "--append-note"][..], "  \n", "text-empty"),
+            (
+                &["set", ROW, "--replace", "why"][..],
+                "not json",
+                "input-invalid",
+            ),
+        ] {
+            assert_eq!(two.run("m1", words, stdin).unwrap_err().code, code);
+        }
+        assert_eq!(two.events(), before, "a refused command writes nothing");
+        // Text never comes as an argument, and a text command is alone in its call.
+        for words in [
+            &["backlog", "set", ROW, "--append-note", "a note"][..],
+            &["backlog", "set", ROW, "--append-note", "--rewrite", "why"][..],
+            &["backlog", "set", ROW, "--append-note", "--status", "done"][..],
+            &["backlog", "set", ROW, "--append-note", "--base", "k"][..],
+        ] {
+            let args: Vec<std::ffi::OsString> =
+                words.iter().map(std::ffi::OsString::from).collect();
+            assert!(
+                portfolio::project_backlog_request(&args, two.scene.project.clone(), None).is_err(),
+                "{words:?}"
+            );
+        }
+        let facts = ["set", ROW, "--title", "A new title", "--area", "work-item"];
+        two.ok("m1", &facts, "");
+        let shown = two.ok("m1", &["show", ROW], "");
+        assert_eq!(shown["title"], "A new title");
+        assert_eq!(shown["area"], "work-item");
+    }
+
+    #[test]
+    fn sentence_moved_on_the_other_machine_refuses_the_replace_and_shows_the_section() {
+        if in_child_process(
+            "text::sentence_moved_on_the_other_machine_refuses_the_replace_and_shows_the_section",
+            "FGOS_TEST_TEXT_MOVED",
+        ) {
+            return;
+        }
+        let two = two("text-moved");
+        two.add(ROW, BODY);
+        two.sync();
+        two.replace("m2", "why", "because", "since `then`").unwrap();
+        two.sync();
+        let before = two.events();
+        let refused = two.replace("m1", "why", "because", "as").unwrap_err();
+        assert_eq!(refused.code, "text-moved");
+        assert!(refused.detail.ends_with("\nsince `then`"), "{refused:?}");
+        two.ok("m1", &["set", ROW, "--rewrite", "why"], "twice twice");
+        let refused = two.replace("m1", "why", "twice", "once").unwrap_err();
+        assert_eq!(refused.code, "text-ambiguous");
+        assert!(refused.detail.ends_with("\ntwice twice"), "{refused:?}");
+        assert_eq!(two.events(), before + 1, "only the rewrite was written");
+
+        // Both machines rewrite one section before either hears of the other: one wins, the other is shown.
+        two.sync();
+        two.ok("m1", &["set", ROW, "--rewrite", "done-when"], "from m1");
+        two.ok("m2", &["set", ROW, "--rewrite", "done-when"], "from m2");
+        two.sync();
+        let shown = two.ok("m1", &["show", ROW], "");
+        let mut both = [
+            shown["text"]["doneWhen"].as_str().unwrap(),
+            shown["notApplied"][0]["now"].as_str().unwrap(),
+        ];
+        both.sort_unstable();
+        assert_eq!(both, ["from m1", "from m2"], "{shown}");
+    }
+
+    /// Why the fold's own proof does not cover it: the door is what names the notes a rewrite saw.
+    #[test]
+    fn text_on_the_other_machine_keeps_a_note_appended_while_the_notes_are_rewritten() {
+        if in_child_process(
+            "text::text_on_the_other_machine_keeps_a_note_appended_while_the_notes_are_rewritten",
+            "FGOS_TEST_TEXT_SEEN",
+        ) {
+            return;
+        }
+        let two = two("text-seen");
+        two.add(ROW, BODY);
+        two.ok("m1", &["set", ROW, "--append-note"], "from m1");
+        two.sync();
+        two.ok("m2", &["set", ROW, "--append-note"], "from m2");
+        two.ok("m1", &["set", ROW, "--rewrite", "notes"], "rewritten");
+        two.sync();
+        for machine in ["m1", "m2"] {
+            assert_eq!(two.section(machine, ROW, "notes"), "rewritten\n\nfrom m2");
+        }
+    }
+
+    #[test]
+    fn long_row_is_written_with_a_reminder_and_one_section_reads_alone() {
+        if in_child_process(
+            "text::long_row_is_written_with_a_reminder_and_one_section_reads_alone",
+            "FGOS_TEST_TEXT_LONG",
+        ) {
+            return;
+        }
+        let two = two("text-long");
+        two.add(ROW, BODY);
+        let long = "n".repeat(11 * 1024);
+        let answer = two.ok("m1", &["set", ROW, "--append-note"], &long);
+        assert!(
+            answer["warnings"][0]
+                .as_str()
+                .unwrap()
+                .starts_with("text-large: "),
+            "{answer}"
+        );
+        let shown = two.ok("m1", &["show", ROW, "--section", "why"], "");
+        assert_eq!(shown["text"], "because");
+        assert!(shown.get("title").is_none(), "one section alone: {shown}");
+        assert!(two.section("m1", ROW, "notes").ends_with(&long));
+    }
+
+    #[test]
+    fn text_copy_takes_each_row_file_once_and_replaces_no_text_the_record_holds() {
+        if in_child_process(
+            "text::text_copy_takes_each_row_file_once_and_replaces_no_text_the_record_holds",
+            "FGOS_TEST_TEXT_COPY",
+        ) {
+            return;
+        }
+        let (second, third, broken) = ("p-bbbbbbbbbb", "p-cccccccccc", "p-dddddddddd");
+        let two = two("text-copy");
+        for id in [ROW, second, third, broken] {
+            two.add(id, "");
+        }
+        two.row_file(
+            ROW,
+            "\n# Why\n\nbecause\n\n# Extra\n\nmore\n\n# Done when\n\nit works\n\n# Notes\n",
+        );
+        two.row_file(second, BODY);
+        let pending = format!("---\nid: {third}\n---\n{BODY}");
+        PendingFileStore::under(&two.scene.project)
+            .record(&fgos_supervision::pending::PendingFile {
+                path: format!("plans/backlog/{third}-a.md"),
+                bytes: pending.into_bytes(),
+            })
+            .unwrap();
+        fs::write(
+            two.scene
+                .project
+                .join(format!("plans/backlog/{broken}-a.md")),
+            "no frontmatter\n",
+        )
+        .unwrap();
+        let version = |id: &str| two.ok("m1", &["show", id], "")["version"].clone();
+        let versions = [version(ROW), version(second)];
+
+        let before = two.events();
+        let checked = two.ok("m1", &["import", "--text", "--check"], "");
+        assert_eq!(
+            checked["counts"],
+            serde_json::json!({ "copied": 3, "already": 0, "unmatched": 0, "broken": 1 }),
+            "{checked}"
+        );
+        assert_eq!(two.events(), before, "--check writes nothing");
+
+        let copied = two.ok("m1", &["import", "--text"], "");
+        assert_eq!(copied["counts"], checked["counts"], "{copied}");
+        assert_eq!(two.events(), before + 3, "one event per row");
+        assert_eq!(two.section("m1", ROW, "why"), "because\n\n## Extra\n\nmore");
+        assert_eq!(two.section("m1", third, "done-when"), "it works");
+        assert_eq!(
+            [version(ROW), version(second)],
+            versions,
+            "no version moved"
+        );
+
+        // A note appended after the copy leaves the row holding all its file says.
+        two.ok("m1", &["set", second, "--append-note"], "later");
+        two.row_file(ROW, "\n# Why\n\nedited\n");
+        let again = two.ok("m1", &["import", "--text"], "");
+        assert_eq!(
+            again["counts"],
+            serde_json::json!({ "copied": 0, "already": 2, "unmatched": 1, "broken": 1 }),
+            "{again}"
+        );
+        let unmatched = again["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["verdict"] == "unmatched")
+            .unwrap();
+        assert_eq!(
+            (unmatched["id"].as_str(), unmatched["line"].as_str()),
+            (Some(ROW), Some("edited"))
+        );
+        assert_eq!(two.section("m1", ROW, "why"), "because\n\n## Extra\n\nmore");
+    }
+
+    #[test]
+    fn text_commands_copy_a_row_not_copied_yet_and_import_takes_a_hand_edit() {
+        if in_child_process(
+            "text::text_commands_copy_a_row_not_copied_yet_and_import_takes_a_hand_edit",
+            "FGOS_TEST_TEXT_FIRST",
+        ) {
+            return;
+        }
+        let two = two("text-first");
+        two.add(ROW, "");
+        two.row_file(ROW, BODY);
+        let shown = two.ok("m1", &["show", ROW], "");
+        assert_eq!(shown["textSource"], "file", "{shown}");
+        let before = two.events();
+        assert_eq!(
+            two.replace("m1", "why", "absent", "x").unwrap_err().code,
+            "text-moved"
+        );
+        assert_eq!(two.events(), before, "a refused replace copies nothing");
+        let answer = two.ok("m1", &["set", ROW, "--append-note"], "appended");
+        assert_eq!(answer["copied"], true, "{answer}");
+        assert_eq!(two.events(), before + 2, "the copy and the note, together");
+        assert_eq!(two.section("m1", ROW, "why"), "because");
+        assert_eq!(two.section("m1", ROW, "notes"), "first\n\nappended");
+
+        // The file, edited by hand, never saw the appended note: the note stays after the file's notes.
+        two.row_file(
+            ROW,
+            "\n# Why\n\nedited\n\n# Done when\n\nit works\n\n# Notes\n\nfirst, edited\n",
+        );
+        let file = format!("plans/backlog/{ROW}-a.md");
+        let imported = two.ok("m1", &["import", &file], "");
+        assert_eq!(
+            imported["text"],
+            serde_json::json!([
+                { "section": "why", "verdict": "import" },
+                { "section": "done-when", "verdict": "same" },
+                { "section": "notes", "verdict": "import" },
+            ]),
+            "{imported}"
+        );
+        assert_eq!(two.section("m1", ROW, "notes"), "first, edited\n\nappended");
+
+        // A file that holds a text the record has since changed does not bring it back.
+        two.replace("m1", "why", "edited", "newer").unwrap();
+        let stale = two.ok("m1", &["import", &file], "");
+        assert_eq!(
+            stale["text"][0]["verdict"], "refused:text-behind-record",
+            "{stale}"
+        );
+        assert_eq!(two.section("m1", ROW, "why"), "newer");
+    }
 }

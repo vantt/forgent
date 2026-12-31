@@ -574,6 +574,34 @@ fn a_forwarded_requests_stdin_reaches_the_host_childs_stdin_and_the_table_still_
     assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
 }
 
+// The test above proves stdin reaches the host for `backlog add`; no test proves the table lets each text command of
+// `backlog set` through with a text a shell would mangle.
+#[test]
+fn each_text_command_of_a_row_reaches_the_host_through_a_heads_window_with_its_text_unchanged() {
+    let text = "`git log` $HOME $(x)\n\n| a |\n|---|\n\n```sh\n# not a heading\n```\n";
+    for (name, flags) in [
+        ("append", &["--append-note"][..]),
+        ("rewrite", &["--rewrite", "why"][..]),
+        ("replace", &["--replace", "done-when"][..]),
+    ] {
+        let served = serve_stdin_host(&format!("row-text-{name}"));
+        let mut argv = vec!["backlog", "set", "p-aaaaaaaaaa"];
+        argv.extend_from_slice(flags);
+        let body = if name == "replace" {
+            json!({"old": "a", "new": text}).to_string()
+        } else {
+            text.to_owned()
+        };
+        let reply = ask_argv_with_stdin(&served.socket, &argv, &body);
+        assert_eq!(reply["result"], "done", "{name}: {reply}");
+        assert_eq!(fs::read_to_string(served.dir.join("stdin")).unwrap(), body);
+        assert_eq!(
+            fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+            format!("{} --json", argv.join(" "))
+        );
+    }
+}
+
 // No existing test proves the window's private copies are removed after the host answers; a handoff has two of them.
 #[test]
 fn a_handoffs_private_file_copies_reach_the_host_and_are_gone_after_it_answers_or_fails() {

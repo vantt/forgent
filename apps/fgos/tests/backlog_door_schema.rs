@@ -175,6 +175,15 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (CHECKS, "check_idempotency"),
             ]);
         }
+        if name == "set" {
+            paths.extend([
+                (DOOR, "set_text"),
+                (DOOR, "given_text"),
+                (DOOR, "closed_fences"),
+                (HOST, "text_write"),
+                (HOST, "row_file_body"),
+            ]);
+        }
         match name {
             "add" => paths.extend([
                 (PORTFOLIO, "add_backlog_row"),
@@ -219,6 +228,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
             "import" => paths.extend([
                 (HOST, "run_call"),
                 (DOOR, "import_new"),
+                (DOOR, "closed_fences"),
                 (ITEM, "item_of_text"),
                 (ITEM, "refuse_by_hand"),
                 (CHECKS, "check_item_exists"),
@@ -259,7 +269,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                     "check_claim_fact_path",
                 ),
             ]),
-            "show" => paths.push((DOOR, "show_over")),
+            "show" => paths.extend([(DOOR, "show_over"), (HOST, "row_file_body")]),
             "checkpoint" => paths.extend([
                 (CHECKPOINT, "under_slot"),
                 (CHECKPOINT, "render"),

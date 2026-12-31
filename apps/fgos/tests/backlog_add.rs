@@ -160,6 +160,7 @@ impl Scene {
                     model_dir: base.join("models"),
                     embedder: EmbedderChoice::Model,
                 }),
+                recorded: Arc::new(backlog_host::recorded_rows),
             },
         };
         scene
@@ -200,13 +201,20 @@ impl Scene {
             .unwrap()
     }
 
-    /// The text of the pending file at `path`.
-    fn pending_text(&self, path: &str) -> String {
-        let file = fgos_supervision::pending::PendingFileStore::under(&self.project)
-            .find(path)
+    /// The row `id` as the record holds it, in the form of its file.
+    fn recorded_text(&self, id: &str) -> String {
+        let row = backlog_host::recorded_rows(&self.project)
             .unwrap()
-            .unwrap_or_else(|| panic!("no pending file at {path}"));
-        String::from_utf8(file.bytes).unwrap()
+            .into_iter()
+            .find(|row| row.id == id)
+            .unwrap_or_else(|| panic!("no row {id} in the record"));
+        String::from_utf8(row.text.expect("the record holds the row's text")).unwrap()
+    }
+
+    /// The row `id` of the record, read as a backlog item.
+    fn item(&self, id: &str) -> portfolio::BacklogItem {
+        let path = format!("plans/backlog/{id}-row.md");
+        portfolio::read_backlog_item(Path::new(&path), &self.recorded_text(id)).unwrap()
     }
 
     /// Every work-item event the stream holds, in order.
@@ -260,22 +268,14 @@ fn refused(result: Result<Value, AddRefusal>) -> String {
 }
 
 #[test]
-fn one_created_row_is_one_event_and_one_pending_file_and_no_commit() {
+fn one_created_row_is_one_event_with_its_text_and_no_file_and_no_commit() {
     let scene = Scene::new("records");
     let (head, commits, tip) = (scene.head(), scene.commit_count(), scene.remote_tip());
     let answer = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
-    let (id, path) = (
-        answer["id"].as_str().unwrap(),
-        answer["path"].as_str().unwrap(),
-    );
+    let id = answer["id"].as_str().unwrap();
     assert!(portfolio::is_valid_backlog_id(id), "{id}");
-    assert_eq!(
-        path,
-        format!("plans/backlog/{id}-open-a-row-without-mail.md")
-    );
-    assert_eq!(answer["pending"], json!(true), "{answer}");
     // The stream holds exactly one created event, written by the caller.
     let events = scene.events();
     assert_eq!(events.len(), 1, "{events:?}");
@@ -285,13 +285,19 @@ fn one_created_row_is_one_event_and_one_pending_file_and_no_commit() {
     assert_eq!(events[0]["status"], "backlog");
     assert_eq!(events[0]["createdBy"], "shaper:sam");
     assert_eq!(events[0]["writer"]["handle"], "sam");
-    // The row's file waits as a pending portfolio file; the tree, the index and the history are untouched.
-    let pending = scene.pending();
-    assert_eq!(pending.len(), 1, "{pending:?}");
-    assert_eq!(pending[0].path, path);
-    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    // The event carries the text; no pending file is made, and the tree, the index and the history are untouched.
+    assert_eq!(
+        events[0]["text"],
+        json!({
+            "why": row("x")["why"],
+            "doneWhen": row("x")["doneWhen"],
+            "notes": row("x")["notes"],
+        })
+    );
+    assert!(scene.pending().is_empty(), "no pending file");
+    let item = scene.item(id);
     assert_eq!(item.status, "proposed");
-    assert_eq!(item.created, TODAY);
+    assert_eq!(events[0]["created"], item.created.as_str());
     assert_eq!(item.created_by.as_deref(), Some("shaper:sam"));
     assert!(scene.row_files().is_empty(), "no row file in the tree");
     assert_eq!(
@@ -417,7 +423,7 @@ fn a_row_with_any_area_label_is_recorded() {
         let answer = scene
             .add(&input, "lead")
             .expect("any area label is accepted");
-        let text = scene.pending_text(answer["path"].as_str().unwrap());
+        let text = scene.recorded_text(answer["id"].as_str().unwrap());
         assert!(text.contains(area), "{text}");
     }
 }
@@ -428,7 +434,7 @@ fn only_the_secretary_may_open_a_p0_row() {
     let mut input = row("The owner's own urgent row");
     input["priority"] = json!("P0");
     let answer = scene.add(&input, "secretary").unwrap();
-    let text = scene.pending_text(answer["path"].as_str().unwrap());
+    let text = scene.recorded_text(answer["id"].as_str().unwrap());
     assert!(text.contains("priority: P0"), "{text}");
     assert_eq!(scene.events()[0]["priority"], "P0");
 }
@@ -442,11 +448,10 @@ fn a_created_by_in_the_input_is_ignored_and_the_callers_role_and_handle_are_writ
     input["id"] = json!("p-bbbbbbbbbb");
     let answer = scene.add(&input, "supervisor").unwrap();
     assert_ne!(answer["id"], "p-bbbbbbbbbb");
-    let path = answer["path"].as_str().unwrap();
-    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    let item = scene.item(answer["id"].as_str().unwrap());
     assert_eq!(item.created_by.as_deref(), Some("supervisor:sam"));
     assert_eq!(scene.events()[0]["createdBy"], "supervisor:sam");
-    assert_eq!(item.created, TODAY);
+    assert_ne!(item.created, "1999-01-01", "the input's date is not read");
 }
 
 #[test]
@@ -460,8 +465,7 @@ fn shell_metacharacters_in_the_title_reach_the_file_as_text() {
         marker.display()
     );
     let answer = scene.add(&row(&title), "planner").unwrap();
-    let path = answer["path"].as_str().unwrap();
-    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    let item = scene.item(answer["id"].as_str().unwrap());
     assert_eq!(item.title, title);
     assert_eq!(scene.events()[0]["title"], title.as_str());
     assert!(!marker.exists(), "no part of the title ran");
@@ -473,17 +477,15 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
     let first = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
-    let (near_id, near_path) = (
-        first["id"].as_str().unwrap().to_owned(),
-        first["path"].as_str().unwrap().to_owned(),
-    );
+    let near_id = first["id"].as_str().unwrap().to_owned();
+    let near_path = format!("plans/backlog/{near_id}.md");
     // The search answers the first row for the next one; it gets the candidate's text and no file exists for it.
     let answer = RowNear {
         duplicate: Some((near_id.clone(), near_path.clone())),
         advice: Vec::new(),
         ..RowNear::default()
     };
-    let scene = scene.with_near(Arc::new(move |root, id, path, text| {
+    let scene = scene.with_near(Arc::new(move |root, id, path, text, _| {
         assert!(
             !root.join(path).exists(),
             "{path} is never written into the tree"
@@ -499,20 +501,15 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
     assert_eq!(again.code, "near-duplicate", "{again:?}");
     assert!(again.detail.contains(&near_id), "{again:?}");
     assert!(again.detail.contains(&near_path), "{again:?}");
-    assert!(again.detail.contains("session write"), "{again:?}");
+    assert!(again.detail.contains("--append-note"), "{again:?}");
     assert_eq!(scene.row_files(), before, "the refused row was taken back");
     assert_eq!(scene.events().len(), 1, "the refused row wrote no event");
-    assert_eq!(
-        scene.pending().len(),
-        1,
-        "the refused row left no pending file"
-    );
 }
 
 #[test]
-fn a_second_near_duplicate_of_a_pending_row_is_refused_and_no_row_file_ever_appears() {
-    // The real search over the fake embedder: identical text is as near as text gets, and the first row is only
-    // pending (recorded, not landed), so only the pending listing can show it to the second add.
+fn a_second_near_duplicate_of_a_row_with_no_file_is_refused_and_no_row_file_ever_appears() {
+    // The real search over the fake embedder: identical text is as near as text gets, and the first row has no file,
+    // so only the record's text can show it to the second add.
     let mut scene = Scene::new("pending-near-duplicate");
     // As in every fgOS project, git ignores `.fgos/`, where the search keeps its copy of the rows: the search must
     // find the near row all the same (the index leaves out what the enclosing repository ignores; that the copy
@@ -544,17 +541,12 @@ fn a_second_near_duplicate_of_a_pending_row_is_refused_and_no_row_file_ever_appe
         "no row file after the refusal"
     );
     assert_eq!(scene.events().len(), 1, "the refused row wrote no event");
-    assert_eq!(
-        scene.pending().len(),
-        1,
-        "the refused row left no pending file"
-    );
 }
 
 #[test]
 fn two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_duplicate() {
     // The search and the record share one hold of the write lock: without it both adds search before either row is
-    // pending, both pass, and the search's own index rebuild deletes the other's working files.
+    // recorded, both pass, and the search's own index rebuild deletes the other's working files.
     let mut scene = Scene::new("concurrent-near-duplicate");
     scene.env.near = portfolio::model_search(RowSearch {
         model_dir: scene.project.parent().unwrap().join("models"),
@@ -585,7 +577,6 @@ fn two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_du
         "the search ran: {recorded:?}"
     );
     assert_eq!(scene.events().len(), 1, "one created event");
-    assert_eq!(scene.pending().len(), 1, "one pending file");
 }
 
 #[test]
@@ -593,7 +584,8 @@ fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest
     // Six writers read the same base (the row's one `created` event) and race to set it. The record's write lock
     // makes each one's read, check and append a single section, so exactly one is accepted and every other is
     // refused `stale-base-version`; the stream then holds the created event plus only the accepted write.
-    let scene = Scene::new("record-lock").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
+    let scene =
+        Scene::new("record-lock").with_near(Arc::new(|_, _, _, _, _| Ok(RowNear::default())));
     let added = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
@@ -643,7 +635,7 @@ fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest
 
 #[test]
 fn a_row_unlike_every_open_row_is_created_without_a_warning() {
-    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
+    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _, _, _| Ok(RowNear::default())));
     let answer = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
@@ -652,7 +644,7 @@ fn a_row_unlike_every_open_row_is_created_without_a_warning() {
 
 #[test]
 fn a_row_with_advised_near_rows_is_created_and_answers_their_warnings_in_order() {
-    let scene = Scene::new("advised-rows").with_near(Arc::new(|_, _, _, _| {
+    let scene = Scene::new("advised-rows").with_near(Arc::new(|_, _, _, _, _| {
         Ok(RowNear {
             duplicate: None,
             advice: vec![
@@ -682,7 +674,6 @@ fn a_row_with_advised_near_rows_is_created_and_answers_their_warnings_in_order()
         "{answer}"
     );
     assert_eq!(scene.events().len(), 1);
-    assert_eq!(scene.pending().len(), 1);
 }
 
 #[test]
@@ -700,7 +691,7 @@ fn add_answers_at_most_three_related_rows_with_reasons_and_writes_no_edge() {
         score: 0.93,
     };
     let advised = vec![advice(&other_id), advice(&named_id)];
-    scene.env.near = Arc::new(move |_, _, _, _| {
+    scene.env.near = Arc::new(move |_, _, _, _, _| {
         Ok(RowNear {
             duplicate: None,
             advice: advised.clone(),
@@ -739,10 +730,8 @@ fn the_real_search_reaches_advice_for_an_open_row_in_the_advice_band() {
     first_row["why"] = json!(shared);
     first_row["notes"] = json!("First draft from the shaper session.");
     let first = scene.add(&first_row, "shaper").unwrap();
-    let (first_id, first_path) = (
-        first["id"].as_str().unwrap().to_owned(),
-        first["path"].as_str().unwrap().to_owned(),
-    );
+    let first_id = first["id"].as_str().unwrap().to_owned();
+    let first_path = format!("plans/backlog/{first_id}.md");
 
     let mut second_row = row("Open a row without mail");
     second_row["why"] = json!(shared);
@@ -750,7 +739,6 @@ fn the_real_search_reaches_advice_for_an_open_row_in_the_advice_band() {
         json!("A head opens its own row with one verb and the row lands cleanly.");
     second_row["notes"] = json!("First draft from the shaper session.");
     let second = scene.add(&second_row, "lead").unwrap();
-    assert_eq!(second["pending"], json!(true), "{second}");
     let warnings = second["warnings"].as_array().unwrap();
     assert_eq!(warnings.len(), 1, "{second}");
     let warning = warnings[0].as_str().unwrap();
@@ -766,7 +754,6 @@ fn the_real_search_reaches_advice_for_an_open_row_in_the_advice_band() {
         .unwrap();
     assert!((0.91..0.956).contains(&score), "{warning}");
     assert_eq!(scene.events().len(), 2);
-    assert_eq!(scene.pending().len(), 2);
 }
 
 /// A plan directory under `plans/` holding `plan.md` with `status` and `body`.
@@ -803,7 +790,8 @@ fn the_closed_corpus_is_the_archived_rows_and_the_done_plans_of_the_tree() {
         "ready",
         "Running work.",
     );
-    let mut found: Vec<(String, String)> = portfolio::closed_rows(&scene.project)
+    let recorded = backlog_host::recorded_rows(&scene.project).unwrap();
+    let mut found: Vec<(String, String)> = portfolio::closed_rows(&scene.project, &recorded)
         .unwrap()
         .into_iter()
         .map(|c| (c.file.path, c.title))
@@ -849,7 +837,6 @@ fn a_row_that_repeats_a_closed_row_gets_it_as_related_advice_and_is_never_refuse
     let input = row("Open a row without mail");
     let scene = scene_with_archived_repeat("closed-advice", &input, "supervision");
     let answer = scene.add(&input, "shaper").unwrap();
-    assert_eq!(answer["pending"], json!(true), "{answer}");
     let related = answer["related"].as_array().unwrap();
     assert_eq!(related.len(), 1, "{answer}");
     assert_eq!(related[0]["id"], "p-closedrowb");
@@ -873,7 +860,7 @@ fn add_suggests_the_area_the_nearest_closed_row_carried_and_still_records_the_ar
     let scene = scene_with_archived_repeat("suggested-area", &input, "supervision");
     let answer = scene.add(&input, "shaper").unwrap();
     assert_eq!(answer["suggestedArea"], "supervision", "{answer}");
-    let text = scene.pending_text(answer["path"].as_str().unwrap());
+    let text = scene.recorded_text(answer["id"].as_str().unwrap());
     assert!(text.contains("area: unplaced"), "{text}");
 }
 
@@ -893,7 +880,6 @@ fn a_search_that_cannot_run_keeps_the_row_and_says_the_check_was_skipped() {
             .starts_with("dup-check-skipped: "),
         "{answer}"
     );
-    assert_eq!(scene.pending().len(), 1);
     assert_eq!(scene.events().len(), 1);
 }
 
@@ -940,14 +926,14 @@ fn an_untracked_row_file_is_not_an_open_row() {
     let leftover = scene
         .project
         .join("plans/backlog/p-zzzzzzzzzz-left-by-a-killed-call.md");
-    // A recorded row is tracked only once a checkpoint commits it; commit it here as the checkpoint would.
-    let landed_path = landed["path"].as_str().unwrap();
-    let tracked_text = scene.pending_text(landed_path);
+    // A row not copied into the record is read from its tracked file; commit one as main holds it.
+    let landed_path = &format!("plans/backlog/{tracked}-open-a-row-without-mail.md");
+    let tracked_text = scene.recorded_text(&tracked);
     fs::write(scene.project.join(landed_path), &tracked_text).unwrap();
     git(&scene.project, &["add", landed_path]);
     git(&scene.project, &["commit", "-qm", "land the row"]);
     fs::write(&leftover, tracked_text.replace(&tracked, "p-zzzzzzzzzz")).unwrap();
-    let open = portfolio::open_rows(&scene.project, "p-none").unwrap();
+    let open = portfolio::open_rows(&scene.project, "p-none", &[]).unwrap();
     let ids: Vec<&str> = open.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, [tracked.as_str()], "{open:?}");
 }
@@ -957,12 +943,13 @@ fn a_directory_whose_tracked_files_cannot_be_listed_answers_the_search_failed_no
     let scene = Scene::new("open-rows-unlistable");
     let not_a_repository = shared_root().join("open-rows-unlistable-plain");
     fs::create_dir_all(&not_a_repository).unwrap();
-    assert!(portfolio::open_rows(&not_a_repository, "p-none").is_err());
+    assert!(portfolio::open_rows(&not_a_repository, "p-none", &[]).is_err());
     let why = (scene.env.near)(
         &not_a_repository,
         "p-none",
         "plans/backlog/p-none-x.md",
         b"",
+        &[],
     )
     .expect_err("a listing that failed is not an empty list of rows");
     assert!(why.contains("cannot list the open rows"), "{why}");
@@ -1104,8 +1091,7 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
     } else {
         &answer
     };
-    let path = data["path"].as_str().expect(&stdout);
-    let item = portfolio::read_backlog_item(Path::new(path), &scene.pending_text(path)).unwrap();
+    let item = scene.item(data["id"].as_str().expect(&stdout));
     assert!(
         item.created_by
             .as_deref()
@@ -1134,7 +1120,7 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
         b"",
     );
     assert!(by_path.status.success(), "{by_path:?}");
-    assert_eq!(scene.pending().len(), 2, "the file's row was recorded");
+    assert_eq!(scene.events().len(), 2, "the file's row was recorded");
 
     // A persona the session does not hold is not taken from the environment.
     let forged = scene.run_as_head(
@@ -1145,7 +1131,6 @@ fn the_real_verb_run_with_a_shaper_heads_environment_reads_stdin_and_records_the
     );
     assert!(!forged.status.success());
     assert!(said(&forged, "caller-unresolved"), "{forged:?}");
-    assert_eq!(scene.pending().len(), 2);
     assert_eq!(scene.events().len(), 2);
 }
 
@@ -1193,13 +1178,9 @@ fn a_head_bound_to_its_agent_session_still_opens_a_row_as_its_role() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    let pending = scene.pending();
-    assert_eq!(pending.len(), 1, "{pending:?}");
-    let item = portfolio::read_backlog_item(
-        Path::new(&pending[0].path),
-        &scene.pending_text(&pending[0].path),
-    )
-    .unwrap();
+    let events = scene.events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    let item = scene.item(events[0]["id"].as_str().unwrap());
     assert!(
         item.created_by
             .as_deref()
@@ -1328,7 +1309,8 @@ fn source(
 fn discovered_work_is_recorded_from_its_source_item_once_through_the_door() {
     use discovered_work::WorkItemDiscoveries;
     use fgos_execution_engine::settlement::DiscoveredWorkSink;
-    let scene = Scene::new("discovered").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
+    let scene =
+        Scene::new("discovered").with_near(Arc::new(|_, _, _, _, _| Ok(RowNear::default())));
     let from = scene.add(&row("Source row"), "shaper").unwrap()["id"]
         .as_str()
         .unwrap()
@@ -1406,7 +1388,7 @@ fn discovered_work_is_recorded_from_its_source_item_once_through_the_door() {
 fn the_near_duplicate_search_of_an_add_leaves_other_writes_the_record_lock() {
     let scene = Scene::new("search-without-record-lock");
     let project = scene.project.clone();
-    let scene = scene.with_near(Arc::new(move |_, _, _, _| {
+    let scene = scene.with_near(Arc::new(move |_, _, _, _, _| {
         // Taking it here is what another session's write does meanwhile.
         drop(
             backlog_host::hold_write(&project).expect("the record lock is free during the search"),

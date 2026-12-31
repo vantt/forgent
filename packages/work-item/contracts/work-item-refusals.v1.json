@@ -219,6 +219,41 @@
       "carries": ["id"]
     },
     {
+      "code": "text-moved",
+      "category": "conflict",
+      "verbs": ["set"],
+      "when": "--replace: the old sentence does not occur in the section. Nothing is written; current is the section as it reads.",
+      "carries": ["id", "section", "current"]
+    },
+    {
+      "code": "text-ambiguous",
+      "category": "conflict",
+      "verbs": ["set"],
+      "when": "--replace: the old sentence occurs more than once in the section. Nothing is written; current is the section as it reads.",
+      "carries": ["id", "section", "current"]
+    },
+    {
+      "code": "text-empty",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A text command gave no text, or an empty old sentence. Nothing is written.",
+      "carries": []
+    },
+    {
+      "code": "text-unclosed-fence",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "The text would open a fenced block it never closes. Nothing is written.",
+      "carries": []
+    },
+    {
+      "code": "row-file-broken",
+      "category": "conflict",
+      "verbs": ["set", "show"],
+      "when": "A row not copied into the record has a file that cannot be read as one row's: unreadable, without frontmatter, or one of two. Nothing is written.",
+      "carries": ["id", "detail"]
+    },
+    {
       "code": "intent-item-only",
       "category": "validation",
       "verbs": ["set"],

@@ -50,11 +50,16 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
         }
         // `gate ask|grant|require|risk` read a `-` file flag from stdin.
         "gate.read" | "gate.write" => wiring::human_gate::reads_stdin(cli_args),
-        // `backlog add --input -` carries the row on stdin.
+        // `backlog add --input -` carries the row on stdin, and a text command of `backlog set` its text.
         "backlog.write" => {
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
-            Call::new(cli_args).parsed().flag("input")
-                == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
+            let call = Call::new(cli_args);
+            let parsed = call.parsed();
+            parsed.flag("input") == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
+                || call.sub_word() == Some("set")
+                    && ["append-note", "replace", "rewrite"]
+                        .iter()
+                        .any(|flag| parsed.flag(flag).is_some())
         }
         _ => false,
     }

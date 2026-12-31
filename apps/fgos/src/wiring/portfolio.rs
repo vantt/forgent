@@ -22,6 +22,7 @@ use fgos_host_runtime::{
 };
 use fgos_identity::mint::{random, RandomKind};
 use fgos_questions::caller::CallerSource;
+use fgos_work_item::model::text::{section_text, unclosed_fence, Section};
 use fgos_work_item::model::value::{Fact as ValueFact, ValueFacts};
 use fgos_yaml_doc::{parse, Profile, Value};
 use question_ports::IdentityCaller;
@@ -1660,14 +1661,30 @@ pub struct RowNear {
     pub closed_skipped: Option<String>,
 }
 
+/// A row of the record as the row search reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedRow {
+    pub id: String,
+    pub title: String,
+    pub area: String,
+    pub closed: bool,
+    /// The row as a file renders it; none for a row whose text the record does not hold yet.
+    pub text: Option<Vec<u8>>,
+}
+
+/// The rows of the record of the project at the path, as the row search reads them.
+pub type RecordedRows = dyn Fn(&Path) -> Result<Vec<RecordedRow>, String> + Send + Sync;
+
 /// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
-/// file text)` to [`RowNear`], or why the search cannot run. The new row's file is not written anywhere.
-pub type NearRows = dyn Fn(&Path, &str, &str, &[u8]) -> Result<RowNear, String> + Send + Sync;
+/// file text, the rows of the record)` to [`RowNear`], or why the search cannot run. The new row's file is not written
+/// anywhere.
+pub type NearRows =
+    dyn Fn(&Path, &str, &str, &[u8], &[RecordedRow]) -> Result<RowNear, String> + Send + Sync;
 
 /// The real search: the row index over the project's rows and the embedding model.
 pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
-    std::sync::Arc::new(move |root, id, rel_path, text| {
-        search_near_rows(root, &search, id, rel_path, text)
+    std::sync::Arc::new(move |root, id, rel_path, text, recorded| {
+        search_near_rows(root, &search, (id, rel_path), text, recorded)
     })
 }
 
@@ -1690,8 +1707,8 @@ pub struct NewBacklogRow {
     pub work_type: Option<String>,
 }
 
-/// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
-/// the verb prints.
+/// Records one new row through the backlog door (one `created` event carrying its text); answers what the verb
+/// prints.
 pub type RowRecorder = dyn Fn(&Path, &NewBacklogRow, &AddCaller) -> Result<serde_json::Value, AddRefusal>
     + Send
     + Sync;
@@ -1706,6 +1723,8 @@ pub struct BacklogAddEnv {
     pub hold: std::sync::Arc<WriteHold>,
     pub record: std::sync::Arc<RowRecorder>,
     pub near: std::sync::Arc<NearRows>,
+    /// The rows of the record, whose text the search and the related rows read.
+    pub recorded: std::sync::Arc<RecordedRows>,
 }
 
 /// The text fields of an input, caps held.
@@ -1811,6 +1830,14 @@ fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
                 format!("{key} is over {SECTION_MAX_BYTES} bytes"),
             ));
         }
+        // The section is stored as it reads back: no `# ` heading of its own, and no fence left open.
+        let body = section_text(&body);
+        if unclosed_fence(&body) {
+            return Err(AddRefusal::new(
+                "text-unclosed-fence",
+                format!("{key} opens a fenced block it never closes"),
+            ));
+        }
         Ok(body)
     };
     let why = section("why")?;
@@ -1895,10 +1922,14 @@ fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
         .collect())
 }
 
-/// Every backlog row whose status is not `done` or `dropped`, but the row `except`: the tracked ones and the rows
-/// recorded but not yet landed (pending files under `plans/backlog/`), each with its file text. A pending file
-/// stands in for a tracked row at the same path. Sorted by id.
-pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
+/// Every backlog row that is open, but the row `except`, each with its text: the record's rows in `recorded`, and the
+/// files (tracked, and pending under `plans/backlog/`) for a row whose text the record does not hold. A pending file
+/// stands in for a tracked row at the same path, and a row the record closed is no open row. Sorted by id.
+pub fn open_rows(
+    root: &Path,
+    except: &str,
+    recorded: &[RecordedRow],
+) -> Result<Vec<RowFile>, String> {
     let is_open = |item: &BacklogItem| {
         !matches!(item.status.as_str(), "done" | "dropped") && item.id != except
     };
@@ -1949,17 +1980,36 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
             by_path.remove(&file.path);
         }
     }
-    let mut rows: Vec<RowFile> = by_path.into_values().collect();
-    rows.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(rows)
+    let mut rows: std::collections::BTreeMap<String, RowFile> = by_path
+        .into_values()
+        .map(|row| (row.id.clone(), row))
+        .collect();
+    for row in recorded.iter().filter(|row| row.id != except) {
+        if row.closed {
+            rows.remove(&row.id);
+        } else if let Some(text) = &row.text {
+            let path = rows
+                .get(&row.id)
+                .map(|file| file.path.clone())
+                .unwrap_or_else(|| format!("plans/backlog/{}.md", row.id));
+            rows.insert(
+                row.id.clone(),
+                RowFile {
+                    id: row.id.clone(),
+                    path,
+                    text: text.clone(),
+                },
+            );
+        }
+    }
+    Ok(rows.into_values().collect())
 }
 
-/// The corpus of the space `rows-closed`, read from the tree: every archived row (`plans/backlog-archive/`, where a
-/// closed row's whole file lives once a checkpoint renders it) under `done/<id>.md`, and every plan whose front
-/// matter says `status: done` (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`. The Store keeps a closed
-/// row's title, not its prose, so the archive is the one place its text is read from. `Err` is the directory that
-/// could not be read.
-pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
+/// The corpus of the space `rows-closed`: every row the record closed and holds the text of, every archived row
+/// (`plans/backlog-archive/`) whose text it does not hold, each under `done/<id>.md`, and every plan whose front
+/// matter says `status: done` (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`. `Err` is the directory that could
+/// not be read.
+pub fn closed_rows(root: &Path, recorded: &[RecordedRow]) -> Result<Vec<ClosedRow>, String> {
     let list = |dir: &Path| -> Result<Vec<PathBuf>, String> {
         let mut paths: Vec<PathBuf> = match fs::read_dir(dir) {
             Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
@@ -2018,6 +2068,21 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
             });
         }
     }
+    for row in recorded {
+        let Some(text) = row.text.as_ref().filter(|_| row.closed) else {
+            continue;
+        };
+        closed.retain(|held| held.file.id != row.id);
+        closed.push(ClosedRow {
+            file: RowFile {
+                path: format!("done/{}.md", row.id),
+                id: row.id.clone(),
+                text: text.clone(),
+            },
+            title: row.title.clone(),
+            area: Some(row.area.clone()),
+        });
+    }
     Ok(closed)
 }
 
@@ -2028,11 +2093,12 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
 fn search_near_rows(
     root: &Path,
     search: &RowSearch,
-    id: &str,
-    rel_path: &str,
+    (id, rel_path): (&str, &str),
     text: &[u8],
+    recorded: &[RecordedRow],
 ) -> Result<RowNear, String> {
-    let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
+    let open =
+        open_rows(root, id, recorded).map_err(|why| format!("cannot list the open rows: {why}"))?;
     let home = StoreHome {
         project_root: root.to_path_buf(),
         outside_root: None,
@@ -2059,7 +2125,7 @@ fn search_near_rows(
             })
         })
         .collect();
-    let (closed, closed_skipped) = match near_closed(root, &home, rel_path, text) {
+    let (closed, closed_skipped) = match near_closed(root, &home, rel_path, text, recorded) {
         Ok(closed) => (closed, None),
         Err(why) => (Vec::new(), Some(why)),
     };
@@ -2078,8 +2144,9 @@ fn near_closed(
     home: &StoreHome,
     rel_path: &str,
     text: &[u8],
+    recorded: &[RecordedRow],
 ) -> Result<Vec<AdvisedClosed>, String> {
-    let closed = closed_rows(root)?;
+    let closed = closed_rows(root, recorded)?;
     let files: Vec<RowFile> = closed.iter().map(|row| row.file.clone()).collect();
     let near = nearest_done(home, rel_path, text, &files).map_err(|e| e.0)?;
     Ok(near
@@ -2100,11 +2167,10 @@ fn near_closed(
 }
 
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
-/// duplicate of an open row, and record the row through the backlog door: one `created` event plus the row's file as
-/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next
-/// `fgos backlog checkpoint` renders and lands the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
-/// reads the new row's text and sees the tracked rows and the pending ones. Nothing of the input reaches a shell or
-/// an argv.
+/// duplicate of an open row, and record the row through the backlog door: one `created` event carrying its text. No
+/// file is written, no commit, no merge-slot wait. Answers `{id, version, warnings, related}`. The near-duplicate
+/// search reads the new row's text and sees the record's rows and the files of rows not copied yet. Nothing of the
+/// input reaches a shell or an argv.
 pub fn add_backlog_row(
     root: &Path,
     input: &[u8],
@@ -2177,7 +2243,17 @@ fn add_row(
     let mut advised: Vec<AdvisedRow> = Vec::new();
     let mut closed: Vec<AdvisedClosed> = Vec::new();
     let mut search_unavailable = None;
-    match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
+    let recorded = (env.recorded)(root).unwrap_or_else(|why| {
+        warnings.push(format!("record-text-unread: {why}"));
+        Vec::new()
+    });
+    match (env.near)(
+        root,
+        &created.id,
+        &path,
+        created.content.as_bytes(),
+        &recorded,
+    ) {
         Ok(RowNear {
             duplicate: Some((row_id, row_path)),
             ..
@@ -2185,7 +2261,7 @@ fn add_row(
             return Err(AddRefusal::new(
                 "near-duplicate",
                 format!(
-                    "{row_id} ({row_path}) already says this: extend it with session write, or mail its owner"
+                    "{row_id} ({row_path}) already says this: extend it with `fgos backlog set {row_id} --append-note`, or mail its owner"
                 ),
             ));
         }
@@ -2212,8 +2288,14 @@ fn add_row(
             search_unavailable = Some(why);
         }
     }
-    let related = related_rows(root, &created.id, &created.content, &advised, &closed);
-    // The row's file is never written into the tree: it waits as a pending file until the next `fgos backlog checkpoint` renders and lands it.
+    let related = related_rows(
+        root,
+        (&created.id, &created.content),
+        &advised,
+        &closed,
+        &recorded,
+    );
+    // The row's file is never written: its text is recorded with it.
     let mut answer = (env.record)(
         root,
         &NewBacklogRow {
@@ -2268,13 +2350,16 @@ const RELATED_MAX: usize = 3;
 /// plans the closed search advises. Deterministic reasons come first; a row listed once.
 fn related_rows(
     root: &Path,
-    id: &str,
-    text: &str,
+    (id, text): (&str, &str),
     advised: &[AdvisedRow],
     closed: &[AdvisedClosed],
+    recorded: &[RecordedRow],
 ) -> Vec<serde_json::Value> {
-    let open = open_rows(root, id).unwrap_or_default();
+    let open = open_rows(root, id, recorded).unwrap_or_default();
     let title_of = |row: &RowFile| {
+        if let Some(held) = recorded.iter().find(|held| held.id == row.id) {
+            return held.title.clone();
+        }
         let text = String::from_utf8_lossy(&row.text);
         read_backlog_item(Path::new(&row.path), &text)
             .map(|item| item.title)
@@ -2360,9 +2445,20 @@ pub struct DoorCall {
     /// `claim --why`: the reason for a take other than the order's advice. `query deviations --since`: the lower bound.
     pub why: Option<String>,
     pub since: Option<String>,
+    /// `set --title`; `area` and `domain` are `set`'s facts too, besides `query`'s filters.
+    pub title: Option<String>,
     pub area: Option<String>,
     pub domain: Option<String>,
     pub stage: Option<String>,
+    /// `set --append-note|--rewrite|--replace`: the one text command of the call; its text is `stdin`, never a flag.
+    pub text_op: Option<TextOp>,
+    pub stdin: Option<Vec<u8>>,
+    /// `show --section <why|done-when|notes>` and `--history`.
+    pub section: Option<Section>,
+    pub history: bool,
+    /// `import --text [--check]`: the copy of the row files' text into the record.
+    pub text_copy: bool,
+    pub check: bool,
     /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`, `waitsFor`, `related`, `supersedes`) and its target.
     pub relations: Vec<(String, String)>,
     pub remove: bool,
@@ -2380,6 +2476,23 @@ pub struct DoorCall {
     pub handoff: bool,
     pub to: Option<String>,
     pub take_over: bool,
+}
+
+/// What a text command of `set` does with the text on its stdin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextOp {
+    AppendNote,
+    Rewrite(Section),
+    Replace(Section),
+}
+
+fn section_named(word: &str) -> Option<Section> {
+    match word {
+        "why" => Some(Section::Why),
+        "done-when" => Some(Section::DoneWhen),
+        "notes" => Some(Section::Notes),
+        _ => None,
+    }
 }
 
 /// The relation flags of `link` and the relation each names.
@@ -2487,7 +2600,14 @@ pub fn project_backlog_request(
         });
     }
     let most = if sub == "query" { 2 } else { 1 };
-    if positional.is_empty() || positional.len() > most {
+    // `import --text` copies every row file, so it names none.
+    let text_copy = sub == "import" && switch("text")?;
+    if text_copy && !positional.is_empty() {
+        return Err(refuse(
+            "bad-args: backlog import --text takes no file".to_owned(),
+        ));
+    }
+    if !text_copy && (positional.is_empty() || positional.len() > most) {
         let what = match sub.as_str() {
             "query" => "a query word (ready, order, what-if, stale-blocked, top-unblock, goal, goals) and at most one id",
             "import" => "one file path",
@@ -2620,6 +2740,76 @@ pub fn project_backlog_request(
                     .map(|l| Some(l).filter(|l| !l.is_empty())),
             };
             call.value = Some(facts).filter(|f| !f.is_empty());
+            call.title = value("title")?;
+            call.area = value("area")?;
+            call.domain = value("domain")?;
+            let section = |flag: &str| -> Result<Option<Section>, CategorisedRefusal> {
+                value(flag)?
+                    .map(|word| {
+                        section_named(&word).ok_or_else(|| {
+                            refuse(format!(
+                                "bad-args: backlog set --{flag} names why, done-when or notes"
+                            ))
+                        })
+                    })
+                    .transpose()
+            };
+            let ops: Vec<TextOp> = [
+                switch("append-note")?.then_some(TextOp::AppendNote),
+                section("rewrite")?.map(TextOp::Rewrite),
+                section("replace")?.map(TextOp::Replace),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if let Some(op) = ops.first().copied() {
+                let alone = DoorCall {
+                    sub: call.sub.clone(),
+                    positional: call.positional.clone(),
+                    base: call.base.clone(),
+                    key: call.key.clone(),
+                    ..DoorCall::default()
+                };
+                if ops.len() > 1 || call != alone {
+                    return Err(refuse(
+                        "bad-args: backlog set takes one text command and no other change in a call".to_owned(),
+                    ));
+                }
+                if op == TextOp::AppendNote && call.base.is_some() {
+                    return Err(refuse(
+                        "bad-args: backlog set --append-note takes no --base".to_owned(),
+                    ));
+                }
+                if call.positional.first().is_some_and(|id| id.contains(':')) {
+                    return Err(refuse(
+                        "bad-args: backlog set: a text command names a backlog row".to_owned(),
+                    ));
+                }
+                call.text_op = Some(op);
+                call.stdin = stdin.clone();
+            }
+        }
+        "show" => {
+            call.section = value("section")?
+                .map(|word| {
+                    section_named(&word).ok_or_else(|| {
+                        refuse(
+                            "bad-args: backlog show --section names why, done-when or notes"
+                                .to_owned(),
+                        )
+                    })
+                })
+                .transpose()?;
+            call.history = switch("history")?;
+        }
+        "import" => {
+            call.text_copy = text_copy;
+            call.check = switch("check")?;
+            if call.check && !text_copy {
+                return Err(refuse(
+                    "bad-args: backlog import --check is for --text".to_owned(),
+                ));
+            }
         }
         "link" => {
             call.remove = switch("remove")?;

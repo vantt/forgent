@@ -25,26 +25,29 @@ use fgos_work_item::model::kept::view_from_rows;
 use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
 use fgos_work_item::{
-    Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
+    fold_text, Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
+    TextRow,
 };
 use fgos_workflow::definition::guide::RIGOR_ORDER;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::backlog_door::{
-    open_rows, refusal_text, CitedRow, CompiledRegistry, Door, GitClaims, LensInputs, LensQuery,
-    LinkOp, NewRow, SetItem, SystemClock, WriteOpts,
+    open_rows, refusal_text, section_word, text_of_body, CitedRow, CompiledRegistry, Door,
+    GitClaims, LensInputs, LensQuery, LinkOp, NewRow, RowSource, SetItem, SystemClock, TextWrite,
+    WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
     citing_of, classify_backlog_ref, model_search, relays_owner, AddCaller, AddRefusal,
-    BacklogAddEnv, DoorCall, NewBacklogRow, RowSearch,
+    BacklogAddEnv, DoorCall, NewBacklogRow, RecordedRow, RowSearch, TextOp,
 };
-use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
+use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD, WORK_ITEM_TEXT_FOLD};
 use super::strategic_themes;
 use fgos_work_item::model::event::Deviation;
+use fgos_work_item::model::text::{history, join_body, NotApplied, Section};
 use fgos_work_item::render::index::closing_plan;
-use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
+use fgos_work_item::render::{render_item, render_item_over, DEFAULT_DOMAIN};
 
 /// The registered Store stream of the work-item record.
 pub const STREAM: &str = "project:work-item";
@@ -150,6 +153,48 @@ impl ItemLog for StoreItemLog {
 
     fn view(&self) -> Result<View, Refusal> {
         Ok(self.current()?.1)
+    }
+
+    fn text_rows(&self) -> Result<BTreeMap<String, TextRow>, Refusal> {
+        let kept = self
+            .log
+            .kept(WORK_ITEM_TEXT_FOLD, &Query::default())
+            .map_err(passed)?;
+        let Some(state) = kept else {
+            return Ok(fold_text(self.events()?.iter().map(|(_, event)| event)));
+        };
+        Ok(state
+            .rows
+            .into_iter()
+            // A row that is not a text row keeps an event no release reads; the view refuses that one.
+            .filter_map(|row| Some((row.key, serde_json::from_value(row.value).ok()?)))
+            .collect())
+    }
+
+    fn text_row(&self, id: &str) -> Result<TextRow, Refusal> {
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        if self
+            .log
+            .kept(WORK_ITEM_TEXT_FOLD, &none)
+            .map_err(passed)?
+            .is_none()
+        {
+            return Ok(self.text_rows()?.remove(id).unwrap_or_default());
+        }
+        self.log
+            .kept_row(WORK_ITEM_TEXT_FOLD, id)
+            .map_err(passed)?
+            .map_or_else(
+                || Ok(TextRow::default()),
+                |row| {
+                    serde_json::from_value(row.value).map_err(|e| {
+                        Refusal::new("work-item-event-unreadable").with("detail", e.to_string())
+                    })
+                },
+            )
     }
 
     fn append_onto(&self, view: &mut View, event: &Event) -> Result<bool, Refusal> {
@@ -539,30 +584,12 @@ pub(super) fn intent_missing_input(
     )))
 }
 
-/// Whether the file of row `id`, landed or still pending, carries the heading a planner's claim of a row needs.
+/// Whether the text of row `id` carries the heading a planner's claim of a row needs.
 fn has_done_when(main: &Path, id: &str) -> Result<bool, Refusal> {
     let Some(heading) = ROW_INPUT.needs_heading else {
         return Ok(true);
     };
-    let has = |text: &str| {
-        split_frontmatter(text).is_some_and(|(_, body)| body_has_heading(body, heading))
-    };
-    // The row's file by its name, as the claim finds it; a row not yet landed waits in the pending files.
-    let prefix = format!("plans/backlog/{id}-");
-    let pending = PendingFileStore::under(main)
-        .list()
-        .map_err(|detail| Refusal::new("input-invalid").with("detail", detail))?;
-    if let Some(file) = pending.iter().find(|f| f.path.starts_with(&prefix)) {
-        return Ok(std::str::from_utf8(&file.bytes).is_ok_and(has));
-    }
-    Ok(std::fs::read_dir(main.join("plans/backlog"))
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok())
-        .any(|entry| {
-            format!("plans/backlog/{}", entry.file_name().to_string_lossy()).starts_with(&prefix)
-                && std::fs::read_to_string(entry.path()).is_ok_and(|text| has(&text))
-        }))
+    Ok(row_body(main, "intent-input", id)?.is_some_and(|body| body_has_heading(&body, heading)))
 }
 
 /// When `address` last left an end state (a reopening), in epoch milliseconds: an approval asked before it is spent.
@@ -1019,7 +1046,217 @@ pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
             model_dir: fgos_holder_lock::state_root::model_root(),
             embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
         }),
+        recorded: std::sync::Arc::new(recorded_rows),
     }
+}
+
+// ---- the text of a row ----------------------------------------------------------------------------------------
+
+/// The rows of the record of the clone `root` is in, each with its file form when the record holds its text.
+pub fn recorded_rows(root: &Path) -> Result<Vec<RecordedRow>, String> {
+    let read = |why: Refusal| refusal_text(&why);
+    let Some(log) = StoreItemLog::open_if_present(root, "backlog-search").map_err(read)? else {
+        return Ok(Vec::new());
+    };
+    let view = log.view().map_err(read)?;
+    let texts = log.text_rows().map_err(read)?;
+    Ok(view
+        .items
+        .values()
+        .map(|item| RecordedRow {
+            id: item.id.clone(),
+            title: item.title.clone(),
+            area: item.area.clone(),
+            closed: matches!(item.status.as_str(), "done" | "wontfix"),
+            text: texts
+                .get(&item.id)
+                .filter(|row| row.has_text())
+                .and_then(|row| render_item(&view, &item.id, &join_body(&row.text())).ok())
+                .map(|rendered| rendered.text.into_bytes()),
+        })
+        .collect())
+}
+
+/// The row files of the main checkout, tracked and pending (a pending one stands in for a tracked one at its path);
+/// with `only`, the files of that row.
+fn row_sources(main: &Path, only: Option<&str>) -> Result<Vec<RowSource>, Refusal> {
+    let unreadable = |detail: String| Refusal::new("input-invalid").with("detail", detail);
+    let wanted = |name: &str| {
+        name.ends_with(".md")
+            && !name.starts_with('.')
+            && only.is_none_or(|id| name.starts_with(id))
+    };
+    let mut files: BTreeMap<String, Result<String, String>> = BTreeMap::new();
+    for dir in ROW_DIRS {
+        let listing = match std::fs::read_dir(main.join(dir)) {
+            Ok(listing) => listing,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(unreadable(format!("cannot list {dir}: {e}"))),
+        };
+        for entry in listing {
+            let entry = entry.map_err(|e| unreadable(format!("cannot list {dir}: {e}")))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if wanted(&name) {
+                let text = std::fs::read_to_string(entry.path())
+                    .map_err(|e| format!("the file cannot be read: {e}"));
+                files.insert(format!("{dir}{name}"), text);
+            }
+        }
+    }
+    for file in PendingFileStore::under(main).list().map_err(unreadable)? {
+        let in_rows = ROW_DIRS
+            .iter()
+            .any(|dir| file.path.strip_prefix(dir).is_some_and(wanted));
+        if in_rows {
+            let text = String::from_utf8(file.bytes)
+                .map_err(|_| "the pending file is not UTF-8".to_owned());
+            files.insert(file.path, text);
+        }
+    }
+    Ok(files
+        .into_iter()
+        .map(|(path, text)| {
+            let id = text.as_deref().ok().and_then(id_of_file);
+            let body = text.and_then(|text| {
+                split_frontmatter(&text)
+                    .map(|(_, body)| body.to_owned())
+                    .ok_or_else(|| "the file has no frontmatter".to_owned())
+            });
+            RowSource { id, path, body }
+        })
+        // A legacy id with dashes also prefixes longer ids' files: the id the file names decides.
+        .filter(|row| only.is_none_or(|id| row.id.as_deref().is_none_or(|held| held == id)))
+        .collect())
+}
+
+/// The body of the one row file of `id`; `None` when it has no file, `row-file-broken` when the file cannot be read
+/// as one row's.
+fn row_file_body(main: &Path, id: &str) -> Result<Option<String>, Refusal> {
+    let broken = |detail: String| {
+        Refusal::new("row-file-broken")
+            .with("id", id)
+            .with("detail", detail)
+    };
+    let mut found = row_sources(main, Some(id))?;
+    if found.len() > 1 {
+        let paths: Vec<&str> = found.iter().map(|row| row.path.as_str()).collect();
+        return Err(broken(format!("the row is in {}", paths.join(" and "))));
+    }
+    found.pop().map(|row| row.body.map_err(broken)).transpose()
+}
+
+/// The body of row `id` as a decision reads it: the record's text, and for a row not copied yet the body of its file
+/// under the notes appended since. `None` when neither holds the row.
+pub fn row_body(main: &Path, writer: &str, id: &str) -> Result<Option<String>, Refusal> {
+    let row = match StoreItemLog::open_if_present(main, writer)? {
+        Some(log) => log.text_row(id)?,
+        None => TextRow::default(),
+    };
+    if row.has_text() {
+        return Ok(Some(join_body(&row.text())));
+    }
+    Ok(row_file_body(main, id)?.map(|body| match row.all_notes() {
+        Some(notes) => format!("{body}\n{notes}\n"),
+        None => body,
+    }))
+}
+
+/// The text of row `id` as `show` prints it, with where it was read from: the record, or for a row not copied yet its
+/// file under the notes appended since.
+fn shown_text(door: &Door<'_>, main: &Path, id: &str) -> Result<(TextRow, &'static str), Refusal> {
+    let mut row = door.log.text_row(id)?;
+    if row.has_text() {
+        return Ok((row, "record"));
+    }
+    let Some(text) = row_file_body(main, id)?.as_deref().and_then(text_of_body) else {
+        return Ok((row, "record"));
+    };
+    row.why = text.why;
+    row.done_when = text.done_when;
+    row.notes = text.notes;
+    Ok((row, "file"))
+}
+
+/// Adds the text of row `id` to what `show` answers; with `--section`, answers that section alone.
+fn show_text(
+    door: &Door<'_>,
+    main: &Path,
+    id: &str,
+    call: &DoorCall,
+    out: &mut Value,
+) -> Result<(), Refusal> {
+    let (row, source) = match shown_text(door, main, id) {
+        Ok(read) => read,
+        // The facts still read when an uncopied row's file does not; asking for the text alone is refused.
+        Err(why) if call.section.is_none() && why.code == "row-file-broken" => {
+            out["textError"] = Value::from(refusal_text(&why));
+            return Ok(());
+        }
+        Err(why) => return Err(why),
+    };
+    let asked: Vec<Section> = match call.section {
+        Some(section) => vec![section],
+        None => Section::ALL.to_vec(),
+    };
+    let lost: Vec<&NotApplied> = row
+        .not_applied
+        .iter()
+        .filter(|lost| asked.contains(&lost.section))
+        .collect();
+    if let Some(section) = call.section {
+        *out = serde_json::json!({
+            "id": id,
+            "version": out["version"],
+            "section": section_word(section),
+            "text": row.section(section),
+        });
+    } else {
+        out["text"] = serde_json::to_value(row.text()).unwrap_or(Value::Null);
+    }
+    out["textSource"] = Value::from(source);
+    if !lost.is_empty() {
+        // A change that lost to another write: it is not in the text, and is written again from here.
+        out["notApplied"] = serde_json::to_value(lost).unwrap_or(Value::Null);
+    }
+    if call.history {
+        let events = door.log.read_since(0)?;
+        let past: serde_json::Map<String, Value> = asked
+            .into_iter()
+            .map(|section| {
+                let past = history(events.iter().map(|(_, e)| e), id, section);
+                let past = serde_json::to_value(past).unwrap_or(Value::Null);
+                (section_word(section).to_owned(), past)
+            })
+            .collect();
+        out["history"] = Value::Object(past);
+    }
+    Ok(())
+}
+
+/// The text command of a `set` call, from its flag and the bytes on stdin.
+fn text_write(op: TextOp, stdin: Option<&[u8]>) -> Result<TextWrite, Refusal> {
+    let invalid = |detail: &str| Refusal::new("input-invalid").with("detail", detail);
+    let text = stdin.ok_or_else(|| invalid("the text is read from stdin, and stdin was empty"))?;
+    let text = std::str::from_utf8(text).map_err(|_| invalid("the text is not UTF-8"))?;
+    Ok(match op {
+        TextOp::AppendNote => TextWrite::Append(text.to_owned()),
+        TextOp::Rewrite(section) => TextWrite::Rewrite {
+            section,
+            text: text.to_owned(),
+        },
+        TextOp::Replace(section) => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Sentence {
+                old: String,
+                new: String,
+            }
+            let Sentence { old, new } = serde_json::from_str(text).map_err(|_| {
+                invalid("--replace reads {\"old\": \"...\", \"new\": \"...\"} from stdin")
+            })?;
+            TextWrite::Replace { section, old, new }
+        }
+    })
 }
 
 /// How long a write waits for another session's write to finish. Holds are short, so the door queues rather than
@@ -1591,7 +1828,7 @@ fn read_import_file(
     call: &DoorCall,
     input_error: impl Fn(String) -> AddRefusal,
 ) -> Result<Option<String>, AddRefusal> {
-    if call.sub != "import" {
+    if call.sub != "import" || call.text_copy {
         return Ok(None);
     }
     let first = call
@@ -1620,12 +1857,24 @@ pub fn row_texts(
         .values()
         .map(|item| (item.id.clone(), item.title.clone()))
         .collect();
+    let recorded = StoreItemLog::open_if_present(root, "backlog-suggest")
+        .and_then(|log| log.map_or_else(|| Ok(BTreeMap::new()), |log| log.text_rows()))
+        .unwrap_or_default();
+    for (id, row) in recorded.iter().filter(|(_, row)| row.has_text()) {
+        if let Some(text) = texts.get_mut(id) {
+            text.push('\n');
+            text.push_str(&join_body(&row.text()));
+        }
+    }
     let Ok(listing) = std::fs::read_dir(root.join("plans/backlog")) else {
         return texts;
     };
     for entry in listing.filter_map(|e| e.ok()) {
         let name = entry.file_name().to_string_lossy().into_owned();
         let id = name.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
+        if recorded.get(&id).is_some_and(TextRow::has_text) {
+            continue;
+        }
         let Some(text) = texts.get_mut(&id) else {
             continue;
         };
@@ -1871,9 +2120,24 @@ fn serve_call(
                     }
                     answer.ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))
                 }
+                "set" if call.text_op.is_some() => {
+                    let op = call.text_op.expect("guarded");
+                    let write = text_write(op, call.stdin.as_deref())?;
+                    let file = if door.log.text_row(first)?.has_text() {
+                        None
+                    } else {
+                        row_file_body(&main_root(root), first)?
+                            .as_deref()
+                            .and_then(text_of_body)
+                    };
+                    door.set_text(first, &write, file.as_ref(), &opts)
+                }
                 "set" => door.set(
                     first,
                     &SetItem {
+                        title: call.title.clone(),
+                        area: call.area.clone(),
+                        domain: call.domain.clone(),
                         // The plan files are read for a `done` status only, the one that needs a closing plan: the
                         // main checkout's, never the caller's tree, under the statuses the record holds.
                         closed_by_plan: match call.status.as_deref() {
@@ -1971,6 +2235,11 @@ fn serve_call(
                     let view = door.view()?;
                     let mut out = door.show_over(&view, first)?;
                     note_unrendered(root, first, Some(&view), &mut out);
+                    if view.items.contains_key(first) {
+                        show_text(door, &main_root(root), first, call, &mut out)?;
+                    } else if call.section.is_some() || call.history {
+                        return Err(Refusal::new("unknown-item").with("id", first));
+                    }
                     Ok(out)
                 }
                 "query" if first == "suggest" => {
@@ -2003,6 +2272,9 @@ fn serve_call(
                         &active_themes,
                     )
                 }
+                "import" if call.text_copy => {
+                    door.copy_rows(&row_sources(&main_root(root), None)?, call.check)
+                }
                 "import" => {
                     let text = file.as_deref().unwrap_or_default();
                     let id = id_of_file(text).ok_or_else(|| {
@@ -2016,7 +2288,10 @@ fn serve_call(
                     } else {
                         String::new()
                     };
-                    door.import(&id, &last_render, text, &opts)
+                    let mut answer = door.import(&id, &last_render, text, &opts)?;
+                    let body = split_frontmatter(text).map_or("", |(_, body)| body);
+                    answer["text"] = Value::from(door.import_text(&id, body, &opts)?);
+                    Ok(answer)
                 }
                 other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
             }
