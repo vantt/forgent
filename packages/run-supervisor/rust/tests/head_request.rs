@@ -4086,7 +4086,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
 
         let state = main.join("state");
         fgos_identity::machine::mint_here(&state).unwrap();
-        let mut envelope = session_envelope(&worktree, &host);
+        let mut envelope = session_envelope(&worktree, host);
         envelope["session"]["projectRoot"] = json!(main);
         envelope["session"]["role"] = json!(role);
         envelope["session"]["persona"] = json!(persona);
@@ -4325,7 +4325,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             }
         }
         // A test reads no file of the store: the host, asked from the project's root, answers what it kept.
-        let asked = std::process::Command::new(&host)
+        let asked = std::process::Command::new(host)
             .args(["supervisor", "queue", "--json"])
             .current_dir(&project)
             .envs([("HOME", &home), ("FGOS_STATE_ROOT", &state)])
