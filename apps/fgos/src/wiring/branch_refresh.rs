@@ -25,8 +25,8 @@ use fgos_holder_lock::{BorrowedHandle, Handle};
 use serde_json::{json, Value};
 
 const REMOTE: &str = "origin";
-/// The fetch of a refresh: a head's request ends at 60 s.
-const FETCH_BUDGET: Duration = Duration::from_secs(15);
+/// The fetch of a refresh, of a head's start and of a watcher tick: a head's request ends at 60 s.
+pub const FETCH_BUDGET: Duration = Duration::from_secs(15);
 const FETCH_BUSY_PAUSE: Duration = Duration::from_millis(50);
 const PAGE: usize = 4096;
 const MAX_PAGES: usize = 250;

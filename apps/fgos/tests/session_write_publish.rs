@@ -1912,37 +1912,88 @@ fn a_staged_edit_and_a_staged_deletion_survive_the_abort_of_a_merge() {
     );
 }
 
+/// A begin asks its caller's authority; this one holds no locks to check.
+struct AnyAuthority;
+impl fgos_git::wal::PublicationAuthority for AnyAuthority {
+    fn validate_publication_borrow(
+        &self,
+        _: &fgos_git::wal::Intent,
+    ) -> fgos_git::wal::WalResult<()> {
+        Ok(())
+    }
+}
+
 // Why no existing test proves it: every other proof of `fetch_trunk` has one fetch at a time; the keeper's
 // discoveries start together and each reads origin's trunk.
 #[test]
-fn fetches_of_the_trunk_that_start_together_all_get_it() {
+fn a_fetch_of_the_trunk_waits_out_another_writer_of_the_tracking_ref() {
     run_in_child(
-        "fetches_of_the_trunk_that_start_together_all_get_it",
+        "a_fetch_of_the_trunk_waits_out_another_writer_of_the_tracking_ref",
         || {
+            use fgos_git::wal::{Begin, Intent, OperationKind, Outcome, Phase, Tip, Wal};
             let scene = Scene::new();
-            for round in 0..8 {
-                scene.move_remote(&format!("moved-{round}.md"));
-                let start = std::sync::Barrier::new(8);
-                let answers: Vec<_> = std::thread::scope(|scope| {
-                    let fetches: Vec<_> = (0..8)
-                        .map(|_| {
-                            scope.spawn(|| {
-                                start.wait();
-                                branch_refresh::fetch_trunk(&scene.project, SHAPER, None)
-                                    .map(|name| name.as_str().to_owned())
-                            })
-                        })
-                        .collect();
-                    fetches.into_iter().map(|f| f.join().unwrap()).collect()
+            scene.move_remote("moved.md");
+            let (_, repo) = fgos_git::GitDriver::open_at(&scene.project)
+                .unwrap()
+                .unwrap();
+            let wal = Wal::open(&repo).unwrap();
+            let tracking = "refs/remotes/origin/trunk";
+            let intent = Intent {
+                kind: OperationKind::RemoteFetch {
+                    url: scene.remote.to_str().unwrap().to_owned(),
+                    refspecs: vec![format!("refs/heads/trunk:{tracking}")],
+                    targets: vec![(
+                        tracking.to_owned(),
+                        Tip::Oid(git(&scene.project, &["rev-parse", tracking])),
+                        Tip::Oid(scene.remote_tip()),
+                    )],
+                },
+                request_digest: "a".repeat(64),
+                repo_identity: wal.repository_identity().to_owned(),
+                resource_set: vec![tracking.to_owned()],
+                authority_binding: "another-fetch".to_owned(),
+                writer_identity: "another-writer".to_owned(),
+                object_format: fgos_git::ObjectFormat::Sha1,
+                expected: Tip::Absent,
+                next: Tip::Absent,
+            };
+            let Begin::Created(chain) = wal.begin("held", intent, &AnyAuthority).unwrap() else {
+                panic!("the chain is new");
+            };
+            std::thread::scope(|scope| {
+                let fetch = scope.spawn(|| {
+                    branch_refresh::fetch_trunk(&scene.project, SHAPER, None)
+                        .map(|name| name.as_str().to_owned())
                 });
-                for answer in answers {
-                    assert_eq!(answer, Ok("refs/remotes/origin/trunk".to_owned()));
-                }
-                assert_eq!(
-                    git(&scene.project, &["rev-parse", "origin/trunk"]),
-                    scene.remote_tip()
-                );
-            }
+                std::thread::sleep(Duration::from_millis(300));
+                let chain = wal.append(&chain, Phase::Prepared).unwrap();
+                let chain = wal
+                    .append(
+                        &chain,
+                        Phase::TargetAttempt {
+                            prior_target_attempt: None,
+                            expected: Tip::Absent,
+                            next: Tip::Absent,
+                        },
+                    )
+                    .unwrap();
+                wal.append(
+                    &chain,
+                    Phase::Outcome(Outcome::Transfer {
+                        acknowledged: false,
+                        unknown: false,
+                        observations: vec![],
+                        details: vec![],
+                    }),
+                )
+                .unwrap();
+                drop(wal);
+                assert_eq!(fetch.join().unwrap(), Ok(tracking.to_owned()));
+            });
+            assert_eq!(
+                git(&scene.project, &["rev-parse", "origin/trunk"]),
+                scene.remote_tip()
+            );
         },
     );
 }
