@@ -15,7 +15,7 @@ The footprint of row 2. `governance.md` has a generated block: edit outside it o
 
 ## Steps
 
-1. Convention: replace `forbidden-areas` by a rule that admits `docs/platform/areas/<area>.md`, one level, kind `spec-area`; add `docs/platform/<area>/topics/<topic>.md`, kind `spec-topic`. Anything
+1. Convention: replace `forbidden-areas` by a rule that admits `docs/platform/areas/<area>.md`, one level, kind `spec-area`; add `docs/platform/<area>/topics/<topic>.md`, kind `spec-topic`; and `docs/views/<name>.md`, kind `view`, for views that do not ship. Anything
    deeper in either folder stays refused: there is no fourth layer (KD-D24). `areas` is never read as a component folder by the other rules.
 2. `fgos coding authority model --components` prints the shape of `component-list.v1.json` (agree the shape with phase 1 before coding: id, parent, spec, paths). In a project with no model it answers an
    empty list and exit 0.

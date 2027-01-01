@@ -82,7 +82,7 @@ old registry: a second list of documents beside the catalog.
 
 1. [core] Each of the 479 old pages has a line saying where it went, written before any deletion. Proof: the ledgers against the registry's list taken in phase 1.
 2. [core] The other 16 long specs are split; no statement about the present is lost without a reason. Proof: one ledger per component and the second reader's results.
-3. [core] Every Spec page uses the new frontmatter and no Area entry names a page any more. Proof: the catalog's findings and `fgos doc check --all`.
+3. [core] Every Spec page uses the new frontmatter. Proof: the catalog's findings and `fgos doc check --all`.
 4. [core] The old registry and every way to write it are gone: no code, skill or workflow reads or writes it. Proof: the searches of phase 13 and the affected tests.
 5. [debt-ok] Each page is inside the size range the pilot chose, or its ledger says why not.
 
@@ -104,17 +104,17 @@ Phase files are written by the last phase of the first plan, once the sizes are 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | Give every old page a component; read only | - | plans/270101-2327-spec-pages-rollout-and-old-registry-retirement/reports/** | 1 | draft |
-| 2 | Nền tảng | 1 | docs/** | 2 | draft |
-| 3 | Mã nguồn | 2 | docs/** | 3 | draft |
-| 4 | Work and Workflow Engine | 3 | docs/** | 4 | draft |
-| 5 | Điều phối, without supervision | 4 | docs/** | 5 | draft |
-| 6 | Liên lạc | 5 | docs/** | 6 | draft |
-| 7 | Chạy agent: runner, execution-core, run-result, agent-coordination | 6 | docs/** | 7 | draft |
-| 8 | Chạy agent: the other six components | 7 | docs/** | 8 | draft |
-| 9 | Quyền hạn | 8 | docs/** | 9 | draft |
-| 10 | Tri thức | 9 | docs/** | 10 | draft |
-| 11 | Cài đặt, Gateway & UI | 10 | docs/** | 11 | draft |
-| 12 | Old pages that belong to no component; Area entries without page names | 11 | docs/** | 12 | draft |
+| 2 | Nền tảng | 1 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 2 | draft |
+| 3 | Mã nguồn | 2 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 3 | draft |
+| 4 | Work and Workflow Engine | 3 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 4 | draft |
+| 5 | Điều phối, without supervision | 4 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 5 | draft |
+| 6 | Liên lạc | 5 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 6 | draft |
+| 7 | Chạy agent: runner, execution-core, run-result, agent-coordination | 6 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 7 | draft |
+| 8 | Chạy agent: the other six components | 7 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 8 | draft |
+| 9 | Quyền hạn | 8 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 9 | draft |
+| 10 | Tri thức | 9 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 10 | draft |
+| 11 | Cài đặt, Gateway & UI | 10 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 11 | draft |
+| 12 | Old pages that belong to no component | 11 | docs/**, core/skills/**, packages/component-authority/model/components.yaml | 12 | draft |
 | 13 | Remove the registry, its verbs, grants and checks, and the 12-field header for Spec pages | 12 | packages/**, apps/fgos/**, core/**, domains/coding/**, test/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, Cargo.lock | 13 | draft |
 | 14 | Integration, documentation specs and changelog | 13 | docs/platform/documentation/**, changelog.d/270101-2327-old-knowledge-registry-retired.md | 14 | draft |
 
