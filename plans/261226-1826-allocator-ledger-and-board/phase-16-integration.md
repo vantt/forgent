@@ -215,3 +215,9 @@ Verdict: `reports/rehearsal-270101-1928-stage-3-verdict.md`.
   rest follow in the next runs. A claim that waits for the next run is no failure and raises nothing.
 - Proof: a host test with several parked phases that wait on a listed row, showing that the keeper judges them without composing a placement; the owning test of
   `release_ended_claims` extended for the bound.
+- Result: `fa64c6ecb2` and `2c1d073764`. The red team found that judging a claim or waiting for its lock could pass the 30 s and the release still started; the unit
+  repaired it, and both readers pass. Full verify c-64719-1798810098557 was red on a
+  disk-time bound of a store test (`p-jjtybtdbvd`; nothing under `packages/store` changed here) with one known flake (`p-6anwe7dr5x`); run
+  again as c-69137-1798812193628 on the quieter machine it passed, 8,834 tests. Loops that grow with the data and were left alone, for the
+  closing report: `row_discussion_statuses` (an origin read per row claim), `still_ended` (a record read per ended claim), `after_claim` (a ledger settle per
+  release), `holds::covering` in the pause step (facts per halted entry).
