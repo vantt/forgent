@@ -332,6 +332,10 @@ scheduler:
       intervalSec: 86400
       switchKey: watcher.enabled
       leavesProcessesRunning: true
+    - name: observer-clock
+      argv: [fgos, mailbox, send, --to, "head:observer-forgent", --wake, "Time to look: run your observer turn."]
+      intervalSec: 900
+      switchKey: watcher.enabled
 # @fgos:doc Whether the end-user docs index is enforced.
 docRegistry:
   # @fgos:doc When true a stale end-user docs index fails the gate; when false it is only reported. Default: false.
