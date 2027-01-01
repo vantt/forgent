@@ -385,8 +385,9 @@ fn built_since(dir: &Path, cutoff: std::time::SystemTime) -> bool {
         .any(|entry| built_since(&entry.path(), cutoff))
 }
 
-/// Writes the marker into a real directory that matches the declared `head` build directory when it has none,
-/// so `cargo clean --target-dir` accepts it. A symlink or anything else is left alone.
+/// Writes the marker into a real directory that matches the declared `head` build directory when it has none, and
+/// completes an incomplete one (a plain file holding only the start of the signature, or nothing), so
+/// `cargo clean --target-dir` accepts the directory. A symlink or other content is left alone.
 fn mark_head_dir(dir: &Path) -> Result<(), String> {
     let real_dir = std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir());
     let named_head = dir
@@ -407,7 +408,8 @@ fn is_symlink(path: &Path) -> bool {
 }
 
 /// Writes the marker into `dir` when it is a real directory (never through a symlink, never creating it) that has
-/// none.
+/// none, and completes an incomplete one: a plain file holding only the start of the signature, or nothing. Other
+/// content is left alone.
 fn mark_real_dir(dir: &Path) -> Result<(), String> {
     if !std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()) {
         return Err(format!("{}: not a real directory", dir.display()));

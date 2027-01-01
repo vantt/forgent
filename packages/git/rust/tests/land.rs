@@ -1857,7 +1857,10 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
 }
 
 // Proves that an incompletely written `CACHEDIR.TAG` is completed and every other occupant of the name is left
-// alone. No earlier test in this crate calls the writer, and the distribution trim tests only mark an absent name.
+// alone. No earlier test in this crate calls the writer. This file runs on Linux only; the proof of the empty case
+// that is not limited to Linux is in the distribution trim tests
+// `a_head_target_is_listed_and_trimmed_to_its_own_budget_unless_a_process_uses_it` and
+// `two_idle_targets_together_free_only_the_floor_shortfall`.
 #[test]
 fn write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone() {
     use std::os::unix::fs::symlink;
