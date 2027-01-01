@@ -301,8 +301,8 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Criterion 11 is proven by a real plan only after this plan closes; before that, by a walk through a scratch project | pending |
-| Criterion 7 does not refuse three cases: a person's own commit is only recorded (as since 2026-12-27); a section removed from an old knowledge page, which is neither a Spec page nor a View; and a commit in another project, where no hook runs and only `fgos doc check` reports it | pending |
+| Criterion 11 is proven by a real plan only after this plan closes; before that, by a walk through a scratch project | q-pvnsb3d2r4 |
+| Criterion 7 does not refuse three cases: a person's own commit is only recorded (as since 2026-12-27); a section removed from an old knowledge page, which is neither a Spec page nor a View; and a commit in another project, where no hook runs and only `fgos doc check` reports it | q-pvnsb3d2r4 |
 
 ### Split
 
@@ -312,7 +312,8 @@ the pilot seen first.
 
 ## Owner questions
 
-The approval question carries the placement table, the two items above and the ids of the 11 Areas. Its id is written here once asked.
+- `q-pvnsb3d2r4`, "Duyệt kế hoạch 1: sổ tài liệu tự dựng, 11 Area, luật ghi mới, và làm thử trọn phần supervision?": answered `Approve`. It covers the placement table, the 11 Area ids, the two items
+  above and the run frame.
 
 ## Reality check
 
