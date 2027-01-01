@@ -32,3 +32,6 @@ During stage 3: `release-rehearsal.md`, Switching it off and going back. After t
 - Stage 1, run 3, 2027-01-01, commit `31dc846f5c`: the owner answered `q-dmiknd3mnt` "Chạy ngay". It passed:
   `reports/rehearsal-270101-0943-stage-1-run-3-verdict.md`. It also found a slow keeper run under a hold, fixed in phase 16 round 4 before
   stage 2. Stage 1 is not run again as a whole; the lead measures the held run on the fixed commit.
+- Stage 2, 2027-01-01, commit `ddf35fbcbe`, two virtual machines on fg-server2: the owner approved `q-sdku7jtqgx`. No stop condition, one pass
+  condition not met: `reports/rehearsal-270101-1600-stage-2-verdict.md`. Phase 16 round 6 fixes two defects, then one full verify. Stage 2
+  is not run again as a whole. Stage 3 stops at any keeper step over 60 s and measures the allocator step against the real origin.
