@@ -1,4 +1,4 @@
-//! `fgos coding verify`: run the checks of the land moment (`crate::checks`) in the branch worktree, group by group,
+//! `fgos coding verify`: run the checks of one moment (`crate::checks`) in the branch worktree, group by group,
 //! with no shell, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the
 //! digests of the check and test policy, and each check's exit and time. Every check of a group runs; a group with a
 //! new red ends the run, and the answer names what did not start.
@@ -22,7 +22,8 @@ use crate::test::changes::{collect_range, commit_and_tree, head_and_merge_base, 
 use crate::test::run::{interrupted, ChildSpec, Refusal};
 use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::verify_contract::{
-    BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, REPORT_ENV, SCOPE_ENV, WAIT_FILE_ENV,
+    AFTER_UNIT_MOMENT, BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, MOMENT_ENV, REPORT_ENV,
+    SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
 };
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use fgos_session_host::release::{
@@ -95,7 +96,7 @@ struct Offer {
 
 impl Offer {
     /// A directory or file that cannot be made leaves its variable empty.
-    fn new(root: &Path, merge_base: &str, head: &str) -> Self {
+    fn new(root: &Path, merge_base: &str, head: &str, moment: &str) -> Self {
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "fgos-coding-verify-env-{}-{}",
@@ -112,8 +113,14 @@ impl Offer {
             paths.dedup();
             std::fs::write(&list, paths.join("\n") + "\n").is_ok()
         });
+        let scope = if moment == AFTER_UNIT_MOMENT {
+            UNIT_SCOPE
+        } else {
+            BRANCH_SCOPE
+        };
         let mut env = vec![
-            (SCOPE_ENV.to_owned(), BRANCH_SCOPE.to_owned()),
+            (MOMENT_ENV.to_owned(), moment.to_owned()),
+            (SCOPE_ENV.to_owned(), scope.to_owned()),
             (BASE_ENV.to_owned(), merge_base.to_owned()),
             (
                 CHANGED_FILES_ENV.to_owned(),
@@ -329,7 +336,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     }
     let (_, tree) = commit_and_tree(input.root, "HEAD")
         .map_err(|why| refusal("verify-base-unresolvable", why))?;
-    let offer = Offer::new(input.root, &merge_base, &head);
+    let offer = Offer::new(input.root, &merge_base, &head, input.moment);
     let mut env = offer.env.clone();
     env.push((DEPTH_ENV.to_owned(), "1".to_owned()));
     let point = BranchPoint {

@@ -26,14 +26,20 @@ pub const SCOPE_ENV: &str = "FGOS_VERIFY_SCOPE";
 pub const UNIT_SCOPE: &str = "unit";
 /// The value of [`SCOPE_ENV`] the checks of a branch verify carry.
 pub const BRANCH_SCOPE: &str = "branch";
+/// The moment this verify runs at (`after-unit`, `after-phase`, `before-land`, `before-release` or a project's own).
+/// [`SCOPE_ENV`] is still set beside it: a supervisor or runner of another release reads only that.
+pub const MOMENT_ENV: &str = "FGOS_VERIFY_MOMENT";
+/// The moment a unit's verify carries.
+pub const AFTER_UNIT_MOMENT: &str = "after-unit";
 /// The progress file a run that has to wait names what it waits for in; absent outside a ticket.
 pub const WAIT_FILE_ENV: &str = "FGOS_VERIFY_WAIT_FILE";
 /// Every name above: a harness drops inherited values, a runner keeps them from the tests it starts.
-pub const ENV_NAMES: [&str; 5] = [
+pub const ENV_NAMES: [&str; 6] = [
     BASE_ENV,
     CHANGED_FILES_ENV,
     REPORT_ENV,
     SCOPE_ENV,
+    MOMENT_ENV,
     WAIT_FILE_ENV,
 ];
 

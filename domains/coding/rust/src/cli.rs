@@ -6,8 +6,8 @@ use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
 use fgos_host_runtime::verify_contract::{
-    BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, REPORT_ENV, SCOPE_ENV, UNIT_SCOPE,
-    WAIT_FILE_ENV,
+    BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, MOMENT_ENV, REPORT_ENV, SCOPE_ENV,
+    UNIT_SCOPE, WAIT_FILE_ENV,
 };
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use std::ffi::OsString;
@@ -346,8 +346,10 @@ fn test_verb(
     std::env::remove_var(ONLY_TESTS_VAR);
     // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
     let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
-    let shared =
-        std::env::var(SCOPE_ENV).is_ok_and(|scope| scope == UNIT_SCOPE || scope == BRANCH_SCOPE);
+    // Either names a verify: an older harness sets the scope only.
+    let shared = std::env::var(SCOPE_ENV)
+        .is_ok_and(|scope| scope == UNIT_SCOPE || scope == BRANCH_SCOPE)
+        || std::env::var_os(MOMENT_ENV).is_some();
     for name in ENV_NAMES {
         std::env::remove_var(name);
     }
@@ -364,16 +366,21 @@ fn test_verb(
     run::run(&outcome, &args, &settings, &ports).map_err(Failure::Refused)
 }
 
-/// The order of the moment the caller names (`land` when none is); a name nobody writes is refused.
+/// The order of the moment the caller names (`before-land` when none is); a name nobody writes is refused. The old
+/// name `land`, from a caller or a configuration, is read as `before-land`, and the note says so.
 fn moments_of<'a>(
     root: &std::path::Path,
     asked: &'a str,
-) -> Result<crate::checks::Moments<'a>, Failure> {
-    use crate::settings::{declared_moments, moment, LAND};
+) -> Result<(crate::checks::Moments<'a>, Option<String>), Failure> {
+    use crate::settings::{declared_moments, moment, BEFORE_LAND, LAND, MOMENTS};
     let declared = declared_moments(root).map_err(settings_refusal)?;
-    if asked != LAND && !declared.iter().any(|name| name == asked) {
-        let mut known = vec![LAND.to_owned()];
-        known.extend(declared.into_iter().filter(|name| name != LAND));
+    let name = if asked == LAND { BEFORE_LAND } else { asked };
+    if !MOMENTS.contains(&name) && !declared.iter().any(|known| known == name) {
+        let own = declared
+            .iter()
+            .map(String::as_str)
+            .filter(|known| *known != LAND && !MOMENTS.contains(known));
+        let known: Vec<&str> = MOMENTS.into_iter().chain(own).collect();
         return Err(Failure::Refused(crate::test::run::Refusal {
             code: "verify-moment-unknown",
             detail: format!(
@@ -382,15 +389,26 @@ fn moments_of<'a>(
             ),
         }));
     }
-    Ok(crate::checks::Moments {
-        name: asked,
-        order: moment(root, asked).map_err(settings_refusal)?,
+    let mut order = moment(root, name).map_err(settings_refusal)?;
+    let mut old_key = false;
+    if name == BEFORE_LAND && order.is_none() {
+        order = moment(root, LAND).map_err(settings_refusal)?;
+        old_key = order.is_some();
+    }
+    let note = (old_key || asked == LAND).then(|| {
+        format!("\"{LAND}\" is the old name of the moment {BEFORE_LAND}; write {BEFORE_LAND}")
+    });
+    let moments = crate::checks::Moments {
+        name,
+        order,
+        old_key,
         others: declared
             .iter()
-            .filter(|name| *name != asked)
-            .filter_map(|name| moment(root, name).ok().flatten())
+            .filter(|other| *other != name && !(name == BEFORE_LAND && *other == LAND))
+            .filter_map(|other| moment(root, other).ok().flatten())
             .collect(),
-    })
+    };
+    Ok((moments, note))
 }
 
 /// One host call for the branch-point checkout, on the project's activated host.
@@ -436,10 +454,12 @@ fn verify_verb(
 ) -> Result<i32, Failure> {
     use crate::verify::{render_text, verify, VerifyInput, VerifyPorts, DEPTH_ENV};
     let moment = call.value("moment").map_err(Failure::Usage)?;
-    let moment = moment.as_deref().unwrap_or(crate::settings::LAND);
-    let moments = moments_of(root, moment)?;
+    let asked = moment.as_deref().unwrap_or(crate::settings::BEFORE_LAND);
+    let (moments, old_name) = moments_of(root, asked)?;
+    let moment = moments.name;
     let declared = crate::settings::verify_checks(root).map_err(settings_refusal)?;
-    let ladder = crate::checks::ladder(root, declared, moments).map_err(settings_refusal)?;
+    let mut ladder = crate::checks::ladder(root, declared, moments).map_err(settings_refusal)?;
+    ladder.warnings.extend(old_name);
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let tests_digest = crate::settings::tests_digest(&settings);
     let now =

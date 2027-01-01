@@ -421,7 +421,18 @@ pub enum Moment {
     Groups(Vec<Vec<String>>),
 }
 
-/// The moment `verify` runs when the caller names none, and the only one the pack ships an order for.
+/// The moment `verify` runs when the caller names none.
+pub const BEFORE_LAND: &str = "before-land";
+
+/// The moments the pack ships an order for, in the order a change meets them.
+pub const MOMENTS: [&str; 4] = [
+    fgos_host_runtime::verify_contract::AFTER_UNIT_MOMENT,
+    "after-phase",
+    BEFORE_LAND,
+    "before-release",
+];
+
+/// The old name of [`BEFORE_LAND`], still read in a configuration and from a caller.
 pub const LAND: &str = "land";
 
 /// The names of the moments the project at `root` writes under `verify.moments`.

@@ -299,7 +299,13 @@ fn verify_runs_the_written_land_moment_and_names_what_did_not_start() {
     let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(envelope["data"]["checks"][1]["name"], "b");
     assert_eq!(envelope["data"]["notStarted"], serde_json::json!(["c"]));
-    assert_eq!(envelope["data"].get("warnings"), None);
+    assert_eq!(envelope["data"]["moment"], "before-land");
+    assert_eq!(
+        envelope["data"]["warnings"],
+        serde_json::json!([
+            "\"land\" is the old name of the moment before-land; write before-land"
+        ])
+    );
 
     let (_unknown_scratch, unknown) = project(&format!("{checks}\n  moments:\n    land: [[zz]]"));
     let output = coding(&unknown, &["verify"]);
@@ -328,10 +334,48 @@ fn verify_runs_the_moment_the_caller_names_and_refuses_one_nobody_writes() {
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
         said(&output).contains(
-            "verify-moment-unknown: no moment is named \"release\"; verify.moments has: land, quick"
+            "verify-moment-unknown: no moment is named \"release\"; verify.moments has: after-unit, after-phase, before-land, before-release, quick"
         ),
         "{}",
         said(&output)
+    );
+}
+
+#[test]
+fn moments_by_name_every_d15_moment_runs_through_one_verb_and_tells_its_checks() {
+    // Each check appends what it was told to a file outside the tree.
+    let checks = "[{name: tell, run: [sh, -c, 'echo \"$FGOS_VERIFY_MOMENT $FGOS_VERIFY_SCOPE\" >> \"$0.told\"', '{root}']}]";
+    let (_scratch, root) = project(checks);
+    let config = root.join(".fgos/config.yaml");
+    let told = root.with_extension("seen");
+    let written = fs::read_to_string(&config).unwrap().replace(
+        "'{root}']}]",
+        &format!(
+            "'{}']}}]\n  moments:\n    after-unit: [[tell]]\n    after-phase: [[tell]]\n    land: [[tell]]\n    before-release: [[tell]]",
+            told.display()
+        ),
+    );
+    fs::write(&config, written).unwrap();
+    git(&root, &["commit", "-q", "-am", "moments"]);
+    on_a_branch(&root);
+
+    for (asked, moment) in [
+        (Some("after-unit"), "after-unit"),
+        (Some("after-phase"), "after-phase"),
+        (None, "before-land"),
+        (Some("land"), "before-land"),
+        (Some("before-release"), "before-release"),
+    ] {
+        let mut args = vec!["verify", "--json"];
+        args.extend(asked.iter().flat_map(|name| ["--moment", name]));
+        let output = coding(&root, &args);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(envelope["data"]["moment"], moment, "{asked:?}");
+    }
+    assert_eq!(
+        fs::read_to_string(told.with_extension("seen.told")).unwrap(),
+        "after-unit unit\nafter-phase branch\nbefore-land branch\nbefore-land branch\nbefore-release branch\n"
     );
 }
 

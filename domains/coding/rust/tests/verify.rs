@@ -117,7 +117,7 @@ fn run_with_env(
             root: repo,
             main: repo,
             base,
-            moment: "land",
+            moment: "before-land",
             ladder,
             tests_digest: "tests-digest",
             build_env,
@@ -291,7 +291,7 @@ fn argvs(ladder: &Ladder) -> Vec<String> {
 #[test]
 fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_checks_replace_it() {
     let (_repo_scratch, repo) = rust_project("[workspace]\n", &[]);
-    let defaults = ladder(&repo, Vec::new(), Moments::land(None)).unwrap();
+    let defaults = ladder(&repo, Vec::new(), Moments::before_land(None)).unwrap();
     let merge_base = git(&repo, &["rev-parse", "main"]);
     let seen = std::cell::RefCell::new(Vec::new());
     let spawn = |spec: &ChildSpec| {
@@ -305,7 +305,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             root: &repo,
             main: &repo,
             base: "main",
-            moment: "land",
+            moment: "before-land",
             ladder: &defaults,
             tests_digest: "t",
             build_env: &BuildEnv::default(),
@@ -331,7 +331,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
     );
     assert_eq!(verified.evidence["checks"][3]["name"], "tests");
     let own = vec![check("own", "true")];
-    let declared = ladder(&repo, own.clone(), Moments::land(None)).unwrap();
+    let declared = ladder(&repo, own.clone(), Moments::before_land(None)).unwrap();
     assert_eq!(declared.groups, [own]);
     assert!(declared.proposals.is_empty());
 }
@@ -349,7 +349,7 @@ fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
         .nth(1)
         .and_then(|l| l.trim().strip_prefix("run: "))
         .expect("the cargo clippy step of ci.yml");
-    let clippy = &ladder(&repo, Vec::new(), Moments::land(None))
+    let clippy = &ladder(&repo, Vec::new(), Moments::before_land(None))
         .unwrap()
         .groups[1][0];
     assert_eq!(clippy.name, "clippy");
@@ -359,7 +359,7 @@ fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
 #[test]
 fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_checks() {
     let (_scratch, repo, _) = repo();
-    assert!(ladder(&repo, Vec::new(), Moments::land(None))
+    assert!(ladder(&repo, Vec::new(), Moments::before_land(None))
         .unwrap()
         .groups
         .is_empty());
@@ -368,13 +368,13 @@ fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_
         Err("verify-checks-undeclared".into())
     );
     fs::write(repo.join("package.json"), "{}\n").unwrap();
-    assert!(argvs(&ladder(&repo, Vec::new(), Moments::land(None)).unwrap()).is_empty());
+    assert!(argvs(&ladder(&repo, Vec::new(), Moments::before_land(None)).unwrap()).is_empty());
 }
 
 #[test]
 fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written() {
     let (_bare_scratch, bare) = rust_project("[workspace]\n", &[]);
-    let proposals = ladder(&bare, Vec::new(), Moments::land(None))
+    let proposals = ladder(&bare, Vec::new(), Moments::before_land(None))
         .unwrap()
         .proposals;
     assert_eq!(proposals.len(), 1);
@@ -399,7 +399,7 @@ fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written
     ] {
         let (_repo_scratch, repo) = rust_project(cargo, &extra);
         assert!(
-            ladder(&repo, Vec::new(), Moments::land(None))
+            ladder(&repo, Vec::new(), Moments::before_land(None))
                 .unwrap()
                 .proposals
                 .is_empty(),
@@ -487,7 +487,7 @@ fn a_written_moment_overrides_defaults_by_name_and_warns_about_what_it_leaves_ou
     let own = ladder(
         &repo,
         declared.clone(),
-        Moments::land(groups(&[&["lint", "clippy"], &["tests"]])),
+        Moments::before_land(groups(&[&["lint", "clippy"], &["tests"]])),
     )
     .unwrap();
     assert_eq!(own.groups[0], [declared[1].clone(), declared[0].clone()]);
@@ -499,7 +499,7 @@ fn a_written_moment_overrides_defaults_by_name_and_warns_about_what_it_leaves_ou
         own.warnings,
         [
             "verify.checks: no moment runs \"idle\"",
-            "verify.moments.land: default checks that do not run: check, build",
+            "verify.moments.before-land: default checks that do not run: check, build",
         ]
     );
     assert!(own.proposals.is_empty());
@@ -512,7 +512,7 @@ fn the_default_order_keeps_the_defaults_a_project_did_not_override() {
     let kept = ladder(
         &repo,
         declared.clone(),
-        Moments::land(Some(Moment::Default)),
+        Moments::before_land(Some(Moment::Default)),
     )
     .unwrap();
     let ran: Vec<&str> = kept.groups.iter().map(|g| g[0].name.as_str()).collect();
@@ -520,7 +520,7 @@ fn the_default_order_keeps_the_defaults_a_project_did_not_override() {
     assert_eq!(kept.groups[2], declared);
     assert_eq!(
         kept.groups[0],
-        ladder(&repo, Vec::new(), Moments::land(None))
+        ladder(&repo, Vec::new(), Moments::before_land(None))
             .unwrap()
             .groups[0]
     );
@@ -534,10 +534,13 @@ fn a_moment_naming_an_unknown_check_is_refused() {
     let refused = ladder(
         &repo,
         Vec::new(),
-        Moments::land(groups(&[&["check", "nope"]])),
+        Moments::before_land(groups(&[&["check", "nope"]])),
     )
     .unwrap_err();
-    assert_eq!(refused, "verify.moments.land: no check is named \"nope\"");
+    assert_eq!(
+        refused,
+        "verify.moments.before-land: no check is named \"nope\""
+    );
 }
 
 #[test]
@@ -690,12 +693,53 @@ fn a_test_run_side_that_fails_without_naming_a_test_says_so() {
 }
 
 #[test]
+fn moments_by_name_each_pack_moment_has_its_own_default_order() {
+    let (_scratch, repo) = rust_project("[workspace]\n", &[]);
+    let order = |name| {
+        let moment = Moments {
+            name,
+            order: None,
+            old_key: false,
+            others: Vec::new(),
+        };
+        let resolved = ladder(&repo, Vec::new(), moment).unwrap();
+        assert!(resolved.warnings.is_empty(), "{:?}", resolved.warnings);
+        argvs(&resolved)
+    };
+    let tests = "fgos coding test run --scope";
+    assert_eq!(
+        order("after-unit"),
+        [format!("{tests} own --base {{base}}")]
+    );
+    assert_eq!(
+        order("after-phase"),
+        [format!("{tests} affected --base {{base}}")]
+    );
+    let build = [
+        "cargo check --locked --workspace --all-targets",
+        "cargo clippy --locked --workspace --all-targets -- -D warnings",
+        "cargo build --locked --workspace",
+    ];
+    assert_eq!(order("before-land")[..3], build);
+    assert_eq!(
+        order("before-land")[3],
+        "fgos coding test run --base {base} --compile-cache"
+    );
+    assert_eq!(order("before-release")[..3], build);
+    assert_eq!(
+        order("before-release")[3],
+        format!("{tests} all --base {{base}} --compile-cache")
+    );
+}
+
+#[test]
 fn a_named_moment_runs_exactly_its_own_groups_and_has_no_pack_order() {
     let (_scratch, repo) = rust_project("[workspace]\n", &[]);
     let declared = vec![check("own", "true")];
     let quick = Moments {
         name: "quick",
         order: groups(&[&["own"]]),
+        old_key: false,
         others: Vec::new(),
     };
     let ran = ladder(&repo, declared.clone(), quick).unwrap();
@@ -704,6 +748,7 @@ fn a_named_moment_runs_exactly_its_own_groups_and_has_no_pack_order() {
     let bare = Moments {
         name: "quick",
         order: Some(Moment::Default),
+        old_key: false,
         others: Vec::new(),
     };
     let refused = ladder(&repo, declared, bare).unwrap_err();
