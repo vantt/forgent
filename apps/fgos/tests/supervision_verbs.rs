@@ -1570,9 +1570,8 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
 // budgets of a claim were removed with the merge-slot wait the claim no longer takes; `--wait-ms` is still parsed
 // and bounds the catch-up read of origin's backlog rows.
 
-/// Opens a backlog row through the door (`backlog add`) in `scene`, lands the row's pending file in the checkout and
-/// returns the row's id. The claim reads the row's `Done when` heading from the checkout, and `add` parks that file for
-/// the next land instead of committing it.
+/// Opens a backlog row through the door (`backlog add`) in `scene` and returns the row's id. The claim reads the row's
+/// `Done when` from the record, so the row needs no file.
 fn add_backlog_row(scene: &Scene, title: &str) -> String {
     add_backlog_row_text(
         scene,
@@ -1642,22 +1641,7 @@ fn add_backlog_row_text(scene: &Scene, title: &str, why: &str, done_when: &str) 
     } else {
         &answer
     };
-    let id = data["id"].as_str().unwrap().to_owned();
-    // The row file rides the next land. This helper is that land: the claim reads the row's own file.
-    let path = data["path"].as_str().expect("add answers the row's path");
-    let file = fgos_supervision::pending::PendingFileStore::under(&scene.project())
-        .find(path)
-        .unwrap()
-        .unwrap_or_else(|| panic!("{path} is pending after add"));
-    let landed = scene.project().join(path);
-    fs::create_dir_all(landed.parent().unwrap()).unwrap();
-    fs::write(&landed, &file.bytes).unwrap();
-    git(&scene.project(), &["add", "-f", path]);
-    git(
-        &scene.project(),
-        &["commit", "-q", "-m", &format!("row: {id}")],
-    );
-    id
+    data["id"].as_str().unwrap().to_owned()
 }
 
 // No other test proves the fast-lane verb's wiring: it is new (plan 261213-0816-fast-lane-and-unblocking,
@@ -1952,21 +1936,24 @@ fn claim_planner_takes_a_proposed_row_through_the_record_and_refuses_every_other
     refused("p-aaaaaaaaaa", "row-not-found");
     refused("not-a-row-id", "claim-usage");
 
-    // A row without its `Done when` heading is not ready, whatever its status.
-    let headless = add_backlog_row(&scene, "Headless row");
-    let file = fs::read_dir(scene.project().join("plans/backlog"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|p| {
-            p.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with(&format!("{headless}-"))
-        })
-        .expect("the row file is in the checkout");
-    let body = fs::read_to_string(&file).unwrap();
-    fs::write(&file, body.replace("Done when", "Finished when")).unwrap();
-    refused(&headless, "row-not-ready");
+    // A row without its `Done when` heading is not ready, whatever its status. The door only adds a row with that
+    // heading, so this is a row not copied into the record: its text is its file.
+    let headless = "p-bbbbbbbbbb";
+    let file = scene
+        .project()
+        .join(format!("plans/backlog/{headless}-headless-row.md"));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(
+        &file,
+        format!(
+            "---\nid: {headless}\ntitle: Headless row\nstatus: proposed\n---\n\n\
+             # Why\n\nbecause\n\n# Finished when\n\ndone\n"
+        ),
+    )
+    .unwrap();
+    refused(headless, "row-not-ready");
+    // The rows below are added through the door, which must meet a checkout with no stray file.
+    fs::remove_file(&file).unwrap();
 
     // A proposed row with the heading is claimed, and a second claim by the same planner is ours.
     let proposed = add_backlog_row(&scene, "Proposed row");

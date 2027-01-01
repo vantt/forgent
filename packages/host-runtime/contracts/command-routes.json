@@ -52,6 +52,8 @@
         "dir",
         "json",
         "help",
+        "text",
+        "check",
         "base",
         "key"
       ],
@@ -116,12 +118,20 @@
         "host",
         "no-host",
         "prefer-host",
-        "no-prefer-host"
+        "no-prefer-host",
+        "title",
+        "area",
+        "domain",
+        "replace",
+        "append-note",
+        "rewrite"
       ],
       "show": [
         "dir",
         "json",
-        "help"
+        "help",
+        "section",
+        "history"
       ],
       "checkpoint": [
         "dir",

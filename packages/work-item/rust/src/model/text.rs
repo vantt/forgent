@@ -116,6 +116,74 @@ fn trim_blank(text: &str) -> String {
     }
 }
 
+/// What a section holds for `text` as a writer gave it: no `# ` heading outside a fence and no blank line around.
+pub fn section_text(text: &str) -> String {
+    trim_blank(&lower_headings(text).0)
+}
+
+/// Whether `text` opens a fenced block it never closes, which would take the headings after it into the block.
+pub fn unclosed_fence(text: &str) -> bool {
+    lines_with_fence(&format!("{text}\n."))
+        .last()
+        .is_some_and(|(_, fenced)| fenced)
+}
+
+/// The lines of a body as two bodies are compared: every `# ` outside a fence that is not one of the three
+/// headings in their order reads as `## `, and blank lines beside a section heading or at either end are dropped.
+fn compared_lines(body: &str) -> Vec<String> {
+    let mut lines: Vec<(String, bool)> = Vec::new();
+    let mut current: Option<usize> = None;
+    for (line, fenced) in lines_with_fence(body) {
+        let heading = (!fenced)
+            .then(|| line.strip_prefix("# "))
+            .flatten()
+            .and_then(|title| {
+                Section::ALL
+                    .iter()
+                    .position(|s| s.title() == title.trim_end())
+            })
+            .filter(|at| current.is_none_or(|current| *at > current));
+        lines.push(match heading {
+            Some(at) => {
+                current = Some(at);
+                (line.trim_end().to_owned(), true)
+            }
+            None if !fenced && line.starts_with("# ") => (format!("#{line}"), false),
+            None => (line.to_owned(), false),
+        });
+    }
+    let blank = |line: &(String, bool)| line.0.trim().is_empty();
+    let mut kept = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        if !blank(&lines[at]) {
+            kept.push(lines[at].0.clone());
+            at += 1;
+            continue;
+        }
+        let end = at + lines[at..].iter().take_while(|l| blank(l)).count();
+        let at_edge = at == 0 || end == lines.len() || lines[at - 1].1 || lines[end].1;
+        if !at_edge {
+            kept.extend(lines[at..end].iter().map(|l| l.0.clone()));
+        }
+        at = end;
+    }
+    kept
+}
+
+/// The first line of the file body `body` that the record's `text` does not give back; `None` when the two read the
+/// same, `# ` lowered to `## ` being the one accepted difference.
+pub fn first_difference(body: &str, text: &CreatedText) -> Option<String> {
+    let (file, record) = (compared_lines(body), compared_lines(&join_body(text)));
+    let at = (0..file.len().max(record.len())).find(|at| file.get(*at) != record.get(*at))?;
+    Some(
+        file.get(at)
+            .or_else(|| record.get(at))
+            .cloned()
+            .unwrap_or_default(),
+    )
+}
+
 /// The sections an old file body holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Split {
@@ -275,7 +343,8 @@ impl TextRow {
         self.appended.iter().map(|n| n.key.clone()).collect()
     }
 
-    fn has_text(&self) -> bool {
+    /// Whether the record holds any section of the row's text: a row with none has not been copied.
+    pub fn has_text(&self) -> bool {
         self.why.is_some() || self.done_when.is_some() || self.notes.is_some()
     }
 

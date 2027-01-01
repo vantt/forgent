@@ -2,7 +2,7 @@
 //! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Store stream, Identity,
 //! the clock, the domain registry, the claim ref) and keeps the per-machine view at `.fgos/cache/work-items.json`.
 //! A write appends events and renders nothing: frontmatter and `plans/backlog.md` reach the trunk with the next
-//! `fgos backlog checkpoint` (`backlog_checkpoint.rs`), and a new row's file waits in the pending-file store until then.
+//! `fgos backlog checkpoint` (`backlog_checkpoint.rs`). The text of a row is written to the record only.
 //!
 //! This file compiles standalone (test binaries include it by path), so it names only external crates.
 
@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::origin_ref::OriginRef;
 use fgos_supervision::pending::{PendingFile, PendingFileStore};
+use fgos_supervision::portfolio::split_frontmatter;
 use fgos_work_item::model::artifact::{
     check_artifact_status, check_claim_fact_path, kind_of, WritePath,
 };
@@ -25,10 +26,14 @@ use fgos_work_item::model::checks::{check_goal_target, check_is_goal, check_stra
 use fgos_work_item::model::event::{
     ArtifactClaimReleased, ArtifactClaimSet, ArtifactHostSet, ArtifactStatusSet, CeilingSet,
     Created, Deviation, Envelope, Event, FactsSet, GoalListSet, Imported, Intent, LayerCSet,
-    LinkChange, Links, StageSet, StatusSet, Widen, Writer,
+    LinkChange, Links, StageSet, StatusSet, Widen, Writer, NEVER_BASE,
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
+use fgos_work_item::model::text::{
+    first_difference, history, section_text, split_body, unclosed_fence, CreatedText, Section,
+    SectionChange,
+};
 use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
 use fgos_work_item::model::value::{check_value_facts, ValueFacts};
 use fgos_work_item::model::view::{RecordedDeviation, View};
@@ -39,7 +44,7 @@ use fgos_work_item::render::{
 };
 use fgos_work_item::HostFacts;
 use fgos_work_item::{
-    query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry,
+    query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry, TextRow,
 };
 use serde_json::{json, Value};
 
@@ -88,6 +93,9 @@ pub struct SetItem {
     pub reason: Option<String>,
     pub status_c: Option<String>,
     pub work_type: Option<String>,
+    pub title: Option<String>,
+    pub area: Option<String>,
+    pub domain: Option<String>,
     pub ceiling: Option<String>,
     pub goal_rank: Option<u64>,
     /// The goal the row serves; an empty id clears it. The id must be an item of `workType: goal`.
@@ -351,8 +359,8 @@ impl Door<'_> {
 
     // ---- writes ---------------------------------------------------------------------------------------------
 
-    /// `add`: one `created` event, one facts event when the row brings value facts, and the row's file as a pending
-    /// portfolio file. A refused fact refuses the whole add. No commit, no merge-slot wait.
+    /// `add`: one `created` event carrying the row's text, and one facts event when the row brings value facts. A
+    /// refused fact refuses the whole add. No file, no commit, no merge-slot wait.
     pub fn add(&self, row: &NewRow, opts: &WriteOpts) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
@@ -435,30 +443,16 @@ impl Door<'_> {
                 who.roles.first().map_or("", String::as_str),
                 who.handle
             )),
-            text: None,
+            text: text_of_body(
+                split_frontmatter(&row.prose).map_or(row.prose.as_str(), |(_, body)| body),
+            ),
             envelope,
         }));
-        // The file first: a failed pending write leaves no item without its file, and a failed append takes the
-        // file back.
-        let file = PendingFile {
-            path: row.path.clone(),
-            bytes: row.prose.clone().into_bytes(),
-        };
-        if let Err(why) = self.pending.record(&file) {
-            return Err(Refusal::new("pending-file-write-failed").with("detail", why));
-        }
         let key = event.envelope().idempotency_key.clone();
-        let appended = self.log.append(&event).and_then(|()| {
-            // A concurrent add of the same id wins in the fold; this one is then a stale write.
-            if self.view()?.key_seen(&row.id, &key) {
-                Ok(())
-            } else {
-                Err(Refusal::new(code::STALE_BASE_VERSION).with("id", row.id.clone()))
-            }
-        });
-        if let Err(refusal) = appended {
-            let _ = self.pending.clear(&[file]);
-            return Err(refusal);
+        self.log.append(&event)?;
+        // A concurrent add of the same id wins in the fold; this one is then a stale write.
+        if !self.view()?.key_seen(&row.id, &key) {
+            return Err(Refusal::new(code::STALE_BASE_VERSION).with("id", row.id.clone()));
         }
         let mut version = key;
         if let Some(facts) = facts {
@@ -467,7 +461,7 @@ impl Door<'_> {
                 .add_facts(&who, &row.id, facts, opts)
                 .map_err(|refusal| refusal.with("id", row.id.clone()))?;
         }
-        Ok(json!({ "id": row.id, "path": row.path, "version": version, "pending": true }))
+        Ok(json!({ "id": row.id, "version": version }))
     }
 
     /// The facts event of a new row, write part 1 after its `created` event; answers its key.
@@ -511,9 +505,13 @@ impl Door<'_> {
     ) -> Result<Vec<Part<'f>>, Refusal> {
         check_item_exists(view, id)?;
         let item = view.items[id].clone();
-        let spec = self.registry.domain(&item.domain).ok_or_else(|| {
-            Refusal::new(code::UNKNOWN_DOMAIN).with("domain", item.domain.clone())
-        })?;
+        // A call that moves the row's domain or work type is judged by what it moves to.
+        let domain = what.domain.as_ref().unwrap_or(&item.domain);
+        let work_type = what.work_type.as_ref().unwrap_or(&item.work_type);
+        let spec = self
+            .registry
+            .domain(domain)
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain.clone()))?;
         let id_s = id.to_owned();
         let mut build: Vec<Part<'f>> = Vec::new();
         let mut status_now = item.status.clone();
@@ -580,8 +578,46 @@ impl Door<'_> {
                 })
             }));
         }
+        if what.title.is_some() || what.area.is_some() || what.domain.is_some() {
+            for (field, value) in [("title", &what.title), ("area", &what.area)] {
+                if value
+                    .as_deref()
+                    .is_some_and(|v| v.trim().is_empty() || v.contains(['\n', '\r']))
+                {
+                    return Err(Refusal::new("invalid-field")
+                        .with("field", field)
+                        .with("reason", "one-line-required"));
+                }
+            }
+            if what.domain.is_some() {
+                check_classification(self.registry, domain, work_type, None)?;
+            }
+            let (id, title) = (id_s.clone(), what.title.clone());
+            let (area, domain) = (what.area.clone(), what.domain.clone());
+            build.push(Box::new(move |envelope| {
+                Event::FactsSet(FactsSet {
+                    host: None,
+                    prefer_host: None,
+                    id,
+                    title,
+                    domain,
+                    work_type: None,
+                    priority: None,
+                    area,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    value: None,
+                    intent: None,
+                    text: None,
+                    note_append: None,
+                    copied: false,
+                    envelope,
+                })
+            }));
+        }
         if let Some(work_type) = &what.work_type {
-            check_classification(self.registry, &item.domain, work_type, None)?;
+            check_classification(self.registry, domain, work_type, None)?;
             let (id, work_type) = (id_s.clone(), work_type.clone());
             build.push(Box::new(move |envelope| {
                 Event::FactsSet(FactsSet {
@@ -614,7 +650,7 @@ impl Door<'_> {
             })?;
             let workflow = spec
                 .workflows
-                .get(&item.work_type)
+                .get(work_type)
                 .unwrap_or(&spec.default_workflow);
             let after_last = item
                 .stage
@@ -640,16 +676,16 @@ impl Door<'_> {
             )?;
             let status_c = match &what.status_c {
                 Some(c) => {
-                    spec.check_layer_c(&item.work_type, c, &to)?;
+                    spec.check_layer_c(work_type, c, &to)?;
                     Some(c.clone())
                 }
-                None => Some(spec.default_layer_c(&item.work_type, &to)),
+                None => Some(spec.default_layer_c(work_type, &to)),
             };
             let derived = derive_stage(
                 workflow,
                 &StageInput {
-                    domain: &item.domain,
-                    work_type: &item.work_type,
+                    domain,
+                    work_type,
                     status: &to,
                     recorded_stage: item.stage.as_deref(),
                     step: item.step.as_deref(),
@@ -689,7 +725,7 @@ impl Door<'_> {
             status_now = to;
         } else {
             if let Some(c) = &what.status_c {
-                spec.check_layer_c(&item.work_type, c, &status_now)?;
+                spec.check_layer_c(work_type, c, &status_now)?;
                 let (id, c) = (id_s.clone(), c.clone());
                 build.push(Box::new(move |envelope| {
                     Event::LayerCSet(LayerCSet {
@@ -1008,6 +1044,27 @@ impl Door<'_> {
         reason: Option<&str>,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
+        self.close(address, cited, reason, opts, false)
+    }
+
+    /// [`Door::close_plan`] for the rows a `done` plan left open: a plan the view it writes on no longer calls `done`
+    /// was reopened, and nothing is written.
+    pub fn close_rows_of_done_plan(
+        &self,
+        address: &str,
+        cited: &[CitedRow],
+    ) -> Result<Value, Refusal> {
+        self.close(address, cited, None, &WriteOpts::default(), true)
+    }
+
+    fn close(
+        &self,
+        address: &str,
+        cited: &[CitedRow],
+        reason: Option<&str>,
+        opts: &WriteOpts,
+        only_done: bool,
+    ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let mut first_try = true;
         loop {
@@ -1015,6 +1072,20 @@ impl Door<'_> {
             if let Some(first) = closed_by_key(&view, address, opts) {
                 return Ok(first);
             }
+            let status = view
+                .artifacts
+                .get(address)
+                .and_then(|a| a.status.as_deref());
+            if only_done && status != Some("done") {
+                return Ok(json!({ "target": address, "versions": [], "closed": [] }));
+            }
+            // A plan not yet done gets a status event, which a reopen beats. A plan already done gets none, so the
+            // append itself judges that it is still done.
+            let already_done = status == Some("done");
+            let still_done = |at: &View| {
+                !already_done
+                    || at.artifacts.get(address).and_then(|a| a.status.as_deref()) == Some("done")
+            };
             check_artifact_status(&view, address, "done", reason, None)?;
             if let Some(base) = &opts.base {
                 check_base_version(&view, address, base)?;
@@ -1024,7 +1095,10 @@ impl Door<'_> {
                 return Err(Refusal::new("nothing-to-set").with("id", address));
             }
             let mut fresh = view.clone();
-            if !self.log.append_all_onto(&mut fresh, &close.events)? {
+            if !self
+                .log
+                .append_all_onto(&mut fresh, &close.events, &still_done)?
+            {
                 if std::mem::take(&mut first_try) {
                     continue;
                 }
@@ -1525,18 +1599,73 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        let scope = if view.items.contains_key(id) {
-            Scope::Item
-        } else {
-            return self.import_new(&view, id, file_text, opts);
-        };
-        let changes = diff(scope, last_render, file_text)
+        let (verdicts, part) = self.import_part(&view, &who, id, last_render, file_text)?;
+        if let Some(part) = part {
+            self.append_all(id, opts, vec![part])?;
+        }
+        Ok(json!({ "id": id, "fields": verdicts }))
+    }
+
+    /// `import <path>` of one row file, its fields and its text: both are judged first, then appended together under
+    /// one base check, so a refusal writes nothing.
+    pub fn import_file(
+        &self,
+        id: &str,
+        last_render: &str,
+        file_text: &str,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        let who = self.writer()?;
+        let view = self.view()?;
+        let (fields, part) = self.import_part(&view, &who, id, last_render, file_text)?;
+        let body = split_frontmatter(file_text).map_or("", |(_, body)| body);
+        let (text, write) = self.judge_text(&view, &who, id, body)?;
+        if part.is_some() || write.is_some() {
+            if let Some(base) = &opts.base {
+                check_base_version(&view, id, base)?;
+            }
+        }
+        let mut scratch = view.clone();
+        let mut events = Vec::new();
+        if let Some(part) = part {
+            self.push_part(&mut scratch, &who, (id, 0), opts, part, &mut events)?;
+        }
+        match write {
+            Some(TextImport::Copy(event)) => events.push(*event),
+            Some(TextImport::Change(change)) => {
+                let opts = WriteOpts {
+                    base: None,
+                    key: opts.key.as_ref().map(|key| format!("{key}@text")),
+                };
+                self.push_part(&mut scratch, &who, (id, 0), &opts, change, &mut events)?;
+            }
+            None => {}
+        }
+        if !events.is_empty() {
+            self.append_text(&view, &events)?;
+        }
+        Ok(json!({ "id": id, "fields": fields, "text": text }))
+    }
+
+    /// The fields of a file judged against `view`: each field's verdict, and the one event of the valid ones.
+    fn import_part(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        last_render: &str,
+        file_text: &str,
+    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
+        if !view.items.contains_key(id) {
+            return self.import_new(view, id, file_text);
+        }
+        let changes = diff(Scope::Item, last_render, file_text)
             .map_err(|e| Refusal::new("invalid-field").with("detail", e.0))?;
         let ctx = TransitionCtx {
             caller_is_person: !who.is_agent,
             ..TransitionCtx::default()
         };
-        let classified = classify(&view, self.registry, id, &changes, &[], &ctx)?;
+        let classified = classify(view, self.registry, id, &changes, &[], &ctx)?;
         let mut fields: BTreeMap<String, Value> = BTreeMap::new();
         let mut verdicts = Vec::new();
         for c in &classified {
@@ -1553,24 +1682,8 @@ impl Door<'_> {
             };
             verdicts.push(json!({ "field": name, "verdict": word }));
         }
-        if !fields.is_empty() {
-            let (target, sha) = (id.to_owned(), blob_sha(file_text));
-            self.append_all(
-                id,
-                opts,
-                vec![Box::new(move |envelope| {
-                    Event::Imported(Imported {
-                        target,
-                        source: "file".to_owned(),
-                        fields,
-                        blob_sha: Some(sha),
-                        legacy_id: None,
-                        envelope,
-                    })
-                })],
-            )?;
-        }
-        Ok(json!({ "id": id, "fields": verdicts }))
+        let part = (!fields.is_empty()).then(|| imported(id, fields, file_text));
+        Ok((verdicts, part))
     }
 
     /// The initial load: a row whose item the record does not hold yet creates it. One `imported` event carries
@@ -1583,8 +1696,7 @@ impl Door<'_> {
         view: &View,
         id: &str,
         file_text: &str,
-        opts: &WriteOpts,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
         // A row id never carries an address separator: `plan:<dir>` or `plan:<dir>#phase-<id>` names another
         // record, and loading one of those would create an item no backlog row names.
         if id.contains(':') || id.contains('#') {
@@ -1645,22 +1757,7 @@ impl Door<'_> {
             .into_iter()
             .map(|(field, value)| (field.to_owned(), value))
             .collect();
-        let (target, sha) = (id.to_owned(), blob_sha(file_text));
-        self.append_all(
-            id,
-            opts,
-            vec![Box::new(move |envelope| {
-                Event::Imported(Imported {
-                    target,
-                    source: "file".to_owned(),
-                    fields,
-                    blob_sha: Some(sha),
-                    legacy_id: None,
-                    envelope,
-                })
-            })],
-        )?;
-        Ok(json!({ "id": id, "fields": verdicts }))
+        Ok((verdicts, Some(imported(id, fields, file_text))))
     }
 
     // ---- reads ----------------------------------------------------------------------------------------------
@@ -1886,6 +1983,443 @@ impl Door<'_> {
     }
 }
 
+// ---- the text of a row ----------------------------------------------------------------------------------------
+
+/// A row whose text is over this many bytes is written and answered with a reminder.
+pub const TEXT_WARN_BYTES: usize = 10 * 1024;
+/// The most rows one append of the copy carries.
+const COPY_BATCH: usize = 200;
+
+/// One text command of `set`: what the writer gave on stdin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TextWrite {
+    /// A note after the notes the row holds.
+    Append(String),
+    /// A whole section anew.
+    Rewrite { section: Section, text: String },
+    /// `old`, found exactly once in the section, becomes `new`.
+    Replace {
+        section: Section,
+        old: String,
+        new: String,
+    },
+}
+
+/// A row file of the main checkout as the copy reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowSource {
+    /// The id the file names; none for a file that names none.
+    pub id: Option<String>,
+    pub path: String,
+    /// The body below the frontmatter, or why the file cannot be copied.
+    pub body: Result<String, String>,
+}
+
+/// The sections a file body holds; none for a body with no text at all.
+pub fn text_of_body(body: &str) -> Option<CreatedText> {
+    Some(split_body(body).text).filter(|text| *text != CreatedText::default())
+}
+
+/// The word a section is named by in a command.
+pub fn section_word(section: Section) -> &'static str {
+    match section {
+        Section::Why => "why",
+        Section::DoneWhen => "done-when",
+        Section::Notes => "notes",
+    }
+}
+
+fn sections_of(text: &CreatedText) -> impl Iterator<Item = (Section, &String)> {
+    Section::ALL
+        .into_iter()
+        .zip([&text.why, &text.done_when, &text.notes])
+        .filter_map(|(section, part)| Some((section, part.as_ref()?)))
+}
+
+/// What a section holds for text a writer gave: no text and an unclosed fence are refused.
+fn given_text(text: &str) -> Result<String, Refusal> {
+    let text = section_text(text);
+    if text.is_empty() {
+        return Err(Refusal::new("text-empty"));
+    }
+    closed_fences(&text)?;
+    Ok(text)
+}
+
+fn closed_fences(text: &str) -> Result<(), Refusal> {
+    if unclosed_fence(text) {
+        return Err(Refusal::new("text-unclosed-fence"));
+    }
+    Ok(())
+}
+
+/// The first line of the file `body` that the text of `row` does not give back; `None` when the row holds that text,
+/// with or without the notes appended since.
+fn unmatched_line(body: &str, row: &TextRow) -> Option<String> {
+    let mut text = row.text();
+    let line = first_difference(body, &text)?;
+    text.notes.clone_from(&row.notes);
+    first_difference(body, &text).map(|_| line)
+}
+
+impl Door<'_> {
+    /// An envelope outside the version chain: a note append or a copy, which no other write can lose or push out.
+    fn append_envelope(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        opts: &WriteOpts,
+    ) -> Result<Envelope, Refusal> {
+        let opts = WriteOpts {
+            base: None,
+            key: opts.key.clone(),
+        };
+        let mut envelope = self.envelope(view, who, id, &opts, 0)?;
+        envelope.base_version = NEVER_BASE.to_owned();
+        Ok(envelope)
+    }
+
+    /// The one-time copy of a row's file text: it applies only where the record holds no text of the row.
+    fn copy_event(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        text: &CreatedText,
+    ) -> Result<Event, Refusal> {
+        // It names no appended note as seen, so a note appended before it stays after its text.
+        let sections = sections_of(text)
+            .map(|(section, now)| {
+                let change = SectionChange {
+                    now: now.clone(),
+                    was: String::new(),
+                    seen: Vec::new(),
+                };
+                (section, change)
+            })
+            .collect();
+        let envelope = self.append_envelope(view, who, id, &WriteOpts::default())?;
+        Ok(text_event(id, Some(sections), None, true, envelope))
+    }
+
+    /// Appends the events of one text write together, or nothing; answers the view after it.
+    fn append_text(&self, view: &View, events: &[Event]) -> Result<View, Refusal> {
+        let mut fresh = view.clone();
+        if !self.log.append_all_onto(&mut fresh, events, &|_| true)? {
+            let target = events.last().map_or("", Event::target);
+            return Err(Refusal::new(code::STALE_BASE_VERSION)
+                .with("expected", view.version(target))
+                .with("actual", fresh.version(target)));
+        }
+        Ok(fresh)
+    }
+
+    /// `set <row> --append-note|--rewrite|--replace`: one text write. A row not copied yet is copied from `file` (the
+    /// text of its row file) in the same append. A refused command writes nothing.
+    pub fn set_text(
+        &self,
+        id: &str,
+        write: &TextWrite,
+        file: Option<&CreatedText>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        let who = self.writer()?;
+        let view = self.view()?;
+        check_item_exists(&view, id)?;
+        let mut row = self.log.text_row(id)?;
+        let mut events = Vec::new();
+        if let Some(text) = file.filter(|_| !row.has_text()) {
+            let copy = self.copy_event(&view, &who, id, text)?;
+            row.apply(&copy);
+            events.push(copy);
+        }
+        let copied = !events.is_empty();
+        let event = match write {
+            TextWrite::Append(text) => {
+                let note = given_text(text)?;
+                let envelope = self.append_envelope(&view, &who, id, opts)?;
+                text_event(id, None, Some(note), false, envelope)
+            }
+            TextWrite::Rewrite { section, text } => {
+                let now = given_text(text)?;
+                self.section_event(&who, (&view, id), &row, (*section, now), opts)?
+            }
+            TextWrite::Replace { section, old, new } => {
+                if old.is_empty() {
+                    return Err(Refusal::new("text-empty"));
+                }
+                let was = row.section(*section).unwrap_or_default();
+                let found = was
+                    .char_indices()
+                    .filter(|(at, _)| was[*at..].starts_with(old.as_str()))
+                    .count();
+                if found != 1 {
+                    let refusal = if found == 0 {
+                        Refusal::new("text-moved")
+                    } else {
+                        Refusal::new("text-ambiguous")
+                    };
+                    return Err(refusal
+                        .with("id", id)
+                        .with("section", section_word(*section))
+                        .with("current", was));
+                }
+                let now = section_text(&was.replacen(old.as_str(), new, 1));
+                closed_fences(&now)?;
+                self.section_event(&who, (&view, id), &row, (*section, now), opts)?
+            }
+        };
+        row.apply(&event);
+        events.push(event);
+        let fresh = self.append_text(&view, &events)?;
+        let bytes: usize = Section::ALL
+            .iter()
+            .filter_map(|s| row.section(*s))
+            .map(|text| text.len())
+            .sum();
+        let mut answer = json!({
+            "target": id,
+            "version": fresh.version(id),
+            "copied": copied,
+            "textBytes": bytes,
+        });
+        if bytes > TEXT_WARN_BYTES {
+            answer["warnings"] = json!([format!(
+                "text-large: the row holds {bytes} bytes of text, over {TEXT_WARN_BYTES}: move detail to a report file"
+            )]);
+        }
+        Ok(answer)
+    }
+
+    /// The change of a whole section of `row` to `now`, on the current version. A notes change names the appended
+    /// notes the row read here holds, which `now` stands for; one that arrives meanwhile stays after it.
+    fn section_event(
+        &self,
+        who: &CallerInfo,
+        (view, id): (&View, &str),
+        row: &TextRow,
+        (section, now): (Section, String),
+        opts: &WriteOpts,
+    ) -> Result<Event, Refusal> {
+        let change = SectionChange {
+            now,
+            was: row.section(section).unwrap_or_default(),
+            seen: match section {
+                Section::Notes => row.note_keys(),
+                _ => Vec::new(),
+            },
+        };
+        let envelope = self.envelope(view, who, id, opts, 0)?;
+        let text = BTreeMap::from([(section, change)]);
+        Ok(text_event(id, Some(text), None, false, envelope))
+    }
+
+    /// The text of one hand-edited row file judged against `view`: each section's verdict, and what to write. Each
+    /// section the record reads otherwise is written over it; a text the record held before and has since changed is
+    /// not brought back. A row not copied yet takes the whole text.
+    fn judge_text(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        body: &str,
+    ) -> Result<(Vec<Value>, Option<TextImport>), Refusal> {
+        let Some(text) = text_of_body(body) else {
+            return Ok((Vec::new(), None));
+        };
+        let row = self.log.text_row(id)?;
+        let verdict = |section: Section, word: &str| json!({ "section": section_word(section), "verdict": word });
+        if !row.has_text() {
+            let mut verdicts = Vec::new();
+            for (section, now) in sections_of(&text) {
+                closed_fences(now)?;
+                verdicts.push(verdict(section, "import"));
+            }
+            let copy = self.copy_event(view, who, id, &text)?;
+            return Ok((verdicts, Some(TextImport::Copy(Box::new(copy)))));
+        }
+        let mut verdicts = Vec::new();
+        let mut changes = BTreeMap::new();
+        let mut events: Option<Vec<Event>> = None;
+        for (section, now) in sections_of(&text) {
+            let was = row.section(section).unwrap_or_default();
+            // The file's writer saw an appended note when the file holds it; any other stays after the file's text.
+            let (mut seen, mut unseen) = (Vec::new(), Vec::new());
+            if section == Section::Notes {
+                for note in &row.appended {
+                    if now.contains(&note.text) {
+                        seen.push(note.key.clone());
+                    } else {
+                        unseen.push(note.text.as_str());
+                    }
+                }
+            }
+            let merged = std::iter::once(now.as_str())
+                .chain(unseen)
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            if merged == was {
+                verdicts.push(verdict(section, "same"));
+                continue;
+            }
+            if events.is_none() {
+                let read = self.log.read_since(0)?;
+                events = Some(read.into_iter().map(|(_, e)| e).collect());
+            }
+            let earlier = history(events.iter().flatten(), id, section);
+            if earlier.iter().any(|past| past.was == *now) {
+                verdicts.push(verdict(section, "refused:text-behind-record"));
+                continue;
+            }
+            closed_fences(now)?;
+            let now = now.clone();
+            changes.insert(section, SectionChange { now, was, seen });
+            verdicts.push(verdict(section, "import"));
+        }
+        let write = (!changes.is_empty()).then(|| {
+            let id = id.to_owned();
+            TextImport::Change(Box::new(move |envelope| {
+                text_event(&id, Some(changes), None, false, envelope)
+            }))
+        });
+        Ok((verdicts, write))
+    }
+
+    /// `import --text [--check]`: every row file's text into the record. A row whose text the record holds is never
+    /// replaced, and no copy moves a version, so it pushes out no fact written at the same time. Each copied row is
+    /// compared with its file again after the append. `check` writes nothing.
+    pub fn copy_rows(&self, files: &[RowSource], check: bool) -> Result<Value, Refusal> {
+        let who = self.writer()?;
+        let view = self.view()?;
+        let held = self.log.text_rows()?;
+        let mut paths: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for file in files {
+            if let Some(id) = &file.id {
+                paths.entry(id).or_default().push(&file.path);
+            }
+        }
+        let mut answers = Vec::new();
+        let mut events = Vec::new();
+        let mut copied: Vec<(usize, &str, &str)> = Vec::new();
+        for file in files {
+            let broken = |why: String| ("broken", "detail", why);
+            let (word, field, said) = match (&file.id, &file.body) {
+                (_, Err(why)) => broken(why.clone()),
+                (None, _) => broken("the file names no id in its frontmatter".to_owned()),
+                (Some(id), _) if !view.items.contains_key(id) => {
+                    broken("the record holds no such row".to_owned())
+                }
+                (Some(id), _) if paths[id.as_str()].len() > 1 => broken(format!(
+                    "the row is in {}",
+                    paths[id.as_str()].join(" and ")
+                )),
+                (Some(id), Ok(body)) => {
+                    let mut row = held.get(id).cloned().unwrap_or_default();
+                    if row.has_text() {
+                        match unmatched_line(body, &row) {
+                            None => ("already", "", String::new()),
+                            Some(line) => ("unmatched", "line", line),
+                        }
+                    } else if let Some(text) = text_of_body(body) {
+                        let copy = self.copy_event(&view, &who, id, &text)?;
+                        row.apply(&copy);
+                        match unmatched_line(body, &row) {
+                            Some(line) => ("unmatched", "line", line),
+                            None => {
+                                events.push(copy);
+                                copied.push((answers.len(), id, body));
+                                ("copied", "", String::new())
+                            }
+                        }
+                    } else {
+                        broken("the file holds no text".to_owned())
+                    }
+                }
+            };
+            let mut answer = json!({ "id": file.id, "path": file.path, "verdict": word });
+            if !field.is_empty() {
+                answer[field] = json!(said);
+            }
+            answers.push(answer);
+        }
+        if !check && !events.is_empty() {
+            let mut view = view.clone();
+            for batch in events.chunks(COPY_BATCH) {
+                view = self.append_text(&view, batch)?;
+            }
+            let after = self.log.text_rows()?;
+            for (at, id, body) in copied {
+                let row = after.get(id).cloned().unwrap_or_default();
+                if let Some(line) = unmatched_line(body, &row) {
+                    answers[at]["verdict"] = json!("unmatched");
+                    answers[at]["line"] = json!(line);
+                }
+            }
+        }
+        let count = |word: &str| answers.iter().filter(|a| a["verdict"] == word).count();
+        let counts = json!({
+            "copied": count("copied"),
+            "already": count("already"),
+            "unmatched": count("unmatched"),
+            "broken": count("broken"),
+        });
+        Ok(json!({ "check": check, "counts": counts, "rows": answers }))
+    }
+}
+
+/// What the text of an imported file writes.
+enum TextImport {
+    /// The one-time copy of a row the record holds no text of.
+    Copy(Box<Event>),
+    Change(Part<'static>),
+}
+
+/// The one `imported` event of a file's fields.
+fn imported(id: &str, fields: BTreeMap<String, Value>, file_text: &str) -> Part<'static> {
+    let (target, sha) = (id.to_owned(), blob_sha(file_text));
+    Box::new(move |envelope| {
+        Event::Imported(Imported {
+            target,
+            source: "file".to_owned(),
+            fields,
+            blob_sha: Some(sha),
+            legacy_id: None,
+            envelope,
+        })
+    })
+}
+
+/// A facts event that writes only text.
+fn text_event(
+    id: &str,
+    text: Option<BTreeMap<Section, SectionChange>>,
+    note_append: Option<String>,
+    copied: bool,
+    envelope: Envelope,
+) -> Event {
+    Event::FactsSet(FactsSet {
+        host: None,
+        prefer_host: None,
+        id: id.to_owned(),
+        title: None,
+        domain: None,
+        work_type: None,
+        priority: None,
+        area: None,
+        park_reason: None,
+        not_before: None,
+        waiting_on: None,
+        value: None,
+        intent: None,
+        text,
+        note_append,
+        copied,
+        envelope,
+    })
+}
+
 /// The digest of the text of both rows of an edge: what a proposal was judged on, so a later look can tell that
 /// either row changed since. A row's text in the record is its id and title.
 fn pair_digest(view: &View, from: &str, to: &str) -> String {
@@ -2082,6 +2616,13 @@ pub fn refusal_text(refusal: &Refusal) -> String {
         }
         "held-claimed" => fgos_work_item::held_claimed_text(&field("holder").unwrap_or_default()),
         "claim-lost" => format!("claim-lost:{}", field("host").unwrap_or_default()),
+        // The current section is printed as it reads, so the writer can write the command again from it.
+        code @ ("text-moved" | "text-ambiguous") => format!(
+            "{code}: nothing was written; the {} section of {} now reads:\n{}",
+            field("section").unwrap_or_default(),
+            field("id").unwrap_or_default(),
+            field("current").unwrap_or_default()
+        ),
         _ => refusal.to_string(),
     }
 }

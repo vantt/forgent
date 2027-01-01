@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 pub use model::event::Event;
 pub use model::refusal::Refusal;
 pub use model::stage::StageDecl;
+pub use model::text::{fold_text, TextRow};
 pub use model::view::View;
 
 /// The Store stream of work-item events, as the crate needs it.
@@ -33,10 +34,25 @@ pub trait ItemLog {
         *view = self.view()?;
         Ok(view.key_seen(event.target(), &event.envelope().idempotency_key))
     }
+    /// Every item's text row. A log that keeps the text fold answers without reading the events.
+    fn text_rows(&self) -> Result<BTreeMap<String, TextRow>, Refusal> {
+        let events = self.read_since(0)?;
+        Ok(fold_text(events.iter().map(|(_, event)| event)))
+    }
+    /// The text of item `id` as the text fold holds it; an empty row for an item with none.
+    fn text_row(&self, id: &str) -> Result<TextRow, Refusal> {
+        Ok(self.text_rows()?.remove(id).unwrap_or_default())
+    }
     /// Appends every event of `events` or none, under one guard: after reading what arrived, the base version and key
     /// of every target are checked, in order. `view` is brought up to the stream as it is then; `false` when nothing
-    /// was written because one event lost a race.
-    fn append_all_onto(&self, view: &mut View, events: &[Event]) -> Result<bool, Refusal>;
+    /// was written because one event lost a race, or because `holds` answered false on that view: it judges what the
+    /// write rests on and no event of it guards.
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        events: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal>;
 }
 
 /// Who is calling, as Identity resolves it.
