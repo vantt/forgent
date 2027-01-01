@@ -364,31 +364,31 @@ fn select_inputs_a_file_outside_every_crate_built_into_one_reaches_it_and_the_no
 
 #[cfg(unix)]
 #[test]
-fn select_inputs_a_file_another_machine_added_to_a_listed_directory_runs_the_test() {
+fn select_inputs_a_recorded_list_that_no_longer_holds_selects_by_what_it_names() {
     let root = workspace();
     kept_workspace(&root);
-    // It arrives with the trunk, so it is no change of this branch.
+    // It arrives with the trunk, so it is no change of this branch, and no run has recorded since.
     git(&root, &["checkout", "-q", "main"]);
     write(&root, "data/two.txt", "2\n");
     commit(&root, "added elsewhere");
     git(&root, &["checkout", "-q", "-B", "work"]);
     write(&root, "notes.txt", "2\n");
     let plan = planned(&root, "main");
-    assert_eq!(chosen(&plan, "node"), ["test/reads.test.mjs"], "{plan:?}");
-    assert_eq!(
-        plan.adapter("node").unwrap().reasons["test/reads.test.mjs"],
-        "no complete list of test/reads.test.mjs was recorded with these inputs and tools"
-    );
+    assert!(chosen(&plan, "node").is_empty(), "{plan:?}");
     assert_eq!(plan.unlisted, ["notes.txt"]);
-    // A list kept later with these inputs holds, and no list recorded since takes that from it.
-    kept_workspace(&root);
+    // What the list names still chooses.
+    write(&root, "data/one.txt", "3\n");
+    assert_eq!(
+        chosen(&planned(&root, "main"), "node"),
+        ["test/reads.test.mjs"]
+    );
+    // Every list ever kept counts: a later one takes nothing from an earlier one.
+    write(&root, "data/one.txt", "1\n");
     keep_list(&root, "node", "test/reads.test.mjs", &["notes.txt"], false);
-    write(&root, "notes.txt", "3\n");
-    let after = planned(&root, "main");
-    assert_eq!(chosen(&after, "node"), ["test/reads.test.mjs"], "{after:?}");
-    write(&root, "notes.txt", "1\n");
-    write(&root, "other.txt", "new\n");
-    assert!(chosen(&planned(&root, "main"), "node").is_empty());
+    assert_eq!(
+        chosen(&planned(&root, "main"), "node"),
+        ["test/reads.test.mjs"]
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -414,7 +414,29 @@ fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_conten
 
 #[cfg(unix)]
 #[test]
-fn select_inputs_a_crate_with_documentation_tests_or_a_binary_never_recorded_always_runs() {
+fn select_inputs_a_crate_or_node_test_with_no_list_is_chosen_as_the_crate_graph_and_no_record_say()
+{
+    let root = workspace();
+    // Nothing recorded yet: a change that is no Rust source leaves every crate out, and every Node test runs.
+    write(&root, "notes.txt", "2\n");
+    let cold = planned(&root, "main");
+    assert!(chosen(&cold, "rust").is_empty(), "{cold:?}");
+    assert_eq!(chosen(&cold, "node").len(), 2, "{cold:?}");
+    // A file of no crate reaches the whole workspace without a list, and no crate with lists that hold.
+    write(&root, "notes.txt", "1\n");
+    write(&root, "crates/nobody/data.json", "{}\n");
+    assert_eq!(chosen(&planned(&root, "main"), "rust"), ["a", "b"]);
+    kept_workspace(&root);
+    let warm = planned(&root, "main");
+    assert!(chosen(&warm, "rust").is_empty(), "{warm:?}");
+    assert!(chosen(&warm, "node").is_empty(), "{warm:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_documentation_tests_or_a_binary_never_recorded_keep_no_list_from_proving_a_crate_unused(
+) {
     let root = workspace();
     write(
         &root,
@@ -424,14 +446,37 @@ fn select_inputs_a_crate_with_documentation_tests_or_a_binary_never_recorded_alw
     write(&root, "crates/b/tests/extra.rs", "\n");
     commit(&root, "examples and a test binary");
     kept_workspace(&root);
+    // Left to the crate rule: neither runs for a change that is no Rust source.
     write(&root, "notes.txt", "2\n");
-    let plan = planned(&root, "HEAD");
-    let reasons = &plan.adapter("rust").unwrap().reasons;
-    assert_eq!(
-        reasons["a"],
-        "it has documentation tests, whose inputs no run records"
+    assert!(chosen(&planned(&root, "HEAD"), "rust").is_empty());
+    write(&root, "crates/nobody/data.json", "{}\n");
+    assert_eq!(chosen(&planned(&root, "HEAD"), "rust"), ["a", "b"]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_stale_node_list_that_uses_a_crate_is_reached_where_only_a_holding_list_narrows()
+{
+    let root = workspace();
+    let uses = ["rust:a", "data/one.txt"];
+    keep_list(&root, "rust", "a", &["crates/a/src/"], false);
+    keep_list(&root, "node", "test/starts.test.mjs", &uses, false);
+    write(&root, "crates/nobody/data.json", "{}\n");
+    let held = planned(&root, "main");
+    assert!(
+        !chosen(&held, "node").contains(&"test/starts.test.mjs".to_owned()),
+        "{held:?}"
     );
-    assert_eq!(reasons["b"], "no complete list of b::extra is kept");
+    write(&root, "data/one.txt", "moved on\n");
+    git(&root, &["add", "data/one.txt"]);
+    git(&root, &["commit", "-q", "-m", "moved on"]);
+    git(&root, &["branch", "-f", "main", "HEAD"]);
+    let stale = planned(&root, "main");
+    assert!(
+        chosen(&stale, "node").contains(&"test/starts.test.mjs".to_owned()),
+        "{stale:?}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -682,10 +727,10 @@ fn a_comparison_knows_an_escaped_or_leaf_name_and_asks_the_owners_before_it_runs
     let leaf = compared(&["leaf"], &["crates/new/src/lib.rs"]);
     assert!(!leaf.full, "{leaf:?}");
     assert_eq!(chosen(&leaf, "rust"), ["b"], "{leaf:?}");
-    // An owner not known: what the branch ran for want of a list runs here too.
+    // An owner not known: the paths the branch changed choose here as they did there.
     let _ = fs::remove_dir_all(root.join(".fgos"));
-    let unknown = compared(&["who"], &["notes.txt"]);
-    assert_eq!(chosen(&unknown, "rust"), ["a", "b"], "{unknown:?}");
+    let unknown = compared(&["who"], &["crates/b/src/lib.rs"]);
+    assert_eq!(chosen(&unknown, "rust"), ["b"], "{unknown:?}");
     let _ = fs::remove_dir_all(&root);
 }
 

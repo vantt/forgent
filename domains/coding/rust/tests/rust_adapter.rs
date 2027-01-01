@@ -2,7 +2,7 @@
 //! JUnit runner, artifact-table checks and the reds no named test explains.
 
 use crate::support::{
-    adapters, args, both, full_plan, light_plan, no_pressure, settings, strings, temp,
+    adapters, args, both, full_plan, light_plan, no_pressure, recording, settings, strings, temp,
 };
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapter::{Adapters, Choice, Inputs, Reached, RunOutcome, RunRequest};
@@ -890,6 +890,7 @@ fn run_real(root: &Path, settings: &TestSettings, only: &[&str]) -> (i32, Adapte
         adapters: &recorded,
     };
     let mut asked = args(&[]);
+    asked.record = true;
     asked.only_tests = strings(only);
     let status = run(&full_plan(0), &asked, settings, &ports).unwrap();
     (status, recorded)
@@ -1014,7 +1015,7 @@ fn uses() {
     let choice = Choice {
         name: unit.clone(),
         kept: vec![unit.clone()],
-        unlisted: None,
+        unprovable: false,
     };
     // Whether the list names a changed path.
     let chooses = |changes: &[Change]| {
@@ -1032,6 +1033,8 @@ fn uses() {
             lists: &kept,
             red: &Default::default(),
             surroundings: None,
+            covers_without_list: true,
+            lists_on_request: true,
         };
         why_chosen("rust", &choice, &facts).is_some_and(|why| why.text.starts_with("reads "))
     };
@@ -1065,16 +1068,22 @@ fn uses() {
 }
 
 #[test]
-fn records_inputs_of_every_green_unfiltered_run_without_being_asked() {
+fn records_inputs_of_a_green_unfiltered_run_only_when_the_run_asks() {
     let (root, id) = fixture("records");
     member(&root, "crates/pure", &id, "");
     write(&root, "crates/pure/src/lib.rs", "#[test]\nfn adds() {}\n");
     let settings = TestSettings::default();
 
-    // Not a recording run: the lists are taken all the same.
+    // A run that does not ask keeps what each crate was compiled from, which its build alone says, and no list of
+    // what a test read.
+    let unasked = outcome_of(&root, &settings, false);
+    assert_eq!(unasked.0.status, 0);
+    assert_eq!(known(&unasked.1, &id, &settings), None);
+    assert!(known(&unasked.1, &format!("rust:{id}"), &settings).is_some());
+
     let (status, recorded) = run_real(&root, &settings, &[]);
     assert_eq!(status, 0);
-    let list = known(&recorded, &id, &settings).expect("a list without a recording run");
+    let list = known(&recorded, &id, &settings).expect("a list from a recording run");
     assert!(
         list.contains(&"crates/pure/src/lib.rs".to_owned()),
         "{list:?}"
@@ -1261,6 +1270,10 @@ fn rust_adapter_a_lock_that_only_relinks_or_a_file_of_no_crate_leaves_the_rest_o
     relinked[3].2 = &["base", "external"];
     write(&root, "Cargo.lock", &locked(&relinked));
     assert_eq!(tests(&["Cargo.lock"]), Some(strings(&["middle", "top"])));
+    // Only lists that hold prove the narrowing: a crate without them is reached with the whole workspace.
+    assert!(reach(&["Cargo.lock"], Some("main")).whole_without_lists);
+    assert!(reach(&["crates/nobody/data.json"], Some("main")).whole_without_lists);
+    assert!(!reach(&["crates/base/src/lib.rs"], Some("main")).whole_without_lists);
     assert_eq!(reach(&["Cargo.lock"], None).crates, None);
 
     let added = format!("{before}{}", locked(&[("more", "1.0.0", &[])]));
@@ -1305,7 +1318,7 @@ fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_
     assert_eq!(status, 0);
     assert_eq!(known(&recorded, &id, &settings), None);
     // The same compiled binary is remembered and run untraced the next time: green without a second run.
-    let again = outcome_of(&root, &settings);
+    let again = outcome_of(&root, &settings, true).0;
     assert_eq!(again.status, 0);
     assert!(
         again
@@ -1322,7 +1335,7 @@ fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_
     let kept = store::kept(&root, Some("rust")).unwrap();
     assert!(!kept.iter().any(|k| k.unit == id && k.complete), "{kept:?}");
     fs::remove_file(root.join(STORE_PATH)).unwrap();
-    let outcome = outcome_of(&root, &settings);
+    let outcome = outcome_of(&root, &settings, true).0;
     assert_eq!(outcome.status, 0);
     assert!(
         outcome
@@ -1335,10 +1348,10 @@ fn runtime_reads_of_a_binary_that_aborts_only_under_the_trace_leave_it_green_on_
     let _ = fs::remove_dir_all(&root);
 }
 
-/// What the Rust adapter itself answers for a run of every crate of `root`.
-fn outcome_of(root: &Path, settings: &TestSettings) -> RunOutcome {
+/// What the Rust adapter itself answers for a run of every crate of `root`, and the adapter that ran it.
+fn outcome_of(root: &Path, settings: &TestSettings, record: bool) -> (RunOutcome, Adapters) {
     let recorded = adapters(&["rust"]);
-    recorded[0]
+    let outcome = recorded[0]
         .run(&RunRequest {
             root,
             main: root,
@@ -1354,8 +1367,11 @@ fn outcome_of(root: &Path, settings: &TestSettings) -> RunOutcome {
             compile_cache: &|| None,
             seats: &TestSeats::off(),
             held: None,
+            record,
+            release_queue: None,
         })
-        .unwrap_or_else(|refusal| panic!("{}", refusal.detail))
+        .unwrap_or_else(|refusal| panic!("{}", refusal.detail));
+    (outcome, recorded)
 }
 
 #[test]
@@ -1749,7 +1765,7 @@ fn result_store_a_cargo_profile_of_the_environment_is_part_of_the_fingerprint() 
     let context = |debug: &str| {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
         command
-            .args(["test", "run"])
+            .args(["test", "run", "--record"])
             .current_dir(&root)
             .envs([
                 ("FGOS_FULL_SUITE_QUEUE", "off"),
@@ -2047,12 +2063,175 @@ fn ends_meanwhile() {
     write(&root, "crates/own/src/lib.rs", "#[test]\nfn adds() {}\n");
     let settings = TestSettings::default();
     let (status, recorded) = run_real(&root, &settings, &[]);
-    // Without a trace the output of the binaries is one stream; it is never a red of its own.
+    // It is never a red of its own.
     assert_eq!(status, 0);
+    // A run that records nothing keeps each binary's output apart all the same, so each result has its binary.
+    let (unasked, _) = outcome_of(&root, &settings, false);
+    assert_eq!(unasked.status, 0, "{:?}", unasked.unnamed);
+    for (suite, name) in [
+        (id.clone(), "adds"),
+        (format!("{id}::all"), "ends_meanwhile"),
+        (format!("{id}::other"), "other"),
+    ] {
+        assert!(
+            unasked
+                .results
+                .iter()
+                .any(|r| r.test.suite == suite && r.test.name == name),
+            "{suite} {name}: {:?}",
+            unasked.results
+        );
+    }
     if traces() {
         for unit in [id.clone(), format!("{id}::all"), format!("{id}::other")] {
             assert!(known(&recorded, &unit, &settings).is_some(), "{unit}");
         }
     }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Without a report of its own and with no way to keep the binaries' output apart, more summaries than binaries leave
+/// no telling which binary printed none.
+#[test]
+fn outcomes_a_binary_without_a_summary_among_unmatched_ones_is_an_unnamed_red() {
+    let root = listed_one("unmatched");
+    // A runner of the project's own: nothing wraps the binaries.
+    own_runner(&root);
+    let spawn = |spec: &ChildSpec| {
+        if let (Some(out), Some(err)) = (&spec.stdout_copy, &spec.stderr_copy) {
+            fs::write(err, "     Running unittests src/lib.rs (deps/one-1a)\n").unwrap();
+            let one = "running 1 test\ntest m::t ... ok\ntest result: ok. 1 passed; 0 failed;\n";
+            fs::write(out, format!("{one}{one}")).unwrap();
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        seats: &TestSeats::off(),
+        adapters: &adapters(&["rust"]),
+    };
+    let report = root.join("report");
+    let mut asked = args(&[]);
+    asked.report = Some(report.clone());
+    let status = run(&full_plan(0), &asked, &TestSettings::default(), &ports).unwrap();
+    assert_eq!(status, 1);
+    let line: Value = serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(line["namesAreWholeFailure"], false, "{line}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Two binaries hold a test of one name; the second run shows only one of them passing.
+#[test]
+fn outcomes_a_second_run_marks_flaky_only_the_test_of_the_suite_it_showed_passing() {
+    let root = temp("flaky-suite");
+    write(&root, "Cargo.toml", "[workspace]\n");
+    let report = root.join("junit.xml");
+    let settings = TestSettings {
+        rust_junit: Some(fgos_coding::settings::JunitRunner {
+            run: strings(&["fake-runner", "run"]),
+            report: report.display().to_string(),
+        }),
+        ..TestSettings::default()
+    };
+    let spawn = |spec: &ChildSpec| {
+        if spec.program != "fake-runner" {
+            return 0;
+        }
+        let again = spec.args.iter().any(|a| a == "--exact");
+        let case = |suite: &str, body: &str| {
+            format!("<testcase name=\"t\" classname=\"{suite}\">{body}</testcase>")
+        };
+        let cases = if again {
+            case("a", "")
+        } else {
+            case("a", "<failure/>") + &case("b", "<failure/>")
+        };
+        fs::write(&report, format!("<testsuite>{cases}</testsuite>")).unwrap();
+        i32::from(!again)
+    };
+    let rust = adapters(&["rust"]);
+    let outcome = rust[0]
+        .run(&RunRequest {
+            root: &root,
+            main: &root,
+            settings: &settings,
+            units: None,
+            listed: &[],
+            only_tests: &[],
+            rest: &[],
+            queued: false,
+            rerun_limit: 10,
+            spawn: &spawn,
+            pressure: &no_pressure,
+            compile_cache: &|| None,
+            seats: &TestSeats::off(),
+            held: None,
+            record: false,
+            release_queue: None,
+        })
+        .unwrap_or_else(|refusal| panic!("{}", refusal.detail));
+    let of = |suite: &str| {
+        outcome
+            .results
+            .iter()
+            .find(|r| r.test.suite == suite)
+            .map(|r| r.status)
+    };
+    assert_eq!(of("a"), Some(Status::Flaky), "{:?}", outcome.results);
+    assert_eq!(of("b"), Some(Status::Failed), "{:?}", outcome.results);
+    assert_ne!(outcome.status, 0);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_machine_wide_queue_is_given_back_before_the_traces_of_a_recording_run_are_read() {
+    if !traces() {
+        return;
+    }
+    let (root, id) = fixture("queue");
+    member(&root, "crates/pure", &id, "");
+    write(&root, "crates/pure/src/lib.rs", "#[test]\nfn adds() {}\n");
+    let mut settings = TestSettings::default();
+    settings.adapters.get_mut("rust").unwrap().suite_sized_from = Some(1);
+    // Whether the logs of the trace were still there when the queue was given back: reading them removes them.
+    struct Held(PathBuf, std::rc::Rc<RefCell<Vec<bool>>>);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            let logs = fs::read_dir(&self.0).is_ok_and(|entries| {
+                entries
+                    .flatten()
+                    .any(|e| e.file_name().to_string_lossy().starts_with("strace-"))
+            });
+            self.1.borrow_mut().push(logs);
+        }
+    }
+    let unread = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let queue = |_: Seat| -> Result<Hold, String> {
+        let held = Held(root.join(".fgos/runtime/tmp"), unread.clone());
+        Ok(Box::new(held))
+    };
+    let ports = RunPorts {
+        spawn: &quiet_child,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        seats: &TestSeats::off(),
+        adapters: &adapters(&["rust"]),
+    };
+    assert_eq!(
+        run(&full_plan(0), &recording(&[]), &settings, &ports),
+        Ok(0)
+    );
+    assert_eq!(*unread.borrow(), [true]);
     let _ = fs::remove_dir_all(&root);
 }

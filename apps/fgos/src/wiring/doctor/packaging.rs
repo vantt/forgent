@@ -586,7 +586,7 @@ fn strace_row(linux: bool, env: &[(String, String)]) -> RowOutcome {
         Ran::Ok => judged(true, "strace is available on PATH"),
         Ran::Failed(cause) => judged(
             true,
-            format!("warning: strace is not usable on PATH ({cause}), so `fgos coding test run` cannot see what a Rust test reads and runs more tests -- install strace"),
+            format!("warning: strace is not usable on PATH ({cause}), so `fgos coding test run --record` cannot see what a Rust test reads and keeps no list of it -- install strace"),
         ),
     }
 }

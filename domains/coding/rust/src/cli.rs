@@ -341,6 +341,7 @@ fn test_verb(
             known.join(", ")
         )));
     }
+    let record = call.switch("record").map_err(Failure::Usage)?;
     // Read above and removed, so no test this run starts narrows its own nested runs.
     std::env::remove_var(ONLY_TESTS_VAR);
     // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
@@ -351,6 +352,7 @@ fn test_verb(
         std::env::remove_var(name);
     }
     let args = run::RunArgs {
+        record,
         shared,
         only_tests,
         base,

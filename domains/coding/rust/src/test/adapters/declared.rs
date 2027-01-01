@@ -217,6 +217,7 @@ impl Adapter for DeclaredAdapter {
             .find(|key| *key != "*" && !names.contains(key))
         {
             return Reach::Units {
+                whole_without_lists: false,
                 units: None,
                 why: format!("inputs: \"{key}\" names no listed test, so every test runs"),
             };
@@ -241,11 +242,13 @@ impl Adapter for DeclaredAdapter {
         );
         if !reached.is_empty() && !self.narrows() {
             return Reach::Units {
+                whole_without_lists: false,
                 why: format!("{why}; the run command takes no {TESTS}, so every test runs"),
                 units: None,
             };
         }
         Reach::Units {
+            whole_without_lists: false,
             why,
             units: Some(AffectedUnits {
                 artifacts: Vec::new(),
@@ -495,6 +498,8 @@ mod tests {
                     compile_cache: &|| None,
                     seats: &crate::test::seats::TestSeats::off(),
                     held: None,
+                    record: false,
+                    release_queue: None,
                 })
                 .map_err(|refusal| refusal.code)?;
         }

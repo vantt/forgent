@@ -65,6 +65,8 @@ pub struct Crate {
 pub(crate) struct CrateDirs {
     pub source: Vec<String>,
     pub test_only: Vec<String>,
+    /// A path under a directory of crates that belongs to none of them.
+    pub stray: bool,
 }
 
 /// The Rust reach of a change: `crates` is `None` for the whole workspace; `why` says how it was decided.
@@ -72,6 +74,9 @@ pub(crate) struct CrateDirs {
 pub struct RustReach {
     pub crates: Option<Affected>,
     pub why: String,
+    /// `crates` leaves out crates that only a list that holds shows are not affected: a lock whose links alone
+    /// changed, or a path of no crate. Without one the whole workspace is reached.
+    pub whole_without_lists: bool,
 }
 
 /// The workspace crates of `root`, from `cargo metadata --format-version 1 --no-deps --offline` run there.
@@ -243,6 +248,7 @@ pub(crate) fn changed_crate_dirs(
 ) -> Option<CrateDirs> {
     let mut source: Vec<String> = Vec::new();
     let mut tests: Vec<String> = Vec::new();
+    let mut stray = false;
     let add = |set: &mut Vec<String>, dir: &str| {
         if !set.iter().any(|d| d == dir) {
             set.push(dir.to_owned());
@@ -276,12 +282,17 @@ pub(crate) fn changed_crate_dirs(
         if members.is_empty() && is_other_workspace(&package_root) {
             continue;
         }
+        stray |= members.is_empty();
         for dir in members {
             add(&mut source, dir);
         }
     }
     let test_only = tests.into_iter().filter(|d| !source.contains(d)).collect();
-    Some(CrateDirs { source, test_only })
+    Some(CrateDirs {
+        source,
+        test_only,
+        stray,
+    })
 }
 
 /// What `paths` reach among `crates`, or `None` for the whole workspace.
@@ -433,8 +444,13 @@ pub fn rust_reach_from(
     let none = |why: &str| RustReach {
         crates: Some(Affected::default()),
         why: why.to_owned(),
+        whole_without_lists: false,
     };
-    let all = |why: String| RustReach { crates: None, why };
+    let all = |why: String| RustReach {
+        crates: None,
+        why,
+        whole_without_lists: false,
+    };
     if !root.join("Cargo.toml").is_file() {
         return none("no Rust workspace");
     }
@@ -459,7 +475,8 @@ pub fn rust_reach_from(
         return all("a file built into the root package changed".to_owned());
     }
     let mut paths = paths.to_vec();
-    if paths.iter().any(|p| p == LOCK_FILE) {
+    let mut narrowed = paths.iter().any(|p| p == LOCK_FILE);
+    if narrowed {
         let now = std::fs::read_to_string(root.join(LOCK_FILE)).ok();
         let before = base.and_then(|base| text_at_revision(root, base)(LOCK_FILE).ok().flatten());
         let (Some(before), Some(now)) = (before, now) else {
@@ -497,6 +514,8 @@ pub fn rust_reach_from(
             .map(|c| format!("{}/Cargo.toml", c.dir)),
     );
     let other = |dir: &str| root.join(dir).join(LOCK_FILE).exists();
+    let dirs: Vec<String> = crates.iter().map(|c| c.dir.clone()).collect();
+    narrowed |= changed_crate_dirs(&paths, &dirs, &prefixes, &other).is_some_and(|c| c.stray);
     match affected_crates(&paths, &crates, &prefixes, &other) {
         None => all("a workspace manifest changed".to_owned()),
         Some(affected) => RustReach {
@@ -506,6 +525,7 @@ pub fn rust_reach_from(
                 affected.tests.len()
             ),
             crates: Some(affected),
+            whole_without_lists: narrowed,
         },
     }
 }
@@ -758,9 +778,7 @@ impl Adapter for RustAdapter {
                 .map(|c| Choice {
                     name: c.name.clone(),
                     kept: c.binaries.clone(),
-                    unlisted: (c.lib && has_doctests(&root.join(&c.dir).join("src"))).then(|| {
-                        "it has documentation tests, whose inputs no run records".to_owned()
-                    }),
+                    unprovable: c.lib && has_doctests(&root.join(&c.dir).join("src")),
                 })
                 .collect(),
         )
@@ -791,6 +809,7 @@ impl Adapter for RustAdapter {
         Reach::Units {
             units: reach.crates,
             why: reach.why,
+            whole_without_lists: reach.whole_without_lists,
         }
     }
 
@@ -817,6 +836,14 @@ impl Adapter for RustAdapter {
     }
 
     fn builds(&self) -> bool {
+        true
+    }
+
+    fn covers_without_list(&self) -> bool {
+        true
+    }
+
+    fn lists_on_request(&self) -> bool {
         true
     }
 

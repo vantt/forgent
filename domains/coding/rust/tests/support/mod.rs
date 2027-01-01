@@ -88,11 +88,20 @@ pub fn light_plan(run: &[&str]) -> PlanOutcome {
 pub fn args(rest: &[&str]) -> RunArgs {
     RunArgs {
         shared: false,
+        record: false,
         base: "main".into(),
         only: None,
         rest: strings(rest),
         only_tests: Vec::new(),
         report: None,
+    }
+}
+
+/// [`args`] of a run that records what its tests read (`--record`), as the nightly full run asks.
+pub fn recording(rest: &[&str]) -> RunArgs {
+    RunArgs {
+        record: true,
+        ..args(rest)
     }
 }
 

@@ -32,6 +32,7 @@ use fgos_run_supervisor::machine_capacity::{
 };
 use fgos_session_host::release::UNNAMED_FAILURE_LINE;
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -72,6 +73,9 @@ pub struct RunArgs {
     pub report: Option<PathBuf>,
     /// The run proves one unit or one branch: a heavy one takes a build seat, not the machine-wide suite seat.
     pub shared: bool,
+    /// `--record`: record what each test reads, which selection later narrows by. Watching costs time, so only the
+    /// run that renews the lists asks for it.
+    pub record: bool,
 }
 
 /// One child process: no shell, the caller's environment plus `env`, without what the host set when `scrub`.
@@ -694,7 +698,8 @@ pub fn run(
         None
     };
     let suite_wait = hold.as_ref().map(|_| waited.elapsed().as_secs_f64());
-    let status = run_body(plan, args, settings, ports, jobs, suite_wait);
+    let hold = RefCell::new(hold);
+    let status = run_body(plan, args, settings, ports, jobs, suite_wait, &hold);
     drop(hold);
     let status = status?;
     Ok(interrupted().unwrap_or(status))
@@ -802,6 +807,7 @@ fn run_body(
     ports: &RunPorts<'_>,
     mut jobs: Vec<Job>,
     suite_wait: Option<f64>,
+    suite: &RefCell<Option<Hold>>,
 ) -> Result<i32, Refusal> {
     let queued = suite_wait.is_some();
     let mut status = 0;
@@ -829,17 +835,22 @@ fn run_body(
     let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
     let mut missing: Vec<TestIdentity> = Vec::new();
     let mut judged = true;
-    let mut seat: Option<Hold> = None;
+    let seat: RefCell<Option<Hold>> = RefCell::new(None);
+    // Whatever a job still does once its tests have ended needs no seat of the queue.
+    let release = || {
+        seat.borrow_mut().take();
+        suite.borrow_mut().take();
+    };
     let mut build_wait = None;
     let mut asked: Vec<Asked> = Vec::new();
-    for job in &jobs {
+    for (index, job) in jobs.iter().enumerate() {
         if job.builds && interrupted().is_some() {
             continue;
         }
         // A light run's build takes a build seat; a suite-sized run's already holds the suite seat.
-        if job.builds && !queued && seat.is_none() {
+        if job.builds && !queued && seat.borrow().is_none() {
             let waited = Instant::now();
-            seat = Some(
+            *seat.borrow_mut() = Some(
                 (ports.queue)(Seat::Build {
                     wait: ports.seats.compile_seat_wait,
                 })
@@ -867,6 +878,7 @@ fn run_body(
             ports,
             listed: &names,
             queued,
+            release: (index + 1 == jobs.len()).then_some(&release),
         };
         let Some(mut outcome) = run.job(adapter, job)? else {
             continue;
@@ -886,7 +898,7 @@ fn run_body(
         judged &= could;
         outcomes.push((job.adapter.clone(), outcome));
     }
-    drop(seat);
+    drop(seat.take());
     let unrun: Vec<&str> = args
         .only_tests
         .iter()
@@ -1130,6 +1142,7 @@ struct RunOf<'a> {
     ports: &'a RunPorts<'a>,
     listed: &'a [String],
     queued: bool,
+    release: Option<&'a dyn Fn()>,
 }
 
 impl RunOf<'_> {
@@ -1155,6 +1168,8 @@ impl RunOf<'_> {
             compile_cache: self.ports.compile_cache,
             seats: self.ports.seats,
             held,
+            record: self.args.record,
+            release_queue: self.release,
         })
     }
 

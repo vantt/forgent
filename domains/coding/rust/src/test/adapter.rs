@@ -96,6 +96,8 @@ pub enum Reach {
     Units {
         units: Option<AffectedUnits>,
         why: String,
+        /// A unit whose lists do not hold is reached whatever `units` says.
+        whole_without_lists: bool,
     },
 }
 
@@ -105,8 +107,8 @@ pub struct Choice {
     pub name: String,
     /// The units a run keeps lists of; the choice is left out only when each of them has a list that holds.
     pub kept: Vec<String>,
-    /// Why it always runs: a part of it that no run records a list of.
-    pub unlisted: Option<String>,
+    /// A part of it keeps no list in any run, so no list can show that a change leaves it alone.
+    pub unprovable: bool,
 }
 
 /// A change to reach from.
@@ -151,6 +153,12 @@ pub struct RunRequest<'a> {
     pub seats: &'a TestSeats,
     /// The seats already held for a run that builds nothing; `None` otherwise.
     pub held: Option<&'a Held>,
+    /// The run was asked to record what its tests read (`--record`). An adapter that has to watch its tests for that
+    /// watches them only then.
+    pub record: bool,
+    /// Gives back the machine-wide queue this run holds, for an adapter that still has work of its own once the last
+    /// test has ended; `None` where another job of the run follows.
+    pub release_queue: Option<&'a dyn Fn()>,
 }
 
 /// What an adapter is asked before anything of a run starts.
@@ -324,7 +332,7 @@ pub trait Adapter {
                 .map(|unit| Choice {
                     name: unit.name.clone(),
                     kept: vec![unit.name.clone()],
-                    unlisted: None,
+                    unprovable: false,
                 })
                 .collect()
         })
@@ -338,6 +346,17 @@ pub trait Adapter {
     /// A skipped test of this adapter is left out by its source alone, so a unit with only such tests and green ones
     /// has a list that holds.
     fn skips_are_static(&self) -> bool {
+        false
+    }
+
+    /// Its reach already answers for a unit that no list was ever kept of.
+    fn covers_without_list(&self) -> bool {
+        false
+    }
+
+    /// Its lists are recorded only by a run that asks for it, so one whose inputs moved on since still selects by the
+    /// paths it names; else such a unit runs.
+    fn lists_on_request(&self) -> bool {
         false
     }
 
@@ -443,6 +462,9 @@ pub struct Reached {
     pub units: Vec<(String, Option<AffectedUnits>, String)>,
     /// The adapters that do not know what the change reaches: every unit of theirs runs.
     pub unknown: Vec<String>,
+    /// The adapters that narrowed `units` in a way only a list that holds can prove: without one, every unit of
+    /// theirs is reached.
+    pub whole_without_lists: Vec<String>,
 }
 
 pub fn reach(adapters: &[Box<dyn Adapter>], request: &ReachRequest<'_>) -> Reached {
@@ -451,7 +473,14 @@ pub fn reach(adapters: &[Box<dyn Adapter>], request: &ReachRequest<'_>) -> Reach
         match adapter.reach(request) {
             Reach::Unknown => out.unknown.push(adapter.name().to_owned()),
             Reach::Files(files) => out.files.extend(files),
-            Reach::Units { units, why } => {
+            Reach::Units {
+                units,
+                why,
+                whole_without_lists,
+            } => {
+                if whole_without_lists {
+                    out.whole_without_lists.push(adapter.name().to_owned());
+                }
                 out.units.push((adapter.name().to_owned(), units, why));
             }
         }

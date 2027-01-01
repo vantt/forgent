@@ -208,6 +208,10 @@ fn affected(
         lists: &lists,
         red: &red,
         surroundings: surroundings.as_deref(),
+        covers_without_list: adapter::named(input.adapters, adapter)
+            .is_some_and(|a| a.covers_without_list()),
+        lists_on_request: adapter::named(input.adapters, adapter)
+            .is_some_and(|a| a.lists_on_request()),
     };
     choices
         .iter()

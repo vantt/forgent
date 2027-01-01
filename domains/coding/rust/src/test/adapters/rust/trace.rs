@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 const SCRIPT: &str = include_str!("strace-runner.sh");
 const SCRIPT_NAME: &str = "fgos-strace-runner";
 const PLAIN_ENV: &str = "FGOS_STRACE_PLAIN";
+const TRACE_ENV: &str = "FGOS_STRACE_TRACE";
 
 /// Why this process cannot trace a test run, if it cannot: only Linux, only with a strace that attaches, and never
 /// from inside another trace.
@@ -92,14 +93,20 @@ fn has_own_runner(root: &Path, variable: &str) -> bool {
 
 impl Tracer {
     /// A tracer writing under `scratch`, the binaries of `untraced` (by id) and of `untraced_builds` (by the sha256
-    /// of the executable) left plain; the reason when there is none.
+    /// of the executable) left plain; the reason when there is none. With `trace` off every binary runs plain and
+    /// the runner only keeps apart what each one prints, where asked ([`Self::capturing`]).
     pub(super) fn prepare(
         root: &Path,
         scratch: &Path,
         untraced: &[String],
         untraced_builds: &BTreeSet<String>,
+        trace: bool,
     ) -> Result<Tracer, String> {
-        strace_usable()?;
+        if trace {
+            strace_usable()?;
+        } else if !cfg!(unix) {
+            return Err("the runner is a shell script".to_owned());
+        }
         let variable = runner_variable(root).ok_or("the host target is not known")?;
         if has_own_runner(root, &variable) {
             return Err("the project declares a Cargo runner of its own".to_owned());
@@ -131,6 +138,7 @@ impl Tracer {
                 builds.to_string_lossy().into_owned(),
             ),
             (PLAIN_ENV.to_owned(), "0".to_owned()),
+            (TRACE_ENV.to_owned(), u8::from(trace).to_string()),
         ];
         Ok(Tracer {
             script,

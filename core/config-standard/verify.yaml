@@ -67,7 +67,7 @@ verify:
       results: libtest
       # @fgos:doc The JUnit file the runner writes, relative to the project root (nextest writes under <root>/target/nextest, even when cargo builds elsewhere). Null unless results is junit.
       report: null
-      # @fgos:doc Test binaries whose runtime file reads are never traced, so they run on every change. Read now; it takes effect in a later release. Default: [].
+      # @fgos:doc Test binaries whose runtime file reads are never traced, so no list of them is kept and the crate graph alone chooses them. Read now; it takes effect in a later release. Default: [].
       untraced: []
       # @fgos:doc Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package.
       artifacts: {}

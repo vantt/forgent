@@ -17,6 +17,7 @@ use crate::test::run::{
 use crate::test::seats::{self, Held};
 use crate::test::store;
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -618,8 +619,8 @@ fn own_harness(root: &Path, crates: &[Crate]) -> BTreeSet<String> {
     out
 }
 
-/// `cargo test`'s output of each test binary; empty when cargo announced none, and when a target with a harness of
-/// its own printed summaries that leave no telling whose each one is.
+/// `cargo test`'s output of each test binary; empty when cargo announced none. An error when a binary proved nothing
+/// and the summaries leave no telling which: nothing is then told by name, and the run is not green.
 fn libtest_suites(
     root: &Path,
     crates: &[Crate],
@@ -627,7 +628,7 @@ fn libtest_suites(
     stderr: &str,
     stdout: &str,
     apart: &BTreeMap<String, String>,
-) -> Vec<libtest::Suite> {
+) -> Result<Vec<libtest::Suite>, &'static str> {
     let silent = own_harness(root, crates);
     let skipped = std::cell::Cell::new(false);
     let id_of = |file: &str| {
@@ -645,10 +646,10 @@ fn libtest_suites(
     };
     let announced = libtest::announced(stderr, &id_of);
     if announced.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     if !apart.is_empty() {
-        return suites_apart(announced, build, apart, stdout);
+        return Ok(suites_apart(announced, build, apart, stdout));
     }
     let summaries = stdout
         .lines()
@@ -658,14 +659,12 @@ fn libtest_suites(
     let suites = libtest::suites(announced, stdout);
     // Binaries that start binaries print summaries of their own into the one stream: nothing is told by name.
     if summaries > binaries && suites.iter().any(|s| s.broken.is_some()) {
-        eprintln!("coding test: more test summaries than binaries -- no results by binary.");
-        return Vec::new();
+        return Err("more test summaries than binaries, and a binary whose summary is missing or does not add up");
     }
     if skipped.get() && suites.iter().any(|s| s.broken.is_some()) {
-        eprintln!("coding test: a target with its own harness printed test lines -- no results by binary.");
-        return Vec::new();
+        return Err("a target with its own harness printed test lines, and a binary's summary is missing or does not add up");
     }
-    suites
+    Ok(suites)
 }
 
 /// Each announced binary from what it alone printed; the doctests, which no runner wraps, from the end of the one
@@ -729,22 +728,6 @@ pub(super) fn run_cargo(
     let cpu_before = fgos_process::facts::children_cpu_seconds();
     let load_before = fgos_process::facts::load_average_1m();
     let pressure_before = (request.pressure)();
-    // With a store that cannot be read, every binary is traced.
-    let untraced_builds = store::or_said(request.main, store::untraced(request.main));
-    let tracer = (!crates.is_empty())
-        .then(|| {
-            Tracer::prepare(
-                request.root,
-                &scratch,
-                &settings.rust_untraced,
-                &untraced_builds,
-            )
-        })
-        .and_then(|prepared| {
-            prepared
-                .map_err(|why| eprintln!("coding test: runtime reads are not traced ({why})."))
-                .ok()
-        });
     let env: Vec<(String, String)> = [(
         "CARGO_BUILD_JOBS".to_owned(),
         cargo_build_jobs(request.seats.compiles_at_once).to_string(),
@@ -772,6 +755,33 @@ pub(super) fn run_cargo(
         }
         why.is_none()
     });
+    // The runner watches the binaries for a run that records what they read; under `cargo test` it also keeps apart
+    // what each one prints, which is how their results are told by name.
+    let wanted_runner = !crates.is_empty() && (request.record || junit.is_none());
+    // With a store that cannot be read, every binary is traced.
+    let untraced_builds = match request.record {
+        true => store::or_said(request.main, store::untraced(request.main)),
+        false => BTreeSet::new(),
+    };
+    let tracer = wanted_runner
+        .then(|| {
+            Tracer::prepare(
+                request.root,
+                &scratch,
+                &settings.rust_untraced,
+                &untraced_builds,
+                request.record,
+            )
+        })
+        .and_then(|prepared| {
+            prepared
+                .map_err(|why| match request.record {
+                    true => eprintln!("coding test: runtime reads are not traced ({why})."),
+                    false => eprintln!("coding test: test output is not kept apart ({why})."),
+                })
+                .ok()
+        });
+    let traced = request.record && tracer.is_some();
     // The tests get their seats only once they are built, so no seat is held over a compile.
     let runner_words = junit.map(|runner| runner.run.as_slice());
     let wanted = request
@@ -827,14 +837,14 @@ pub(super) fn run_cargo(
     let again_spec = |args: Vec<String>, held: &Held| {
         let mut spec = cargo_spec(args, None);
         seated(&mut spec, held);
-        if tracer.is_some() {
+        if traced {
             spec.env.push(Tracer::plain());
         }
         spec
     };
-    let rerun_limit = match tracer {
-        Some(_) => usize::MAX,
-        None => request.rerun_limit,
+    let rerun_limit = match traced {
+        true => usize::MAX,
+        false => request.rerun_limit,
     };
     let unit_args: Vec<String> = cargo_args
         .iter()
@@ -866,7 +876,7 @@ pub(super) fn run_cargo(
         chosen,
         cargo_args,
         request.rest,
-        tracer.is_some(),
+        traced,
         cache.as_ref().map(|c| c.version.as_str()),
     );
     let mut build: Option<Build> = None;
@@ -961,6 +971,8 @@ pub(super) fn run_cargo(
     let mut stays: Vec<UnnamedFailure> = Vec::new();
     // The units red under the trace and green on the plain second run.
     let mut broken_by_trace: BTreeSet<String> = BTreeSet::new();
+    // Why no result can be told by binary although one of them proved nothing.
+    let mut unmatched = None;
     // The units whose output cannot be told apart.
     let mut mixed: BTreeSet<String> = BTreeSet::new();
     let failed = if let Some(path) = &report {
@@ -1048,10 +1060,12 @@ pub(super) fn run_cargo(
             ));
         }
         if code != 0 && !cut && interrupted().is_none() {
+            let second: RefCell<Option<junit::Report>> = RefCell::new(None);
             rerun = rerun_failed_names(&failed, cargo_args, rerun_limit, &|args| {
                 let _ = std::fs::remove_file(path);
                 let status = (request.spawn)(&again_spec(args, &held));
                 let again = read_junit(path);
+                *second.borrow_mut() = read_junit(path);
                 print_junit(again.as_ref());
                 // Green clears a red only when each test that failed is seen to pass.
                 if status == 0 && !passed_again(&results, again.as_ref()) {
@@ -1066,11 +1080,9 @@ pub(super) fn run_cargo(
                 if again["status"] == 0 && whole && stays.is_empty() {
                     code = 0;
                 }
-                let passed = again["flaky"].as_array().cloned().unwrap_or_default();
+                let second = second.borrow();
                 for result in &mut results {
-                    if result.status == Status::Failed
-                        && passed.iter().any(|name| *name == result.test.name)
-                    {
+                    if result.status == Status::Failed && passed_in(second.as_ref(), result) {
                         result.status = Status::Flaky;
                         broken_by_trace.insert(result.test.suite.clone());
                     }
@@ -1128,7 +1140,15 @@ pub(super) fn run_cargo(
         let apart = tracer.as_ref().map(Tracer::printed).unwrap_or_default();
         let suites = match (&build, interrupted()) {
             (Some(build), None) => {
-                libtest_suites(request.root, crates, build, &said, &printed, &apart)
+                libtest_suites(request.root, crates, build, &said, &printed, &apart).unwrap_or_else(
+                    |why| {
+                        eprintln!(
+                            "coding test: {why} -- no results by binary, this proves nothing."
+                        );
+                        unmatched = Some(why);
+                        Vec::new()
+                    },
+                )
             }
             _ => Vec::new(),
         };
@@ -1232,7 +1252,7 @@ pub(super) fn run_cargo(
                 if again["status"] == 0 {
                     without_name.clear();
                     // Under a trace the plain second run decides: what the traced one died of is gone.
-                    if tracer.is_some() && first == CARGO_TEST_RED {
+                    if traced && first == CARGO_TEST_RED {
                         stays.retain(|s| s.unit.as_ref().is_some_and(|u| !passed.contains(u)));
                         // A target no test of which is named still must not read as proof.
                         for suite in &passed {
@@ -1275,6 +1295,11 @@ pub(super) fn run_cargo(
         targets
     };
     without_name.extend(stays);
+    // Added after the second run, which cannot clear it.
+    if let Some(why) = unmatched {
+        without_name.push(unnamed(None, why));
+        code = code.max(1);
+    }
     let named = results.iter().any(|r| r.status == Status::Failed);
     if code != 0 && (!without_name.is_empty() || !named) {
         report_unnamed_failure(CARGO_SIDE);
@@ -1282,12 +1307,15 @@ pub(super) fn run_cargo(
             without_name.push(unnamed(None, "red without a test name"));
         }
     }
-    // Nothing runs from here on, so the seats go back before the traces are read and recorded.
+    // Nothing runs from here on, so the seats and the queue go back before the traces are read and recorded.
     drop(held);
-    let observed = tracer.as_ref().map(Tracer::collect);
+    if let Some(release) = request.release_queue {
+        release();
+    }
+    let observed = tracer.as_ref().map(Tracer::collect).filter(|_| traced);
     let run_untraced: Vec<(String, String)> = build
         .iter()
-        .filter(|_| tracer.is_some() && interrupted().is_none())
+        .filter(|_| traced && interrupted().is_none())
         .flat_map(|build| &build.tests)
         .filter(|binary| broken_by_trace.contains(&binary.id))
         .filter_map(|binary| {
@@ -1297,11 +1325,12 @@ pub(super) fn run_cargo(
             ))
         })
         .collect();
-    if let (Some(build), Some(tracer)) = (&mut build, &tracer) {
+    if let (Some(build), Some(tracer), true) = (&mut build, &tracer, traced) {
         build.since = Some(tracer.since);
     }
     let mut recorded = build
         .as_ref()
+        .filter(|_| request.record)
         .map(|build| build.record(request.root, crates, observed.as_ref()))
         .unwrap_or_default();
     // A filtered run proves no list, and neither does a red binary.
@@ -1615,6 +1644,15 @@ fn nextest_list(
         );
     }
     listed
+}
+
+/// Whether the report of the second run shows this very test, of this suite, passing.
+fn passed_in(again: Option<&junit::Report>, result: &TestResult) -> bool {
+    let cases = again.into_iter().flat_map(|report| &report.cases);
+    let mut own = cases
+        .filter(|case| case.suite == result.test.suite && case.name == result.test.name)
+        .peekable();
+    own.peek().is_some() && own.all(|case| !case.failed && !case.skipped)
 }
 
 /// Whether each failed test of `results` has a passing case in the report of the second run.

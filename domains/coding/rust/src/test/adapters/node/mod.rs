@@ -426,6 +426,10 @@ impl Adapter for NodeAdapter {
         require_runner(request.settings, request.listed)
     }
 
+    fn lists_on_request(&self) -> bool {
+        true
+    }
+
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
         let js: Vec<String> = request.paths.iter().filter(|p| is_js(p)).cloned().collect();
         let mut importers = Vec::new();

@@ -1,8 +1,10 @@
 //! The selection rules: whether a unit of choice has to run and why, which heavy ones are deferred to the full run,
 //! and what the recorded runs say.
 //!
-//! Nothing is left out on doubt: a unit is left out only when no changed path is reached or named by any list kept of
-//! it, and each of its parts has a complete list that was recorded with the inputs the checkout has now.
+//! Lists are recorded only by a run that asks for it (the nightly full run), so a unit with no list, or with one whose
+//! inputs moved on since, is chosen by what its adapter reaches: the crate graph for Rust, and for a test of an adapter
+//! that reaches by files, every list ever kept of it. A list only adds to that, and only a list that holds (recorded with
+//! the inputs the checkout has now) leaves out what the adapter would reach without one.
 
 use super::adapter::{Choice, Reached};
 use super::fingerprint::{Difference, WorkTree};
@@ -54,6 +56,10 @@ pub struct Facts<'a> {
     pub red: &'a BTreeMap<String, i64>,
     /// What the adapter's runs depend on beside their lists, as it stands now.
     pub surroundings: Option<&'a str>,
+    /// The adapter's reach answers for a unit no list was kept of.
+    pub covers_without_list: bool,
+    /// The adapter's lists are recorded only by a run that asks for them.
+    pub lists_on_request: bool,
 }
 
 impl Facts<'_> {
@@ -76,10 +82,20 @@ impl Facts<'_> {
         }
     }
 
+    /// Whether `list` does not hold and the change is one whose narrowed reach only a holding list can prove.
+    fn rebuilds_unproven(&self, entry: &str, list: &KeptList) -> bool {
+        entry.split_once(':').is_some_and(|(adapter, _)| {
+            self.reached
+                .whole_without_lists
+                .iter()
+                .any(|name| name == adapter)
+        }) && !self.holds(list)
+    }
+
     /// The first changed path `list` names.
     fn named_in(&self, list: &KeptList) -> Option<String> {
         for entry in list.entries.iter().chain(list.inputs.iter().flatten()) {
-            if self.rebuilds(entry) {
+            if self.rebuilds(entry) || self.rebuilds_unproven(entry, list) {
                 return Some(format!("uses {entry}, which the change rebuilds"));
             }
             let hit = self
@@ -102,13 +118,22 @@ impl Facts<'_> {
         })
     }
 
-    /// Whether `unit` was red and no later run was green with what it reads now.
+    /// Whether `choice` has a list that holds for each of its parts, so nothing but what those name can reach it.
+    fn held(&self, choice: &Choice) -> bool {
+        !choice.unprovable
+            && choice.kept.iter().all(|unit| {
+                self.lists
+                    .get(unit)
+                    .is_some_and(|lists| lists.iter().any(|list| self.holds(list)))
+            })
+    }
+
+    /// Whether `unit`, one with a list kept of it, was red and no later run was green with what it reads now.
     fn is_red(&self, unit: &str) -> bool {
         self.red.get(unit).is_some_and(|at| {
-            !self
-                .lists
+            self.lists
                 .get(unit)
-                .is_some_and(|lists| lists.iter().any(|list| list.run > *at && self.holds(list)))
+                .is_some_and(|lists| !lists.iter().any(|list| list.run > *at && self.holds(list)))
         })
     }
 
@@ -165,11 +190,21 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
             return Some(Why::new(text, false, false));
         }
     }
+    let unproven = facts
+        .reached
+        .whole_without_lists
+        .iter()
+        .any(|name| name == adapter)
+        && !facts.held(choice);
+    if unproven {
+        let text = "a change to the workspace or to a file of no crate, and no list of it holds to show it is not used";
+        return Some(Why::new(text, false, true));
+    }
     if let Some(text) = named {
         return Some(Why::new(text, facts.proven(choice), false));
     }
-    if let Some(why) = &choice.unlisted {
-        return Some(Why::new(why.clone(), false, true));
+    if facts.covers_without_list {
+        return None;
     }
     for unit in &choice.kept {
         if !of(unit).iter().any(|list| list.complete) {
@@ -179,7 +214,7 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
                 true,
             ));
         }
-        if !of(unit).iter().any(|list| facts.holds(list)) {
+        if !facts.lists_on_request && !of(unit).iter().any(|list| facts.holds(list)) {
             return Some(Why::new(
                 format!("no complete list of {unit} was recorded with these inputs and tools"),
                 false,

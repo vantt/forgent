@@ -217,7 +217,7 @@ verbs:
   paginated: false
 - name: test
   invoke: fgos coding test <plan [--base <ref>] [--scope own|affected|all] [--defer-over <s>]|run [--base <ref>] [--only <adapter>] [--scope own|affected|all] [--compile-cache] [--defer-over <s>] [-- <runner args>]|report>
-  description: 'Select and run the tests a change can reach. plan answers, per adapter, which units are chosen (each with its reason), which heavy ones wait for the full run, and which changed paths nothing lists. A unit is left out only when no changed path is reached or named by a list kept of it and a complete list of it was recorded with the inputs it has now; a base that does not resolve or no change at all answers the whole suite. run runs each adapter''s runner over its chosen units (the runner arguments after -- pass unchanged), inside the machine-wide full-suite queue when the job is suite-sized, never running more tests at once than the test seats it holds (verify.machine.testsAtOnce for all runs together) (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and, when asked with --compile-cache and the machine allows it, through a local sccache), runs at most ten failing files once more (a pass then is green but flaky), and keeps every run''s lists and results in the result store. report summarises the recorded runs.'
+  description: 'Select and run the tests a change can reach. plan answers, per adapter, which units are chosen (each with its reason), which heavy ones wait for the full run, and which changed paths nothing lists. A unit is chosen when a list kept of it names a changed path or when its adapter reaches it: Rust by the crate graph (a changed lock whose links alone moved, or a file of no crate, leaves a crate out only where its lists hold), Node when it has no complete list, a declared adapter when no complete list of it holds; a base that does not resolve or no change at all answers the whole suite. run runs each adapter''s runner over its chosen units (the runner arguments after -- pass unchanged), inside the machine-wide full-suite queue when the job is suite-sized, never running more tests at once than the test seats it holds (verify.machine.testsAtOnce for all runs together) (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and, when asked with --compile-cache and the machine allows it, through a local sccache), runs at most ten failing files once more (a pass then is green but flaky), and keeps every run''s results in the result store, with the lists of what its tests read when --record asks for them. report summarises the recorded runs.'
   parameters:
     type: object
     properties:
@@ -261,7 +261,7 @@ verbs:
       - fgos coding test plan --base origin/main --json
     run:
       effect: write
-      description: Run the plan. Each adapters runner gets its chosen units then the arguments after --. Every run records what each unit read and how it answered.
+      description: 'Run the plan. Each adapters runner gets its chosen units then the arguments after --. Every run keeps how each unit answered; only a run with --record records what each unit read.'
       parameters:
         type: object
         properties:
@@ -278,6 +278,9 @@ verbs:
             - own
             - affected
             - all
+          record:
+            type: boolean
+            description: 'Record what each test reads and keep it as the list later runs select by: Rust test binaries are traced and Node tests record, which costs time, so the nightly full run asks for it and no other run does. Without it a test is chosen by the crate graph (Rust) or by the lists already kept, and one with none runs (Node).'
           compile-cache:
             type: boolean
             description: 'Build this run through the local sccache when the machine allows it (verify.compileCache is not off); without a usable sccache the run goes on and says why.'
@@ -287,6 +290,7 @@ verbs:
         required: []
       examples:
       - fgos coding test run --base origin/main
+      - fgos coding test run --base HEAD --record
       - fgos coding test run --only node -- --test-name-pattern=parser
     report:
       effect: read

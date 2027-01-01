@@ -377,6 +377,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     take_inbox(&root);
     let node_only = RunArgs {
         shared: false,
+        record: false,
         only: Some("node".into()),
         ..args(&[])
     };
@@ -403,6 +404,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     specs.borrow_mut().clear();
     let shared = RunArgs {
         shared: true,
+        record: false,
         ..args(&[])
     };
     assert_eq!(run(&full_plan(120), &shared, &settings(), &ports), Ok(0));
@@ -515,6 +517,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         };
         let asked = RunArgs {
             shared: false,
+            record: false,
             only: Some("rust".into()),
             only_tests: strings(&["m::t"]),
             report: None,
@@ -625,6 +628,7 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
         };
         let asked = RunArgs {
             shared: false,
+            record: false,
             report: Some(report.clone()),
             ..args(&[])
         };
@@ -924,6 +928,7 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
         calls.borrow_mut().clear();
         let asked = RunArgs {
             shared: false,
+            record: false,
             only_tests: strings(names),
             report: None,
             ..args(&[])

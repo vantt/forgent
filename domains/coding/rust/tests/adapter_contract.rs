@@ -203,6 +203,7 @@ fn every_adapter_runs_the_units_the_plan_chose_for_it() {
             tests: strings(&[unit]),
         }),
         why: "asked".to_owned(),
+        whole_without_lists: false,
     };
     let (first, second) = (Asked::default(), Asked::default());
     let adapters: Adapters = vec![

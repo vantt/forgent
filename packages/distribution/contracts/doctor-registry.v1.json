@@ -197,7 +197,7 @@
     },
     {
       "id": "strace-available",
-      "description": "on Linux, strace is on PATH, so a test run sees the files each Rust test binary reads; report only, it warns and never fails, since without it fgos coding test run judges a binary by the signs in its sources",
+      "description": "on Linux, strace is on PATH, so a recording test run (--record) sees the files each Rust test binary reads; report only, it warns and never fails, since without it no list of a Rust test is kept and the crate graph chooses it",
       "owner": "rust:packaging",
       "scope": "machine"
     },

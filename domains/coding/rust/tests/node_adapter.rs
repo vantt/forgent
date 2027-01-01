@@ -1,8 +1,8 @@
 //! The Node adapter: what every run records, what it reads from the runner's report and the missing runner refusal.
 
 use crate::support::{
-    adapters, args, both, full_plan, git, keep_list, light_plan, no_pressure, settings, strings,
-    temp, write,
+    adapters, args, both, full_plan, git, keep_list, light_plan, no_pressure, recording, settings,
+    strings, temp, write,
 };
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapter::{named, Adapters, Inputs};
@@ -24,7 +24,7 @@ fn env_of<'a>(spec: &'a ChildSpec, key: &str) -> Option<&'a str> {
 }
 
 #[test]
-fn records_inputs_every_run_records_and_a_narrowed_run_completes_no_list() {
+fn records_inputs_only_when_asked_and_a_narrowed_run_completes_no_list() {
     let root = temp("record");
     let recorded: RefCell<Vec<Option<String>>> = RefCell::new(Vec::new());
     let spawn = |spec: &ChildSpec| {
@@ -53,14 +53,18 @@ fn records_inputs_every_run_records_and_a_narrowed_run_completes_no_list() {
         adapters: &node,
     };
     assert_eq!(
-        run(&full_plan(2), &args(&["--x"]), &settings(), &ports),
+        run(&full_plan(2), &recording(&["--x"]), &settings(), &ports),
         Ok(0)
     );
-    assert!(recorded.borrow()[0].is_some(), "every run records");
+    assert!(recorded.borrow()[0].is_some(), "a recording run records");
     let inputs = named(&node, "node")
         .unwrap()
         .inputs(&root, "test/t1.test.mjs", &settings());
     assert_eq!(inputs, Inputs::Unknown, "a narrowed run completes no list");
+    // A run that does not ask hands the runner no file to record into.
+    recorded.borrow_mut().clear();
+    assert_eq!(run(&full_plan(2), &args(&[]), &settings(), &ports), Ok(0));
+    assert_eq!(recorded.borrow()[0], None, "only a run asked to records");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -380,7 +384,7 @@ fn records_inputs_every_run_answers_the_lists_of_whole_passing_files() {
     settings.rust_artifacts = BTreeMap::from([("fgos".to_owned(), "fgos".to_owned())]);
     let inputs = |unit: &str| named(&node, "node").unwrap().inputs(&root, unit, &settings);
     assert_eq!(inputs(T1), Inputs::Unknown, "nothing ran yet");
-    run_left(&root, &node, &plan, args(&[]), &[left.clone(), left]);
+    run_left(&root, &node, &plan, recording(&[]), &[left.clone(), left]);
     assert_eq!(
         inputs(T1),
         Inputs::Known(strings(&["**", "./", "lib/**", "rust:fgos", T1]))
@@ -406,7 +410,7 @@ fn records_inputs_a_guarded_run_completes_no_list() {
         ..Left::default()
     };
     let node = adapters(&["node"]);
-    run_left(&root, &node, &plan, args(&[]), &[left]);
+    run_left(&root, &node, &plan, recording(&[]), &[left]);
     let inputs = named(&node, "node").unwrap().inputs(&root, T1, &settings());
     assert_eq!(inputs, Inputs::Unknown);
     let _ = fs::remove_dir_all(&root);
@@ -441,7 +445,7 @@ fn records_inputs_a_file_whose_record_is_not_whole_answers_no_list() {
             ..Left::default()
         };
         let node = adapters(&["node"]);
-        run_left(&root, &node, &plan, args(&[]), &[left]);
+        run_left(&root, &node, &plan, recording(&[]), &[left]);
         let inputs = |unit: &str| {
             named(&node, "node")
                 .unwrap()
@@ -471,7 +475,7 @@ fn records_inputs_a_handed_run_output_directory_is_not_an_input() {
         ..Left::default()
     };
     let node = adapters(&["node"]);
-    run_left(&root, &node, &plan, args(&[]), &[left]);
+    run_left(&root, &node, &plan, recording(&[]), &[left]);
     assert_eq!(
         named(&node, "node").unwrap().inputs(&root, T1, &settings()),
         Inputs::Known(strings(&["lib/**", T1]))
@@ -534,7 +538,7 @@ fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
             ..TestSettings::default()
         };
         let plan = light_plan(&[T1]);
-        assert_eq!(run(&plan, &args(&[]), &settings, &ports), Ok(0));
+        assert_eq!(run(&plan, &recording(&[]), &settings, &ports), Ok(0));
         let kept = fgos_coding::test::store::kept(&root, Some("node")).unwrap();
         kept.last().unwrap().context.clone()
     };
@@ -561,7 +565,7 @@ fn records_inputs_a_file_with_a_skipped_test_answers_no_list() {
         ..Left::default()
     };
     let node = adapters(&["node"]);
-    run_left(&root, &node, &plan, args(&[]), &[left]);
+    run_left(&root, &node, &plan, recording(&[]), &[left]);
     let inputs = |file| {
         named(&node, "node")
             .unwrap()

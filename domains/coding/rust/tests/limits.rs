@@ -383,6 +383,8 @@ fn parallel_setting_reaches_the_node_runner_as_its_test_concurrency() {
         compile_cache: &|| None,
         seats: &seats,
         held: Some(&held),
+        record: false,
+        release_queue: None,
     });
     let calls = calls.into_inner();
     assert!(
@@ -494,6 +496,8 @@ fn parallel_setting_reaches_nextest_which_builds_before_it_takes_seats_and_runs_
             compile_cache: &|| None,
             seats: &seats,
             held: None,
+            record: false,
+            release_queue: None,
         })
         .unwrap_or_else(|refusal| panic!("{}", refusal.detail));
     let calls = calls.into_inner();

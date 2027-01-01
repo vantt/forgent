@@ -3,7 +3,7 @@
 # Beside the logs: `<prefix>.meta` (mode, binary, working directory) and `<prefix>.done` (the binary's exit code).
 # Runs the binary plain when FGOS_STRACE_PLAIN=1, when its package or target is in FGOS_STRACE_UNTRACED or its
 # sha256 in the file FGOS_STRACE_UNTRACED_BUILDS names, for a
-# doctest program, and when something already traces it (TracerPid != 0; nothing is written then).
+# doctest program, with FGOS_STRACE_TRACE=0 (a run that records nothing), and when something already traces it (TracerPid != 0; nothing is written then).
 # With FGOS_STRACE_CAPTURE=1 what the binary prints is also kept, one file per run, under `out/` beside the logs.
 # When the test process ends it detaches from processes left behind instead of waiting for them.
 set -u
@@ -60,7 +60,7 @@ built_untraced() {
 mode=traced
 if [ "${FGOS_STRACE_PLAIN:-0}" = "1" ]; then
   mode=rerun
-elif listed_untraced || built_untraced "$1"; then
+elif [ "${FGOS_STRACE_TRACE:-1}" = "0" ] || listed_untraced || built_untraced "$1"; then
   mode=untraced
 fi
 # A background job starts with SIGINT and SIGQUIT ignored, and the test would inherit that. Where `env` cannot

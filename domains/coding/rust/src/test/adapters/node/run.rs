@@ -308,7 +308,9 @@ pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutco
     let node_report = scratch.file("count.jsonl");
     let junit = scratch.file("junit.xml");
     let mut env = report_env(request, &failed_log, &junit);
-    env.push((DEP_RECORD_ENV.to_owned(), record_file.display().to_string()));
+    if request.record {
+        env.push((DEP_RECORD_ENV.to_owned(), record_file.display().to_string()));
+    }
     env.push((REPORT_ENV.to_owned(), node_report.display().to_string()));
     let modules = installed(request.root);
     let started = Instant::now();
@@ -320,7 +322,7 @@ pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutco
     let seconds = started.elapsed().as_secs_f64();
     let mut said = report::read(&junit, &failed_log, code, request.root, ran_files);
     let mut recorded = record::Lists::default();
-    if interrupted().is_none() {
+    if request.record && interrupted().is_none() {
         recorded = record::keep(&record_file, &said, ran_files, request);
     }
     // Only status 1 says the named files are the whole red (see `test::run` module doc), and a red with a part no
