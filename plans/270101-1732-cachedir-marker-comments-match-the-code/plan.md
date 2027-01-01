@@ -1,11 +1,8 @@
 ---
 contract: plan-v1
 title: "The comments about the CACHEDIR.TAG writer say what the code does"
-status: running
+status: done
 blockedBy: []
-lead: head:lead-forgent-270101-1732-cached-ac984
-host: fg-server2-jdp2bv
-base: 7eda40a5e058f5090bbe59871a70425ce81f9132
 footprint:
   - plans/270101-1732-cachedir-marker-comments-match-the-code/**
   - packages/git/rust/src/land.rs

@@ -1,7 +1,8 @@
 ---
 id: p-lfac2clw5z
 title: Three comments about the CACHEDIR.TAG writer no longer say what the code does
-status: proposed
+status: done
+statusC: done
 area: git
 workType: task
 discoveredFrom: p-vt3mvsap3e
