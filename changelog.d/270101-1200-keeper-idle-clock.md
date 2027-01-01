@@ -1,0 +1,1 @@
+- Fixed: the keeper removes a delivered, idle worktree again: repository maintenance (a reflog rewrite) and the index lock of a status read no longer reset the idle clock of `cleanup.ttlDays` in every worktree. The keeper asks idle time and live sessions again right before a removal, and removes nothing while the sessions cannot be read.
