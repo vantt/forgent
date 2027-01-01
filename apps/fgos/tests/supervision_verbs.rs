@@ -1112,6 +1112,21 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         "{report}"
     );
 
+    // The refused event stays open. The worktree is used again and its work lands: the old idle verdict is not it.
+    let dirty = worktrees.join("dirty");
+    git(&dirty, &["add", "scratch.txt"]);
+    git(&dirty, &["commit", "-q", "-m", "used again"]);
+    git(&project, &["merge", "-q", "--no-edit", "dirty"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let report = keep(&scene);
+    assert!(
+        alive("dirty")
+            && kept_of(&report).iter().any(|(subject, code)| {
+                subject.ends_with("/dirty") && code == "worktree-not-idle"
+            }),
+        "{report}"
+    );
+
     // Once the plan is done the next scan offers its worktree and branch again.
     add_plans(&scene, &[(PLAN, "done")]);
     fs::remove_file(project.join(".fgos/runtime/watcher/cleanup-scan.json")).unwrap();

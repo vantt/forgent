@@ -3831,7 +3831,8 @@ fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
 /// The newest sign of use of a linked worktree: the checkout directory, its link file, and the registration's
 /// `HEAD` and `index` (a commit, a checkout or a staging all rewrite one of them). The registration directory
 /// itself is no sign of use: a reflog rewrite of the repository's maintenance, or a status read taking the index
-/// lock, changes it in every worktree.
+/// lock, changes it in every worktree. A status read that refreshes a stale index still rewrites `index`, and then
+/// counts.
 fn worktree_last_activity(path: &Path) -> Option<SystemTime> {
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let mut newest = mtime(path)?;
@@ -3873,15 +3874,17 @@ fn worktree_is_idle_and_unheld(
     old_enough && !live_clones.iter().any(|clone| clone.starts_with(path))
 }
 
-/// The checkouts of this machine's sessions that are not proven dead.
-fn live_session_clones() -> Vec<PathBuf> {
-    role_holders()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|s| !matches!(s.liveness, fgos_identity::Liveness::Remote))
-        .filter_map(|s| s.clone)
-        .map(PathBuf::from)
-        .collect()
+/// The checkouts of this machine's sessions that are not proven dead; `None` when the sessions cannot be read.
+fn live_session_clones() -> Option<Vec<PathBuf>> {
+    Some(
+        role_holders()
+            .ok()?
+            .into_iter()
+            .filter(|s| !matches!(s.liveness, fgos_identity::Liveness::Remote))
+            .filter_map(|s| s.clone)
+            .map(PathBuf::from)
+            .collect(),
+    )
 }
 
 /// The `session-idle` rows whose session has been silent for `silent_sec`: the definition raises a row for every
@@ -10352,6 +10355,7 @@ mod tests {
     }
 
     // No other proof reads the activity clock of a real registration: the removal tests set its times by hand.
+    #[cfg(unix)]
     #[test]
     fn repository_maintenance_and_a_status_read_are_not_use_of_a_worktree_but_staging_is() {
         let scratch = fgos_process::test_support::temp_dir()
