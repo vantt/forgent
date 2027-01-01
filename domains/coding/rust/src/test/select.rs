@@ -1,13 +1,15 @@
 //! The selection rules: whether a unit of choice has to run and why, which heavy ones are deferred to the full run,
 //! and what the recorded runs say.
 //!
-//! Lists are recorded only by a run that asks for it (the nightly full run), so a unit with no list, or with one whose
-//! inputs moved on since, is chosen by what its adapter reaches: for some the crate graph, and for a test of an adapter
-//! that reaches by files, every list ever kept of it. A list only adds to that, and only a list that holds (recorded with
-//! the inputs the checkout has now) leaves out what the adapter would reach without one.
+//! Lists are recorded only by a run that asks for it (the nightly full run), so a unit with no usable list (none kept,
+//! not whole, or naming the whole checkout), or with one whose inputs moved on since, is chosen by the rule that needs no
+//! list: the adapter's reach (for some the crate graph), or the project's dependency map. A kept list only adds to that,
+//! and only a list that holds (usable and recorded with the inputs the checkout has now) leaves out what that rule
+//! would choose.
 
 use super::adapter::{Choice, Reached};
 use super::adapters::run_line::SECONDS_KEYS;
+use super::depmap::{self, DepMap};
 use super::fingerprint::{Difference, WorkTree};
 use super::store::KeptList;
 use serde_json::{json, Value};
@@ -16,6 +18,9 @@ use std::collections::BTreeMap;
 /// A test selected only through a dependency whose recorded cost is at least this many CPU seconds is left to the
 /// full run on main.
 pub const DEFER_OVER_SECONDS: f64 = 20.0;
+
+/// The entry of a list that names the content of every file, so any change is on it.
+const EVERYTHING: &str = "**";
 
 /// One changed path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +68,8 @@ pub struct Facts<'a> {
     pub covers_without_list: bool,
     /// The adapter's lists are recorded only by a run that asks for them.
     pub lists_on_request: bool,
+    /// The dependency map, where the adapter has one and the project has recorded it.
+    pub map: Option<&'a DepMap>,
 }
 
 impl Facts<'_> {
@@ -102,7 +109,12 @@ impl Facts<'_> {
 
     /// The first path `list` names of the changed ones and of those joined to them.
     fn named_in(&self, list: &KeptList) -> Option<String> {
+        // An entry naming everything says nothing where another rule can choose the unit.
+        let falls_back = self.covers_without_list || self.map.is_some();
         for entry in list.entries.iter().chain(list.inputs.iter().flatten()) {
+            if falls_back && entry == EVERYTHING {
+                continue;
+            }
             if self.rebuilds(entry) || self.rebuilds_unproven(entry, list) {
                 return Some(format!("uses {entry}, which the change rebuilds"));
             }
@@ -141,6 +153,52 @@ impl Facts<'_> {
                     .get(unit)
                     .is_some_and(|lists| lists.iter().any(|list| self.holds(list)))
             })
+    }
+
+    /// Whether `choice` has, for each of its parts, a list that holds and does not name everything.
+    fn narrowly_held(&self, choice: &Choice) -> bool {
+        !choice.unprovable
+            && choice.kept.iter().all(|unit| {
+                self.lists.get(unit).is_some_and(|lists| {
+                    lists.iter().any(|list| {
+                        let mut named = list.entries.iter().chain(list.inputs.iter().flatten());
+                        named.all(|entry| entry != EVERYTHING) && self.holds(list)
+                    })
+                })
+            })
+    }
+
+    /// Why the map chooses the unit of choice `name`, one without a list that can leave it out; `None` when what it
+    /// touched is not changed.
+    fn mapped(&self, map: &DepMap, name: &str) -> Option<Why> {
+        let Some(deps) = map.tests.get(name) else {
+            return Some(Why::new("not in the dependency map", false, true));
+        };
+        let joined = self.joined.get(&map.sha).map_or(&[][..], Vec::as_slice);
+        if self.reached.files.iter().chain(joined).any(|f| f == name) {
+            return Some(Why::new("imports a changed module", true, true));
+        }
+        let paths = || {
+            let changed = self.changed.iter().map(|c| &c.path);
+            changed.chain(&self.reached.files).chain(joined)
+        };
+        deps.iter().find_map(|dep| {
+            // A group the change rebuilds, and one only a holding list could show it does not.
+            let unproven = dep.split_once(':').is_some_and(|(adapter, _)| {
+                self.reached
+                    .whole_without_lists
+                    .iter()
+                    .any(|n| n == adapter)
+            });
+            if self.rebuilds(dep) || unproven {
+                let text = format!("uses {dep}, which the change rebuilds");
+                return Some(Why::new(text, true, true));
+            }
+            depmap::hit(dep, paths()).map(|path| {
+                let text = format!("reads {dep}, changed: {path}");
+                Why::new(text, true, true)
+            })
+        })
     }
 
     /// Whether `unit`, one with a list kept of it, was red and no later run was green with what it reads now.
@@ -183,6 +241,11 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
             .filter(|(unit, _)| holds_suite(choice, unit))
             .flat_map(|(_, lists)| lists)
     };
+    // Where a map exists it stands for the lists that cannot leave the unit out.
+    let map = facts.map.filter(|_| !facts.narrowly_held(choice));
+    if let Some(why) = map.and_then(|map| facts.mapped(map, &choice.name)) {
+        return Some(why);
+    }
     if facts.reached.files.contains(&choice.name)
         || kept().any(|list| facts.joined_for(list).contains(&choice.name))
     {
@@ -220,9 +283,11 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
         return Some(Why::new(text, false, true));
     }
     if let Some(text) = named {
-        return Some(Why::new(text, facts.proven(choice), false));
+        // Beside what the map chooses, a list adds a unit that waits like any chosen through what it depends on.
+        let deferrable = map.is_some() || facts.proven(choice);
+        return Some(Why::new(text, deferrable, false));
     }
-    if facts.covers_without_list {
+    if facts.covers_without_list || map.is_some() {
         return None;
     }
     for unit in &choice.kept {

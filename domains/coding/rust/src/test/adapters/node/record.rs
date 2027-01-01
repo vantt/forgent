@@ -9,6 +9,7 @@
 
 use super::report::Said;
 use crate::test::adapter::RunRequest;
+use crate::test::depmap::Recorded;
 use crate::test::outcome::Status;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -132,6 +133,32 @@ pub(super) struct Lists {
     pub(super) complete: BTreeMap<String, Vec<String>>,
     /// Every other file that recorded something: its list may add tests and is not complete.
     pub(super) partial: BTreeMap<String, Vec<String>>,
+    /// What the dependency map takes: every path a file touched, a handed directory as `dir/`.
+    pub(super) map: Recorded,
+}
+
+/// The entry of the dependency map for each owner of the records in `text`.
+fn map_lists(text: &str, artifacts: &BTreeMap<String, String>) -> BTreeMap<String, Vec<String>> {
+    let mut lists: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for value in text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        let Some(owner) = value["owner"].as_str() else {
+            continue;
+        };
+        let list = lists.entry(owner.to_owned()).or_default();
+        list.insert(owner.to_owned());
+        let deps = value["deps"].as_array().into_iter().flatten();
+        list.extend(
+            deps.filter_map(Value::as_str)
+                .filter_map(|d| normalize_dep(d, artifacts)),
+        );
+    }
+    lists
+        .into_iter()
+        .map(|(owner, list)| (owner, list.into_iter().collect()))
+        .collect()
 }
 
 /// What the run recorded, by whether the list is whole: only a file that ran whole, passed and recorded all of it
@@ -166,6 +193,19 @@ pub(super) fn keep(
             &mut lists.partial
         };
         into.insert(owner, list.into_iter().collect());
+    }
+    // A run narrowed by name or argument saw only a part of each file, which must not replace its entry.
+    if whole {
+        for (owner, list) in map_lists(&text, &request.settings.tools.rust_artifacts) {
+            if !ran_files.contains(&owner) {
+                continue;
+            }
+            let into = match said.failed_files.contains(&owner) {
+                true => &mut lists.map.other,
+                false => &mut lists.map.passed,
+            };
+            into.insert(owner, list);
+        }
     }
     lists
 }

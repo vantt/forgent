@@ -5,6 +5,7 @@
 
 use super::adapter::{self, Adapter, Choice, ReachRequest, Reached, Unit};
 use super::changes::{collect_changed, Change};
+use super::depmap::{self, DepMap};
 use super::fingerprint::{self, Stand, WorkTree};
 pub(crate) use super::select::holds_suite;
 use super::select::{self, Changed, Facts, Why};
@@ -190,6 +191,19 @@ fn lists_of(main: &Path, adapter: &str) -> BTreeMap<String, Vec<store::KeptList>
     out
 }
 
+/// The dependency map of the adapter `name`, where it has one. A project that has recorded none has none: its units
+/// without a list then run. One that cannot be read is said.
+fn map_of(input: &PlanInput<'_>, name: &str) -> Option<DepMap> {
+    adapter::named(input.adapters, name).filter(|a| a.has_map())?;
+    let path = input.main.join(depmap::DEP_MAP_PATH);
+    if !path.exists() {
+        return None;
+    }
+    depmap::read(&path)
+        .map_err(|why| eprintln!("coding test: {why}"))
+        .ok()
+}
+
 /// Why each unit of `choices` has to run.
 fn affected(
     input: &PlanInput<'_>,
@@ -204,8 +218,13 @@ fn affected(
         .and_then(|a| a.surroundings(input.root, input.settings))
         .zip(read.tree.as_ref())
         .and_then(|(identity, tree)| fingerprint::surroundings(tree, &identity));
-    let since: BTreeSet<Option<String>> =
-        lists.values().flatten().map(|l| l.commit.clone()).collect();
+    let map = map_of(input, adapter);
+    let since: BTreeSet<Option<String>> = lists
+        .values()
+        .flatten()
+        .map(|l| l.commit.clone())
+        .chain(map.as_ref().map(|m| m.sha.clone()))
+        .collect();
     let joined = adapter::named(input.adapters, adapter).map_or_else(BTreeMap::new, |a| {
         let paths: Vec<String> = changed.iter().map(|c| c.path.clone()).collect();
         let request = ReachRequest {
@@ -228,6 +247,7 @@ fn affected(
             .is_some_and(|a| a.covers_without_list()),
         lists_on_request: adapter::named(input.adapters, adapter)
             .is_some_and(|a| a.lists_on_request()),
+        map: map.as_ref(),
     };
     choices
         .iter()
@@ -306,8 +326,19 @@ fn unlisted(input: &PlanInput<'_>, changed: &[Changed], read: &Read) -> Vec<Stri
                     .any(touched)
             })
     };
+    let mapped: Vec<String> = input
+        .adapters
+        .iter()
+        .filter_map(|a| map_of(input, a.name()))
+        .flat_map(|map| map.tests.into_values().flatten())
+        .collect();
     unowned(input, changed)
         .iter()
+        .filter(|c| {
+            !mapped
+                .iter()
+                .any(|dep| depmap::hit(dep, [&c.path].into_iter()).is_some())
+        })
         .filter(|c| !read.reached.files.contains(&c.path) && !named(c))
         .map(|c| c.path.clone())
         .collect()

@@ -5,6 +5,6 @@
 - Changed: every test gets an answer (passed, failed, flaky, deferred or skipped, missing); a cut or absent report, a duplicate test identity or an exit no failing test explains is red, also after a green rerun.
 - Changed: tests running at once are capped for the whole machine (`verify.machine.testsAtOnce`); a run that waits says what it waits for.
 - Changed: a build goes through sccache only for a check that asks with `--compile-cache`, as the pack's `tests` and `tests-all` checks do.
-- Changed: test results are kept in `.fgos/runtime/coding/test-results.db`, and only a run with `--record` (the nightly full run) records what each test reads, so other runs are not traced; without a list a test is chosen by what its adapter reaches.
-- Removed: `fgos coding test refresh` and the `test-deps.json` map.
+- Changed: test results are kept in `.fgos/runtime/coding/test-results.db`, and only a run with `--record` (the nightly full run) records what each test reads, so other runs are not traced; without a usable list a Rust test is chosen by the crate graph and a Node test by the dependency map, as before.
+- Removed: `fgos coding test refresh`; a run with `--record` (the nightly full run) now keeps the `test-deps.json` map current.
 - Fixed: a cargo test binary whose output cannot be told apart and shows no summary is red instead of green, and a second run marks a test flaky only when the test of that same binary passed.

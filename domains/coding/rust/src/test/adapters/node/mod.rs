@@ -19,6 +19,7 @@ use crate::test::adapter::{
     UnitRecord,
 };
 use crate::test::changes::{text_at_revision, ReadAt};
+use crate::test::depmap::Recorded;
 use crate::test::outcome::TestResult;
 use crate::test::run::Refusal;
 use regex::Regex;
@@ -428,6 +429,14 @@ impl Adapter for NodeAdapter {
 
     fn lists_on_request(&self) -> bool {
         true
+    }
+
+    fn has_map(&self) -> bool {
+        true
+    }
+
+    fn map_entries(&self) -> Recorded {
+        self.recorded.borrow().map.clone()
     }
 
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {

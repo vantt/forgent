@@ -7,6 +7,7 @@ use crate::support::{
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::adapter::{named, Adapters, Inputs};
 use fgos_coding::test::adapters::node::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
+use fgos_coding::test::depmap;
 use fgos_coding::test::plan::PlanOutcome;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunArgs, RunPorts, Seat, RUN_METRICS_PATH};
 use fgos_coding::test::seats::TestSeats;
@@ -394,6 +395,26 @@ fn records_inputs_every_run_answers_the_lists_of_whole_passing_files() {
         Inputs::Unknown,
         "a failing file has no whole list"
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_recorded_run_writes_what_each_passing_file_touched_into_the_dependency_map() {
+    let (root, plan) = two_files("records-map");
+    let records: &'static str = Box::leak(
+        (record_line(T1, &["lib/", "**/", "rust:bin:fgos"], &["lib", "."])
+            + &record_line(T2, &["data/x"], &[]))
+            .into_boxed_str(),
+    );
+    let left = Left {
+        records,
+        ..Left::default()
+    };
+    let node = adapters(&["node"]);
+    run_left(&root, &node, &plan, recording(&[]), &[left]);
+    let map = depmap::read(&root.join(depmap::DEP_MAP_PATH)).unwrap();
+    assert_eq!(map.tests[T1], ["**/", "lib/", "rust:fgos", T1]);
+    assert_eq!(map.tests[T2], ["data/x", T2]);
     let _ = fs::remove_dir_all(&root);
 }
 

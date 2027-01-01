@@ -4,6 +4,7 @@
 //! (`plan`) and the run (`run`, `cli`) reach the project's tools only through them.
 
 use super::adapters;
+use super::depmap::Recorded;
 use super::outcome::TestResult;
 use super::run::{ChildSpec, PressureSnapshot, Refusal};
 use super::seats::{Held, TestSeats};
@@ -364,6 +365,16 @@ pub trait Adapter {
     /// What the changed paths reach.
     fn reach(&self, _request: &ReachRequest<'_>) -> Reach {
         Reach::Unknown
+    }
+
+    /// A unit of the adapter with no usable list is chosen by the dependency map, where the project has one.
+    fn has_map(&self) -> bool {
+        false
+    }
+
+    /// What the units of the last recorded run touched, for the dependency map.
+    fn map_entries(&self) -> Recorded {
+        Recorded::default()
     }
 
     /// For each commit of `since` that a kept list was recorded at (`None`: not known), the files beyond

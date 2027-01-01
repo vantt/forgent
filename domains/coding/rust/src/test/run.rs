@@ -14,6 +14,7 @@ use super::adapter::{self, Adapter, CompileCache, ReadyRequest, RunOutcome, RunR
 use super::adapters::run_line::{self, Chosen};
 use super::adapters::NOTHING_TO_RUN;
 use super::changes::{commit_and_tree, is_ancestor};
+use super::depmap;
 use super::fingerprint::{Files, Stand};
 use super::keep::{self, Asked};
 use super::outcome;
@@ -33,6 +34,9 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// How long a map writer waits for another.
+const MAP_LOCK_WAIT_MS: u64 = 15_000;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -966,6 +970,11 @@ fn run_body(
         .filter(|r| !seen.insert(&r.test))
         .map(|r| (r.test.adapter.clone(), r.test.suite.clone()))
         .collect();
+    let narrowed = !args.only_tests.is_empty() || !args.rest.is_empty();
+    if args.record && interrupted().is_none() {
+        let clean = before.as_ref().filter(|b| b.dirty.is_empty() && !narrowed);
+        keep_map(ports, &asked, clean.map(|b| b.commit.clone()));
+    }
     if !outcomes.is_empty() && interrupted().is_none() {
         answers = keep::keep(&keep::Ran {
             root: &ports.root,
@@ -977,7 +986,7 @@ fn run_body(
             missing: &missing,
             ambiguous: &ambiguous,
             interrupted: interrupted().is_some(),
-            filtered: !args.only_tests.is_empty() || !args.rest.is_empty(),
+            filtered: narrowed,
             before,
             files,
         });
@@ -1226,6 +1235,38 @@ const UNNAMED_FAILURE_LINE: &str = "check failure without test names:";
 /// red (see [`UNNAMED_FAILURE_LINE`]).
 pub(crate) fn report_unnamed_failure(side: &str) {
     println!("{UNNAMED_FAILURE_LINE} {side}");
+}
+
+/// Writes what a recorded run touched into the dependency map of the main checkout, for each adapter that has one.
+/// `clean` is the commit of a run over a clean tree with nothing narrowed: where such a run ran every unit, the map
+/// moves to it. What fails is one printed line and changes no answer of the run.
+fn keep_map(ports: &RunPorts<'_>, asked: &[Asked], clean: Option<String>) {
+    let path = ports.main.join(depmap::DEP_MAP_PATH);
+    for adapter in ports.adapters.iter().filter(|a| a.has_map()) {
+        let run = adapter.map_entries();
+        if run.passed.is_empty() {
+            continue;
+        }
+        let whole = clean.clone().filter(|_| {
+            asked
+                .iter()
+                .any(|a| a.adapter == adapter.name() && a.units.is_none())
+        });
+        let written = depmap::with_lock(&ports.main, MAP_LOCK_WAIT_MS, || {
+            let map = match path.exists() {
+                true => depmap::read(&path)?,
+                false => depmap::DepMap::default(),
+            };
+            depmap::write_atomic(&path, &depmap::merge(&map, &run, &now(), whole))
+        });
+        match written.and_then(|r| r) {
+            Ok(()) => println!(
+                "coding test: updated the dependency map entries of {} passing test files",
+                run.passed.len()
+            ),
+            Err(error) => eprintln!("coding test: the dependency map was not updated: {error}"),
+        }
+    }
 }
 
 /// The reason recorded for a unit the plan left out.

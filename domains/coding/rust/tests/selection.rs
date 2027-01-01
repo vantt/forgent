@@ -8,6 +8,8 @@ use crate::support::{both, git, keep_list, settings, strings, temp, write};
 #[cfg(unix)]
 use fgos_coding::test::adapter::Unit;
 #[cfg(unix)]
+use fgos_coding::test::depmap;
+#[cfg(unix)]
 use fgos_coding::test::plan::{plan, PlanInput, PlanOutcome, Scope};
 #[cfg(unix)]
 use fgos_coding::test::store::{self, RunRow, UnitRow, UnitStatus};
@@ -681,6 +683,95 @@ fn weighted(root: &Path, defer_over: f64) -> PlanOutcome {
         only_names: &[],
         only_ids: &[],
     })
+}
+
+/// The dependency map of the workspace, as a recorded run writes it.
+#[cfg(unix)]
+fn map_of(root: &Path, entries: &[(&str, &[&str])]) {
+    let run = depmap::Recorded {
+        passed: entries
+            .iter()
+            .map(|(unit, deps)| (unit.to_string(), strings(deps)))
+            .collect(),
+        ..depmap::Recorded::default()
+    };
+    let stored = depmap::merge(&depmap::DepMap::default(), &run, "T0", None);
+    depmap::write_atomic(&root.join(depmap::DEP_MAP_PATH), &stored).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_test_with_no_usable_list_is_chosen_and_deferred_as_the_dependency_map_says() {
+    let (starts, reads) = ("test/starts.test.mjs", "test/reads.test.mjs");
+    let incomplete = |root: &Path| {
+        let run = RunRow {
+            units: vec![UnitRow {
+                adapter: "node".to_owned(),
+                unit: starts.to_owned(),
+                list: Some(strings(&["elsewhere/"])),
+                ..UnitRow::default()
+            }],
+            ..RunRow::default()
+        };
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+        store::record(root, &run, 30, now).unwrap();
+    };
+    // No list, a list of everything, and one that was never complete.
+    let everything = |root: &Path| keep_list(root, "node", starts, &["**"], false);
+    let none = |_: &Path| {};
+    let lists: [&dyn Fn(&Path); 3] = [&none, &everything, &incomplete];
+    for list in lists {
+        let root = workspace();
+        map_of(&root, &[(starts, &["rust:a"]), (reads, &["data/"])]);
+        list(&root);
+        write(&root, "notes.txt", "2\n");
+        let quiet = weighted(&root, 20.0);
+        assert!(chosen(&quiet, "node").is_empty(), "{quiet:?}");
+        write(&root, "crates/a/src/lib.rs", "pub fn f() {}\n");
+        write(&root, "data/one.txt", "2\n");
+        let plan = weighted(&root, 20.0);
+        let node = plan.adapter("node").unwrap();
+        assert_eq!(node.deferred, [reads, starts], "{plan:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+    // A test the map has not seen runs, however heavy.
+    let root = workspace();
+    map_of(&root, &[(reads, &["data/"])]);
+    write(&root, "notes.txt", "2\n");
+    let plan = weighted(&root, 20.0);
+    assert_eq!(chosen(&plan, "node"), [starts], "{plan:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_narrow_list_that_holds_leaves_out_what_the_map_names_and_a_list_adds_what_it_does_not() {
+    let reads = "test/reads.test.mjs";
+    let root = workspace();
+    map_of(
+        &root,
+        &[("test/starts.test.mjs", &["rust:a"]), (reads, &["data/"])],
+    );
+    keep_list(&root, "node", reads, &["notes.txt"], false);
+    write(&root, "data/one.txt", "2\n");
+    let plan = planned(&root, "main");
+    assert!(chosen(&plan, "node").is_empty(), "{plan:?}");
+    // The list no longer holds: the map chooses again, and what the list names is added to it.
+    write(&root, "data/one.txt", "1\n");
+    write(&root, "notes.txt", "2\n");
+    assert_eq!(chosen(&planned(&root, "main"), "node"), [reads]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crate_with_a_list_of_everything_is_chosen_as_the_crate_graph_says() {
+    let root = workspace();
+    keep_list(&root, "rust", "a", &["**"], false);
+    write(&root, "notes.txt", "2\n");
+    let plan = planned(&root, "main");
+    assert!(chosen(&plan, "rust").is_empty(), "{plan:?}");
+    let _ = fs::remove_dir_all(&root);
 }
 
 /// Keeps one more result of a unit, as a run that ended that way does.

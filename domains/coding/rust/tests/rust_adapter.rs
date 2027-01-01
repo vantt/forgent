@@ -1049,6 +1049,7 @@ fn uses() {
             surroundings: None,
             covers_without_list: true,
             lists_on_request: true,
+            map: None,
         };
         why_chosen("rust", &choice, &facts).is_some_and(|why| why.text.starts_with("reads "))
     };

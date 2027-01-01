@@ -61,8 +61,15 @@ red, or when its adapter's own rule reaches it:
   build script's input). A change to `Cargo.lock` or to a file of no crate
   reaches the whole workspace, except that a crate whose lists all still hold
   is left out where the change cannot reach it (only links of the lock moved).
-- Node: a test with no complete list always runs; a recorded one is chosen by
-  what any list of it ever named.
+- Node: a test with no usable list (none, not complete, or one naming every
+  file, `**`) is chosen and deferred as the dependency map says: the map
+  (`.fgos/runtime/test-deps.json` of the main checkout) holds what each test
+  touched in a recorded run, a test it has not seen runs, and an import of a
+  changed module that is newer than the map counts. A list of it still adds
+  what it names. A complete list that names less and still holds can leave out
+  what the map names. A recording run writes the entries of its passing files,
+  so the nightly full run keeps the map current; without a map, a test with no
+  complete list runs.
 - A declared adapter: a test with no complete list that still holds runs.
 
 In Rust and in a declared adapter, only a list whose files and tools still match

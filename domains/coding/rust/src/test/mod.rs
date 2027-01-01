@@ -7,6 +7,7 @@
 pub mod adapter;
 pub mod adapters;
 pub mod changes;
+pub mod depmap;
 pub mod fingerprint;
 pub mod junit;
 pub mod keep;
