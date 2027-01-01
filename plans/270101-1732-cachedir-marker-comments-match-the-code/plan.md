@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The comments about the CACHEDIR.TAG writer say what the code does"
-status: draft
+status: ready
 blockedBy: []
 base: cb61e067116bf3a67c536be5be92cf729bbd2e57
 footprint:
