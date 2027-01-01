@@ -21,6 +21,9 @@
 //! print that accepted it, or `-` when none did. It is written again once the record holds everything changed in it:
 //! its text, and each frontmatter value that differs from what the named print held. With no such commit to read, it
 //! is written only when it says exactly what the record says.
+//!
+//! A print renders from the fetched tip, which its marker line names as `base=`, and may land on a trunk that moved
+//! on row files it does not write. The next print counts those as changed by hand too ([`changed_under`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -58,6 +61,8 @@ const OPEN: &str = "plans/backlog/";
 const ARCHIVE: &str = "plans/backlog-archive/";
 const MARKER_OPEN: &str = "<!-- fgos-print: ";
 const MARKER_CLOSE: &str = " -->";
+/// The marker's word for the commit the print rendered from.
+const MARKER_BASE: &str = "base=";
 /// Bytes read of one file at a commit.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 /// Files read by one Git process.
@@ -119,6 +124,8 @@ pub enum Skip {
     OlderRecord,
     /// Another print holds the lock.
     Busy,
+    /// The project has no `origin` remote to publish a print to.
+    NoOrigin,
     /// The land found the local trunk behind origin, or the trunk moved on the same paths.
     Behind(String),
 }
@@ -146,6 +153,7 @@ impl Print {
                 let why = match skip {
                     Skip::OlderRecord => "this record is older than the one last printed",
                     Skip::Busy => "another print is running",
+                    Skip::NoOrigin => "the project has no origin remote to publish a print to",
                     Skip::Behind(why) => why,
                 };
                 json!({ "result": "skipped", "reason": why })
@@ -194,13 +202,15 @@ fn door_refusal(why: CategorisedRefusal) -> portfolio::AddRefusal {
         .message
         .strip_suffix(']')
         .and_then(|message| message.rsplit_once(" ["));
-    let (code, detail) = match named {
-        Some((detail, code)) => (code, detail),
-        None => ("print-refused", why.message.as_str()),
-    };
-    portfolio::AddRefusal {
-        code: code.to_owned(),
-        detail: detail.to_owned(),
+    match named {
+        Some((detail, code)) => portfolio::AddRefusal {
+            code: code.to_owned(),
+            detail: detail.to_owned(),
+        },
+        None => portfolio::AddRefusal {
+            code: "print-refused".to_owned(),
+            detail: why.message,
+        },
     }
 }
 
@@ -485,9 +495,9 @@ fn lock(main: &Path) -> Result<Option<LockScope<'static>>, CategorisedRefusal> {
 /// The record positions a print was made from, per writer.
 type Positions = BTreeMap<String, u64>;
 
-/// The marker line of a print made at `at` from `positions`.
-fn marker(at: &str, positions: &Positions) -> String {
-    let mut line = format!("{MARKER_OPEN}{at}");
+/// The marker line of a print made at `at` from `positions`, rendered over the trunk at `base`.
+fn marker(at: &str, base: &Oid, positions: &Positions) -> String {
+    let mut line = format!("{MARKER_OPEN}{at} {MARKER_BASE}{}", base.as_str());
     for (writer, last) in positions {
         line.push_str(&format!(" {writer}:{last}"));
     }
@@ -505,6 +515,7 @@ fn marked(index: &str) -> Option<Positions> {
         .split(' ');
     tokens.next()?;
     tokens
+        .filter(|token| !token.starts_with(MARKER_BASE))
         .map(|pair| {
             let (writer, last) = pair.rsplit_once(':')?;
             Some((writer.to_owned(), last.parse().ok()?))
@@ -543,6 +554,13 @@ pub fn print(root: &Path, observe: &dyn Fn(Step)) -> Result<Print, CategorisedRe
         operation_id()
     );
     trunk.discard_leftovers();
+    if !trunk
+        .driver
+        .has_remote_named(&trunk.repo, "origin")
+        .map_err(git_failed("remote"))?
+    {
+        return Ok(Print::nothing(Printed::Skipped(Skip::NoOrigin)));
+    }
     let target = trunk.target()?;
     let tip = trunk.fetch(&target)?;
 
@@ -811,13 +829,23 @@ fn tree(trunk: &Trunk, at: &Oid) -> Result<BTreeMap<String, String>, Categorised
         .collect())
 }
 
-/// The commit of the last print on the first-parent line of `tip`, which holds a marker, with the index it wrote:
-/// the oldest commit of those that hold the tip's marker line. A page's index versions are read together.
-fn last_print(trunk: &Trunk, tip: &Oid) -> Result<(Oid, String), CategorisedRefusal> {
+/// A print as the trunk's history holds it.
+#[derive(Clone)]
+struct LastCommit {
+    commit: Oid,
+    /// The trunk the print landed on.
+    parent: Option<Oid>,
+    /// The index it wrote.
+    index: String,
+}
+
+/// The commit of the last print on the first-parent line of `tip`, which holds a marker: the oldest commit of those
+/// that hold the tip's marker line. A page's index versions are read together.
+fn last_print(trunk: &Trunk, tip: &Oid) -> Result<LastCommit, CategorisedRefusal> {
     let unread = |why: &str| refused("print-history-unread", why);
     let mut from = tip.clone();
-    // The oldest commit read so far that holds the marker, with its index.
-    let mut held: Option<(Oid, String)> = None;
+    // The oldest commit read so far that holds the marker.
+    let mut held: Option<LastCommit> = None;
     loop {
         let walked = trunk
             .driver
@@ -835,38 +863,43 @@ fn last_print(trunk: &Trunk, tip: &Oid) -> Result<(Oid, String), CategorisedRefu
             )
             .map_err(git_failed("history"))?;
         // A later page starts at the commit the one before ended with.
-        let older: Vec<(Oid, Vec<Vec<u8>>)> = walked
-            .commits
-            .into_iter()
-            .map(|commit| commit.oid)
-            .filter(|oid| held.as_ref().is_none_or(|(last, _)| last != oid))
-            .map(|oid| (oid, vec![INDEX.as_bytes().to_vec()]))
-            .collect();
+        let mut older = Vec::new();
+        let mut parents = Vec::new();
+        for c in walked.commits {
+            if held.as_ref().is_none_or(|last| last.commit != c.oid) {
+                older.push((c.oid, vec![INDEX.as_bytes().to_vec()]));
+                parents.push(c.parent);
+            }
+        }
         if walked.truncated && older.is_empty() {
             return Err(unread("a page of the history brought no older commit"));
         }
         let indexes =
             Inspect::read_paths_at_many(&trunk.driver, &trunk.repo, &older, MAX_FILE_BYTES)
                 .map_err(git_failed("read"))?;
-        for ((oid, _), read) in older.into_iter().zip(indexes) {
+        for (((oid, _), parent), read) in older.into_iter().zip(parents).zip(indexes) {
             let index = match read.into_iter().next().map(|entry| entry.value) {
                 Some(PathValue::Blob(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
                 Some(PathValue::Error(why)) => return Err(git_failed("read")(why)),
                 _ => String::new(),
             };
-            if let Some((print, newer)) = &held {
-                if marker_line(newer) != marker_line(&index) {
-                    return Ok((print.clone(), newer.clone()));
+            if let Some(newer) = &held {
+                if marker_line(&newer.index) != marker_line(&index) {
+                    return Ok(newer.clone());
                 }
             }
-            held = Some((oid, index));
+            held = Some(LastCommit {
+                commit: oid,
+                parent,
+                index,
+            });
         }
         match &held {
-            Some((oid, _)) if walked.truncated => from = oid.clone(),
+            Some(last) if walked.truncated => from = last.commit.clone(),
             _ => break,
         }
     }
-    held.filter(|(_, index)| marker_line(index).is_some())
+    held.filter(|last| marker_line(&last.index).is_some())
         .ok_or_else(|| unread("no commit of the history holds a marker"))
 }
 
@@ -882,6 +915,48 @@ fn changed_since(
         .filter(|(path, held)| then.get(path) != Some(held))
         .map(|(path, _)| path)
         .collect())
+}
+
+/// The row files `last` did not write that may carry a hand's change from before it landed: it rendered from the
+/// commit its marker names and landed on its parent, and they differ between the two. `then` is its own tree. Each
+/// comes with its base: the rendered commit, when that held the file and did not list it as left alone. A marker
+/// whose commit cannot be read leaves every file the print did not write in doubt, with no base.
+fn changed_under(
+    trunk: &Trunk,
+    last: &LastCommit,
+    then: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, Option<Oid>>, CategorisedRefusal> {
+    let format = trunk.repo.object_format();
+    let Some(parent) = &last.parent else {
+        return Ok(BTreeMap::new());
+    };
+    let base = marker_line(&last.index)
+        .into_iter()
+        .flat_map(|line| line.split(' '))
+        .find_map(|token| Oid::parse(token.strip_prefix(MARKER_BASE)?, format).ok());
+    if base.as_ref() == Some(parent) {
+        return Ok(BTreeMap::new());
+    }
+    let rendered = base.and_then(|base| {
+        let files = tree(trunk, &base).ok()?;
+        let index = trunk.text(&base, INDEX).ok()?.unwrap_or_default();
+        Some((files, left_in(&index, format), base))
+    });
+    let mut found = BTreeMap::new();
+    for (path, held) in tree(trunk, parent)? {
+        if then.get(&path) != Some(&held) {
+            continue;
+        }
+        let accepted = match &rendered {
+            Some((before, _, _)) if before.get(&path) == Some(&held) => continue,
+            Some((before, left, base)) => {
+                (before.contains_key(&path) && !left.contains_key(&path)).then(|| base.clone())
+            }
+            None => None,
+        };
+        found.insert(path, accepted);
+    }
+    Ok(found)
 }
 
 /// Each read's files, all by one call. A read that cannot be answered, as of a commit nobody has, is `None`.
@@ -1076,18 +1151,38 @@ fn render(
     let mut bases: BTreeMap<String, Oid> = BTreeMap::new();
     if last.is_some() {
         let format = trunk.repo.object_format();
-        let (print, index) = last_print(trunk, tip)?;
-        let then = tree(trunk, &print)?;
+        let print = last_print(trunk, tip)?;
+        let then = tree(trunk, &print.commit)?;
         changed = changed_since(trunk, tip, &then)?;
-        // The print's own list too, so a line a hand took out of the index frees no file.
-        kept = left_in(&index, format);
-        kept.extend(left_in(on_trunk, format));
-        bases = then.into_keys().map(|path| (path, print.clone())).collect();
+        let under = changed_under(trunk, &print, &then)?;
+        // The print's own list wins over the index on the trunk, which a hand can edit: a line taken out of that
+        // frees no file, and another commit written in it moves no base.
+        kept = left_in(on_trunk, format);
+        kept.extend(left_in(&print.index, format));
+        bases = then
+            .into_keys()
+            .map(|path| (path, print.commit.clone()))
+            .collect();
         for (path, left) in &kept {
             match &left.printed {
                 Some(commit) => bases.insert(path.clone(), commit.clone()),
                 None => bases.remove(path),
             };
+        }
+        for (path, accepted) in under {
+            changed.insert(path.clone());
+            match accepted {
+                // A file the print's list keeps holds that line's older base, set above.
+                Some(commit) => {
+                    if !kept.contains_key(&path) {
+                        bases.insert(path, commit);
+                    }
+                }
+                // In doubt: no older commit of the list stands in.
+                None => {
+                    bases.remove(&path);
+                }
+            }
         }
     }
 
@@ -1255,7 +1350,7 @@ fn render(
     let at = fgos_identity::text::iso_utc_now();
     std::fs::write(
         checkout.join(INDEX),
-        format!("{}\n{index}", marker(&at, positions)),
+        format!("{}\n{index}", marker(&at, tip, positions)),
     )
     .map_err(write_failed)?;
     rendered.writes.push(INDEX.to_owned());

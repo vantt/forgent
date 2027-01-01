@@ -282,6 +282,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
             "print" => paths.extend(
                 [
                     "run",
+                    "door_refusal",
                     "print",
                     "open",
                     "target",

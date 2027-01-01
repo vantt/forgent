@@ -22,6 +22,14 @@ impl GitDriver {
     pub fn has_remote(&self, repo: &RepoHandle) -> Result<bool> {
         Ok(!self.checked(repo, &["remote"], Policy::Inspect)?.is_empty())
     }
+
+    /// Whether the repository's configuration names the remote `name`.
+    pub fn has_remote_named(&self, repo: &RepoHandle, name: &str) -> Result<bool> {
+        Ok(self
+            .checked(repo, &["remote"], Policy::Inspect)?
+            .split(|byte| *byte == b'\n')
+            .any(|line| line == name.as_bytes()))
+    }
 }
 
 /// `<worktree>/.fgos/installation` when it is a link to the main checkout's own; anything else there is not.

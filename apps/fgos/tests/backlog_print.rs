@@ -102,6 +102,11 @@ mod linux {
             ("hand_edit_imported", hand_edit_imported),
             ("hand_edit_under_long_history", hand_edit_under_long_history),
             ("hand_edit_look_back", hand_edit_look_back),
+            ("hand_edit_under_a_print", hand_edit_under_a_print),
+            ("left_file_under_a_print", left_file_under_a_print),
+            ("unreadable_print_base", unreadable_print_base),
+            ("hand_edited_left_list", hand_edited_left_list),
+            ("no_origin", no_origin),
             ("running_discussions", running_discussions),
             ("a_project_with_old_files", a_project_with_old_files),
             ("size_proof", size_proof),
@@ -917,6 +922,169 @@ mod linux {
         );
     }
 
+    /// A hand edit that reaches origin after a print's fetch and before its land, on a file that print does not
+    /// write, is inside the print commit's tree and is still not printed over; its base is the commit the print
+    /// rendered from, so it comes back once the record holds its text.
+    fn hand_edit_under_a_print() {
+        let scene = Scene::new("under");
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        scene.catch_up();
+        scene.close(ROW);
+        let rendered_from = scene.origin_tip();
+        let printed = scene.origin_file(&open_path(OTHER_ROW)).unwrap() + "\n";
+        let edited = printed.replace("because", "a better reason");
+        let racing = print(&scene.project, &|step| {
+            if step == Step::Committed {
+                scene.by_hand(&[(&open_path(OTHER_ROW), &edited)]);
+            }
+        })
+        .unwrap();
+        landed(&racing);
+        assert!(racing.left_alone.is_empty(), "{:?}", racing.left_alone);
+
+        scene.catch_up();
+        scene.close(OTHER_ROW);
+        let next = scene.full_print();
+        landed(&next);
+        assert_eq!(left(&next), [open_path(OTHER_ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(OTHER_ROW)).unwrap(),
+            edited.trim_end()
+        );
+        let index = scene.origin_file(INDEX).unwrap();
+        assert!(index.contains(&format!(" | {rendered_from} |")), "{index}");
+
+        scene.take_why(OTHER_ROW, "a better reason");
+        scene.catch_up();
+        let back = scene.full_print();
+        landed(&back);
+        assert!(back.left_alone.is_empty(), "{:?}", back.left_alone);
+        assert!(scene.origin_file(&archive_path(OTHER_ROW)).is_some());
+    }
+
+    /// A file already left alone has no base once a hand reaches it under a print: the older commit its line names
+    /// does not stand in, so a hand that puts that commit's text back is not taken for no change.
+    fn left_file_under_a_print() {
+        let scene = Scene::new("under-left");
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        let printed = scene.origin_file(&open_path(OTHER_ROW)).unwrap() + "\n";
+        let edited = printed.replace("because", "a better reason");
+        scene.by_hand(&[(&open_path(OTHER_ROW), &edited)]);
+        scene.close(ROW);
+        let listed = scene.full_print();
+        landed(&listed);
+        assert_eq!(left(&listed), [open_path(OTHER_ROW)]);
+
+        scene.catch_up();
+        scene.record(THIRD_ROW, "third", "# Why\n\nbecause\n");
+        let racing = print(&scene.project, &|step| {
+            if step == Step::Committed {
+                scene.by_hand(&[(&open_path(OTHER_ROW), &printed)]);
+            }
+        })
+        .unwrap();
+        landed(&racing);
+
+        scene.catch_up();
+        scene.close(OTHER_ROW);
+        let next = scene.full_print();
+        landed(&next);
+        assert_eq!(left(&next), [open_path(OTHER_ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(OTHER_ROW)).unwrap(),
+            printed.trim_end()
+        );
+        let index = scene.origin_file(INDEX).unwrap();
+        let line = index
+            .lines()
+            .find(|line| line.starts_with(&format!("| [{}](", open_path(OTHER_ROW))))
+            .unwrap();
+        assert!(line.ends_with(" | - |"), "{line}");
+    }
+
+    /// When the commit a print says it rendered from cannot be read, no file that print did not write is taken for
+    /// its own.
+    fn unreadable_print_base() {
+        let scene = Scene::new("unbased");
+        let from = scene.origin_tip();
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        let index = scene.origin_file(INDEX).unwrap() + "\n";
+        let nobody = "1".repeat(40);
+        assert!(index.contains(&format!("base={from}")), "{index}");
+        scene.by_hand(&[(INDEX, &index.replace(&from, &nobody))]);
+        scene.close(ROW);
+
+        let print = scene.full_print();
+        landed(&print);
+        assert_eq!(left(&print), [open_path(ROW)]);
+        assert!(scene.origin_file(&open_path(ROW)).is_some());
+    }
+
+    /// The index on the trunk is a file a hand can edit: its `Last printed` value does not replace the one the
+    /// print itself wrote, a line only the trunk has still keeps its file, and a commit nobody has keeps that file
+    /// without stopping another file's look back.
+    fn hand_edited_left_list() {
+        let scene = Scene::new("list");
+        scene.record(THIRD_ROW, "third", "# Why\n\nbecause\n");
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        let third = scene.linked(THIRD_ROW);
+        let fact = scene
+            .origin_file(&open_path(ROW))
+            .unwrap()
+            .replace("area: supervision", "area: elsewhere")
+            + "\n";
+        // A text edit the record takes later: its look back reads a real commit beside the one nobody has.
+        let text = scene
+            .origin_file(&open_path(OTHER_ROW))
+            .unwrap()
+            .replace("because", "a better reason")
+            + "\n";
+        scene.by_hand(&[(&open_path(ROW), &fact), (&open_path(OTHER_ROW), &text)]);
+        let hand = scene.origin_tip();
+        let listed = scene.full_print();
+        landed(&listed);
+        assert_eq!(left(&listed), [open_path(ROW), open_path(OTHER_ROW)]);
+
+        // The hand's own commit in the column would make its change look like the print's; the other line is new.
+        let index = scene.origin_file(INDEX).unwrap();
+        let line = index
+            .lines()
+            .find(|line| line.starts_with(&format!("| [{}](", open_path(ROW))))
+            .unwrap();
+        let (cells, printed) = line.strip_suffix(" |").unwrap().rsplit_once(" | ").unwrap();
+        assert_ne!(printed, hand);
+        let link = third.strip_prefix("plans/").unwrap();
+        let added = format!("| [{third}]({link}) | by hand | {} |", "1".repeat(40));
+        let edited = index.replace(line, &format!("{cells} | {hand} |\n{added}")) + "\n";
+        scene.by_hand(&[(INDEX, &edited)]);
+        scene.close(THIRD_ROW);
+        scene.close(OTHER_ROW);
+        scene.take_why(OTHER_ROW, "a better reason");
+
+        let next = scene.full_print();
+        landed(&next);
+        assert_eq!(left(&next), [open_path(ROW), third.clone()]);
+        assert!(scene.origin_file(&archive_path(OTHER_ROW)).is_some());
+        assert_eq!(scene.origin_file(&open_path(ROW)).unwrap(), fact.trim_end());
+        let index = scene.origin_file(INDEX).unwrap();
+        assert!(index.contains(&format!(" | {printed} |")), "{index}");
+    }
+
+    /// A project with no origin cannot publish a print: the run is skipped, not refused, so the scheduled job does
+    /// not fail.
+    fn no_origin() {
+        let scene = Scene::new("no-origin");
+        scene.close(ROW);
+        git(&scene.project, &["remote", "remove", "origin"]);
+        let answer = scene.verb();
+        assert_eq!(answer["result"], "skipped", "{answer}");
+        assert_eq!(
+            answer["reason"],
+            "the project has no origin remote to publish a print to"
+        );
+        assert_eq!(scene.status(), "");
+    }
+
     /// The Git processes one print starts, when several files a hand touched are read against what a print held: as
     /// many for five of them as for one. Counted by a `git` first on the print's `PATH` that writes one line per
     /// start. A file no print ever accepted stays left alone, with no commit named, over two later prints.
@@ -1033,6 +1201,8 @@ mod linux {
         call("set", "discussion:ds-bbbbbbbbbb", Some("paused"), None);
         call("set", "discussion:ds-cccccccccc-z", Some("settled"), None);
         call("set", "discussion:ds-dddddddddd", Some("settled"), None);
+        // One the record holds that has no file.
+        call("set", "discussion:ds-eeeeeeeeee", Some("paused"), None);
         landed(&scene.full_print());
 
         let index = scene.origin_file(INDEX).unwrap();
@@ -1040,7 +1210,11 @@ mod linux {
             .lines()
             .filter(|line| line.contains("ds-") && line.starts_with("| "))
             .collect();
-        assert_eq!(running.len(), 2, "{index}");
+        assert_eq!(running.len(), 3, "{index}");
+        assert_eq!(
+            running[2], "| discussion:ds-eeeeeeeeee | paused | - | - |",
+            "{index}"
+        );
         assert!(
             running[0].contains("ds-aaaaaaaaaa") && running[0].contains("| open | shaper |"),
             "{index}"
@@ -1437,16 +1611,24 @@ mod linux {
     impl Scene {
         /// `fgos backlog print --json` as the scheduler's job starts it: no head role in the environment.
         fn verb(&self) -> serde_json::Value {
-            let out = Command::new(env!("CARGO_BIN_EXE_fgos"))
+            self.verb_as(None)
+        }
+
+        /// The verb run with `persona` as the head role in the environment.
+        fn verb_as(&self, persona: Option<&str>) -> serde_json::Value {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_fgos"));
+            command
                 .current_dir(&self.project)
                 .env_remove("FGOS_HEAD_PERSONA")
                 .env_remove("FGOS_SESSION_ID")
                 .env_remove("CLAUDE_CODE_SESSION_ID")
                 .env_remove("CODEX_THREAD_ID")
                 .env_remove("PI_SESSION_ID")
-                .args(["backlog", "print", "--json"])
-                .output()
-                .unwrap();
+                .args(["backlog", "print", "--json"]);
+            if let Some(persona) = persona {
+                command.env("FGOS_HEAD_PERSONA", persona);
+            }
+            let out = command.output().unwrap();
             let envelope: serde_json::Value =
                 serde_json::from_slice(&out.stdout).unwrap_or_else(|why| panic!("{why}: {out:?}"));
             assert!(out.status.success(), "{out:?}");
@@ -1464,7 +1646,8 @@ mod linux {
         }
     }
 
-    /// `fgos backlog print` runs with no head role, prints, and skips while the scheduler job's lock is held.
+    /// `fgos backlog print` runs with no head role and with one it cannot resolve a caller for, prints, and skips
+    /// while the scheduler job's lock is held.
     fn the_verb_prints_and_waits_for_the_running_job() {
         let scene = Scene::new("verb");
         let job = crate::wiring::scheduler::job_lock(&scene.project, "backlog-print");
@@ -1480,7 +1663,7 @@ mod linux {
         assert_eq!(scene.verb()["reason"], "another print is running");
         assert_eq!(scene.origin_tip(), tip);
         drop(held);
-        assert_eq!(scene.verb()["result"], "printed");
+        assert_eq!(scene.verb_as(Some("lead"))["result"], "printed");
         assert_ne!(scene.origin_tip(), tip);
     }
 
