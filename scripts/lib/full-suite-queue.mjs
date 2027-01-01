@@ -42,6 +42,12 @@ import { nativeDoor, tryLockFile } from './native-door.mjs';
 export const QUEUE_HELD_ENV = 'FGOS_FULL_SUITE_QUEUE_HELD';
 export const QUEUE_SWITCH_ENV = 'FGOS_FULL_SUITE_QUEUE';
 export const SEATS_ENV = 'FGOS_TEST_PARALLEL';
+
+/** The number of test seats a parent run handed down; 0 for none, or for a value that is no number of tests. */
+export function inheritedSeats(env) {
+  const count = Number(env[SEATS_ENV]);
+  return Number.isInteger(count) && count > 0 ? count : 0;
+}
 /** What a run that cannot open the seats (a sandbox) runs at once. */
 export const UNOPENABLE_PARALLEL = 2;
 export const POLL_MS = 2000;
@@ -126,7 +132,7 @@ export function acquireFullSuiteQueue({
   log = (msg) => console.error(msg),
   now = () => Date.now(),
 } = {}) {
-  if (env[QUEUE_SWITCH_ENV] === 'off' || env[QUEUE_HELD_ENV] === '1' || env[SEATS_ENV]) return () => {};
+  if (env[QUEUE_SWITCH_ENV] === 'off' || env[QUEUE_HELD_ENV] === '1' || inheritedSeats(env)) return () => {};
 
   let unlock;
   let announced = null;
@@ -170,8 +176,8 @@ export function acquireTestSeats({
   log = (msg) => console.error(msg),
 } = {}) {
   const none = (count, handDown) => ({ count, handDown, release: () => {} });
-  const inherited = Number(env[SEATS_ENV]);
-  if (Number.isInteger(inherited) && inherited > 0) return none(inherited, true);
+  const inherited = inheritedSeats(env);
+  if (inherited) return none(inherited, true);
   if (env[QUEUE_SWITCH_ENV] === 'off') return none(wanted, false);
 
   const held = [];

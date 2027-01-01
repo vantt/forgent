@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
 import { CPU_LOG_ENV, readTestFileCpu, waitedCpuSeconds } from './lib/test-file-cpu.mjs';
-import { acquireFullSuiteQueue, acquireTestSeats, isHeavyRun, HEAVY_NODE_FILES, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, SEATS_ENV } from './lib/full-suite-queue.mjs';
+import { acquireFullSuiteQueue, acquireTestSeats, isHeavyRun, HEAVY_NODE_FILES, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, SEATS_ENV, inheritedSeats } from './lib/full-suite-queue.mjs';
 import { configEntries, repositoryDirs, worktreeRegistrationsUnder } from './lib/git-dir-layout.mjs';
 import { pruneGoneCheckouts } from './lib/git-ports.mjs';
 import { lexSource } from './lib/js-source-lexer.mjs';
@@ -426,10 +426,10 @@ export function configuredTestLimits({
 }
 
 /** The test seats of a run on this machine, by its configured limits. */
-function takeTestSeats(env) {
+export function takeTestSeats(env, { readLimits = configuredTestLimits, acquire = acquireTestSeats } = {}) {
   // A run inside another takes no seat, so it reads no limit.
-  const limits = env[SEATS_ENV] ? {} : configuredTestLimits();
-  return acquireTestSeats({ ...limits, env });
+  const limits = inheritedSeats(env) ? {} : readLimits();
+  return acquire({ ...limits, env });
 }
 
 let testScopeCounter = 0;
@@ -1117,7 +1117,7 @@ export function runSelectedTests(files, {
   cores = os.availableParallelism(),
   // The most test files at once this run may have: its test seats, else the number its parent handed down. The memory
   // sizing and a caller's `--test-concurrency` may only lower it. Null: no limit of this kind.
-  seats = Number(env[SEATS_ENV]) || null,
+  seats = inheritedSeats(env) || null,
 } = {}) {
   const relFiles = files.map((file) => path.relative(cwd, file));
   const stray = strayFgosAbove(env.TMPDIR || os.tmpdir());
@@ -1511,6 +1511,9 @@ function stagedQueue(options, { stage, queue }) {
 /** Stages this checkout's addon and host into `env`, the one thing the queue needs before it can be asked for. */
 export const stageLockDriver = (env = process.env) => ensureGitAddon(env, REPO_ROOT);
 
+// A light run only needs a driver for its seats, so a staged one that still matches the checkout serves: no build.
+const stageSeatDriver = (env) => ensureStagedOrBuiltGitAddon(env, REPO_ROOT);
+
 /**
  * The full run's gate: the release artifacts and the suite itself are the heavy work and both stay inside the queue.
  */
@@ -1540,7 +1543,8 @@ export function runChosenTests(paths, {
   cwd = REPO_ROOT,
   artifacts = () => ensureReleaseArtifacts(process.env, REPO_ROOT),
   queue = acquireFullSuiteQueue,
-  stage = stageLockDriver,
+  stage: givenStage,
+  stageSeats = givenStage ?? stageSeatDriver,
   env = process.env,
   takeSeats = null,
   // Read only once the named files are known to exist.
@@ -1560,10 +1564,11 @@ export function runChosenTests(paths, {
   });
   if (!isHeavyRun({ nodeFiles: files.length, suiteSizedFrom: suiteSizedFrom() })) {
     // The seats are locks too, taken through the staged driver.
-    if (takeSeats) stage(env);
+    // A run inside another takes no seat, so it stages nothing.
+    if (takeSeats && !inheritedSeats(env)) stageSeats(env);
     return run(env);
   }
-  const release = stagedQueue({ env }, { stage, queue });
+  const release = stagedQueue({ env }, { stage: givenStage ?? stageLockDriver, queue });
   try {
     return run({ ...env, [QUEUE_HELD_ENV]: '1' });
   } finally {

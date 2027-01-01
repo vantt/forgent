@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { cargoToolchainEnv } from '../../scripts/lib/git-addon-stage.mjs';
 import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
-import { UNNAMED_FAILURE_LINE, ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo, exitStatus, GUARD_FAILURE_EXIT } from '../../scripts/run-tests.mjs';
+import { UNNAMED_FAILURE_LINE, ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, takeTestSeats, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo, exitStatus, GUARD_FAILURE_EXIT } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
@@ -411,6 +411,31 @@ test('a run holding test seats hands their number down and runs no more files at
   assert.deepEqual(concurrency(), ['--test-concurrency=3'], 'a caller may only lower it');
   assert.equal(run(['--test-concurrency=2']).status, 0);
   assert.deepEqual(concurrency(), ['--test-concurrency=2']);
+});
+
+test('a light run inside a run that holds seats stages nothing', () => {
+  const root = tmpFixtureRoot();
+  const file = path.relative(root, write(root, 'light.test.mjs'));
+  let staged = 0;
+  const status = (env) => runChosenTests([file], {
+    cwd: root,
+    env,
+    stage: () => { staged += 1; },
+    takeSeats: () => ({ count: 3, handDown: true, release: () => {} }),
+    spawn: () => ({ status: 0 }),
+  }).status;
+
+  assert.equal(status({ FGOS_TEST_PARALLEL: '3' }), 0);
+  assert.equal(staged, 0);
+  assert.equal(status({}), 0);
+  assert.equal(staged, 1, 'an outer run takes seats through the staged driver');
+});
+
+test('a handed-down seat number that is no number of tests is no seat: the run reads its own limits', () => {
+  const limits = { ceiling: 4, wanted: 3 };
+  const asked = (value) => takeTestSeats({ FGOS_TEST_PARALLEL: value }, { readLimits: () => limits, acquire: (given) => given });
+  for (const value of ['0', 'x', '-2', '1.5']) assert.equal(asked(value).wanted, 3, value);
+  assert.equal(asked('5').wanted, undefined);
 });
 
 test('runTests forwards extra runner args without letting them replace the full file list (R5)', () => {
