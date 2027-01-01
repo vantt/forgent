@@ -94,7 +94,7 @@ changes the plan's footprint, its host while it runs, or drops its contract mark
 
 The plan is `done` only after its last delivery is on main. That delivery carries the closing report and
 `status: done` in `plan.md` (with `source` and `keepOpen` as they must close). Then set it, once every merge-provable
-core criterion has evidence: `fgos backlog set plan:<dir> --status done`. The rows it cites close in that write (Rule:
+core criterion has evidence: `fgos backlog set plan:<dir> --status done --key <key>`. The rows it cites close in that write (Rule:
 work-item-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json), and a closed row cannot be reopened. On
 a refusal, run the command it names for each row, then set `done` again.
 
