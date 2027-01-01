@@ -599,7 +599,8 @@ pub(super) fn origin_discussion_naming(
     item: &str,
     except: Option<&str>,
 ) -> Result<Option<String>, String> {
-    Ok(origin_discussions(root)?
+    // A discovery is its own process and waits out whoever is fetching.
+    Ok(origin_discussions(root, None)?
         .into_iter()
         .find(|(dir, text)| {
             Some(dir.as_str()) != except
@@ -611,10 +612,13 @@ pub(super) fn origin_discussion_naming(
 }
 
 /// Every `plans/discussions/<dir>/DISCUSSION.md` at origin's trunk tip, fetched now: `(dir, text)`.
-pub(super) fn origin_discussions(root: &Path) -> Result<Vec<(String, String)>, String> {
+pub(super) fn origin_discussions(
+    root: &Path,
+    budget: Option<std::time::Duration>,
+) -> Result<Vec<(String, String)>, String> {
     let main = main_of(root);
     let writer = fgos_identity::resolve::resolve_current().id.to_string();
-    let tracking = super::branch_refresh::fetch_trunk(&main, &writer, None)?;
+    let tracking = super::branch_refresh::fetch_trunk(&main, &writer, budget)?;
     let (driver, repo) = fgos_git::GitDriver::open_at(&main)
         .map_err(|e| e.cause)?
         .ok_or("not a repository")?;

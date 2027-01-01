@@ -4397,7 +4397,8 @@ struct FetchTrunk {
 
 impl watcher::Fetch for FetchTrunk {
     fn fetch(&self) -> Result<(), String> {
-        super::branch_refresh::fetch_trunk(&self.root, &writer(), None).map(drop)
+        let budget = Some(super::branch_refresh::FETCH_BUDGET);
+        super::branch_refresh::fetch_trunk(&self.root, &writer(), budget).map(drop)
     }
 }
 
