@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use fgos_git::{Inspect, PathValue, RefValue};
 use fgos_process::facts::{judge_here, Record, Verdict};
@@ -524,11 +525,43 @@ fn publishing(main: &Path, holder: &str) -> bool {
         })
 }
 
+/// How long one run goes on starting releases: each one reaches origin, and what is left waits for the next run.
+const RELEASE_WINDOW: Duration = Duration::from_secs(30);
+
+/// Where a run that stopped at [`RELEASE_WINDOW`] ended, in the main checkout.
+const RELEASE_CURSOR: &str = ".fgos/runtime/keeper/claim-release-after";
+
+/// Hands `claims` to `give` one by one, starting behind the address `after` and going around. `give` judges a claim
+/// and answers whether it tried to release it. After a first try, none is looked at once `spent` says the time is
+/// over. Answers where a run stopped that way, none when every claim had its turn. The next run starts behind that
+/// address, so a claim that fails again and again never keeps the ones behind it waiting.
+fn give_in_turn<T>(
+    claims: BTreeMap<String, T>,
+    after: &str,
+    spent: impl Fn() -> bool,
+    mut give: impl FnMut(String, T) -> bool,
+) -> Option<String> {
+    let (behind, ahead): (Vec<_>, Vec<_>) = claims
+        .into_iter()
+        .partition(|(address, _)| address.as_str() <= after);
+    let mut tried: Option<String> = None;
+    for (address, claim) in ahead.into_iter().chain(behind) {
+        if tried.is_some() && spent() {
+            return tried;
+        }
+        if give(address.clone(), claim) {
+            tried = Some(address);
+        }
+    }
+    None
+}
+
 /// Gives back every claim this machine holds of work that is over: any holder's once its plan or discussion is done
 /// or withdrawn, a shaper's once its discussion is settled or paused (also when another machine wrote that), a row's
 /// held for discussions once every one of them is, a planner's once every plan naming it left the planner's hands and
 /// its head is gone, a discovery's once no process runs it. `busy` are the items the keeper just started a discovery
-/// of, whose process may not show yet. A claim is kept while its holder's land publishes. Answers what failed, by
+/// of, whose process may not show yet. A claim is kept while its holder's land publishes. One run starts releases for
+/// [`RELEASE_WINDOW`] only ([`give_in_turn`]); a claim left for the next run is no failure. Answers what failed, by
 /// address.
 pub(super) fn release_ended_claims(
     root: &Path,
@@ -569,7 +602,11 @@ pub(super) fn release_ended_claims(
         .map(|(source, status)| (source.as_slice(), status.as_str()))
         .collect();
     let mut failed = Vec::new();
-    for (address, (holder, known, claim)) in own {
+    let cursor = main.join(RELEASE_CURSOR);
+    let after = std::fs::read_to_string(&cursor).unwrap_or_default();
+    let started = Instant::now();
+    let spent = || started.elapsed() >= RELEASE_WINDOW;
+    let stopped = give_in_turn(own, &after, spent, |address, (holder, known, claim)| {
         let status = portfolio::discussion_status_on_record(&artifacts, &address);
         let closed = portfolio::work_closed(status.as_deref());
         let of_a_row = address.strip_prefix("discussion:").is_some_and(is_row_id);
@@ -593,22 +630,22 @@ pub(super) fn release_ended_claims(
         };
         match portfolio::still_ended(&record, &artifacts, &ended) {
             Ok(true) => {}
-            Ok(false) => continue,
+            Ok(false) => return false,
             Err(why) => {
                 failed.push((address, why));
-                continue;
+                return false;
             }
         }
         let _lock = match claim_lock(&main, &holder) {
             Ok(lock) => lock,
             Err(why) => {
                 failed.push((address, why));
-                continue;
+                return true;
             }
         };
         // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
         if publishing(&main, &holder) {
-            continue;
+            return false;
         }
         // A discovery still claimed with no process was cut off.
         let reason = match !closed && holder.starts_with("discover:") {
@@ -620,6 +657,16 @@ pub(super) fn release_ended_claims(
             // Changed since it was judged: the next run judges it again.
             Err(why) if why != JUDGED_CHANGED => failed.push((address, why)),
             _ => {}
+        }
+        true
+    });
+    if let Some(address) = stopped {
+        let written = cursor
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&cursor, &address));
+        if let Err(why) = written {
+            failed.push((address, format!("claim-release-cursor-unwritable: {why}")));
         }
     }
     Ok(failed)
@@ -960,6 +1007,53 @@ mod tests {
             OriginClaims(BTreeMap::from([(long.into(), false), (short.into(), true)]));
         assert!(!unreadable_long.holds(long));
         assert!(unreadable_long.holds(short));
+    }
+
+    // Why no existing test proves it: the release tests hold a few claims and never reach the window.
+    #[test]
+    fn a_run_past_its_window_still_tries_one_release_and_the_next_runs_reach_every_claim() {
+        let claims = || BTreeMap::from(["a", "b", "c", "d"].map(|a| (a.to_owned(), ())));
+        // "a" has not ended; "b" fails every time, so it stays; the others leave once given back.
+        let mut held = claims();
+        let mut after = String::new();
+        let mut tried = Vec::new();
+        for _ in 0..3 {
+            let mut gone = Vec::new();
+            let stopped = give_in_turn(
+                held.clone(),
+                &after,
+                || true,
+                |address, ()| {
+                    if address == "a" {
+                        return false;
+                    }
+                    tried.push(address.clone());
+                    if address != "b" {
+                        gone.push(address);
+                    }
+                    true
+                },
+            );
+            for address in gone {
+                held.remove(&address);
+            }
+            after = stopped.unwrap_or(after);
+        }
+        assert_eq!(tried, ["b", "c", "d"]);
+
+        // With time left every claim has its turn and the run stops nowhere.
+        let mut seen = Vec::new();
+        let stopped = give_in_turn(
+            claims(),
+            "b",
+            || false,
+            |address, ()| {
+                seen.push(address);
+                true
+            },
+        );
+        assert_eq!(stopped, None);
+        assert_eq!(seen, ["c", "d", "a", "b"]);
     }
 
     // Why no existing test proves it: the release tests run with no land; this is what keeps a claim across one.

@@ -7195,6 +7195,64 @@ fn discoveries_under(limit: Option<u32>, started: usize) {
     }
 }
 
+// Why no existing test proves it: the park tests of the supervision crate are fed their facts; this is the host
+// reading a row's status from the record for several waits at once.
+#[test]
+fn several_phases_parked_on_a_listed_row_are_each_raised_once_when_the_row_closes() {
+    let scene = Scene::new("park-lifted", WATCHER_CONFIG);
+    let awaited = seed_plan(&scene, "260102-0000-awaited", "other/**");
+    let file = scene.project().join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&file).unwrap();
+    let one = "| 1 | one | - | `src/**` | 1 | ready |\n";
+    let three = format!(
+        "{one}| 2 | two | - | `src/**` | 1 | ready |\n| 3 | three | - | `src/**` | 1 | ready |\n"
+    );
+    assert!(body.contains(one), "{body}");
+    fs::write(&file, body.replace(one, &three)).unwrap();
+    git(&scene.project(), &["commit", "-qam", "three phases"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let plan = format!("plan:{PLAN}");
+    scene.data(&["backlog", "set", &plan, "--status", "running"]);
+    let phases: Vec<String> = (1..=3).map(|n| format!("{plan}#phase-{n}")).collect();
+    for phase in &phases {
+        scene.data(&[
+            "backlog", "set", phase, "--status", "parked", "--reason", "waits", "--lifts", &awaited,
+        ]);
+    }
+    let lifted = || -> Vec<String> {
+        let queue = scene.data(&["supervisor", "queue", "--json"]);
+        let mut of: Vec<String> = queue["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "park-lifted")
+            .map(|e| e["ref"].as_str().unwrap().to_owned())
+            .collect();
+        of.sort();
+        of
+    };
+
+    keep(&scene);
+    assert_eq!(lifted(), Vec::<String>::new(), "the row is still open");
+
+    // The row closes through its plan: the plan file of the main checkout says done and cites it.
+    let address = "plan:260102-0000-awaited";
+    scene.data(&["backlog", "set", address, "--status", "done"]);
+    let file = scene.project().join("plans/260102-0000-awaited/plan.md");
+    let body = fs::read_to_string(&file).unwrap();
+    let done = format!("status: done\nsource:\n  - {awaited}");
+    fs::write(&file, body.replace("status: ready", &done)).unwrap();
+    git(&scene.project(), &["commit", "-qam", "awaited plan done"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &awaited, "--status", "done"]);
+
+    // No lead is live, so each wait stays open for the supervisor, and a later run says nothing again.
+    keep(&scene);
+    assert_eq!(lifted(), phases);
+    keep(&scene);
+    assert_eq!(lifted(), phases);
+}
+
 /// A second ready plan on the trunk, committed to by its own row.
 fn seed_plan(scene: &Scene, dir: &str, footprint: &str) -> String {
     let project = scene.project();

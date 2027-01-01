@@ -36,6 +36,7 @@ use fgos_supervision::{
     keep, keeper, keeper_history, moot, park, pull_order, sources, standing_order_source,
     supervisor, wake, watcher,
 };
+use fgos_work_item::model::view::View;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -1988,19 +1989,11 @@ impl portfolio::ArtifactRecord for DoorRecord {
     }
 
     fn item_status(&self, id: &str) -> Result<Option<String>, String> {
-        let call = super::portfolio::DoorCall {
-            sub: "show".to_owned(),
-            positional: vec![id.to_owned()],
-            ..Default::default()
-        };
-        match self.call(&call) {
-            Ok(item) => Ok(item["status_b"]
-                .as_str()
-                .or_else(|| item["status"].as_str())
-                .map(str::to_owned)),
-            Err(refusal) if refusal.code == "unknown-item" => Ok(None),
-            Err(refusal) => Err(Self::text(refusal)),
-        }
+        // The folded record, never the `show` verb: its answer for a person also says where the item is placed,
+        // which costs a survey of the whole board.
+        let view = super::backlog_host::view(&self.root, &self.caller.writer)
+            .map_err(|refusal| refusal.code)?;
+        Ok(recorded_status(&view, id))
     }
 
     fn claim(
@@ -3139,12 +3132,28 @@ fn question_states(root: &Path) -> impl Fn(&str) -> Option<fgos_questions::store
     move |id| Some(folded.as_ref()?.get(id)?.state)
 }
 
-struct HostLiftFacts<Q: Fn(&str) -> Option<fgos_questions::store::State>> {
-    question: Q,
-    record: DoorRecord,
+/// The status word the record holds for `id`: an item's layer-b status before its status, else the status of the
+/// plan or discussion at that address. None when the record knows no such thing.
+fn recorded_status(view: &View, id: &str) -> Option<String> {
+    match view.items.get(id) {
+        Some(item) => Some(item.status_b.as_ref().unwrap_or(&item.status).clone()),
+        None => view.artifact(id)?.status.clone(),
+    }
 }
 
-impl<Q: Fn(&str) -> Option<fgos_questions::store::State>> park::LiftFacts for HostLiftFacts<Q> {
+/// The facts of [`park::lifted_phases`]: the record is read once, on the first row asked about, however many phases
+/// wait.
+struct HostLiftFacts<Q, R> {
+    question: Q,
+    record: R,
+    view: OnceCell<Option<View>>,
+}
+
+impl<Q, R> park::LiftFacts for HostLiftFacts<Q, R>
+where
+    Q: Fn(&str) -> Option<fgos_questions::store::State>,
+    R: Fn() -> Option<View>,
+{
     fn question_answered(&self, id: &str) -> bool {
         use fgos_questions::store::State;
         matches!(
@@ -3153,8 +3162,10 @@ impl<Q: Fn(&str) -> Option<fgos_questions::store::State>> park::LiftFacts for Ho
         )
     }
     fn row_done(&self, id: &str) -> bool {
-        portfolio::ArtifactRecord::item_status(&self.record, id)
-            .is_ok_and(|status| status.as_deref() == Some("done"))
+        self.view
+            .get_or_init(|| (self.record)())
+            .as_ref()
+            .is_some_and(|view| recorded_status(view, id).as_deref() == Some("done"))
     }
 }
 
@@ -3181,7 +3192,9 @@ fn rule_park_lifted(root: &Path, plans: &[Plan], queue: &Queue) {
         .collect();
     let facts = HostLiftFacts {
         question: question_states(root),
-        record: DoorRecord::reader(root),
+        // An unreadable record cannot tell, so no row reads as done.
+        record: || super::backlog_host::view(root, "backlog-reader").ok(),
+        view: OnceCell::new(),
     };
     let identity = HostIdentity {
         root: root.to_path_buf(),
@@ -7961,18 +7974,9 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
     let _lock = take_fast_lane_lock(&main)?;
     // The portfolio and the admission decision read the trunk tip: catch it up first, as the widen door does.
     super::land::run_catch_up(root)?;
-    let show = super::portfolio::DoorCall {
-        sub: "show".to_owned(),
-        positional: vec![row_id.to_owned()],
-        ..Default::default()
-    };
-    let item = DoorRecord::reader(&main).call(&show).map_err(|r| {
-        if r.code == "unknown-item" {
-            refused("row-not-found", format!("{row_id}: no such backlog row"))
-        } else {
-            refused(&r.code, r.detail)
-        }
-    })?;
+    let item = super::backlog_host::row(&main, "backlog-reader", row_id)
+        .map_err(|r| refused(&r.code, super::backlog_door::refusal_text(&r)))?
+        .ok_or_else(|| refused("row-not-found", format!("{row_id}: no such backlog row")))?;
     let text_of = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
     let markdown = row_markdown(&main, row_id);
     let section = |heading: &str| {
@@ -12268,6 +12272,61 @@ mod tests {
             },
         }))
         .expect("the phase's park recorded");
+    }
+
+    // Why no existing test proves it: the keeper's own run shows which phases lift, never what reading them costs.
+    // The counting composer stands where `main` installs the board survey.
+    #[test]
+    fn judging_waits_on_rows_reads_the_record_once_and_composes_no_placement() {
+        use super::super::backlog_host::{install_placement, Placement};
+        thread_local!(static ASKED: Cell<u32> = const { Cell::new(0) });
+        install_placement(Placement {
+            concerns: |_, _, _| {
+                ASKED.set(ASKED.get() + 1);
+                true
+            },
+            words: |_, _| {
+                ASKED.set(ASKED.get() + 1);
+                None
+            },
+        });
+        let root = scratch_root("lift-facts");
+        let git = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(git.success());
+        let fence = root.join(".fgos/locks/activation.lock");
+        std::fs::create_dir_all(&fence).unwrap();
+        let tombstone = json!({"at": "fixture", "v": 1, "lock": "activation", "by": "fgos git"});
+        std::fs::write(fence.join("TOMBSTONE"), format!("{tombstone}\n")).unwrap();
+        // A phase's status stands in for a row's: both are one lookup in the folded record.
+        record_phase_parked(&root, "260101-0000-a", "1", "waits", "p-aaaaaaaaaa");
+
+        let reads = Cell::new(0);
+        let facts = HostLiftFacts {
+            question: |_: &str| None,
+            record: || {
+                reads.set(reads.get() + 1);
+                super::super::backlog_host::view(&root, "backlog-reader").ok()
+            },
+            view: OnceCell::new(),
+        };
+        assert_eq!(reads.get(), 0, "no row asked, no read");
+        for _ in 0..8 {
+            assert!(!park::LiftFacts::row_done(&facts, "p-aaaaaaaaaa"));
+        }
+        assert_eq!(reads.get(), 1);
+
+        let record = DoorRecord::reader(&root);
+        let phase = "plan:260101-0000-a#phase-1";
+        let status = portfolio::ArtifactRecord::item_status(&record, phase).unwrap();
+        assert_eq!(status.as_deref(), Some("parked"));
+        let unknown = portfolio::ArtifactRecord::item_status(&record, "p-aaaaaaaaaa").unwrap();
+        assert_eq!(unknown, None);
+        assert_eq!(ASKED.get(), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // A park is a fact of the record only: the phase file says nothing, and the verb's JSON still depends on it.

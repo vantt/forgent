@@ -16,3 +16,5 @@
 - Changed: a running plan whose unfinished phases are all parked no longer takes one of the two planner places; it still counts for `supervisor.maxLeads`.
 - Fixed: when origin cannot be read, `fgos supervisor board` says `held-origin-unreachable` on its seat line instead of showing a seat nobody holds.
 - Fixed: a keeper run starts what is listed for its machine even when no event woke it, so work listed by another machine no longer waits for an unrelated event.
+- Fixed: a keeper run no longer takes a minute or more when several parked phases wait on backlog rows.
+- Changed: a keeper run starts giving back ended claims for 30 seconds only; the rest follow in the next runs.
