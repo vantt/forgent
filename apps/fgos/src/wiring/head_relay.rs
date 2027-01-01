@@ -1696,12 +1696,14 @@ fn opened_row_task(root: &Path, persona: &str, name: &str, row: &str) -> Result<
         RowClaim::Free => {}
     }
     // Read after the claim: a discovery that lands and releases between the two is then seen.
-    let origin = super::head_claim::origin_discussions(root).map_err(|why| {
-        refusal(
-            "discussion-origin-unreadable",
-            format!("origin's discussions could not be read ({why})"),
-        )
-    })?;
+    let origin =
+        super::head_claim::origin_discussions(root, Some(super::branch_refresh::FETCH_BUDGET))
+            .map_err(|why| {
+                refusal(
+                    "discussion-origin-unreadable",
+                    format!("origin's discussions could not be read ({why})"),
+                )
+            })?;
     let mut named = discussions_naming(root, row, origin);
     let view =
         super::backlog_host::view(root, "head-task").map_err(|r| unreadable(r.code.to_string()))?;
