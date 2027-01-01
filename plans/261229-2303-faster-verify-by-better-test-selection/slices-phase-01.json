@@ -1,0 +1,12 @@
+{
+  "request": "Phase 1 of plans/261229-2303-faster-verify-by-better-test-selection: split the coding pack's test-selection code and tests by language, with no change in behaviour.",
+  "slices": [
+    {
+      "id": "split-by-language",
+      "objective": "Do phase 1 exactly as written in plans/261229-2303-faster-verify-by-better-test-selection/phase-01-split-by-language.md, all four steps. It is a pure move: move Cargo code to domains/coding/rust/src/test/adapters/rust/ and Node code to domains/coding/rust/src/test/adapters/node/, keep the loop, seats and metrics in run.rs, split the tests, declare the later test files in tests/all.rs, and correct the moved paths in scripts/lib/git-one-door-declarations.v1.json. Every existing test keeps its name and its assertions, and the number of tests does not drop. Change no behaviour, add no feature, touch no other path. Report the test count at the branch point and after, and the output of the census scan.",
+      "writes": ["domains/coding/rust", "scripts/lib/git-one-door-declarations.v1.json"],
+      "verify": "cargo test -p fgos-coding",
+      "inputs": ["plans/261229-2303-faster-verify-by-better-test-selection/phase-01-split-by-language.md", "plans/261229-2303-faster-verify-by-better-test-selection/plan.md"]
+    }
+  ]
+}

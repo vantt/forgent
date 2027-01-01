@@ -75,6 +75,15 @@
       "note": "v1 source: scripts/lib/full-suite-queue.mjs DEFAULT_LOCK_PATH"
     },
     {
+      "name": "test-seat",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/test-seat-<seat>.lock",
+      "owner": "4.2",
+      "note": "One seat per test at once on the machine (verify.machine.testsAtOnce), taken after the full-suite seat; the seat `wait` is held shared by a run that waits for one"
+    },
+    {
       "name": "provider-account",
       "kind": "mutex",
       "scope": "machine",
@@ -439,7 +448,7 @@
       "rank": 80,
       "v3Path": "<fgosDir>/locks/test-deps-map.lock",
       "owner": "coding-pack",
-      "note": "replaced the pid file <map>.lock of the retired Node selector; one writer of the main checkout's .fgos/runtime/test-deps.json at a time (Rust owner domains/coding/rust/src/test/depmap.rs)"
+      "note": "one writer of the main checkout's .fgos/runtime/test-deps.json at a time (Rust owner domains/coding/rust/src/test/depmap.rs)"
     }
   ]
 }

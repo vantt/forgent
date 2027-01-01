@@ -39,3 +39,14 @@ worktree>`. Pass: verify answers `passed`.
 ## Rollback
 
 Revert the phase merge, later phases first.
+
+## Known gaps at integration (recorded, not fixed here)
+
+- A declared adapter whose command is a shell composite can make a new failure read as inherited.
+- Red results stored for the branch point do not carry the environment they were read in.
+- `before-release` without `--base`, inside a release, compares with the last released commit.
+- `domains/coding/rust/src/verify.rs` judges a check that exits 0 with a report it cannot read as passed.
+- A Rust project whose package sits at the workspace root has no source prefix, so a change under `src/` selects no test and verify can pass saying no test ran. The same on main.
+- A lead's ticket forwards `base` and `moment` only, so `verify --dirty` cannot be called through one.
+- The project's `release.checks` proposed in `reports/config-after-activation.yaml` go through verify, which needs a clean tree: a check that rewrites a tracked file in the release checkout gives `verify-tree-changed`.
+

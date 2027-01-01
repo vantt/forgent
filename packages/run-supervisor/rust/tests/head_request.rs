@@ -1556,14 +1556,24 @@ fn a_slow_check_checkout_creation_still_reaches_the_checks_while_other_host_call
     let _ = fs::remove_dir_all(&worktree);
 }
 
+/// A shell command that writes the check's report, naming `failing` as the whole of its red.
+fn report_of(failing: &[&str]) -> String {
+    let failing: Vec<Value> = failing
+        .iter()
+        .map(|name| json!({"adapter": "x", "suite": "s", "classname": "", "name": name}))
+        .collect();
+    let line = json!({"testsRun": 1, "failing": failing, "namesAreWholeFailure": true});
+    format!("printf '%s\\n' '{line}' >> \"$FGOS_VERIFY_REPORT\"")
+}
+
 #[test]
 fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_point_in_the_ticket(
 ) {
     let recipe = json!({
         "reversible": false,
         "checks": [
-            ["sh", "-c", "printf 'not ok 9 - from a green check\\n'"],
-            ["sh", "-c", "echo \"only=$FGOS_TEST_ONLY_NAMES\"; printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
+            ["sh", "-c", report_of(&["from a green check"])],
+            ["sh", "-c", format!("echo \"only=$FGOS_TEST_ONLY_NAMES\"; {}; exit 1", report_of(&["breaks the frame", "m::t"]))]
         ],
         "apply": ["touch", "applied"]
     });
@@ -1592,7 +1602,6 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
             .expect("a red check names its log"),
     );
     let logged = fs::read_to_string(log).unwrap();
-    assert!(logged.contains("breaks the frame"));
     // The tip ran unnarrowed; the branch point got the tip's failing names.
     assert!(logged.contains("only=\n"), "{logged}");
     assert!(
@@ -1610,7 +1619,7 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
 fn a_red_check_inside_release_run_names_its_log_and_failing_tests_in_the_ticket() {
     let recipe = json!({
         "reversible": false,
-        "checks": [["sh", "-c", "printf 'not ok 2 - breaks the frame\\n'; exit 1"]],
+        "checks": [["sh", "-c", format!("{}; exit 1", report_of(&["breaks the frame"]))]],
         "apply": ["touch", "applied"]
     });
     let served = serve_config(

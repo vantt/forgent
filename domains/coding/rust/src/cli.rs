@@ -2,12 +2,12 @@
 //! host's doors read one flag table), the verb a call names and the flags that verb's sub-command declares. The host
 //! refuses a call outside the table before the pack runs; the pack checks again for a direct run.
 
-use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
+use fgos_host_runtime::child_env::{ONLY_TESTS_VAR, ONLY_TEST_IDS_VAR};
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
 use fgos_host_runtime::verify_contract::{
-    BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, REPORT_ENV, SCOPE_ENV, UNIT_SCOPE,
-    WAIT_FILE_ENV,
+    TestIdentity, BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, MOMENT_ENV, REPORT_ENV,
+    SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
 };
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use std::ffi::OsString;
@@ -236,11 +236,22 @@ fn test_verb(
     base: String,
     json: bool,
 ) -> Result<i32, Failure> {
-    use crate::test::{depmap, plan, run, select, toolchain};
+    use crate::test::{adapter, plan, run};
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
-    let languages = toolchain::project_languages(root).map_err(settings_refusal)?;
-    let toolchains = toolchain::toolchains(&languages);
-    let all_tests = toolchain::discover_tests(&toolchains, root, &settings);
+    let languages = adapter::project_languages(root).map_err(settings_refusal)?;
+    let adapters = adapter::registry(&languages, &settings);
+    let mut listed = std::collections::BTreeMap::new();
+    for one in &adapters {
+        let units = adapter::listed_units(one.as_ref(), root, &settings).map_err(|detail| {
+            Failure::Refused(crate::test::run::Refusal {
+                code: "tests-not-listed",
+                detail,
+            })
+        })?;
+        if let Some(units) = units {
+            listed.insert(one.name().to_owned(), units);
+        }
+    }
     // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
     let before = call.flags().positional.len().saturating_sub(1);
     if before > 0 {
@@ -249,13 +260,18 @@ fn test_verb(
         )));
     }
     let rest = call.arguments();
-    let graph = |root: &std::path::Path| toolchain::workspace_crates(root);
     // Read before the contract is scrubbed. A unit's verify names the file; a gate under a ticket inherits it.
     let wait_file = [WAIT_FILE_ENV, HEAD_TICKET_PROGRESS_ENV]
         .iter()
         .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()))
         .map(std::path::PathBuf::from);
-    let queue = |seat| run::full_suite_queue(seat, wait_file.as_deref());
+    let machine = crate::settings::machine_settings(main).map_err(settings_refusal)?;
+    let seats = crate::test::seats::TestSeats::of_env(&machine, wait_file.as_deref());
+    let queue = |seat| run::full_suite_queue(seat, machine.compiles_at_once, wait_file.as_deref());
+    // The cache is the check's choice (`--compile-cache`), within what the machine allows.
+    let cached = sub == "run" && call.switch("compile-cache").map_err(Failure::Usage)?;
+    let compile_cache =
+        || cached.then(|| crate::test::adapters::compile_cache(root, main, &machine))?;
     let ports = run::RunPorts {
         spawn: &run::spawn_child,
         queue: &queue,
@@ -263,17 +279,23 @@ fn test_verb(
         agents: &run::agents_now,
         root: root.to_path_buf(),
         main: main.to_path_buf(),
-        compile_cache: &|| run::compile_cache(root, main),
-        toolchains: &toolchains,
+        compile_cache: &compile_cache,
+        adapters: &adapters,
+        seats: &seats,
     };
     let caught = || fgos_process::interrupt::catch();
-    if sub == "refresh" {
-        let _caught = caught();
-        return run::refresh(&rest, &all_tests, &settings, &ports, &graph)
-            .map_err(Failure::Refused);
-    }
+    let scope = match call.value("scope").map_err(Failure::Usage)?.as_deref() {
+        None | Some("affected") => plan::Scope::Affected,
+        Some("own") => plan::Scope::Own,
+        Some("all") => plan::Scope::All,
+        Some(other) => {
+            return Err(Failure::Usage(format!(
+                "--scope takes own, affected or all, got \"{other}\""
+            )))
+        }
+    };
     let defer_over = match call.value("defer-over").map_err(Failure::Usage)? {
-        None => select::DEFER_OVER_SECONDS,
+        None => settings.defer_over_seconds as f64,
         Some(raw) => raw
             .parse::<f64>()
             .ok()
@@ -286,6 +308,10 @@ fn test_verb(
         .ok()
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
         .unwrap_or_default();
+    let only_ids = std::env::var(ONLY_TEST_IDS_VAR)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<TestIdentity>>(&text).ok())
+        .unwrap_or_default();
     let named_paths = std::env::var_os(CHANGED_FILES_ENV)
         .filter(|_| !only_tests.is_empty())
         .and_then(|file| std::fs::read_to_string(file).ok())
@@ -297,39 +323,48 @@ fn test_verb(
         });
     let outcome = plan::plan(&plan::PlanInput {
         root,
+        main,
         base: &base,
+        scope,
         defer_over,
-        all_tests,
         weights: &weights,
-        map_path: main.join(depmap::DEP_MAP_PATH),
-        graph: &graph,
-        toolchains: &toolchains,
+        adapters: &adapters,
+        settings: &settings,
+        listed: &listed,
         named_paths,
+        only_names: &only_tests,
+        only_ids: &only_ids,
     });
     if sub == "plan" {
         return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));
     }
     let only = call.value("only").map_err(Failure::Usage)?;
-    if let Some(only) = only.as_deref().filter(|o| *o != "node" && *o != "rust") {
+    let known = adapter::names(&adapters);
+    if let Some(only) = only.as_deref().filter(|o| !known.contains(o)) {
         return Err(Failure::Usage(format!(
-            "--only takes node or rust, got \"{only}\""
+            "--only takes the name of an adapter ({}), got \"{only}\"",
+            known.join(", ")
         )));
     }
+    let record = call.switch("record").map_err(Failure::Usage)?;
     // Read above and removed, so no test this run starts narrows its own nested runs.
     std::env::remove_var(ONLY_TESTS_VAR);
+    std::env::remove_var(ONLY_TEST_IDS_VAR);
     // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
     let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
-    let shared =
-        std::env::var(SCOPE_ENV).is_ok_and(|scope| scope == UNIT_SCOPE || scope == BRANCH_SCOPE);
+    // Either names a verify: an older harness sets the scope only.
+    let shared = std::env::var(SCOPE_ENV)
+        .is_ok_and(|scope| scope == UNIT_SCOPE || scope == BRANCH_SCOPE)
+        || std::env::var_os(MOMENT_ENV).is_some();
     for name in ENV_NAMES {
         std::env::remove_var(name);
     }
     let args = run::RunArgs {
+        record,
         shared,
         only_tests,
         base,
         only,
-        record: call.switch("record").map_err(Failure::Usage)?,
         rest,
         report,
     };
@@ -337,16 +372,21 @@ fn test_verb(
     run::run(&outcome, &args, &settings, &ports).map_err(Failure::Refused)
 }
 
-/// The order of the moment the caller names (`land` when none is); a name nobody writes is refused.
+/// The order of the moment the caller names (`before-land` when none is); a name nobody writes is refused. The old
+/// name `land`, from a caller or a configuration, is read as `before-land`, and the note says so.
 fn moments_of<'a>(
     root: &std::path::Path,
     asked: &'a str,
-) -> Result<crate::checks::Moments<'a>, Failure> {
-    use crate::settings::{declared_moments, moment, LAND};
+) -> Result<(crate::checks::Moments<'a>, Option<String>), Failure> {
+    use crate::settings::{declared_moments, moment, BEFORE_LAND, LAND, MOMENTS};
     let declared = declared_moments(root).map_err(settings_refusal)?;
-    if asked != LAND && !declared.iter().any(|name| name == asked) {
-        let mut known = vec![LAND.to_owned()];
-        known.extend(declared.into_iter().filter(|name| name != LAND));
+    let name = if asked == LAND { BEFORE_LAND } else { asked };
+    if !MOMENTS.contains(&name) && !declared.iter().any(|known| known == name) {
+        let own = declared
+            .iter()
+            .map(String::as_str)
+            .filter(|known| *known != LAND && !MOMENTS.contains(known));
+        let known: Vec<&str> = MOMENTS.into_iter().chain(own).collect();
         return Err(Failure::Refused(crate::test::run::Refusal {
             code: "verify-moment-unknown",
             detail: format!(
@@ -355,15 +395,26 @@ fn moments_of<'a>(
             ),
         }));
     }
-    Ok(crate::checks::Moments {
-        name: asked,
-        order: moment(root, asked).map_err(settings_refusal)?,
+    let mut order = moment(root, name).map_err(settings_refusal)?;
+    let mut old_key = false;
+    if name == BEFORE_LAND && order.is_none() {
+        order = moment(root, LAND).map_err(settings_refusal)?;
+        old_key = order.is_some();
+    }
+    let note = (old_key || asked == LAND).then(|| {
+        format!("\"{LAND}\" is the old name of the moment {BEFORE_LAND}; write {BEFORE_LAND}")
+    });
+    let moments = crate::checks::Moments {
+        name,
+        order,
+        old_key,
         others: declared
             .iter()
-            .filter(|name| *name != asked)
-            .filter_map(|name| moment(root, name).ok().flatten())
+            .filter(|other| *other != name && !(name == BEFORE_LAND && *other == LAND))
+            .filter_map(|other| moment(root, other).ok().flatten())
             .collect(),
-    })
+    };
+    Ok((moments, note))
 }
 
 /// One host call for the branch-point checkout, on the project's activated host.
@@ -387,10 +438,10 @@ fn branch_point_env(
     root: &std::path::Path,
     main: &std::path::Path,
 ) -> Result<crate::branch_point::BuildEnv, Failure> {
-    let languages = crate::test::toolchain::project_languages(root).map_err(settings_refusal)?;
-    let toolchain: Vec<&str> = crate::test::toolchain::toolchains(&languages)
+    let languages = crate::test::adapter::project_languages(root).map_err(settings_refusal)?;
+    let toolchain: Vec<&str> = crate::test::adapter::registry(&languages, &Default::default())
         .iter()
-        .flat_map(|t| t.cache_env().iter().copied())
+        .flat_map(|a| a.cache_env().iter().copied())
         .collect();
     crate::branch_point::BuildEnv::new(
         crate::settings::branch_point_cache_env(root).map_err(settings_refusal)?,
@@ -409,10 +460,13 @@ fn verify_verb(
 ) -> Result<i32, Failure> {
     use crate::verify::{render_text, verify, VerifyInput, VerifyPorts, DEPTH_ENV};
     let moment = call.value("moment").map_err(Failure::Usage)?;
-    let moment = moment.as_deref().unwrap_or(crate::settings::LAND);
-    let moments = moments_of(root, moment)?;
+    let asked = moment.as_deref().unwrap_or(crate::settings::BEFORE_LAND);
+    let (moments, old_name) = moments_of(root, asked)?;
+    let moment = moments.name;
+    let dirty = call.switch("dirty").map_err(Failure::Usage)?;
     let declared = crate::settings::verify_checks(root).map_err(settings_refusal)?;
-    let ladder = crate::checks::ladder(root, declared, moments).map_err(settings_refusal)?;
+    let mut ladder = crate::checks::ladder(root, declared, moments).map_err(settings_refusal)?;
+    ladder.warnings.extend(old_name);
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let tests_digest = crate::settings::tests_digest(&settings);
     let now =
@@ -433,15 +487,18 @@ fn verify_verb(
             tip,
         )
     };
+    let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
     let verified = verify(
         &VerifyInput {
             root,
             main,
             base,
             moment,
+            dirty,
             ladder: &ladder,
             tests_digest: &tests_digest,
             build_env: &build_env,
+            report: report.as_deref(),
         },
         &VerifyPorts {
             spawn: &crate::test::run::spawn_child,
