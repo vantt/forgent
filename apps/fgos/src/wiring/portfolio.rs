@@ -154,6 +154,8 @@ pub struct CheckOptions {
     pub strict: bool,
     pub check_index: bool,
     pub new_files: Vec<PathBuf>,
+    /// The ids of the rows the record holds: a citation of one is known even when no file shows the row.
+    pub recorded: std::collections::BTreeSet<String>,
 }
 
 impl Default for CheckOptions {
@@ -162,6 +164,7 @@ impl Default for CheckOptions {
             strict: false,
             check_index: true,
             new_files: Vec::new(),
+            recorded: Default::default(),
         }
     }
 }
@@ -739,6 +742,7 @@ pub fn generate_backlog_index_for_commit(
         root,
         &CheckOptions {
             check_index: false,
+            recorded: lens.store.items.keys().cloned().collect(),
             ..CheckOptions::default()
         },
     )
@@ -817,6 +821,15 @@ pub(super) fn backlog_item_name(path: &str) -> Option<&str> {
         .iter()
         .find_map(|dir| path.strip_prefix(dir))
         .filter(|name| name.ends_with(".md") && !name.contains('/'))
+}
+
+/// The row id the file name of the item path `path` starts with, as `holds` knows it: the longest prefix up to a `-`.
+pub(super) fn row_id_of_name(path: &str, holds: impl Fn(&str) -> bool) -> Option<&str> {
+    let name = backlog_item_name(path)?.strip_suffix(".md")?;
+    std::iter::once(name.len())
+        .chain(name.rmatch_indices('-').map(|(at, _)| at))
+        .map(|end| &name[..end])
+        .find(|id| holds(id))
 }
 
 /// The backlog item paths the index of the checkout `repo` tracks, read through the Git door; the
@@ -1213,7 +1226,11 @@ pub fn check_portfolio(
     }
 
     // 4. Citation integrity: referenced ids must exist
-    let item_ids: std::collections::HashSet<&str> = items.iter().map(|it| it.id.as_str()).collect();
+    let item_ids: std::collections::HashSet<&str> = items
+        .iter()
+        .map(|it| it.id.as_str())
+        .chain(options.recorded.iter().map(String::as_str))
+        .collect();
     let disc_ids: std::collections::HashSet<&str> =
         discussions.iter().map(|d| d.id.as_str()).collect();
 

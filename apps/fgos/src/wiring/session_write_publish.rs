@@ -9,8 +9,8 @@
 //! - `path_oid` is the git blob id of the file as the main checkout holds it, hashed by the Git door (never written).
 //! - `publish` lands the path: only that path is committed with the subject `docs(<role>): write <path>` and the
 //!   head's writer key, and the checked-out branch is pushed without force; a land refusal comes back by its own
-//!   name. A portfolio file's hand edit is first reverse-loaded into the work-item record (attributed to the writer,
-//!   applied once the land is published); its render and the index wait for the next `fgos backlog checkpoint`.
+//!   name. A file `fgos backlog print` writes (the index and the row files) is refused `write-file-printed`, naming
+//!   the command that changes the record instead. A plan's or a discussion's file is landed as any other.
 //!
 //! The composition root hands it to the supervisor route as a parameter (`fgos_run_supervisor::route::main`).
 // The land refusal is the land door's by-value error and a few publisher entry points are wired by a later step;
@@ -30,7 +30,6 @@ use fgos_git::{
 use fgos_land::land::{catch_up, catch_up_if_behind, LandCommand, LandPorts};
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, SaveBy, WritePublisher};
 
-use super::backlog_checkpoint::{self, SupervisionEdit};
 use super::branch_refresh;
 
 /// The remote a land publishes to; the same one the sequence counters use.
@@ -42,9 +41,6 @@ const WAIT_MS: u64 = 30_000;
 /// `lock-busy`: brief contention still answers synchronously (the head's client gives up after 70 s), and the head's
 /// ticket owns the long wait.
 const CATCH_UP_SLOT_WAIT_MS: u64 = 5_000;
-/// How long the best-effort pull after a failed publish waits for the merge slot: it only freshens the checkout, so a
-/// busy slot is not worth a long wait.
-const PULL_AFTER_FAILURE_SLOT_WAIT_MS: u64 = 5_000;
 /// Status entries per page (the Git door's own bound) and pages read at most: a checkout with more changed paths than
 /// this is not a checkout to write into.
 const STATUS_PAGE: usize = 4096;
@@ -102,98 +98,6 @@ impl fgos_run_supervisor::route::CheckRecords for StoreCheckRecords {
             machine,
             at: String::new(),
         });
-    }
-}
-
-/// Edits one tracked file of the main checkout and publishes it to origin, or undoes the edit: catch up under the
-/// merge slot (30 s, because a confined caller's request is killed after 60 s), refuse a dirty path or a symlink
-/// anywhere along it, read the file, let `edit` turn what it holds into the bytes to publish, write them durably,
-/// land that one path as `role`, and on a refusal restore the original bytes (only while they are still our
-/// uncommitted edit) and catch up again so this checkout reads the winner of a lost race. Every refusal is one code.
-///
-/// `wait_ms` bounds every lock wait of the edit (the catch-up's merge slot and checkout waits, the land's, and the
-/// catch-up after a refusal), so a caller whose request is killed at a deadline sizes the budget to fit. A wait that
-/// runs out is an ordinary refusal and takes the same restore path. `edit` answers `Ok(None)` when the file already
-/// says what it should: nothing is written or published and the call returns `Ok(false)`; `Ok(true)` means the edit
-/// reached origin.
-pub fn publish_edit(
-    main: &Path,
-    path: &str,
-    role: &str,
-    actor: &str,
-    wait_ms: u64,
-    edit: impl FnOnce(&str) -> Result<Option<String>, String>,
-) -> Result<bool, EditRefusal> {
-    catch_up_within(main, actor, wait_ms, wait_ms).map_err(|e| match e {
-        CatchUpRefusal::BranchAhead(_) => "write-branch-ahead".to_owned(),
-        CatchUpRefusal::Busy { code, .. } => code,
-        CatchUpRefusal::Refused(why) => why.code,
-    })?;
-    if !path_clean(main, path).map_err(|e| e.code)? {
-        return Err("admission-path-dirty".into());
-    }
-    // A git tree may name symlinks; never follow one into a different directory at write time.
-    let mut walked = main.to_path_buf();
-    for part in path.split('/') {
-        walked.push(part);
-        if std::fs::symlink_metadata(&walked)
-            .map_err(|_| "admission-path-unreadable")?
-            .file_type()
-            .is_symlink()
-        {
-            return Err("admission-path-symlink".into());
-        }
-    }
-    let original =
-        std::fs::read_to_string(&walked).map_err(|_| "admission-path-unreadable".to_owned())?;
-    let Some(edited) = edit(&original)? else {
-        return Ok(false);
-    };
-    let dir = walked.parent().ok_or("admission-path-unreadable")?;
-    let name = walked
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or("admission-path-unreadable")?;
-    fgos_durable_file::replace_durably(dir, name, edited.as_bytes())
-        .map_err(|_| "admission-write-failed")?;
-    let edit = SupervisionEdit {
-        path,
-        original: &original,
-        edited: &edited,
-    };
-    if let Err(why) = publish_with_edit(main, path, role, actor, wait_ms, Some(&edit)) {
-        if path_clean(main, path).is_ok_and(|clean| !clean)
-            && std::fs::read_to_string(&walked).is_ok_and(|text| text == edited)
-        {
-            fgos_durable_file::replace_durably(dir, name, original.as_bytes()).map_err(|_| {
-                EditRefusal {
-                    code: format!("{}:admission-restore-failed", why.code),
-                }
-            })?;
-        }
-        // A push that lost the race leaves this trunk behind origin: pull it now, so this checkout reads the
-        // winner's bytes. Best effort; the next catch-up retries a failure.
-        let _ = catch_up_within(main, actor, wait_ms, PULL_AFTER_FAILURE_SLOT_WAIT_MS);
-        return Err(EditRefusal { code: why.code });
-    }
-    Ok(true)
-}
-
-/// Why `publish_edit` refused: the one code.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EditRefusal {
-    pub code: String,
-}
-
-impl From<String> for EditRefusal {
-    fn from(code: String) -> Self {
-        Self { code }
-    }
-}
-
-impl From<&str> for EditRefusal {
-    fn from(code: &str) -> Self {
-        code.to_owned().into()
     }
 }
 
@@ -658,51 +562,29 @@ fn catch_up_within(
     })
 }
 
-/// The item contract and the backlog index generator live in the sibling `portfolio` module.
+/// The names and ids of the backlog files are read by the sibling `portfolio` module.
 use super::portfolio;
 
-/// Before a backlog item file is committed: it must hold the item frontmatter contract and sit at its convention path
-/// `plans/backlog/<id>-<slug>.md` (`write-item-invalid` otherwise; the request takes back a file it created), a
-/// file Git does not track yet takes a minted id, and no other tracked file holds its id. The generated index is not written here: the next
-/// `fgos backlog checkpoint` renders it.
-fn check_backlog_item(checkout: &Checkout, path: &str) -> Result<(), PublishRefusal> {
-    let invalid = |detail: String| refusal("write-item-invalid", detail);
-    let text = std::fs::read_to_string(checkout.main.join(path))
-        .map_err(|e| refusal("write-path-unreadable", format!("{path}: {e}")))?;
-    let item =
-        portfolio::read_backlog_item(Path::new(path), &text).map_err(|e| invalid(e.to_string()))?;
-    let slug = item
-        .filename
-        .strip_prefix(&format!("{}-", item.id))
-        .and_then(|rest| rest.strip_suffix(".md"))
-        .filter(|slug| !slug.is_empty());
-    if slug.is_none() {
-        return Err(invalid(format!(
-            "{path}: the file name must be {}-<slug>.md",
-            item.id
-        )));
-    }
-    let tracked = portfolio::tracked_item_paths(&checkout.driver, &checkout.repo)
-        .map_err(|cause| refusal("write-status-unreadable", cause))?;
-    // A file Git does not track yet is a new item: it takes a minted id, never a pre-minting shape.
-    if !tracked.contains(path) && !portfolio::is_valid_backlog_id(&item.id) {
-        return Err(invalid(format!(
-            "{path}: a new item takes a minted id (fgos identity mint backlog), not '{}'",
-            item.id
-        )));
-    }
-    // One file per id: another tracked file of the same id would make the index the checkpoint renders invalid.
-    let prefix = format!("{}-", item.id);
-    if let Some(other) = tracked.iter().find(|other| {
-        other.as_str() != path
-            && portfolio::backlog_item_name(other).is_some_and(|name| name.starts_with(&prefix))
-    }) {
-        return Err(invalid(format!(
-            "{path}: id '{}' is already the item {other}",
-            item.id
-        )));
-    }
-    Ok(())
+/// Why `path` is not a head's to write: `fgos backlog print` writes it from the record. Names the command that changes
+/// what the file shows: the file's own row's, or `backlog add` where the record holds no such row.
+fn printed_refusal(root: &Path, path: &str) -> Option<PublishRefusal> {
+    const ADD: &str = "a new row is opened with `fgos backlog add --input <file|->`";
+    let change = if path == "plans/backlog.md" {
+        format!("change a row with `fgos backlog set <id>`; {ADD}")
+    } else {
+        portfolio::backlog_item_name(path)?;
+        let view = super::backlog_host::index_inputs(root).1;
+        match portfolio::row_id_of_name(path, |id| view.items.contains_key(id)) {
+            Some(id) => format!(
+                "change it with `fgos backlog set {id}` (`--status`, `--title`, `--replace` or `--rewrite` of why, done-when or notes)"
+            ),
+            None => format!("the record holds no row of this name; {ADD}"),
+        }
+    };
+    Some(refusal(
+        "write-file-printed",
+        format!("{path} is printed from the record: {change}"),
+    ))
 }
 
 /// Lands `path` from the main checkout of `root` for the head holding `role`, written as `writer`. Returns the commit.
@@ -718,52 +600,20 @@ pub fn publish_within(
     writer: &str,
     wait_ms: u64,
 ) -> Result<String, PublishRefusal> {
-    publish_with_edit(root, path, role, writer, wait_ms, None)
-}
-
-fn publish_with_edit(
-    root: &Path,
-    path: &str,
-    role: &str,
-    writer: &str,
-    wait_ms: u64,
-    edit: Option<&SupervisionEdit<'_>>,
-) -> Result<String, PublishRefusal> {
-    let checkout = open_main(root)?;
-    if portfolio::backlog_item_name(path).is_some() {
-        check_backlog_item(&checkout, path)?;
+    if let Some(printed) = printed_refusal(root, path) {
+        return Err(printed);
     }
+    let checkout = open_main(root)?;
     let command = LandCommand {
         target: Some(checked_out_branch(&checkout)?),
         paths: Some(vec![path.to_owned()]),
         message: format!("docs({role}): write {path}"),
         ..LandCommand::default()
     };
-    let refused = |why: backlog_checkpoint::CheckpointRefusal| refusal(&why.code, why.detail);
     with_land_ports(&checkout, writer, (wait_ms, wait_ms), |ports| {
-        if !backlog_checkpoint::is_rendered_file(path) {
-            return fgos_land::land::land(&command, ports)
-                .map(|landed| landed.main_sha)
-                .map_err(|why| refusal(&why.code, why.detail_with_note()));
-        }
-        let index = |at: &Path, committing: &[String]| {
-            let (order, store) = super::backlog_host::index_inputs(&checkout.main);
-            let lens = portfolio::IndexLens {
-                order: &order,
-                store: &store,
-            };
-            portfolio::backlog_index(&checkout.driver, &checkout.repo, at, committing, &lens)
-        };
-        backlog_checkpoint::with_record_port(
-            &checkout.main,
-            writer,
-            backlog_checkpoint::resolve_checkpoint_caller(writer),
-            &index,
-            edit,
-            |port, _| backlog_checkpoint::land_reverse_loaded(ports, port, &command, path),
-        )
-        .map_err(refused)?
-        .map_err(refused)
+        fgos_land::land::land(&command, ports)
+            .map(|landed| landed.main_sha)
+            .map_err(|why| refusal(&why.code, why.detail_with_note()))
     })?
 }
 

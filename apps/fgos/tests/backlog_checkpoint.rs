@@ -7,7 +7,7 @@
 //! - `driver`: what the checkpoint does with the record's answers (judging plans, holding one back, committing and
 //!   settling), against a real repository and bare remote with a stand-in record.
 //! - `verb`: the whole checkpoint over the real record (`StoreItemLog`) and the real index generator, and a head's
-//!   `session write` of a portfolio file (`publish_within`, `publish_edit`).
+//!   `session write` of a plan or discussion file.
 // The land refusal is the land door's by-value error; the proofs return it as it is.
 #![allow(
     clippy::result_large_err,
@@ -1625,7 +1625,7 @@ mod verb {
     };
     use super::backlog_host::{self, StoreItemLog};
     use super::portfolio::{self, AddCaller, DoorCall, NewBacklogRow};
-    use super::session_write_publish::{self, publish_within};
+    use super::session_write_publish::publish_within;
     use super::{git, item_text, ROLE};
     use super::{run_in_child, run_reparented_in_child};
     use fgos_git::{GitDriver, RemoteGrant, ResolveRepo};
@@ -2355,282 +2355,46 @@ mod verb {
         );
     }
 
-    // Existing reverse-load proofs cover head/branch edits, not the legacy supervision door's own delta.
     #[test]
-    fn supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits() {
+    fn a_checkpoint_imports_a_foreign_edit_on_the_tip_and_an_edit_a_branch_landed() {
         run_in_child(
-            "verb::supervision_edits_record_claims_only_after_publish_and_still_refuse_hand_edits",
+            "verb::a_checkpoint_imports_a_foreign_edit_on_the_tip_and_an_edit_a_branch_landed",
             || {
-                let scene = RepoScene::new("supervision-edit");
-                scene.add_row("p-efghijklmn", "Initial title", "initial-title");
-                let plan = "plans/demo/plan.md";
-                let discussion = "plans/discussions/ds-demo-topic/DISCUSSION.md";
-                for (path, status) in [(plan, "ready"), (discussion, "settled")] {
-                    fs::create_dir_all(scene.project.join(path).parent().unwrap()).unwrap();
-                    fs::write(
-                        scene.project.join(path),
-                        format!("---\nstatus: {status}\n---\n\n# Demo\n"),
-                    )
-                    .unwrap();
-                    publish_within(&scene.project, path, ROLE, "att-own", 30_000).unwrap();
-                    let call = DoorCall {
-                        sub: "set".into(),
-                        positional: vec![if path == plan {
-                            "plan:demo"
-                        } else {
-                            "discussion:ds-demo"
-                        }
-                        .into()],
-                        status: Some(status.into()),
-                        reason: None,
-                        lifts: None,
-                        layer_c: None,
-                        work_type: None,
-                        ceiling: None,
-                        goal_rank: None,
-                        reviewed: None,
-                        active: None,
-                        not_before: None,
-                        waiting_on: None,
-                        relations: Vec::new(),
-                        remove: false,
-                        base: None,
-                        key: None,
-                        ..Default::default()
-                    };
-                    backlog_host::run_call(
-                        &scene.project,
-                        RepoScene::shipped,
-                        &call,
-                        &scene.caller(),
-                    )
-                    .unwrap();
-                }
-                // This checkpoint first renders both artifacts, so the claim must work with an existing ledger too.
-                fs::write(
-                    scene.project.join(plan),
-                    "---\nstatus: ready\n---\n\n# Demo 2\n",
-                )
-                .unwrap();
-                scene.checkpoint().unwrap();
-                let machine = fgos_identity::machine::read(&scene.state).unwrap();
-                let caller = AddCaller {
-                    machine: machine.clone(),
-                    ..scene.caller()
-                };
-                let door =
-                    |sub: &str, address: &str, holder: Option<&str>, status: Option<&str>| {
-                        let call = DoorCall {
-                            sub: sub.into(),
-                            positional: vec![address.into()],
-                            holder: holder.map(str::to_owned),
-                            status: status.map(str::to_owned),
-                            ..Default::default()
-                        };
-                        backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &caller)
-                            .unwrap();
-                    };
-                // Admission is the door's claim then its status write: nothing is committed or pushed.
-                let tip_before = scene.remote_tip();
-                door("claim", "plan:demo", Some("head:lead-demo"), None);
-                door("set", "plan:demo", None, Some("running"));
-                assert_eq!(
-                    scene.remote_tip(),
-                    tip_before,
-                    "a claim and a status write commit nothing"
-                );
-                let view = scene.view();
-                let admitted = &view.artifacts["plan:demo"];
-                assert_eq!(admitted.status.as_deref(), Some("running"));
-                assert_eq!(admitted.claim.as_ref().unwrap().holder, "head:lead-demo");
-                assert_eq!(admitted.claim.as_ref().unwrap().host, machine);
-                door(
-                    "claim",
-                    "discussion:ds-demo",
-                    Some("head:planner-demo"),
-                    None,
-                );
-                // Claimed under the short address, recorded under the directory form: one item under both.
-                let view = scene.view();
-                assert_eq!(
-                    view.claim_address("discussion:ds-demo"),
-                    Some("discussion:ds-demo-topic")
-                );
-                assert_eq!(
-                    view.claim_of("discussion:ds-demo").unwrap().holder,
-                    "head:planner-demo"
-                );
-                // A later normal checkpoint must retain both facts, not strip them as stale frontmatter.
-                let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
-                fs::write(
-                    scene.project.join(discussion),
-                    format!("{claimed}\nprose\n"),
-                )
-                .unwrap();
-                publish_within(&scene.project, discussion, ROLE, "att-own", 30_000).unwrap();
-                scene.checkpoint().unwrap();
-                let plan_text = fs::read_to_string(scene.project.join(plan)).unwrap();
-                assert!(!plan_text.contains("status: running"), "{plan_text}");
-                assert!(!plan_text.contains("lead:"), "{plan_text}");
-                assert!(
-                    !git(&scene.remote, &["show", &format!("trunk:{discussion}")])
-                        .contains("planner:")
-                );
-                let claimed = fs::read_to_string(scene.project.join(discussion)).unwrap();
-                let hand_edit = claimed.replacen("---\n", "---\nhost: foreign-machine\n", 1);
-                assert_ne!(hand_edit, claimed);
-                fs::write(scene.project.join(discussion), &hand_edit).unwrap();
-                let events_before = scene.events().len();
-                let refused =
-                    publish_within(&scene.project, discussion, "planner", "att-own", 30_000)
-                        .unwrap_err();
-                assert_eq!(
-                    refused.code, "land-reverse-load-refused",
-                    "a role name grants no bypass"
-                );
-                // Once that line is on the target tip it is a stale line: a later edit passes and imports nothing.
-                git(&scene.project, &["add", discussion]);
-                git(&scene.project, &["commit", "-qm", "hand edit"]);
-                git(&scene.project, &["push", "-q", "origin", "trunk"]);
-                session_write_publish::publish_edit(
-                    &scene.project,
-                    discussion,
-                    "planner",
-                    "att-own",
-                    30_000,
-                    |original| Ok(Some(format!("{original}\nmore prose\n"))),
-                )
-                .unwrap();
-                assert_eq!(scene.events().len(), events_before);
-                assert_eq!(
-                    scene.view().claim_of("discussion:ds-demo").unwrap().host,
-                    machine
-                );
-            },
-        );
-    }
-
-    #[test]
-    fn publish_within_reverse_loads_one_file_and_a_checkpoint_imports_a_foreign_edit_on_the_tip() {
-        run_in_child(
-            "verb::publish_within_reverse_loads_one_file_and_a_checkpoint_imports_a_foreign_edit_on_the_tip",
-            || {
-                let scene = RepoScene::new("publish-within-rl");
+                let scene = RepoScene::new("tip-edits");
                 let row_path = scene.add_row("p-efghijklmn", "Initial title", "initial-title");
-                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
-                fs::write(
-                    scene.project.join("plans/demo/plan.md"),
-                    "---\nstatus: draft\n---\n\n# Demo\n",
-                )
-                .unwrap();
-                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000).unwrap();
                 scene.checkpoint().unwrap();
 
-                // 1. Valid edit driven through `publish_within`.
-                let expected_caller = resolve_checkpoint_caller("att-own");
-                let v1 = fs::read_to_string(scene.project.join(&row_path)).unwrap();
-                fs::write(
-                    scene.project.join(&row_path),
-                    v1.replace("title: Initial title", "title: Edited via publish"),
-                )
-                .unwrap();
-                publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000).unwrap();
-                assert_eq!(scene.view().items["p-efghijklmn"].title, "Edited via publish");
-                let last_env = scene.events().last().unwrap().envelope().clone();
-                assert_eq!(last_env.writer.handle, expected_caller.handle);
-                assert_eq!(last_env.writer.machine, expected_caller.machine);
-
-                // 2. Invalid transition (`backlog` -> `done`) passes `check_backlog_item` and is refused by `checkpoint_load`.
-                let v2 = fs::read_to_string(scene.project.join(&row_path)).unwrap();
-                let tip_before = scene.remote_tip();
-                let events_before = scene.events().len();
-                fs::write(
-                    scene.project.join(&row_path),
-                    v2.replace("status: proposed", "status: done"),
-                )
-                .unwrap();
-                let err = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
-                    .expect_err("invalid transition refused");
-                assert_eq!(err.code, "land-reverse-load-refused", "{err:?}");
-                assert_eq!(scene.remote_tip(), tip_before);
-                assert_eq!(scene.events().len(), events_before);
-                fs::write(scene.project.join(&row_path), &v2).unwrap();
-
-                // 3. Both-sides change driven through `publish_within` keeps the store's value.
-                scene.set_item("p-efghijklmn", Some("store wins"));
-                fs::write(
-                    scene.project.join(&row_path),
-                    v2.replace("\n---\n", "\nwaitingOn: file loses\n---\n"),
-                )
-                .unwrap();
-                let err_no_plan = publish_within(&scene.project, &row_path, ROLE, "att-own", 30_000)
-                    .expect_err("item-only both-sides has no question ref");
-                assert_eq!(err_no_plan.code, "land-question-ref-missing", "{err_no_plan:?}");
-                // A ref-bearing file: the plan's own both-sides change on `plans/demo/plan.md`.
-                fs::write(scene.project.join(&row_path), &v2).unwrap();
-                let call_plan = DoorCall {
-                    sub: "set".into(),
-                    positional: vec!["plan:demo".into()],
-                    status: Some("ready".into()),
-                    reason: None,
-                    lifts: None,
-                    layer_c: None,
-                    work_type: None,
-                    ceiling: None,
-                    goal_rank: None,
-                    reviewed: None,
-                    active: None,
-                    not_before: None,
-                    waiting_on: None,
-                    relations: Vec::new(),
-                    remove: false,
-                    base: None,
-                    key: None,
-                    ..Default::default()
-                };
-                backlog_host::run_call(&scene.project, RepoScene::shipped, &call_plan, &scene.caller()).unwrap();
-                fs::write(
-                    scene.project.join("plans/demo/plan.md"),
-                    "---\nstatus: withdrawn\n---\n\n# Demo\n",
-                )
-                .unwrap();
-                publish_within(&scene.project, "plans/demo/plan.md", ROLE, "att-own", 30_000)
-                    .expect("both-sides keeps store value");
-                // The write lands the file as written, and the line stays: `ready` is never printed over it.
-                let c_both = scene.checkpoint().unwrap().main_sha;
-                assert!(
-                    git(&scene.project, &["show", &format!("{c_both}:plans/demo/plan.md")]).contains("status: withdrawn")
+                // A second clone with empty `.fgos/cache` and a foreign-push hand edit already on tip imports it.
+                git(
+                    &scene.other,
+                    &["pull", "-q", "--ff-only", "origin", "trunk"],
                 );
-                assert_eq!(
-                    scene.view().artifacts["plan:demo"].status.as_deref(),
-                    Some("ready")
-                );
-
-                // A remote that moves while the land runs is the land door's to retry (`fgos-land`'s own retry
-                // proofs); a write's import is settled only once its land is published, so a retry imports once.
-
-                // 5. Second clone with empty `.fgos/cache` and a foreign-push hand edit already on tip imports it.
-                git(&scene.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
                 let other_row = fs::read_to_string(scene.other.join(&row_path)).unwrap();
                 fs::write(
                     scene.other.join(&row_path),
-                    other_row.replace("title: Edited via publish", "title: Foreign push on tip"),
+                    other_row.replace("title: Initial title", "title: Foreign push on tip"),
                 )
                 .unwrap();
                 git(&scene.other, &["commit", "-qam", "foreign hand edit"]);
                 git(&scene.other, &["push", "-q", "origin", "trunk"]);
                 // Clear project's `.fgos/cache` (simulating a second clone with empty cache) and sync to tip.
                 let _ = fs::remove_dir_all(scene.project.join(".fgos/cache"));
-                git(&scene.project, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+                git(
+                    &scene.project,
+                    &["pull", "-q", "--ff-only", "origin", "trunk"],
+                );
                 scene.checkpoint().unwrap();
                 assert_eq!(
                     scene.view().items["p-efghijklmn"].title,
                     "Foreign push on tip",
                     "empty-cache second clone must import tip hand edit"
                 );
-                assert!(!RenderLedger::read(&scene.project).unwrap().renders.is_empty());
+                assert!(!RenderLedger::read(&scene.project)
+                    .unwrap()
+                    .renders
+                    .is_empty());
 
-                // 6. A branch landed through the land door carries a row edit onto the tip; the next checkpoint
+                // A branch landed through the land door carries a row edit onto the tip; the next checkpoint
                 // imports it as a hand edit on the tip and renders the store's facts over it.
                 git(&scene.project, &["checkout", "-qb", "feat"]);
                 let branch_row = fs::read_to_string(scene.project.join(&row_path)).unwrap();
@@ -2655,9 +2419,15 @@ mod verb {
                     .unwrap();
                 let out = scene.checkpoint().unwrap();
                 assert_eq!(scene.view().items["p-efghijklmn"].title, "Branch edit");
-                let landed_row = git(&scene.project, &["show", &format!("{}:{row_path}", out.main_sha)]);
+                let landed_row = git(
+                    &scene.project,
+                    &["show", &format!("{}:{row_path}", out.main_sha)],
+                );
                 assert!(landed_row.contains("title: Branch edit"), "{landed_row}");
-                assert!(landed_row.contains("waitingOn: store in branch land"), "{landed_row}");
+                assert!(
+                    landed_row.contains("waitingOn: store in branch land"),
+                    "{landed_row}"
+                );
             },
         );
     }
@@ -3520,9 +3290,9 @@ mod verb {
     }
 
     #[test]
-    fn a_write_refuses_when_the_question_store_is_unreadable() {
+    fn a_checkpoint_refuses_when_the_question_store_is_unreadable() {
         run_in_child(
-            "verb::a_write_refuses_when_the_question_store_is_unreadable",
+            "verb::a_checkpoint_refuses_when_the_question_store_is_unreadable",
             || {
                 let scene = RepoScene::new("bad-qstore");
                 let disc_path = "plans/discussions/ds-aaaaaaaaaa-q/DISCUSSION.md";
@@ -3581,10 +3351,9 @@ mod verb {
                 // Another copy's second question event without its first: the questions are not all here.
                 give_a_question_history_with_a_gap(&scene.project);
 
-                let err = publish_within(&scene.project, disc_path, ROLE, "att-own", 30_000)
-                    .expect_err(
-                        "corrupt question store must refuse instead of reading as 0 questions",
-                    );
+                let err = scene.checkpoint().expect_err(
+                    "corrupt question store must refuse instead of reading as 0 questions",
+                );
                 assert_eq!(err.code, "land-question-store-unreadable", "{err:?}");
             },
         );

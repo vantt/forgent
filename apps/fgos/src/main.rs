@@ -748,7 +748,13 @@ fn main() {
         active_payload_root,
     )));
     service.register_provider(Arc::new(wiring::init::InitProvider::new()));
-    service.register_provider(Arc::new(wiring::migrate::MigrateProvider::new()));
+    service.register_provider(Arc::new(wiring::migrate::MigrateProvider::new(|root| {
+        wiring::backlog_host::index_inputs(root)
+            .1
+            .items
+            .into_keys()
+            .collect()
+    })));
     for descriptor in [
         wiring::dispatch_decide::DECIDE_DESCRIPTOR,
         wiring::dispatch_decide::EXPLAIN_DESCRIPTOR,

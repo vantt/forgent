@@ -517,6 +517,18 @@ created: 2026-11-20
         .refused_items
         .contains(&refused("p-345678nonx", "unknown-source")));
 
+    // A row the record holds is known without a file.
+    let report = check_portfolio(
+        &dir,
+        &CheckOptions {
+            check_index: false,
+            recorded: ["p-234567nonx", "p-345678nonx"].map(str::to_owned).into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(report.refused_items.is_empty(), "{:?}", report.errors);
+
     let _ = fs::remove_dir_all(&dir);
 }
 

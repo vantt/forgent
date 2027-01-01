@@ -650,80 +650,11 @@ fn land_and_settle(
     Ok(answer)
 }
 
-/// Whether `path` is a file the checkpoint renders from the record: a row, a plan or a discussion (the index is the
-/// checkpoint's own output, never an input a writer edits).
-pub fn is_rendered_file(path: &str) -> bool {
-    path != BACKLOG_INDEX && feeds_index(path)
-}
-
-/// A head's write of one rendered file (`session write`): under the merge slot and then the checkpoint mutex, the main
-/// checkout is fast-forwarded, the file's hand edit is reverse-loaded alone (an invalid one refuses the write with
-/// the load's own code), the one path lands with `command`, and the import is settled once it is published. Its
-/// render and the index wait for the next checkpoint.
-pub fn land_reverse_loaded(
-    ports: &LandPorts<'_>,
-    port: &CheckpointPort<'_>,
-    command: &LandCommand,
-    path: &str,
-) -> Result<String, CheckpointRefusal> {
-    with_target_slot(
-        ports,
-        command.target.as_deref(),
-        ports.slot_wait_ms,
-        |held| {
-            let _one = (port.hold)()?;
-            sync_held(ports, held).map_err(from_land)?;
-            (port.freeze)()?;
-            let tip = match ports.git.resolve_head(ports.repo) {
-                Ok(fgos_git::HeadFact::Attached { commit, .. }) => commit,
-                _ => {
-                    return Err(refusal(
-                        "checkpoint-target-unreadable",
-                        "the main checkout is not on a branch with a commit",
-                    ))
-                }
-            };
-            let tip = TipFiles::new(ports, tip);
-            let base = |at: &str| tip.text(at);
-            let created = |at: &str| tip.created_text(at);
-            let committing = [path.to_owned()];
-            let answer = (port.load)(&CheckpointRequest {
-                root: ports.repo.trusted_main_root(),
-                committing: &committing,
-                pending: &[],
-                caller: port.caller,
-                base: &base,
-                created: &created,
-                reverse_only: true,
-            })?;
-            if let Some(skipped) = answer.skipped.first() {
-                return Err(refusal(&skipped.code, skipped.detail.clone()));
-            }
-            for note in &answer.notes {
-                eprintln!("warning: {note}");
-            }
-            let landed = land_paths_held(command, ports, held).map_err(from_land)?;
-            let settled = (port.settle)(&Settlement {
-                caller: port.caller,
-                files: &[],
-                rendered: &[],
-                after_publish: &answer.after_publish,
-            });
-            // The write is published; what settling its import could not do is its warning, and the next checkpoint
-            // reads the file again.
-            if let Err(warning) = settled {
-                eprintln!("warning: {warning}");
-            }
-            Ok(landed.main_sha)
-        },
-    )
-    .map_err(from_land)?
-}
-
 // ---- the record port -------------------------------------------------------------------------------------------
 
-/// The provenance of a head's own door-made edit of a plan or discussion (`session write` through `publish_edit`): its
-/// claim lines are taken as the claim, and the bytes the door read, not the edit, are reverse-loaded.
+/// The provenance of a door-made edit of a plan or discussion: its claim lines are taken as the claim, and the bytes
+/// the door read, not the edit, are reverse-loaded.
+#[allow(dead_code)] // no door builds one; it goes with this module
 pub struct SupervisionEdit<'a> {
     pub path: &'a str,
     pub original: &'a str,
@@ -909,6 +840,7 @@ fn caller_info_of(caller: &CheckpointCaller) -> CallerInfo {
 /// Resolves the checkpoint's caller once per land through the Identity door (`IdentityCaller`, which checks
 /// `agent_in_ancestry` from this process's own PID upward and fails closed when the process table cannot be
 /// read). Fails closed as an agent whenever the caller cannot be resolved.
+#[allow(dead_code)] // used by the module's own test; it goes with this module
 pub fn resolve_checkpoint_caller(writer: &str) -> CheckpointCaller {
     let (state_root, _) = fgos_holder_lock::state_root();
     resolve_checkpoint_caller_at(&state_root, std::process::id(), writer)
