@@ -165,15 +165,6 @@
       "refusals": ["text-unclosed-fence", "stale-base-version", "replayed-key", "invalid-field","input-invalid", "caller-unresolved", "lock-busy", "unknown-item", "hand-written-stage", "stage-not-derivable", "unknown-domain", "unknown-work-type", "invalid-ceiling", "unknown-layer-c", "cycle"]
     },
     {
-      "verb": "checkpoint",
-      "access": "write",
-      "description": "Bring the rendered work-item files on the trunk up to the event record and land them, for the secretary after a batch of backlog writes and the supervisor once per wake that saw a fact written (granted to those two personas only). Under the target's merge slot and then the checkpoint mutex, from one frozen version of the record, it loads the hand edits made in each rendered file (a file whose edit is invalid is skipped and named, the rest go on), renders plan frontmatter, plans/backlog.md, archive moves, pending row files and pending widens, lands exactly those paths in one commit and settles. It judges no plan and closes no row: set plan:<dir> --status done does both. Answers {landed, mainSha?, paths, widens, skipped, warnings}; nothing to render answers landed false.",
-      "arguments": {},
-      "required": [],
-      "answer": { "landed": "boolean", "mainSha": "the trunk commit, only when landed", "paths": ["each file the commit carries"], "widens": ["plans whose pending widens were written into plan.md"], "skipped": [{ "path": "rendered file left as it is", "code": "refusal its hand edit met", "detail": "why" }], "warnings": ["a note the load kept, a dropped widen, or a settle that failed"] },
-      "refusals": ["checkpoint-store-unreadable", "checkpoint-target-unreadable", "checkpoint-row-invalid", "checkpoint-index-failed", "land-render-ledger-unreadable"]
-    },
-    {
       "verb": "print",
       "access": "write",
       "description": "Print the record to the backlog files on the trunk and land them: every recorded row's file, closed rows moved to the archive, and plans/backlog.md with the plans and discussions not ended. The scheduler's backlog-print job runs it. It takes no path and no text, and never moves the local trunk or the main checkout. A file changed by hand since the last print is left alone and named. Answers {result: printed|nothing-to-print|skipped|text-not-copied, leftAlone, warned}, or a refusal: a refusal of the land keeps its land-* code, and one that carries no code of its own is print-refused.",

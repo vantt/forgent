@@ -181,7 +181,7 @@ impl Scene {
             "hostBin": "/bin/false",
             "cwd": project,
             "identity": {"writerId": "att-own"},
-            "session": {"role": ROLE, "verbs": ["session write"], "writes": ["docs/note.md", "plans/backlog.md", "plans/backlog/*"],
+            "session": {"role": ROLE, "verbs": ["session write"], "writes": ["docs/note.md", "plans/backlog.md", "plans/backlog/*", "plans/backlog-archive/*"],
                         "requestSocketPath": socket},
             "steps": [{"stepId": "finalize-home", "env": {}}]
         });
@@ -863,6 +863,12 @@ fn a_printed_file_is_refused_and_the_refusal_names_the_command(scene: &Scene) {
     fs::create_dir_all(scene.project.join("plans/backlog")).unwrap();
     refused(&row.path, "`fgos backlog set p-abcdefghi2`");
     refused("plans/backlog/p-bcdefghij2-unknown.md", "`fgos backlog add");
+    // A closed row's file lives in the archive and is printed too.
+    fs::create_dir_all(scene.project.join("plans/backlog-archive")).unwrap();
+    refused(
+        "plans/backlog-archive/p-abcdefghi2-first-item.md",
+        "`fgos backlog set p-abcdefghi2`",
+    );
     assert_eq!(scene.remote_tip(), tip, "nothing was published");
     assert_eq!(
         git(&scene.project, &["status", "--porcelain", "--", "plans"]),

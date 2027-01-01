@@ -573,12 +573,17 @@ fn printed_refusal(root: &Path, path: &str) -> Option<PublishRefusal> {
         format!("change a row with `fgos backlog set <id>`; {ADD}")
     } else {
         portfolio::backlog_item_name(path)?;
-        let view = super::backlog_host::index_inputs(root).1;
-        match portfolio::row_id_of_name(path, |id| view.items.contains_key(id)) {
-            Some(id) => format!(
-                "change it with `fgos backlog set {id}` (`--status`, `--title`, `--replace` or `--rewrite` of why, done-when or notes)"
+        match super::backlog_host::view(root, "printed-refusal") {
+            Ok(view) => match portfolio::row_id_of_name(path, |id| view.items.contains_key(id)) {
+                Some(id) => format!(
+                    "change it with `fgos backlog set {id}` (`--status`, `--title`, `--replace` or `--rewrite` of why, done-when or notes)"
+                ),
+                None => format!("the record holds no row of this name; {ADD}"),
+            },
+            Err(why) => format!(
+                "the record cannot be read ({}), so change a recorded row with `fgos backlog set <id>`; {ADD}",
+                why.code
             ),
-            None => format!("the record holds no row of this name; {ADD}"),
         }
     };
     Some(refusal(

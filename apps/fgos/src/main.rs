@@ -809,10 +809,6 @@ fn main() {
                 wiring::backlog_host::add_env(active_payload_root),
             )
             .with_door(Arc::new(|root, call, caller| {
-                // The checkpoint takes the merge slot before the record lock, so it is not a door call.
-                if call.sub == "checkpoint" {
-                    return wiring::backlog_checkpoint::run(root, caller);
-                }
                 // The print takes the merge slot in its own land, so it is not a door call either.
                 if call.sub == "print" {
                     return wiring::backlog_print::run(root);
