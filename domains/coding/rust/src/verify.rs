@@ -11,6 +11,10 @@
 //! a run against another base or another policy never replaces an earlier record of the same tree. A tree that is
 //! not clean, or that a check changes, has no evidence; a verify started by one of its own checks is refused.
 //!
+//! After a unit or a phase a caller may verify the uncommitted tree (`--dirty`): the changed paths include what is not
+//! committed, the tree must end as it started, and the evidence goes to `.fgos/runtime/coding/verify/dirty-<content>/`,
+//! never under a committed tree. At those two moments evidence that cannot be written is a note, not a refusal.
+//!
 //! Each check gets the verify command contract (`fgos_host_runtime::verify_contract`): the merge base, a file of the
 //! changed paths, and a report file of its own. Reds are judged from those files alone, by full test identity, and
 //! the totals are added to the report the verify was handed, which the caller's harness alone judges.
@@ -18,7 +22,10 @@
 use crate::branch_point::{BuildEnv, Place};
 use crate::checks::Ladder;
 use crate::settings::checks_digest;
-use crate::test::changes::{collect_range, commit_and_tree, head_and_merge_base, status_clean};
+use crate::test::changes::{
+    collect_changed, collect_range, commit_and_tree, head_and_merge_base, status_clean,
+};
+use crate::test::fingerprint::{digest_of, file_sha};
 use crate::test::run::{interrupted, ChildSpec, Refusal};
 use crate::test::store;
 use fgos_host_runtime::verify_contract::{
@@ -41,6 +48,8 @@ use std::time::Instant;
 pub const EVIDENCE_DIR: &str = ".fgos/runtime/coding/verify";
 /// Set on every check: a verify run inside a check is a nested call and is refused.
 pub const DEPTH_ENV: &str = "FGOS_CODING_VERIFY_DEPTH";
+/// The moment a phase's verify carries.
+const AFTER_PHASE_MOMENT: &str = "after-phase";
 /// How many dirty paths, or tests, a line of an answer names.
 const DIRTY_SHOWN: usize = 20;
 
@@ -67,6 +76,8 @@ pub struct VerifyInput<'a> {
     pub base: &'a str,
     /// The moment the caller asked for; the ladder is that moment's.
     pub moment: &'a str,
+    /// Verify the tree as it stands, uncommitted paths included; only after a unit or a phase.
+    pub dirty: bool,
     /// What to run, with the advice and warnings to print with the answer (never part of the evidence).
     pub ladder: &'a Ladder,
     /// The digest of the test policy the `tests` check runs under.
@@ -89,7 +100,8 @@ pub struct Verified {
     pub not_started: Vec<String>,
     /// What the comparison with the branch point could not do.
     pub notes: Vec<String>,
-    pub path: PathBuf,
+    /// Where the evidence was written; `None` when a unit's or a phase's verify could not write it.
+    pub path: Option<PathBuf>,
 }
 
 /// The files the checks of one verify are handed, outside the tree under test and removed with it.
@@ -100,7 +112,7 @@ struct Offer {
 
 impl Offer {
     /// A directory or file that cannot be made leaves its variable empty.
-    fn new(root: &Path, merge_base: &str, head: &str, moment: &str) -> Self {
+    fn new(root: &Path, merge_base: &str, head: &str, moment: &str, dirty: bool) -> Self {
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "fgos-coding-verify-env-{}-{}",
@@ -109,9 +121,14 @@ impl Offer {
         ));
         let _ = std::fs::create_dir_all(&dir);
         let text = |p: &Path| p.to_string_lossy().into_owned();
-        // The tree is clean, so the committed range is every change.
+        // On a clean tree the committed range is every change.
         let list = dir.join("changed-files");
-        let listed = collect_range(root, merge_base, head).is_ok_and(|changes| {
+        let changes = if dirty {
+            collect_changed(root, merge_base).map(|collected| collected.changes)
+        } else {
+            collect_range(root, merge_base, head)
+        };
+        let listed = changes.is_ok_and(|changes| {
             let mut paths: Vec<String> = changes.into_iter().map(|c| c.path).collect();
             paths.sort();
             paths.dedup();
@@ -250,6 +267,39 @@ impl CheckPorts for BranchPoint<'_, '_> {
         red.resize(tests.len(), None);
         red
     }
+}
+
+/// The state of one dirty path: a link's target, a file's content and executable bit, or that it is no file.
+fn path_state(path: &Path) -> String {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return "absent".to_owned();
+    };
+    if meta.is_symlink() {
+        let target = std::fs::read_link(path).unwrap_or_default();
+        return format!("link {}", target.to_string_lossy());
+    }
+    #[cfg(unix)]
+    let executable = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o111 != 0;
+    #[cfg(not(unix))]
+    let executable = false;
+    match file_sha(path) {
+        Some(sha) => format!("file {sha} {executable}"),
+        None => "other".to_owned(),
+    }
+}
+
+/// Every path of the checkout at `root` that is not its HEAD, each with its state.
+fn uncommitted(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut paths = status_clean(root)?;
+    paths.sort();
+    paths.dedup();
+    Ok(paths
+        .into_iter()
+        .map(|path| {
+            let state = path_state(&root.join(&path));
+            (path, state)
+        })
+        .collect())
 }
 
 fn origin_of(check: &Value) -> Option<&str> {
@@ -398,17 +448,44 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             format!("base \"{}\": {why}", input.base),
         )
     })?;
-    let dirty = status_clean(input.root).map_err(|why| refusal("verify-tree-dirty", why))?;
-    if !dirty.is_empty() {
+    // A unit or a phase answers a worker, who may be unable to write the evidence.
+    let light = [AFTER_UNIT_MOMENT, AFTER_PHASE_MOMENT].contains(&input.moment);
+    if input.dirty && !light {
+        return Err(refusal(
+            "verify-dirty-moment",
+            format!(
+                "an uncommitted tree is verified at {AFTER_UNIT_MOMENT} or {AFTER_PHASE_MOMENT} only, not at {}",
+                input.moment
+            ),
+        ));
+    }
+    let start = uncommitted(input.root).map_err(|why| refusal("verify-tree-dirty", why))?;
+    if !input.dirty && !start.is_empty() {
+        let paths: Vec<String> = start.into_iter().map(|(path, _)| path).collect();
         return Err(dirty_refusal(
             "verify-tree-dirty",
             "the worktree is not its HEAD; commit or remove",
-            &dirty,
+            &paths,
         ));
     }
-    let (_, tree) = commit_and_tree(input.root, "HEAD")
-        .map_err(|why| refusal("verify-base-unresolvable", why))?;
-    let offer = Offer::new(input.root, &merge_base, &head, input.moment);
+    // What the evidence is kept under: the committed tree, or a name of the uncommitted content's own.
+    let tree = if input.dirty {
+        format!(
+            "dirty-{}",
+            digest_of(json!([head, start]).to_string().as_bytes())
+        )
+    } else {
+        commit_and_tree(input.root, "HEAD")
+            .map_err(|why| refusal("verify-base-unresolvable", why))?
+            .1
+    };
+    // What the comparison takes for the tip: uncommitted work is never its own branch point.
+    let tip = if input.dirty && !start.is_empty() {
+        &tree
+    } else {
+        &head
+    };
+    let offer = Offer::new(input.root, &merge_base, &head, input.moment, input.dirty);
     let mut env = offer.env.clone();
     env.push((DEPTH_ENV.to_owned(), "1".to_owned()));
     let point = BranchPoint {
@@ -483,7 +560,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         let comparing = Instant::now();
         notes.extend(mark_origins(
             &point,
-            &head,
+            tip,
             &mut results,
             None,
             RunOptions::default(),
@@ -521,8 +598,17 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         ));
     }
     let after = head_and_merge_base(input.root, input.base).map(|(head, _)| head);
-    let dirty_after = status_clean(input.root).unwrap_or_else(|why| vec![why]);
-    if after.as_deref() != Ok(head.as_str()) || !dirty_after.is_empty() {
+    let end = uncommitted(input.root).unwrap_or_else(|why| vec![(why, String::new())]);
+    if after.as_deref() != Ok(head.as_str()) || end != start {
+        // The paths that stand otherwise than at the start, whichever side holds them.
+        let mut dirty_after: Vec<String> = end
+            .iter()
+            .filter(|entry| !start.contains(entry))
+            .chain(start.iter().filter(|entry| !end.contains(entry)))
+            .map(|(path, _)| path.clone())
+            .collect();
+        dirty_after.sort();
+        dirty_after.dedup();
         return Err(dirty_refusal(
             "verify-tree-changed",
             "a check changed the tree it verifies; no evidence written",
@@ -547,6 +633,9 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         "passed": passed,
         "checks": ran,
     });
+    if input.dirty {
+        evidence["dirty"] = json!(start.iter().map(|(path, _)| path).collect::<Vec<_>>());
+    }
     if let Some(tests) = totals.evidence() {
         evidence["tests"] = tests;
     }
@@ -558,31 +647,32 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     }
     let dir = input.main.join(EVIDENCE_DIR).join(&tree);
     let name = format!("{merge_base}-{}.json", &checks_digest[..12]);
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        refusal(
-            "verify-evidence-unwritable",
-            format!("{}: {e}", dir.display()),
-        )
-    })?;
-    fgos_durable_file::replace_durably_with_mode(
-        &dir,
-        &name,
-        format!("{evidence}\n").as_bytes(),
-        0o644,
-    )
-    .map_err(|e| {
-        refusal(
-            "verify-evidence-unwritable",
-            format!("{}: {e:?}", dir.display()),
-        )
-    })?;
+    let written = std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| {
+            fgos_durable_file::replace_durably_with_mode(
+                &dir,
+                &name,
+                format!("{evidence}\n").as_bytes(),
+                0o644,
+            )
+            .map_err(|e| format!("{}: {e:?}", dir.display()))
+        });
+    let path = match written {
+        Ok(_) => Some(dir.join(name)),
+        Err(why) if light => {
+            notes.push(format!("no evidence written: {why}"));
+            None
+        }
+        Err(why) => return Err(refusal("verify-evidence-unwritable", why)),
+    };
     Ok(Verified {
         evidence,
         proposals: input.ladder.proposals.clone(),
         warnings: input.ladder.warnings.clone(),
         not_started,
         notes,
-        path: dir.join(name),
+        path,
     })
 }
 
@@ -665,10 +755,13 @@ pub fn render_text(verified: &Verified) -> String {
         (true, false) => format!("passed; trunk red: {}", trunk_red.join(", ")),
         (false, _) => "failed".to_owned(),
     };
+    let evidence = verified
+        .path
+        .as_ref()
+        .map_or_else(|| "none".to_owned(), |path| path.display().to_string());
     out.push_str(&format!(
-        "verified {} ({verdict}); evidence {}\n",
+        "verified {} ({verdict}); evidence {evidence}\n",
         verified.evidence["tree"].as_str().unwrap_or_default(),
-        verified.path.display()
     ));
     out
 }

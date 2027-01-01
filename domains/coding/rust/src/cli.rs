@@ -463,6 +463,7 @@ fn verify_verb(
     let asked = moment.as_deref().unwrap_or(crate::settings::BEFORE_LAND);
     let (moments, old_name) = moments_of(root, asked)?;
     let moment = moments.name;
+    let dirty = call.switch("dirty").map_err(Failure::Usage)?;
     let declared = crate::settings::verify_checks(root).map_err(settings_refusal)?;
     let mut ladder = crate::checks::ladder(root, declared, moments).map_err(settings_refusal)?;
     ladder.warnings.extend(old_name);
@@ -493,6 +494,7 @@ fn verify_verb(
             main,
             base,
             moment,
+            dirty,
             ladder: &ladder,
             tests_digest: &tests_digest,
             build_env: &build_env,

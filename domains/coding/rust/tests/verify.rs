@@ -151,6 +151,7 @@ fn run_handed(
             main: repo,
             base,
             moment: "before-land",
+            dirty: false,
             ladder,
             tests_digest: "tests-digest",
             build_env,
@@ -187,14 +188,15 @@ fn a_clean_tree_runs_matching_checks_in_order_and_records_evidence_keyed_by_its_
     assert_eq!(e["testsDigest"], "tests-digest");
     assert_eq!(e["checks"][1]["name"], "two");
     let digest = e["checksDigest"].as_str().unwrap();
+    let path = verified.path.clone().unwrap();
     assert_eq!(
-        verified.path,
+        path,
         repo.join(EVIDENCE_DIR)
             .join(&tree)
             .join(format!("{merge_base}-{}.json", &digest[..12]))
     );
     let written: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&verified.path).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(&written, e);
 }
 
@@ -212,9 +214,10 @@ fn evidence_for_another_base_or_policy_never_replaces_an_earlier_record_of_the_s
     .unwrap();
     assert_ne!(first.path, other_base.path);
     assert_ne!(first.path, other_policy.path);
-    assert_eq!(first.path.parent(), other_base.path.parent());
+    let parent = |v: &Verified| v.path.as_ref().unwrap().parent().map(Path::to_path_buf);
+    assert_eq!(parent(&first), parent(&other_base));
     for verified in [&first, &other_base, &other_policy] {
-        assert!(verified.path.exists());
+        assert!(verified.path.as_ref().unwrap().exists());
     }
 }
 
@@ -340,6 +343,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             main: &repo,
             base: "main",
             moment: "before-land",
+            dirty: false,
             ladder: &defaults,
             tests_digest: "t",
             build_env: &BuildEnv::default(),
@@ -694,10 +698,7 @@ fn a_red_that_ends_in_another_exit_status_than_the_branch_points_is_never_the_tr
     let (_scratch, repo, _log) = repo();
     // A composite check: the first runner fails as on the trunk; on the branch the second one fails too, writing no
     // line at all, and the check ends with its status.
-    let script = format!(
-        "{}; r=1; test -f b.txt && r=3; exit $r",
-        report(&["alpha"])
-    );
+    let script = format!("{}; r=1; test -f b.txt && r=3; exit $r", report(&["alpha"]));
     let ladder = Ladder {
         groups: vec![vec![check("two-runners", &script)]],
         ..Ladder::default()
@@ -1154,4 +1155,110 @@ fn evidence_names_the_tests_that_did_not_simply_pass_and_hands_the_totals_on() {
     assert_eq!(total.tests_run, 5);
     assert_eq!(total.names.skipped.len(), 1);
     assert_eq!(total.names.missing.len(), 1);
+}
+
+/// [`run_ladder`] at a moment of the caller's, on the tree as it stands when `dirty`.
+fn run_moment(repo: &Path, moment: &str, dirty: bool, script: &str) -> Result<Verified, String> {
+    let ladder = Ladder {
+        groups: vec![vec![check("tests", script)]],
+        ..Ladder::default()
+    };
+    let now = || "2026-12-17T00:00:00.000Z".to_owned();
+    let no_checkout = |_: &Path, _: &str| Err("no checkout here".to_owned());
+    verify(
+        &VerifyInput {
+            root: repo,
+            main: repo,
+            base: "main",
+            moment,
+            dirty,
+            ladder: &ladder,
+            tests_digest: "tests-digest",
+            build_env: &BuildEnv::default(),
+            report: None,
+        },
+        &VerifyPorts {
+            spawn: &spawn_captured,
+            now: &now,
+            nested: false,
+            checks_to_stderr: false,
+            checkout: &no_checkout,
+            remove_checkout: &no_checkout,
+        },
+    )
+    .map_err(|r| r.code.to_owned())
+}
+
+#[test]
+fn an_uncommitted_tree_is_verified_after_a_unit_or_a_phase_under_a_name_of_its_content() {
+    let (_scratch, repo, log) = repo();
+    fs::write(repo.join("a.txt"), "edited\n").unwrap();
+    fs::write(repo.join("new.txt"), "new\n").unwrap();
+    let listed = format!("cat \"$FGOS_VERIFY_CHANGED_FILES\" > {}", log.display());
+    let tree = git(&repo, &["rev-parse", "HEAD^{tree}"]);
+
+    assert_eq!(
+        run_moment(&repo, "after-unit", false, "true").unwrap_err(),
+        "verify-tree-dirty"
+    );
+    assert_eq!(
+        run_moment(&repo, "before-land", true, "true").unwrap_err(),
+        "verify-dirty-moment"
+    );
+
+    let first = run_moment(&repo, "after-unit", true, &listed).unwrap();
+    assert_eq!(fs::read_to_string(&log).unwrap(), "a.txt\nb.txt\nnew.txt\n");
+    assert_eq!(first.evidence["passed"], true);
+    assert_eq!(first.evidence["dirty"], json!(["a.txt", "new.txt"]));
+    let path = first.path.unwrap();
+    assert!(path.exists());
+    assert!(!path.starts_with(repo.join(EVIDENCE_DIR).join(&tree)));
+
+    // Other content, another place.
+    fs::write(repo.join("new.txt"), "newer\n").unwrap();
+    let second = run_moment(&repo, "after-phase", true, "true").unwrap();
+    assert_ne!(second.path.unwrap().parent(), path.parent());
+
+    // A check that changes an already uncommitted file changes the tree it verifies.
+    assert_eq!(
+        run_moment(&repo, "after-unit", true, "echo more >> new.txt").unwrap_err(),
+        "verify-tree-changed"
+    );
+}
+
+#[test]
+fn an_uncommitted_red_on_the_branch_point_commit_is_compared_with_that_commit() {
+    let (_scratch, repo, _log) = repo();
+    git(&repo, &["checkout", "-q", "main"]);
+    fs::write(repo.join("a.txt"), "edited\n").unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    keep_result(&repo, &head, true, "alpha", Status::Failed);
+    let script = format!("{}; exit 1", report(&["alpha"]));
+    let verified = run_moment(&repo, "after-unit", true, &script).unwrap();
+    assert_eq!(verified.evidence["checks"][0]["origin"], "inherited");
+}
+
+#[test]
+fn a_unit_verify_that_cannot_write_its_evidence_or_make_a_checkout_still_answers() {
+    let (_scratch, repo, _log) = repo();
+    // A file where the evidence directory goes, as a worker that may not write there.
+    fs::create_dir_all(repo.join(".fgos/runtime/coding")).unwrap();
+    fs::write(repo.join(EVIDENCE_DIR), "").unwrap();
+    let verified = run_moment(&repo, "after-unit", false, "true").unwrap();
+    assert_eq!(verified.evidence["passed"], true);
+    assert_eq!(verified.path, None);
+    assert!(verified.notes[0].starts_with("no evidence written: "));
+
+    let red = format!("{}; exit 1", report(&["alpha"]));
+    let verified = run_moment(&repo, "after-phase", false, &red).unwrap();
+    assert_eq!(verified.evidence["passed"], false);
+    assert!(verified
+        .notes
+        .iter()
+        .any(|n| n.contains("no checkout here")));
+
+    assert_eq!(
+        run_moment(&repo, "before-land", false, "true").unwrap_err(),
+        "verify-evidence-unwritable"
+    );
 }

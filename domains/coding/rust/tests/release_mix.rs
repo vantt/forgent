@@ -146,6 +146,7 @@ fn verified(scratch: &Scratch, root: &Path) -> Verified {
             main: root,
             base: "main",
             moment: "before-land",
+            dirty: false,
             ladder: &ladder,
             tests_digest: "tests-digest",
             build_env: &BuildEnv::default(),
