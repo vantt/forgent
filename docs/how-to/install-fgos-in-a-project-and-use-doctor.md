@@ -339,7 +339,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-127 rows, in the order the doctor runs them.
+128 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -387,6 +387,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `machine-daemon-projects` | machine daemon: a listed project whose directory is gone or that has no active release cannot be pulsed; warns, and the fix removes only the entries whose directory is gone | `fgos doctor --fix --only machine-daemon-projects` |
 | `message-bus` | message bus: with another machine confirmed and messageBus.enabled on, warns when message-bus is not running, when the running bus finds no tailscale, or when a confirmed machine was never reached; passes while no other machine is confirmed; no fix | none registered |
 | `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
+| `backlog-print` | read-only pointer: the age of the last backlog print on origin, the files it left alone and the rows not copied; warns past three intervals (backlog.print.intervalSec) or over either number, and names fgos backlog print (a warning, never a failure) | none registered |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |
 | `machine-pressure-readable` | project supervision: the machine's pressure files can be read and fgos presence measure sampled it in the last 10 minutes, or the parallel level does not follow the disk (off Linux the machine uses the fixed seats); a pointer to fgos presence measure that warns and never fails | none registered |

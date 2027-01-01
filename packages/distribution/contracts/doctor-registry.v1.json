@@ -302,6 +302,13 @@
       "scope": "machine"
     },
     {
+      "id": "backlog-print",
+      "description": "read-only pointer: the age of the last backlog print on origin, the files it left alone and the rows not copied; warns past three intervals (backlog.print.intervalSec) or over either number, and names fgos backlog print (a warning, never a failure)",
+      "owner": "rust:work-item",
+      "scope": "machine",
+      "pointer": true
+    },
+    {
       "id": "supervisor-events-unhandled",
       "description": "project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails",
       "owner": "rust:supervision",

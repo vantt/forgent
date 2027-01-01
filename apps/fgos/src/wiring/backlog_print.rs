@@ -1,4 +1,4 @@
-//! `fgos backlog print` (reachable only from its tests until the verb exists): main's dated copy of the backlog,
+//! `fgos backlog print`, also the scheduler's `backlog-print` job: main's dated copy of the backlog,
 //! rendered in a private worktree on `backlog-print/<machine>-<operation id>` cut from origin's tip and landed by
 //! the ordinary squash branch land. The print never moves the local trunk or the main checkout: its land stops once
 //! origin holds the commit, so the local side is behind until the next catch-up (a land's sync step or the keeper's), and a
@@ -69,6 +69,8 @@ const SLUG_CHARS: usize = 60;
 const PLANS_HEADING: &str = "## Plans and discussions not ended";
 const LEFT_HEADING: &str = "## Files left alone";
 const COPY_COMMAND: &str = "fgos backlog import --text";
+/// Why a file whose row has no recorded text is left alone; the doctor row counts the lines that say it.
+const NO_TEXT: &str = "the record holds no text of this row";
 
 /// Where a print is, told to the caller's observer once the step is done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +158,104 @@ impl Print {
         answer["warned"] = json!(named(&self.warned));
         answer
     }
+}
+
+/// The verb: one print of the clone `root` is in, under the scheduler job's own lock, which the pulse reads to skip
+/// a print still running.
+pub fn run(root: &Path) -> Result<Value, portfolio::AddRefusal> {
+    let trunk = Trunk::open(root).map_err(door_refusal)?;
+    let job = super::scheduler::job_lock(&trunk.main, "backlog-print");
+    let unlocked = |why: String| door_refusal(refused("print-lock-failed", why));
+    if let Some(dir) = job.path.parent() {
+        std::fs::create_dir_all(dir).map_err(|why| unlocked(why.to_string()))?;
+    }
+    let _job = match fgos_holder_lock::acquire(
+        &job,
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        0,
+    ) {
+        Acquire::Acquired(handle) => handle,
+        Acquire::Held { .. } | Acquire::Timeout { .. } => {
+            return Ok(Print::nothing(Printed::Skipped(Skip::Busy)).answer())
+        }
+        Acquire::Unavailable { reason, detail } => {
+            return Err(unlocked(format!("{}: {detail}", reason.as_str())))
+        }
+    };
+    print(&trunk.main, &|_| {})
+        .map(|print| print.answer())
+        .map_err(door_refusal)
+}
+
+/// A print's refusal, and a land's, reads `detail [code]`; the door's answer names the code first.
+fn door_refusal(why: CategorisedRefusal) -> portfolio::AddRefusal {
+    let named = why
+        .message
+        .strip_suffix(']')
+        .and_then(|message| message.rsplit_once(" ["));
+    let (code, detail) = match named {
+        Some((detail, code)) => (code, detail),
+        None => ("print-refused", why.message.as_str()),
+    };
+    portfolio::AddRefusal {
+        code: code.to_owned(),
+        detail: detail.to_owned(),
+    }
+}
+
+/// What the last print left, read from origin's tip as this clone last fetched it and from the main checkout.
+/// Nothing is fetched or written.
+pub struct LastPrint {
+    /// Seconds since the print the marker names; `None` when no marker on origin's index can be read.
+    pub age_sec: Option<u64>,
+    /// The files that print lists as left alone.
+    pub left_alone: usize,
+    /// Row files whose text the record does not hold.
+    pub not_copied: usize,
+}
+
+/// `None` when origin's tip holds no backlog index.
+pub fn last_print_facts(root: &Path) -> Result<Option<LastPrint>, CategorisedRefusal> {
+    let trunk = Trunk::open(root)?;
+    let tracking = format!("refs/remotes/origin/{}", trunk.target()?);
+    let Some(tip) = trunk.resolve(&tracking)? else {
+        return Ok(None);
+    };
+    let Some(index) = trunk.text(&tip, INDEX)? else {
+        return Ok(None);
+    };
+    let printed_at = marker_line(&index)
+        .filter(|_| marked(&index).is_some())
+        .and_then(|line| line.strip_prefix(MARKER_OPEN)?.split(' ').next())
+        .and_then(iso_secs);
+    let left = left_in(&index, trunk.repo.object_format());
+    // Before the first print every file is judged by the copy, as the print judges it. After it, the print itself
+    // names the files whose row has no text, so the count costs no read of the rows.
+    let not_copied = match printed_at {
+        None => row_files(&trunk, &trunk.main)?
+            .values()
+            .filter(|file| file.verdict == "copied")
+            .count(),
+        Some(_) => left
+            .values()
+            .filter(|left| left.reason.starts_with(NO_TEXT))
+            .count(),
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Ok(Some(LastPrint {
+        age_sec: printed_at.map(|at| now.saturating_sub(at)),
+        left_alone: left.len(),
+        not_copied,
+    }))
+}
+
+/// The seconds of a marker's instant, which carries milliseconds.
+fn iso_secs(at: &str) -> Option<u64> {
+    let whole = at.split(['.', 'Z']).next()?;
+    fgos_identity::text::iso_utc_secs(&format!("{whole}Z"))
 }
 
 fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
@@ -1071,7 +1171,7 @@ fn render(
             } else if last.is_none() && file.verdict == "broken" {
                 file.detail.clone()
             } else if !has_text && !file.stub {
-                format!("the record holds no text of this row: {import}")
+                format!("{NO_TEXT}: {import}")
             } else if let Some(before) = kept.get(*path) {
                 before.reason.clone()
             } else if last.is_some() {

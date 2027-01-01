@@ -38,6 +38,10 @@ scheduler:
       intervalKey: watcher.activeIntervalSec
       switchKey: watcher.enabled
       leavesProcessesRunning: true
+    - name: backlog-print
+      argv: [fgos, backlog, print]
+      intervalKey: backlog.print.intervalSec
+      switchKey: backlog.print.enabled
     - name: cleanup-digest
       argv: [fgos, keeper, digest]
       intervalSec: 86400

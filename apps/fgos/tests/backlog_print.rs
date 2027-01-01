@@ -1,5 +1,6 @@
 //! `wiring/backlog_print.rs` over real git (a bare origin and two clones) and the real work-item record, with the
-//! real `run_land`. No command reaches the print yet, so the host's modules are compiled here from their source.
+//! real `run_land`. The host's modules are compiled here from their source, for the steps only a caller can observe;
+//! the verb and the doctor row are proved here too.
 //!
 //! The target has its own `main` (`harness = false`): the host's modules carry their own unit tests, which the bin
 //! target already runs, and without the harness `cfg(test)` is off so they are not run a second time here. A name
@@ -44,9 +45,11 @@ fn main() {
 mod linux {
     use crate::wiring::backlog_host;
     use crate::wiring::backlog_print::{land_print, print, Print, Printed, Skip, Step};
+    use crate::wiring::doctor;
     use crate::wiring::identity_log;
     use crate::wiring::land::{run_land, Consent, Reached};
     use crate::wiring::portfolio::{AddCaller, DoorCall, NewBacklogRow};
+    use fgos_distribution::doctor::RowOutcome;
     use fgos_git::Oid;
     use fgos_land::land::LandCommand;
     use std::fs;
@@ -87,6 +90,11 @@ mod linux {
                 "a_second_print_is_busy_then_has_nothing",
                 a_second_print_is_busy_then_has_nothing,
             ),
+            (
+                "the_verb_prints_and_waits_for_the_running_job",
+                the_verb_prints_and_waits_for_the_running_job,
+            ),
+            ("doctor_row", doctor_row),
             ("broken_row", broken_row),
             ("plain_clone", plain_clone),
             ("unmatched_text", unmatched_text),
@@ -1397,16 +1405,124 @@ mod linux {
         let second = std::cell::RefCell::new(None);
         let first = print(&scene.project, &|step| {
             if step == Step::Worktree {
-                *second.borrow_mut() = Some(print(&scene.project, &|_| {}).unwrap().outcome);
+                *second.borrow_mut() = Some(print(&scene.project, &|_| {}).unwrap());
             }
         })
-        .unwrap()
-        .outcome;
-        assert_eq!(second.into_inner(), Some(Printed::Skipped(Skip::Busy)));
-        assert!(matches!(first, Printed::Landed(_)), "{first:?}");
+        .unwrap();
+        let second = second.into_inner().unwrap();
+        assert_eq!(second.outcome, Printed::Skipped(Skip::Busy));
+        assert_eq!(
+            second.answer(),
+            serde_json::json!({
+                "result": "skipped",
+                "reason": "another print is running",
+                "leftAlone": [],
+                "warned": [],
+            })
+        );
+        landed(&first);
+        assert_eq!(first.answer()["result"], "printed");
+        assert_eq!(first.answer()["land"]["mainSha"], scene.origin_tip());
         let tip = scene.origin_tip();
-        assert_eq!(scene.print(), Printed::NothingToPrint);
+        let third = scene.full_print();
+        assert_eq!(third.outcome, Printed::NothingToPrint);
+        assert_eq!(
+            third.answer(),
+            serde_json::json!({ "result": "nothing-to-print", "leftAlone": [], "warned": [] })
+        );
         assert_eq!(scene.origin_tip(), tip);
         scene.assert_no_leftovers();
+    }
+
+    impl Scene {
+        /// `fgos backlog print --json` as the scheduler's job starts it: no head role in the environment.
+        fn verb(&self) -> serde_json::Value {
+            let out = Command::new(env!("CARGO_BIN_EXE_fgos"))
+                .current_dir(&self.project)
+                .env_remove("FGOS_HEAD_PERSONA")
+                .env_remove("FGOS_SESSION_ID")
+                .env_remove("CLAUDE_CODE_SESSION_ID")
+                .env_remove("CODEX_THREAD_ID")
+                .env_remove("PI_SESSION_ID")
+                .args(["backlog", "print", "--json"])
+                .output()
+                .unwrap();
+            let envelope: serde_json::Value =
+                serde_json::from_slice(&out.stdout).unwrap_or_else(|why| panic!("{why}: {out:?}"));
+            assert!(out.status.success(), "{out:?}");
+            envelope["data"].clone()
+        }
+
+        /// The message of the doctor's `backlog-print` row over the project.
+        fn doctor_row(&self) -> String {
+            let mut rows = (doctor::backlog::GROUP.judge)(&self.project, &["backlog-print"]);
+            let RowOutcome::Judged(row) = rows.remove(0) else {
+                panic!("the row was not judged")
+            };
+            assert!(row.passed, "a pointer row never fails: {:?}", row.message);
+            row.message.unwrap()
+        }
+    }
+
+    /// `fgos backlog print` runs with no head role, prints, and skips while the scheduler job's lock is held.
+    fn the_verb_prints_and_waits_for_the_running_job() {
+        let scene = Scene::new("verb");
+        let job = crate::wiring::scheduler::job_lock(&scene.project, "backlog-print");
+        fs::create_dir_all(job.path.parent().unwrap()).unwrap();
+        let held = fgos_holder_lock::acquire(
+            &job,
+            fgos_holder_lock::Mode::Ex,
+            fgos_holder_lock::Wait::Try,
+            0,
+        );
+        assert!(matches!(held, fgos_holder_lock::Acquire::Acquired(_)));
+        let tip = scene.origin_tip();
+        assert_eq!(scene.verb()["reason"], "another print is running");
+        assert_eq!(scene.origin_tip(), tip);
+        drop(held);
+        assert_eq!(scene.verb()["result"], "printed");
+        assert_ne!(scene.origin_tip(), tip);
+    }
+
+    /// The doctor row counts the rows not copied before the first print and the files left alone after it, and warns
+    /// for either; a fresh print with neither is no warning.
+    fn doctor_row() {
+        let scene = Scene::new("doctor");
+        scene.record(THIRD_ROW, "not copied", "");
+        scene.by_hand(&[(&open_path(THIRD_ROW), &item_text(THIRD_ROW))]);
+        assert_eq!(
+            scene.doctor_row(),
+            "warning: never printed, 0 files left alone, 1 rows not copied; run `fgos backlog print`"
+        );
+
+        scene.take_why(THIRD_ROW, "now recorded");
+        // The copy refuses nothing here, and the file with no text of its own in the record is gone from the count.
+        scene.by_hand(&[(&open_path(THIRD_ROW), "no frontmatter at all\n")]);
+        landed(&scene.full_print());
+        scene.catch_up();
+        assert_eq!(
+            scene.doctor_row(),
+            "warning: last printed 0 minutes ago, 1 files left alone, 0 rows not copied; run `fgos backlog print`"
+        );
+
+        fs::remove_file(scene.project.join(open_path(THIRD_ROW))).unwrap();
+        git(&scene.project, &["commit", "-qam", "drop"]);
+        git(&scene.project, &["push", "-q", "origin", "trunk"]);
+        landed(&scene.full_print());
+        scene.catch_up();
+        assert_eq!(
+            scene.doctor_row(),
+            "last printed 0 minutes ago, 0 files left alone, 0 rows not copied"
+        );
+
+        // After the first print a file whose row has no recorded text is counted from the print's own list.
+        scene.record(FOURTH_ROW, "no text", "");
+        scene.by_hand(&[(&open_path(FOURTH_ROW), &item_text(FOURTH_ROW))]);
+        landed(&scene.full_print());
+        scene.catch_up();
+        assert_eq!(
+            scene.doctor_row(),
+            "warning: last printed 0 minutes ago, 1 files left alone, 1 rows not copied; run `fgos backlog print`"
+        );
     }
 }
