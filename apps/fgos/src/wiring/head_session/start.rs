@@ -69,8 +69,9 @@ pub trait StartPorts {
     /// Gives back the claims a start that failed took, on origin and in the record. One it cannot give back is left
     /// to the keeper's next run.
     fn give_back(&self, role: &str, claims: &[(String, String)]) -> Result<(), String>;
-    /// A head of `role` was started: the claims an earlier failed start could not give back are this head's now.
-    fn started(&self, _role: &str) {}
+    /// Notes claims a failed placing took and does not give back itself, for the keeper to give back once no head of
+    /// the role is there.
+    fn owe(&self, role: &str, claims: &[(String, String)]) -> Result<(), String>;
     /// What the owner's hold says of a new head on `task`: nothing, words the start answers with (its caller may pass
     /// the hold), or the refusal.
     fn held(&self, _task: &Task, _role: &str) -> Result<Option<String>, HeadRefusal> {
@@ -625,7 +626,20 @@ pub fn place_head(
     ports: &dyn StartPorts,
 ) -> Result<Placed, HeadRefusal> {
     let mut claimed = Claimed::default();
-    place_claiming(root, args, gen, wake_from, replaces, ports, &mut claimed)
+    place_claiming(root, args, gen, wake_from, replaces, ports, &mut claimed).map_err(
+        |mut refused| {
+            // A rotation's old head may still live, or be ending: what this took is noted, not given back now.
+            if !claimed.claims.is_empty() && !claimed.may_be_starting {
+                let role = head_role(&args.persona, &args.name);
+                if let Err(why) = ports.owe(&role, &claimed.claims) {
+                    refused
+                        .message
+                        .push_str(&format!("; its claim was not noted ({why})"));
+                }
+            }
+            refused
+        },
+    )
 }
 
 /// What a placing took, and whether a head may come of it although it failed: what [`give_back`] judges.
@@ -946,7 +960,6 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
         &mut claimed,
     )
     .map_err(|refused| give_back(&lineage, &role, &claimed, ports, refused))?;
-    ports.started(&role);
     placed.warnings.extend(held);
     let mut record = json!({
         "role": role, "gen": placed.gen, "placement": placed.placement, "runDir": placed.run_dir,
@@ -1207,8 +1220,8 @@ impl StartPorts for HostStart<'_> {
     fn give_back(&self, role: &str, claims: &[(String, String)]) -> Result<(), String> {
         crate::wiring::head_claim::give_back_start(self.root, role, claims)
     }
-    fn started(&self, role: &str) {
-        crate::wiring::head_claim::forget_owed(self.root, role);
+    fn owe(&self, role: &str, claims: &[(String, String)]) -> Result<(), String> {
+        crate::wiring::head_claim::owe_start(self.root, role, claims)
     }
     fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<(String, String)>, HeadRefusal> {
         let flag = if task.kind == "backlog" {

@@ -348,13 +348,25 @@ fn a_noted_claim_is_given_back_only_while_it_still_stands_and_its_note_goes_once
 
     claim_and_note();
     release_as(a, dir, head);
-    assert_eq!(a.claim_head(dir, head)["claim"], "claimed");
+    // Taken past the start's own claim step, which would settle the note itself.
+    data(&a.run(&[
+        "backlog", "claim", &address, "--holder", head, "--why", "test", "--json",
+    ]));
     let report = a.keep();
     assert!(
         world.claim_ref(dir).is_some(),
         "a later claim of the address stays: {report}"
     );
     assert!(!note.exists(), "another claim stands: {report}");
+    release_as(a, dir, head);
+
+    // A new start that finds the noted claim standing takes it over, so the keeper no longer gives it back.
+    claim_and_note();
+    let adopted = a.claim_head(dir, head);
+    assert_eq!(adopted["taken"], json!([address]), "{adopted}");
+    assert!(!note.exists(), "the new start holds it: {adopted}");
+    let report = a.keep();
+    assert!(world.claim_ref(dir).is_some(), "{report}");
 }
 
 fn set_discussion(machine: &Machine, dir: &str, status: &str) {

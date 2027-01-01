@@ -923,11 +923,38 @@ fn settle_owed(main: &Path, me: &str, record: &DoorRecord) -> Vec<(String, Strin
     failed
 }
 
-/// A head of `role` was started: what an earlier failed start owed is this head's claim now.
-pub(super) fn forget_owed(root: &Path, role: &str) {
-    if let Some(file) = owed_file(&main_of(root), role) {
-        let _ = std::fs::remove_file(file);
+/// A new start of `role` asked for `wanted` and holds every one of them, so their notes are settled. A note that
+/// names the standing claim makes that claim this start's own, added to `taken`: the start gives it back if it fails.
+/// The caller holds the role's claim lock.
+fn adopt_owed(
+    main: &Path,
+    role: &str,
+    wanted: &[Wanted],
+    taken: &mut Vec<String>,
+) -> Result<(), String> {
+    let (asked, left): (Vec<_>, Vec<_>) = owed(main, role).into_iter().partition(|(noted, _)| {
+        wanted
+            .iter()
+            .any(|claim| same_artifact(&claim.address, noted))
+    });
+    if asked.is_empty() {
+        return Ok(());
     }
+    let addresses: Vec<String> = asked.iter().map(|(address, _)| address.clone()).collect();
+    for standing in taken_claims(main, &addresses) {
+        if asked.contains(&standing) && !taken.contains(&standing.0) {
+            taken.push(standing.0);
+        }
+    }
+    write_owed(main, role, &left)
+}
+
+/// Notes the claims a failed placing of `role` took and leaves standing: the keeper gives them back once no head of
+/// the role is there.
+pub(super) fn owe_start(root: &Path, role: &str, claims: &[TakenClaim]) -> Result<(), String> {
+    let main = main_of(root);
+    let _lock = claim_lock(&main, role)?;
+    owe(&main, role, claims)
 }
 
 /// Gives back the claims the failed start of the head `role` took. One that stays is noted for the keeper's next run.
@@ -1140,7 +1167,23 @@ pub fn claim_head(args: &[String]) -> i32 {
     if wanted.len() == 2 {
         wanted.push(wanted[0].clone());
     }
-    match claim_all(&record, &head, &machine, &wanted) {
+    // One interval with the keeper's give back: a noted claim is either given back before this asks, or this start's.
+    let _lock = match claim_lock(&main, &head) {
+        Ok(lock) => lock,
+        Err(code) => return refuse(&code),
+    };
+    let claimed =
+        claim_all(&record, &head, &machine, &wanted).and_then(|mut taken| {
+            match adopt_owed(&main, &head, &wanted, &mut taken) {
+                Ok(()) => Ok(taken),
+                Err(code) => Err(ClaimsRefused {
+                    code,
+                    detail: String::new(),
+                    kept: taken,
+                }),
+            }
+        });
+    match claimed {
         Ok(taken) if taken.is_empty() => say(json!({ "claim": "ours" }), 0),
         Ok(taken) => say(json!({ "claim": "claimed", "taken": taken }), 0),
         Err(refused) => {
