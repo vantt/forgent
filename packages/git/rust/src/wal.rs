@@ -2387,7 +2387,17 @@ impl<F: FileSystem> Wal<F> {
                 found => found,
             };
         }
-        let installed = self.install(&dir, &record_name(0), &r, true)?;
+        // Taken before record zero can be read, so no reader of a pending intent finds its writer not live.
+        let taken = self.hold_operation(id, fgos_holder_lock::Wait::Ms(0));
+        let installed = self.install(&dir, &record_name(0), &r, true);
+        if taken && !matches!(installed, Ok(Installed::Created)) {
+            self.release_operation(id);
+        }
+        let installed = installed?;
+        // A begin that lost the same id held the lock while this one installed the record.
+        if !taken && matches!(installed, Installed::Created) {
+            self.hold_operation(id, fgos_holder_lock::Wait::Ms(1_000));
+        }
         // A concurrent compactor may have removed record zero after our first
         // ledger read. Its durable binding wins even if we installed a name
         // through a still-open operation directory descriptor.
@@ -2399,7 +2409,6 @@ impl<F: FileSystem> Wal<F> {
         }
         match installed {
             Installed::Created => {
-                self.hold_operation(id);
                 self.record_writer_process(id);
                 Ok(Begin::Created(Chain { records: vec![r] }))
             }
@@ -2425,24 +2434,29 @@ impl<F: FileSystem> Wal<F> {
             ("operationId".to_owned(), id.to_owned()),
         ]))
     }
-    /// Take `git-operation` for a chain this Wal just created, in a scope of
+    /// Take `git-operation` for a chain this Wal is about to create, in a scope of
     /// its own (operations take worktree-admin and main-checkout after
     /// begin, which a caller's scope would refuse as out of order). Liveness
     /// is advisory: when the lock cannot be taken the operation proceeds and
     /// admission falls back to `resource-recovery-required`.
-    fn hold_operation(&self, id: &str) {
+    /// Whether this call took it.
+    fn hold_operation(&self, id: &str, wait: fgos_holder_lock::Wait) -> bool {
         let Ok(mut scope) = fgos_holder_lock::LockScope::seeded(vec![]) else {
-            return;
+            return false;
         };
         let (Some(params), Ok(mut held)) = (self.operation_lock_params(id), self.op_locks.lock())
         else {
-            return;
+            return false;
         };
-        if scope
-            .acquire("git-operation", &params, fgos_holder_lock::Wait::Ms(0))
-            .is_ok()
-        {
-            held.insert(id.to_owned(), scope);
+        if scope.acquire("git-operation", &params, wait).is_err() {
+            return false;
+        }
+        held.insert(id.to_owned(), scope);
+        true
+    }
+    fn release_operation(&self, id: &str) {
+        if let Ok(mut held) = self.op_locks.lock() {
+            held.remove(id);
         }
     }
     /// Record the process that writes chain `id` (pid, start time, boot id) in
@@ -2467,6 +2481,10 @@ impl<F: FileSystem> Wal<F> {
         if fs::create_dir_all(dir).is_ok() {
             let _ = fgos_durable_file::replace_durably(dir, name, &bytes);
         }
+    }
+    /// The filesystem seam, for a step another module of this crate takes.
+    pub(crate) fn checkpoint(&self, step: &'static str) -> io::Result<()> {
+        self.fs.checkpoint(step)
     }
     /// Whether another live process holds operation `id`'s `git-operation`
     /// lock. A free, absent or unprobeable lock answers `false`.
@@ -4344,6 +4362,94 @@ mod tests {
             intact: true,
         }
     }
+    /// What another Wal answers about operation `op` each time a record of it has just been installed.
+    struct LiveAtInstall {
+        common: PathBuf,
+        seen: std::sync::Mutex<Vec<bool>>,
+    }
+    impl FileSystem for LiveAtInstall {
+        fn checkpoint(&self, step: &'static str) -> io::Result<()> {
+            if step == "record-install" {
+                let other = Wal::with_filesystem(&self.common, OsFileSystem).unwrap();
+                self.seen.lock().unwrap().push(other.operation_live("op"));
+            }
+            Ok(())
+        }
+    }
+    #[test]
+    fn a_chain_is_live_from_the_moment_its_intent_can_be_read() {
+        let t = Temp::new();
+        let filesystem = LiveAtInstall {
+            common: t.0.clone(),
+            seen: Default::default(),
+        };
+        let w = Wal::with_filesystem(&t.0, filesystem).unwrap();
+        begun(&w, "op");
+        assert_eq!(*w.fs.seen.lock().unwrap(), [true]);
+    }
+    /// Another writer's chain `op`, finished at the instant an admission has read it as pending and not yet probed
+    /// its lock.
+    struct FinishAtProbe {
+        writer: std::sync::Mutex<Option<(Wal, Chain)>>,
+        compact: bool,
+    }
+    impl FileSystem for FinishAtProbe {
+        fn checkpoint(&self, step: &'static str) -> io::Result<()> {
+            if step == "admission-liveness-probe" {
+                if let Some((w, c)) = self.writer.lock().unwrap().take() {
+                    if self.compact {
+                        compact_succeeded(&w, success(&w, &c));
+                    } else {
+                        success(&w, &c);
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+    #[test]
+    fn admission_passes_a_chain_whose_writer_finished_after_the_scan_read_it() {
+        for compact in [false, true] {
+            let t = Temp::new();
+            let writer = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+            let chain = attempted(&writer, "op");
+            let resources = chain.intent().resource_set.clone();
+            let filesystem = FinishAtProbe {
+                writer: Some((writer, chain)).into(),
+                compact,
+            };
+            let w = Wal::with_filesystem(&t.0, filesystem).unwrap();
+            let admitted = crate::refs::admission(&w, "next", &resources);
+            assert!(admitted.is_ok(), "compact {compact}: {admitted:?}");
+            assert!(w.fs.writer.lock().unwrap().is_none(), "never reached");
+        }
+    }
+    /// The git-operation lock of `op`, held by another begin of the same id until this one's record is installed.
+    struct LoserHolds(std::sync::Mutex<Option<fgos_holder_lock::LockScope<'static>>>);
+    impl FileSystem for LoserHolds {
+        fn checkpoint(&self, step: &'static str) -> io::Result<()> {
+            if step == "record-install" {
+                self.0.lock().unwrap().take();
+            }
+            Ok(())
+        }
+    }
+    #[test]
+    fn the_begin_that_creates_a_chain_ends_up_holding_its_lock() {
+        let t = Temp::new();
+        let probe = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
+        let mut loser = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+        loser
+            .acquire(
+                "git-operation",
+                &probe.operation_lock_params("op").unwrap(),
+                fgos_holder_lock::Wait::Ms(0),
+            )
+            .unwrap();
+        let w = Wal::with_filesystem(&t.0, LoserHolds(Some(loser).into())).unwrap();
+        begun(&w, "op");
+        assert!(probe.operation_live("op"));
+    }
     #[test]
     fn remote_deletion_is_valid_only_for_one_bound_claim_release() {
         // This owns intent validation; the transport tests cannot exercise corrupt WAL bindings.
@@ -5250,7 +5356,9 @@ mod tests {
         assert!(!scan.ledger_capacity_warning);
     }
     fn compacted_chain<F: FileSystem>(w: &Wal<F>, id: &str) {
-        let c = success(w, &attempted(w, id));
+        compact_succeeded(w, success(w, &attempted(w, id)));
+    }
+    fn compact_succeeded<F: FileSystem>(w: &Wal<F>, c: Chain) {
         let c = w
             .append(
                 &c,

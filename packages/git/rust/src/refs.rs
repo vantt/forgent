@@ -361,6 +361,8 @@ fn admission_with_land<F: wal::FileSystem>(
             })
         {
             let op_id = &chain.last().operation_id;
+            wal.checkpoint("admission-liveness-probe")
+                .map_err(failure)?;
             if wal.operation_live(op_id) {
                 // A live writer owns the chain: retry, do not recover.
                 let kind = chain.intent().kind.name();
@@ -368,6 +370,13 @@ fn admission_with_land<F: wal::FileSystem>(
                     .with_diagnostic(format!("operation {op_id} ({kind}) is held by a live writer"));
                 e.operation_id = Some(op_id.clone());
                 return Err(e);
+            }
+            // The writer may have finished since the scan above read its chain: it records the outcome, and may
+            // compact the chain, before it lets the lock go.
+            if wal.inspect(op_id).is_ok_and(|now| now.outcome().is_some())
+                || wal.compacted(op_id).map_err(crate::unreadable)?.is_some()
+            {
+                continue;
             }
             return Err(pending(recovery("resource-recovery-required"), op_id));
         }
