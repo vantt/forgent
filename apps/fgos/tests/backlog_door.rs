@@ -4834,6 +4834,13 @@ fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
     );
     let refused = reader.read_holder("discussion:forged").unwrap_err();
     assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
+    let unreadable: Vec<String> = reader
+        .claim_refs_on_origin(|_| true)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(address, held)| held.is_none().then_some(address))
+        .collect();
+    assert_eq!(unreadable, ["discussion:forged"]);
 }
 
 /// The built binary over two machines and one origin: how a machine is named, and what a pin answers.

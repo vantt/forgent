@@ -2052,6 +2052,19 @@ impl<'a> GitClaims<'a> {
         &self,
         wanted: impl Fn(&str) -> bool,
     ) -> Result<Vec<(String, ClaimHolder)>, Refusal> {
+        Ok(self
+            .claim_refs_on_origin(wanted)?
+            .into_iter()
+            .filter_map(|(address, held)| Some((address, held?)))
+            .collect())
+    }
+
+    /// [`Self::claims_on_origin`] that also names each ref that cannot be judged, with no holder: for a caller to
+    /// which an unreadable claim differs from none.
+    pub fn claim_refs_on_origin(
+        &self,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, Option<ClaimHolder>)>, Refusal> {
         let address = |name: &str| {
             let (kind, id) = name.strip_prefix("refs/fgos/claims/")?.split_once('/')?;
             Some(format!("{kind}:{id}"))
@@ -2066,9 +2079,8 @@ impl<'a> GitClaims<'a> {
             .into_iter()
             .filter_map(|(reference, found)| {
                 let found_at = address(reference.as_str())?;
-                let (doc, tip) = found.ok()?;
-                let held = Self::held_from(doc, tip, reference).ok()?;
-                Some((found_at, held.holder))
+                let held = found.and_then(|(doc, tip)| Self::held_from(doc, tip, reference));
+                Some((found_at, held.ok().map(|held| held.holder)))
             })
             .collect())
     }

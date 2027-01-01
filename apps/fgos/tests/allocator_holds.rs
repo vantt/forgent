@@ -243,7 +243,7 @@ fn under_a_hold_the_keeper_still_lets_a_claim_held_only_at_origin_go_on() {
     let held = format!("held-by-hold:{id}");
     assert_eq!(decided(&unclaimed), held.as_str(), "{read}");
     // The claim at origin is why it waits, not the hold.
-    assert_ne!(decided(claimed), held.as_str(), "{read}");
+    assert_eq!(decided(claimed), "held-claimed:head:shaper-door", "{read}");
 }
 
 #[test]

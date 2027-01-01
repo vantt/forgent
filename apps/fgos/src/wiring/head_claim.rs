@@ -47,15 +47,19 @@ pub(super) fn claimed_at_origin(root: &Path, address: &str) -> bool {
         .is_ok_and(|refs| matches!(refs.read_holder(address), Ok(Some(_))))
 }
 
-/// The addresses origin holds a claim of, read together.
-pub(super) struct OriginClaims(BTreeSet<String>);
+/// The addresses origin holds a claim ref of, read together, each with whether its claim can be read.
+pub(super) struct OriginClaims(BTreeMap<String, bool>);
 
 impl OriginClaims {
     /// Whether [`claimed_at_origin`] of `address` would answer yes: a claim under its own name, or for a discussion
-    /// asked by its directory, under the short one.
+    /// asked by its directory, under the short one. An unreadable claim of its own name is not passed over for the
+    /// short one.
     pub(super) fn holds(&self, address: &str) -> bool {
-        self.0.contains(address)
-            || short_address(address).is_some_and(|short| self.0.contains(&short))
+        let readable = self
+            .0
+            .get(address)
+            .or_else(|| self.0.get(&short_address(address)?));
+        readable == Some(&true)
     }
 }
 
@@ -64,14 +68,14 @@ pub(super) fn claims_at_origin(root: &Path) -> OriginClaims {
     let listed = machine_id()
         .and_then(|me| origin_refs(&main_of(root), &me))
         .and_then(|refs| {
-            refs.claims_on_origin(|_| true)
+            refs.claim_refs_on_origin(|_| true)
                 .map_err(|r| refusal_text(&r))
         });
     OriginClaims(
         listed
             .unwrap_or_default()
             .into_iter()
-            .map(|(address, _)| address)
+            .map(|(address, held)| (address, held.is_some()))
             .collect(),
     )
 }
@@ -913,13 +917,17 @@ mod tests {
     // Why no existing test proves it: the claim refs' own tests read one address; this is the lookup in a listing.
     #[test]
     fn a_listed_claim_under_the_short_address_answers_for_the_discussions_directory() {
-        let listed = |address: &str| OriginClaims(BTreeSet::from([address.to_owned()]));
+        let listed = |address: &str| OriginClaims(BTreeMap::from([(address.to_owned(), true)]));
         let short = "discussion:ds-aaaaaaaaaa";
         let long = "discussion:ds-aaaaaaaaaa-door";
         assert!(listed(short).holds(short));
         assert!(listed(short).holds(long));
         assert!(listed(long).holds(long));
         assert!(!listed("discussion:p-aaaaaaaaaa").holds(long));
+        let unreadable_long =
+            OriginClaims(BTreeMap::from([(long.into(), false), (short.into(), true)]));
+        assert!(!unreadable_long.holds(long));
+        assert!(unreadable_long.holds(short));
     }
 
     // Why no existing test proves it: the release tests run with no land; this is what keeps a claim across one.
