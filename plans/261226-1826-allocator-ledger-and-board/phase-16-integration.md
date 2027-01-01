@@ -185,3 +185,8 @@ The owner asked in the lead's chat on 2027-01-01 to settle `p-g7wnbewlde` and `p
   slot and the allocator's `planners_and_leads`. Every other count keeps it: `supervisor.maxLeads`, admission, the fast-lane reserve. So
   a plan that goes on after its answer never lacks its lead slot.
 - Both rules go into `docs/platform/supervision/spec.md` where the planner cap and the claim rules stand today.
+
+Correction to 36, kept small (lead, 2027-01-01). Two review rounds found a new race each time in a note of claims still owed, which the
+keeper settled later, so the note goes. The start gives back what it took, at once, and nothing else does. When the give-back itself fails, the
+start reports both errors and the claim stays, as before this round. That cannot pile up: a give-back fails when origin or the record cannot
+be reached, and then no start takes a new claim either. A rotation gives nothing back: it starts no new work, so it adds no claim per run.
