@@ -1022,6 +1022,7 @@ fn uses() {
             complete: true,
             surroundings: None,
             run: 1,
+            commit: None,
         }],
     )]);
     let choice = Choice {
@@ -1041,6 +1042,7 @@ fn uses() {
         let facts = Facts {
             changed: &changed,
             reached: &Reached::default(),
+            joined: &Default::default(),
             tree: None,
             lists: &kept,
             red: &Default::default(),

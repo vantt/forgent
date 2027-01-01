@@ -204,9 +204,22 @@ fn affected(
         .and_then(|a| a.surroundings(input.root, input.settings))
         .zip(read.tree.as_ref())
         .and_then(|(identity, tree)| fingerprint::surroundings(tree, &identity));
+    let since: BTreeSet<Option<String>> =
+        lists.values().flatten().map(|l| l.commit.clone()).collect();
+    let joined = adapter::named(input.adapters, adapter).map_or_else(BTreeMap::new, |a| {
+        let paths: Vec<String> = changed.iter().map(|c| c.path.clone()).collect();
+        let request = ReachRequest {
+            root: input.root,
+            paths: &paths,
+            base: None,
+            compiled: &read.compiled,
+        };
+        a.joined_since(&request, &since)
+    });
     let facts = Facts {
         changed,
         reached: &read.reached,
+        joined: &joined,
         tree: read.tree.as_ref(),
         lists: &lists,
         red: &red,

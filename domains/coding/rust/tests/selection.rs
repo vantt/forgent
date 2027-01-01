@@ -378,6 +378,58 @@ fn select_inputs_a_recorded_list_that_no_longer_holds_selects_by_what_it_names()
 
 #[cfg(unix)]
 #[test]
+fn select_inputs_an_import_newer_than_a_list_reaches_its_test_when_only_the_imported_module_changes(
+) {
+    let root = workspace();
+    write(&root, "lib/a.mjs", "export const a = 1;\n");
+    write(&root, "lib/b.mjs", "\n");
+    commit(&root, "modules");
+    // A full run records: one test imports nothing yet, the other starts b as a script.
+    kept_workspace(&root);
+    keep_list(&root, "node", "test/starts.test.mjs", &["lib/b.mjs"], false);
+    // The trunk then gains both imports, and no run has recorded since.
+    git(&root, &["checkout", "-q", "main"]);
+    git(&root, &["merge", "-q", "work"]);
+    write(&root, "lib/b.mjs", "import './a.mjs';\n");
+    write(&root, "test/reads.test.mjs", "import '../lib/a.mjs';\n");
+    commit(&root, "imports added elsewhere");
+    git(&root, &["checkout", "-q", "-B", "work"]);
+    write(&root, "lib/a.mjs", "export const a = 2;\n");
+    let plan = planned(&root, "main");
+    assert_eq!(
+        chosen(&plan, "node"),
+        ["test/reads.test.mjs", "test/starts.test.mjs"],
+        "{plan:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn select_inputs_a_list_recorded_on_a_clean_tree_with_an_import_joins_no_importer_for_it() {
+    let root = workspace();
+    write(&root, "lib/a.mjs", "export const a = 1;\n");
+    write(&root, "lib/b.mjs", "import './a.mjs';\n");
+    commit(&root, "modules");
+    kept_workspace(&root);
+    keep_list(&root, "node", "test/starts.test.mjs", &["lib/b.mjs"], false);
+    git(&root, &["checkout", "-q", "main"]);
+    git(&root, &["merge", "-q", "work"]);
+    git(&root, &["checkout", "-q", "work"]);
+    write(&root, "lib/a.mjs", "export const a = 2;\n");
+    let plan = planned(&root, "main");
+    assert!(chosen(&plan, "node").is_empty(), "{plan:?}");
+    // A list of a tree that was no commit says nothing of the edges it saw: every importer joins.
+    keep_list(&root, "node", "test/starts.test.mjs", &["lib/b.mjs"], false);
+    assert_eq!(
+        chosen(&planned(&root, "main"), "node"),
+        ["test/starts.test.mjs"]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
 fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_content_by_any_change() {
     let root = workspace();
     kept_workspace(&root);

@@ -10,6 +10,7 @@ use super::seats::{Held, TestSeats};
 use crate::settings::TestSettings;
 use fgos_run_supervisor::machine_capacity::RunPressure;
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// One test a unit holds, known before a run.
@@ -363,6 +364,16 @@ pub trait Adapter {
     /// What the changed paths reach.
     fn reach(&self, _request: &ReachRequest<'_>) -> Reach {
         Reach::Unknown
+    }
+
+    /// For each commit of `since` that a kept list was recorded at (`None`: not known), the files beyond
+    /// `request.paths` that reach the change through a link such a list may not hold.
+    fn joined_since(
+        &self,
+        _request: &ReachRequest<'_>,
+        _since: &BTreeSet<Option<String>>,
+    ) -> BTreeMap<Option<String>, Vec<String>> {
+        BTreeMap::new()
     }
 
     /// Refuses a run that could prove nothing, before any adapter starts one.

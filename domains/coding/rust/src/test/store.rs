@@ -329,14 +329,17 @@ pub struct KeptList {
     pub surroundings: Option<String>,
     /// The newest run that kept it.
     pub run: i64,
+    /// The commit that run ran on, `None` when its working tree was not exactly one.
+    pub commit: Option<String>,
 }
 
 /// Every list kept of the test units of `adapter`, of every run and branch.
 pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
     read(main, |db| {
         let mut query = db.prepare(
-            "SELECT u.unit, l.entries, i.entries, u.inputs_digest, u.complete, s.digest, MAX(u.run)
-             FROM units u JOIN lists l ON l.id = u.list LEFT JOIN lists i ON i.id = u.inputs
+            "SELECT u.unit, l.entries, i.entries, u.inputs_digest, u.complete, s.digest, MAX(u.run),
+                    CASE WHEN r.clean THEN r.commit_id END
+             FROM units u JOIN runs r ON r.id = u.run JOIN lists l ON l.id = u.list LEFT JOIN lists i ON i.id = u.inputs
              LEFT JOIN surroundings s ON s.run = u.run AND s.adapter = u.adapter
              WHERE u.adapter = ?1 AND NOT u.compile
              GROUP BY u.unit, u.list, u.inputs, u.inputs_digest, u.complete, s.digest",
@@ -351,6 +354,7 @@ pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
                 complete: row.get(4)?,
                 surroundings: row.get(5)?,
                 run: row.get(6)?,
+                commit: row.get(7)?,
             })
         })?;
         rows.collect()

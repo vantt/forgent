@@ -1,6 +1,6 @@
 //! The Node adapter of test selection: the project's test files (by the globs `verify.tests.node.files` declares),
 //! the import graph of the checkout's JavaScript, and the importers a changed module reaches through an import edge
-//! new since the merge base.
+//! new since the merge base, or since the commit a kept list was recorded at.
 //!
 //! A test's list says what it loaded when it was recorded; the import graph says who imports whom now, so a module
 //! that gained an import still reaches the tests of its importers. Every run records again (`record`), and reads its
@@ -23,7 +23,7 @@ use crate::test::outcome::TestResult;
 use crate::test::run::Refusal;
 use regex::Regex;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -190,7 +190,7 @@ pub(crate) fn importer_graph_of(
 
 /// `paths` plus the files whose import of them, direct or through other files, the recorded lists may not hold. The
 /// walk goes up the whole importer graph; an importer joins when `is_new(importer, imported)` says that edge is new
-/// since the merge base. `paths` come first, then the importers in the order they joined.
+/// since the commit compared with. `paths` come first, then the importers in the order they joined.
 pub(crate) fn with_importers(
     paths: &[String],
     importers: &Importers,
@@ -231,7 +231,7 @@ fn imports_target(file: &str, source: &str, target: &str) -> bool {
 /// Answers whether the edge "`importer` imports `imported`" is new.
 pub(crate) type EdgeIsNew = Box<dyn Fn(&str, &str) -> bool>;
 
-/// Whether the edge "`importer` imports `imported`" is new since the merge base: true when the importer is absent
+/// Whether the edge "`importer` imports `imported`" is new since the commit `read_at` reads: true when the importer is absent
 /// there, did not import that file there, or cannot be read there. No reader (no commit): every edge is new.
 pub(crate) fn import_edge_new_since(read_at: Option<ReadAt>) -> EdgeIsNew {
     let Some(read_at) = read_at else {
@@ -431,20 +431,34 @@ impl Adapter for NodeAdapter {
     }
 
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
+        let base = request.base.map(str::to_owned);
+        let mut joined = self.joined_since(request, &BTreeSet::from([base.clone()]));
+        Reach::Files(joined.remove(&base).unwrap_or_default())
+    }
+
+    // A list recorded at a commit holds every import edge of then, so only the importer of an edge new since joins
+    // the change; with no commit known, every importer does.
+    fn joined_since(
+        &self,
+        request: &ReachRequest<'_>,
+        since: &BTreeSet<Option<String>>,
+    ) -> BTreeMap<Option<String>, Vec<String>> {
         let js: Vec<String> = request.paths.iter().filter(|p| is_js(p)).cloned().collect();
-        let mut importers = Vec::new();
-        if !js.is_empty() {
-            // A list recorded with the merge base's inputs already holds every import edge of then, so only the
-            // importer of an edge new since joins the change.
-            let is_new =
-                import_edge_new_since(request.base.map(|sha| text_at_revision(request.root, sha)));
-            for path in with_importers(&js, &importer_graph(request.root), &*is_new) {
-                if !request.paths.contains(&path) {
-                    importers.push(path);
-                }
-            }
+        if js.is_empty() {
+            return BTreeMap::new();
         }
-        Reach::Files(importers)
+        let graph = importer_graph(request.root);
+        since
+            .iter()
+            .map(|commit| {
+                let read_at = commit
+                    .as_deref()
+                    .map(|sha| text_at_revision(request.root, sha));
+                let mut joined = with_importers(&js, &graph, &*import_edge_new_since(read_at));
+                joined.retain(|path| !request.paths.contains(path));
+                (commit.clone(), joined)
+            })
+            .collect()
     }
 }
 

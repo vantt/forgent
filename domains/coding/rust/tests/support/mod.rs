@@ -163,6 +163,8 @@ pub fn keep_list(root: &Path, adapter: &str, unit: &str, entries: &[&str], compi
         .and_then(|built| built.surroundings(root, &told))
         .unwrap_or_default();
     let run = RunRow {
+        commit: Some(stand.commit.clone()),
+        clean: stand.dirty.is_empty(),
         surroundings: fingerprint::surroundings(&tree, &identity)
             .map(|digest| (adapter.to_owned(), digest))
             .into_iter()

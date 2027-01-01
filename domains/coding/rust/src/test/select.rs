@@ -49,6 +49,8 @@ impl Why {
 pub struct Facts<'a> {
     pub changed: &'a [Changed],
     pub reached: &'a Reached,
+    /// What the adapter joins to the change for a list, by the commit the list was recorded at.
+    pub joined: &'a BTreeMap<Option<String>, Vec<String>>,
     /// The checkout's files; `None` when they cannot be read.
     pub tree: Option<&'a WorkTree>,
     /// The lists kept of the adapter's units, by unit.
@@ -93,7 +95,12 @@ impl Facts<'_> {
         }) && !self.holds(list)
     }
 
-    /// The first changed path `list` names.
+    /// The files that reach the change through a link `list` may not hold.
+    fn joined_for(&self, list: &KeptList) -> &[String] {
+        self.joined.get(&list.commit).map_or(&[], Vec::as_slice)
+    }
+
+    /// The first path `list` names of the changed ones and of those joined to them.
     fn named_in(&self, list: &KeptList) -> Option<String> {
         for entry in list.entries.iter().chain(list.inputs.iter().flatten()) {
             if self.rebuilds(entry) || self.rebuilds_unproven(entry, list) {
@@ -105,6 +112,13 @@ impl Facts<'_> {
                 .find(|c| Difference::of(&c.path, c.named).touches(entry));
             if let Some(change) = hit {
                 return Some(format!("reads {entry}, changed: {}", change.path));
+            }
+            let joined = self
+                .joined_for(list)
+                .iter()
+                .find(|path| Difference::of(path, false).touches(entry));
+            if let Some(path) = joined {
+                return Some(format!("reads {entry}, which reaches a change: {path}"));
             }
         }
         None
@@ -161,7 +175,17 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
         let text = format!("{unit} was red and has not passed with these inputs since");
         return Some(Why::new(text, false, false));
     }
-    if facts.reached.files.contains(&choice.name) {
+    let kept = || {
+        // Every list kept of a suite of it: also of one that no build of this checkout names.
+        facts
+            .lists
+            .iter()
+            .filter(|(unit, _)| holds_suite(choice, unit))
+            .flat_map(|(_, lists)| lists)
+    };
+    if facts.reached.files.contains(&choice.name)
+        || kept().any(|list| facts.joined_for(list).contains(&choice.name))
+    {
         return Some(Why::new(
             "imports a changed module",
             facts.proven(choice),
@@ -170,13 +194,7 @@ pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<W
     }
     let of = |unit: &String| facts.lists.get(unit).map_or(&[][..], Vec::as_slice);
     // The first path a kept list of it names says more than the adapter's answer for the whole change.
-    // Every list kept of a suite of it: also of one that no build of this checkout names.
-    let named = facts
-        .lists
-        .iter()
-        .filter(|(unit, _)| holds_suite(choice, unit))
-        .flat_map(|(_, lists)| lists)
-        .find_map(|list| facts.named_in(list));
+    let named = kept().find_map(|list| facts.named_in(list));
     let answer = facts
         .reached
         .units
