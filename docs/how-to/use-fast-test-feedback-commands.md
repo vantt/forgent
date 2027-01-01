@@ -96,35 +96,54 @@ lock. An interrupt is passed to the running child, which is waited for before
 the queue is released.
 
 The same queue caps how many cargo builds fgOS starts on the machine at once:
-three, the suite-sized job's plus two build seats beside it
-(`full-suite-1.lock` and `full-suite-2.lock` next to the queue lock). The cargo
-child of a smaller run takes a free build seat for exactly its own build. When
-both are held it prints `waiting for a build slot, 2 running (pid ...)`, and
-after 10 minutes without a seat it builds without one and says so, so a seat
-that never frees cannot stop every build. A holder that dies frees its seat at
-once. Every cargo child builds with `CARGO_BUILD_JOBS` set to the machine's
-cores divided by three, so the builds the queue admits together use about the
-machine's cores. The command, the release check and the `tests` check of
-`fgos coding verify` all reach cargo through this one run, so all three are
-capped; a `cargo` an agent types in its own shell is not. The metrics line
-records the seat wait (`cargoSlotWaitSeconds`) and the machine's 1-minute load
-when the cargo child started and ended (`cargoLoad1m`).
+three by default (`verify.machine.compilesAtOnce`), the suite-sized job's plus
+the build seats beside it (`full-suite-1.lock` and `full-suite-2.lock` next to
+the queue lock). The cargo child of a smaller run takes a free build seat for
+exactly its own build. When all are held it prints `waiting for a build slot,
+2 running (pid ...)`, and after 10 minutes without a seat
+(`verify.machine.compileSeatWaitSeconds`) it builds without one and says so, so a
+seat that never frees cannot stop every build. A holder that dies frees its seat
+at once. Every cargo child builds with `CARGO_BUILD_JOBS` set to the machine's
+cores divided by that number, so the builds the queue admits together use about
+the machine's cores. The command, the release check and the `tests` check of
+`fgos coding verify` all reach cargo through this one run, so all are capped; a
+`cargo` an agent types in its own shell is not. The metrics line records the
+seat wait (`cargoSlotWaitSeconds`) and the machine's 1-minute load when the
+cargo child started and ended (`cargoLoad1m`).
 
-A local compile cache is off by default. To turn it on for your user on one
-machine, install sccache 0.21.0 or later on PATH and set
-`verify.compileCache: sccache` in the global config (`~/.fgos/config.yaml`;
-the key is global-only, so no project can turn it on). The cargo child then
-builds through sccache with `CARGO_INCREMENTAL=0` and `SCCACHE_BASEDIRS` set to
-the checkout and the main checkout, so a second worktree hits the units another
-one compiled. The cache lives in `~/.cache/fgos/sccache` (user-only, at most
-10 GB, least recently used entries evicted), and its server listens on a socket
-there and exits after 10 idle minutes. A missing or older sccache, or a server
-that does not answer within 15 seconds, leaves the cache off for that run and
-the run says why. The metrics line names the sccache version that served the run
-(`cargoCompileCache`); the server is not a child of the run, so
-`cargoCpuSeconds` of a cached run leaves out the compiles the server ran.
-Remove the directory to drop the cache. `fgos doctor` row `compile-cache-tool`
-reports the tool.
+The number of tests running at once is capped too, for all runs on the machine
+together: `verify.machine.testsAtOnce` test seats (default the cores), the locks
+`test-seat-<k>.lock` under the machine's lock root. A run takes the free seats up
+to its adapter's `parallel` (default three quarters of the ceiling; a value above
+the ceiling is lowered and the run says so), after its build, and hands their
+number to its runner: `--test-concurrency` for Node (memory sizing may only lower
+it), `--test-threads` for nextest, `RUST_TEST_THREADS` for `cargo test`,
+`{parallel}` for a declared adapter. With no seat free it waits and names the
+holders. A long run works in batches of about five minutes of recorded test time
+(20 units where none is recorded) and gives its seats back between two while
+another run waits; a run that can only run everything is one batch. A run inside
+another takes no seat and uses the number handed down in `FGOS_TEST_PARALLEL`;
+`FGOS_FULL_SUITE_QUEUE=off` takes none; a run that cannot open the seats (a
+sandbox) runs two tests at once and says so.
+
+The local compile cache is chosen per check: a run asks for it with
+`--compile-cache`, which the coding pack's `tests` check of `fgos coding verify`
+does and a plain `fgos coding test run` does not. A project that overrides that
+check in `verify.checks` adds the flag to get the cache. Install sccache 0.21.0
+or later on PATH; `verify.compileCache: off` in the global config
+(`~/.fgos/config.yaml`; the key is global-only) refuses it on this machine. The
+cargo child then builds through sccache with `CARGO_INCREMENTAL=0` and
+`SCCACHE_BASEDIRS` set to the checkout and the main checkout, so a second
+worktree hits the units another one compiled. The cache lives in
+`~/.cache/fgos/sccache` (user-only, at most `verify.machine.compileCacheGb`,
+default 10, least recently used entries evicted), and its server listens on a
+socket there and exits after 10 idle minutes. A missing or older sccache, or a
+server that does not answer within 15 seconds, leaves the cache off for that run
+and the run says why. The metrics line names the sccache version that served the
+run (`cargoCompileCache`); the server is not a child of the run, so
+`cargoCpuSeconds` of a cached run leaves out the compiles the server ran. Remove
+the directory to drop the cache. `fgos doctor` row `compile-cache-tool` reports
+the tool.
 
 Keep the map fresh without the 20-minute full run by adding `--record` to
 `run` (recording in a Cargo workspace needs `verify.tests.rust.artifacts`, else

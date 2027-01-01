@@ -13,6 +13,7 @@ use fgos_coding::test::adapters::rust::{
 use fgos_coding::test::changes::{collect_changed, Change};
 use fgos_coding::test::outcome::Status;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunPorts, Seat, RUN_METRICS_PATH};
+use fgos_coding::test::seats::TestSeats;
 use fgos_coding::test::select::{why_chosen, Changed, Facts};
 use fgos_coding::test::store::{self, STORE_PATH};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
@@ -154,6 +155,7 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &both(),
     };
     assert_eq!(
@@ -233,6 +235,7 @@ fn a_red_cargo_run_writes_the_failing_names_with_their_binary_on_the_report_line
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let report = root.join("report");
@@ -276,7 +279,7 @@ fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_ba
     let (root, main) = (at.join("wt"), at.join("main"));
     for old in ["0.20.9", "0.10.0"] {
         let (bin, log) = fake(old);
-        let refused = compile_cache_with(&bin, &at.join("dir-old"), &root, &main).unwrap_err();
+        let refused = compile_cache_with(&bin, &at.join("dir-old"), &root, &main, 10).unwrap_err();
         assert!(refused.contains("older than 0.21.0"), "{refused}");
         assert_eq!(
             fs::read_to_string(&log).unwrap().lines().count(),
@@ -288,7 +291,7 @@ fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_ba
 
     let (bin, log) = fake("0.21.0");
     let dir = at.join("cache-dir");
-    let cache = compile_cache_with(&bin, &dir, &root, &main).unwrap();
+    let cache = compile_cache_with(&bin, &dir, &root, &main, 10).unwrap();
     assert_eq!(cache.version, "0.21.0");
     let env: BTreeMap<String, String> = cache.env.into_iter().collect();
     assert_eq!(env["RUSTC_WRAPPER"], bin.display().to_string());
@@ -367,6 +370,7 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     assert_eq!(
@@ -374,14 +378,27 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
         Ok(0),
         "green on the second run is flaky, not red"
     );
+    // Nextest is handed the number of tests at once.
+    let threads = format!(
+        "--test-threads={}",
+        TestSeats::off().wanted("rust", &settings)
+    );
     assert_eq!(
         *calls.borrow(),
         [
-            strings(&["cargo", "nextest", "run", "--no-fail-fast", "--workspace"]),
             strings(&[
                 "cargo",
                 "nextest",
                 "run",
+                &threads,
+                "--no-fail-fast",
+                "--workspace"
+            ]),
+            strings(&[
+                "cargo",
+                "nextest",
+                "run",
+                &threads,
                 "--no-fail-fast",
                 "--workspace",
                 "--",
@@ -432,6 +449,7 @@ fn outcomes_a_junit_runner_that_contradicts_its_report_is_not_green() {
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &adapters(&["rust"]),
         };
         let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
@@ -542,6 +560,7 @@ fn outcomes_a_built_rust_test_that_a_junit_report_does_not_answer_makes_the_run_
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let line_file = root.join("report-line");
@@ -692,6 +711,7 @@ fn line_of_red(red: Red) -> (i32, Value) {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let report = root.join("report");
@@ -866,6 +886,7 @@ fn run_real(root: &Path, settings: &TestSettings, only: &[&str]) -> (i32, Adapte
         root: root.to_path_buf(),
         main: root.to_path_buf(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &recorded,
     };
     let mut asked = args(&[]);
@@ -1331,6 +1352,8 @@ fn outcome_of(root: &Path, settings: &TestSettings) -> RunOutcome {
             spawn: &quiet_child,
             pressure: &no_pressure,
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
+            held: None,
         })
         .unwrap_or_else(|refusal| panic!("{}", refusal.detail))
 }
@@ -1651,6 +1674,7 @@ fn one_of(root: &Path, id: &str, runner: &[&str]) -> (i32, Vec<String>, Vec<stor
         root: root.to_path_buf(),
         main: root.to_path_buf(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
@@ -1787,6 +1811,7 @@ fn outcomes_a_green_second_run_clears_no_red_of_a_run_whose_test_list_is_not_kno
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &adapters(&["rust"]),
         };
         let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
@@ -1862,6 +1887,7 @@ fn result_store_a_narrowed_run_that_dies_unnamed_spoils_only_the_units_it_ran() 
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let status = run(&plan, &args(&[]), &TestSettings::default(), &ports).unwrap();
@@ -1946,6 +1972,7 @@ fn listed_red(label: &str, lib: &str, runner: &[&str], only: &[&str]) -> i32 {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let mut asked = args(&[]);

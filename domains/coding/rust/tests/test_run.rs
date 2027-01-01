@@ -14,6 +14,7 @@ use fgos_coding::test::run::{
     RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS, HEAVY_CRATES, HEAVY_NODE_FILES,
     QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
+use fgos_coding::test::seats::TestSeats;
 use fgos_host_runtime::verify_contract::{read_report, Report};
 use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
@@ -180,6 +181,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         root: root.clone(),
         main: root.clone(),
         compile_cache: &compile_cache,
+        seats: &TestSeats::off(),
         adapters: &both(),
     };
     assert_eq!(run(&full_plan(120), &args(&[]), &settings(), &ports), Ok(0));
@@ -210,18 +212,26 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     );
     // The cargo child shares the machine's cores with the other builds the queue admits; a suite-sized run's cargo
     // child builds in the suite seat it holds and takes no build seat.
-    let jobs = cargo_build_jobs().to_string();
+    let jobs = cargo_build_jobs(CARGO_SLOTS as u64).to_string();
     assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
     assert_eq!(
-        cargo_build_jobs(),
+        cargo_build_jobs(CARGO_SLOTS as u64),
         (std::thread::available_parallelism().unwrap().get() / CARGO_SLOTS).max(1)
     );
     assert_eq!(env_of(&taken[0], "CARGO_BUILD_JOBS"), None);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
     // With the compile cache off the cargo child gets the job bound and nothing else: the run is today's.
+    let own = std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|n| n.parse::<u64>().ok());
+    let parallel = TestSeats::off().wanted("rust", &settings());
+    let threads = own.map_or(parallel, |own| own.min(parallel));
     assert_eq!(
         taken[1].env,
-        [("CARGO_BUILD_JOBS".to_owned(), jobs.clone())],
+        [
+            ("CARGO_BUILD_JOBS".to_owned(), jobs.clone()),
+            ("RUST_TEST_THREADS".to_owned(), threads.to_string()),
+        ],
         "no cache env when the cache is off"
     );
     assert_eq!(*cache_asked.borrow(), 1);
@@ -428,6 +438,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &both(),
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
@@ -468,6 +479,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &both(),
         };
         assert_eq!(run(&plan, &args(&[]), &settings(), &ports), Ok(red));
@@ -498,6 +510,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &both(),
         };
         let asked = RunArgs {
@@ -566,6 +579,7 @@ fn a_metrics_write_that_fails_only_warns() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &both(),
     };
     assert_eq!(
@@ -606,6 +620,7 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &both(),
         };
         let asked = RunArgs {
@@ -638,6 +653,7 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
             root: empty.clone(),
             main: empty.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &both(),
         },
     );
@@ -711,6 +727,7 @@ fn queue_child(state: &Path, env: &[(&str, &str)]) -> std::process::Child {
         .env("FGOS_STATE_ROOT", state)
         .env_remove(QUEUE_HELD_ENV)
         .env_remove(QUEUE_SWITCH_ENV)
+        .env_remove(fgos_coding::test::seats::SEATS_ENV)
         .stderr(fs::File::create(state.join("stderr")).unwrap());
     for (key, value) in env {
         command.env(key, value);
@@ -732,7 +749,7 @@ fn wait_for(path: &Path, seconds: u64) -> bool {
 #[test]
 fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     if let Ok(state) = std::env::var(QUEUE_ROLE_ENV) {
-        let _hold = full_suite_queue(Seat::Suite, None).unwrap();
+        let _hold = full_suite_queue(Seat::Suite, CARGO_SLOTS as u64, None).unwrap();
         fs::write(Path::new(&state).join("taken"), "").unwrap();
         std::thread::sleep(Duration::from_secs(20));
         return;
@@ -785,6 +802,7 @@ fn seat_child(state: &Path, tag: &str, seat: &str) -> std::process::Child {
         .env("FGOS_STATE_ROOT", state)
         .env_remove(QUEUE_HELD_ENV)
         .env_remove(QUEUE_SWITCH_ENV)
+        .env_remove(fgos_coding::test::seats::SEATS_ENV)
         .stderr(fs::File::create(state.join(format!("stderr-{tag}"))).unwrap())
         .spawn()
         .unwrap()
@@ -808,7 +826,7 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
                 wait: Duration::from_millis(ms.parse().unwrap()),
             },
         };
-        let _hold = full_suite_queue(seat, None).unwrap();
+        let _hold = full_suite_queue(seat, CARGO_SLOTS as u64, None).unwrap();
         fs::write(Path::new(state).join(format!("taken-{tag}")), "").unwrap();
         std::thread::sleep(Duration::from_secs(30));
         return;
@@ -898,6 +916,7 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &both(),
     };
     let plan = full_plan(2);
@@ -980,6 +999,7 @@ fn doctests_beside_a_junit_runner_follow_its_selection_and_filters() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let mut plan = light_plan(&[]);
@@ -1059,6 +1079,7 @@ fn a_junit_rerun_that_stays_red_still_records_the_names_that_passed_as_flaky() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     assert_eq!(run(&full_plan(0), &args(&[]), &settings, &ports), Ok(100));
@@ -1110,6 +1131,7 @@ fn junit_run(
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
@@ -1181,6 +1203,7 @@ fn a_narrowed_cargo_run_that_names_a_doctest_runs_the_doctests_unfiltered() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &adapters(&["rust"]),
     };
     let mut plan = light_plan(&[]);
@@ -1239,6 +1262,7 @@ fn a_nextest_runner_the_checkout_cannot_use_falls_back_to_cargo_test() {
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &adapters(&["rust"]),
         };
         assert_eq!(run(&full_plan(0), &args(&[]), &settings, &ports), Ok(0));

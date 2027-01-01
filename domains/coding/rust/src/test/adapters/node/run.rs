@@ -40,6 +40,14 @@ pub(crate) fn runner_spec(
     root: &Path,
 ) -> ChildSpec {
     let run = settings.node_run.clone().unwrap_or_default();
+    let mut files_then_rest = files_then_rest;
+    // A runner that is `node --test` itself reads no variable: it takes the number as its own option.
+    let handed = env
+        .iter()
+        .find(|(name, _)| name == crate::test::seats::SEATS_ENV);
+    if let Some((_, parallel)) = handed.filter(|_| run.iter().any(|word| word == "--test")) {
+        files_then_rest.insert(0, format!("--test-concurrency={parallel}"));
+    }
     ChildSpec {
         program: run.first().cloned().unwrap_or_default(),
         args: run.into_iter().skip(1).chain(files_then_rest).collect(),
@@ -228,6 +236,7 @@ fn report_env(request: &RunRequest<'_>, failed: &Path, junit: &Path) -> Vec<(Str
     if request.queued {
         env.push((QUEUE_HELD_ENV.to_owned(), "1".to_owned()));
     }
+    env.extend(request.held.and_then(crate::test::seats::Held::variable));
     env
 }
 

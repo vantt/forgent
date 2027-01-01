@@ -259,24 +259,6 @@ pub fn machine_settings(root: &Path) -> Result<MachineSettings, String> {
 /// The key of the machine's compile cache permission.
 pub const COMPILE_CACHE_KEY: &str = "verify.compileCache";
 
-/// Whether a config file of this machine names `sccache` itself, the standard's permission not counted: no check
-/// can ask for the cache yet, so only a machine that wrote the key builds through it.
-pub fn compile_cache_named(root: &Path) -> bool {
-    use fgos_config::provider::{answer, ConfigRequest, Verb};
-    let request = ConfigRequest {
-        root: root.to_owned(),
-        verb: Verb::Show {
-            path: Some(COMPILE_CACHE_KEY.to_owned()),
-        },
-    };
-    answer(&request).is_ok_and(|shown| names_sccache(&shown.data))
-}
-
-/// [`compile_cache_named`] of what the config door showed for the key: its value and the layer it came from.
-fn names_sccache(shown: &Value) -> bool {
-    shown["value"] == "sccache" && shown["provenance"][0]["layer"] != "standard"
-}
-
 /// One entry of `verify.checks`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifyCheck {
@@ -705,16 +687,6 @@ mod tests {
         }
         let error = MachineSettings::read(&Value::Null, &json!("ccache")).unwrap_err();
         assert!(error.starts_with("verify.compileCache"), "{error}");
-    }
-
-    #[test]
-    fn the_standard_permits_a_compile_cache_but_only_a_written_key_turns_one_on() {
-        let shown = |value: &str, layer: &str| {
-            names_sccache(&json!({"value": value, "provenance": [{"layer": layer}]}))
-        };
-        assert!(!shown("sccache", "standard"));
-        assert!(shown("sccache", "global"));
-        assert!(!shown("off", "global"));
     }
 
     #[test]

@@ -4,14 +4,17 @@
 use super::inputs::{Build, Recorded};
 use super::{cargo_tests_ran, child_spec, libtest, Crate, ID as CARGO_SIDE};
 use super::{libtest_name, trace::Tracer};
-use crate::settings::{compile_cache_named, TestSettings};
+use crate::settings::{MachineSettings, TestSettings, COMPILE_CACHE_KEY};
 use crate::test::adapter::{
     said_by, CompileCache, ListedTest, RunIdentity, RunOutcome, RunRequest, Unit, UnnamedFailure,
 };
 use crate::test::fingerprint;
 use crate::test::junit;
 use crate::test::outcome::{Status, TestResult};
-use crate::test::run::{cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure};
+use crate::test::run::{
+    cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, ChildSpec,
+};
+use crate::test::seats::{self, Held};
 use crate::test::store;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,8 +26,6 @@ use std::time::Instant;
 pub(crate) const SCCACHE_MIN_VERSION: [u64; 3] = [0, 21, 0];
 /// The server exits after this many idle seconds (never 0, which would keep it forever).
 const SCCACHE_IDLE_SECONDS: &str = "600";
-/// sccache evicts the least recently used entries above this size; a full workspace on one profile is about 0.7 GB.
-const SCCACHE_CACHE_SIZE: &str = "10G";
 /// How long each sccache call before the build may take; a server that does not answer in time means no cache.
 const SCCACHE_PROBE: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -52,12 +53,19 @@ pub(crate) fn compile_cache_dir() -> Option<PathBuf> {
         .map(|cache| cache.join("fgos").join("sccache"))
 }
 
-/// The opt-in local compile cache for a cargo child in `root`, or `None` with the reason printed: a config of this
-/// machine must name `sccache` itself ([`compile_cache_named`], read for `main`); sccache must be on the search path
-/// and answer `--version` with [`SCCACHE_MIN_VERSION`] or later. Never a shared cache: the cache directory and the
-/// server socket are the user's own.
-pub(crate) fn compile_cache(root: &Path, main: &Path) -> Option<CompileCache> {
-    if !compile_cache_named(main) {
+/// The local compile cache a check asked for, for a cargo child in `root`, or `None` with the reason printed: the
+/// machine must allow it (`verify.compileCache` not `off`); sccache must be on the search path and answer
+/// `--version` with [`SCCACHE_MIN_VERSION`] or later. Never a shared cache: the cache directory and the server socket
+/// are the user's own, at the machine's size.
+pub(crate) fn compile_cache(
+    root: &Path,
+    main: &Path,
+    machine: &MachineSettings,
+) -> Option<CompileCache> {
+    if !machine.compile_cache_allowed {
+        eprintln!(
+            "coding test: no compile cache ({COMPILE_CACHE_KEY} is off on this machine) -- building without it."
+        );
         return None;
     }
     let found = fgos_process::spawn::resolve_program_in(
@@ -70,7 +78,9 @@ pub(crate) fn compile_cache(root: &Path, main: &Path) -> Option<CompileCache> {
     let usable = match (found, compile_cache_dir()) {
         (None, _) => Err("sccache is not on the search path".to_owned()),
         (_, None) => Err("no home or cache directory".to_owned()),
-        (Some(sccache), Some(dir)) => compile_cache_with(&sccache, &dir, root, main),
+        (Some(sccache), Some(dir)) => {
+            compile_cache_with(&sccache, &dir, root, main, machine.compile_cache_gb)
+        }
     };
     usable
         .map_err(|why| eprintln!("coding test: no compile cache ({why}) -- building without it."))
@@ -85,6 +95,7 @@ pub fn compile_cache_with(
     dir: &Path,
     root: &Path,
     main: &Path,
+    size_gb: u64,
 ) -> Result<CompileCache, String> {
     use fgos_process::spawn::{run_bounded, Outcome};
     let base: Vec<(String, String)> = ["PATH", "HOME", "SYSTEMROOT", "TMPDIR"]
@@ -134,10 +145,7 @@ pub fn compile_cache_with(
             "SCCACHE_IDLE_TIMEOUT".to_owned(),
             SCCACHE_IDLE_SECONDS.to_owned(),
         ),
-        (
-            "SCCACHE_CACHE_SIZE".to_owned(),
-            SCCACHE_CACHE_SIZE.to_owned(),
-        ),
+        ("SCCACHE_CACHE_SIZE".to_owned(), format!("{size_gb}G")),
     ];
     // A socket in the user-only directory, so no other user reaches this server (unix; elsewhere sccache's port).
     if cfg!(unix) {
@@ -739,7 +747,7 @@ pub(super) fn run_cargo(
         });
     let env: Vec<(String, String)> = [(
         "CARGO_BUILD_JOBS".to_owned(),
-        cargo_build_jobs().to_string(),
+        cargo_build_jobs(request.seats.compiles_at_once).to_string(),
     )]
     .into_iter()
     .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
@@ -764,6 +772,20 @@ pub(super) fn run_cargo(
         }
         why.is_none()
     });
+    // The tests get their seats only once they are built, so no seat is held over a compile.
+    let runner_words = junit.map(|runner| runner.run.as_slice());
+    let wanted = request
+        .seats
+        .wanted(CARGO_SIDE, settings)
+        .min(runner_words.and_then(threads_of).unwrap_or(u64::MAX));
+    if request.seats.takes() && !crates.is_empty() && interrupted().is_none() {
+        if let Some(mut spec) = build_only(request.root, runner_words, cargo_args, &env) {
+            spec.stdout_to_stderr = true;
+            // A build that fails is reported by the run itself.
+            (request.spawn)(&spec);
+        }
+    }
+    let mut held = request.seats.take(wanted);
     // A runner that stops at the first red leaves tests unrun, and the second run of the named one would pass.
     let mut everything = settings.clone();
     let mut all_args = cargo_args.to_vec();
@@ -802,8 +824,9 @@ pub(super) fn run_cargo(
         cargo_spec_of(chosen, args, stderr_copy)
     };
     // The second run of a red binary is not traced, and it decides; the trace never costs a run its second chance.
-    let again_spec = |args: Vec<String>| {
+    let again_spec = |args: Vec<String>, held: &Held| {
         let mut spec = cargo_spec(args, None);
+        seated(&mut spec, held);
         if tracer.is_some() {
             spec.env.push(Tracer::plain());
         }
@@ -824,10 +847,11 @@ pub(super) fn run_cargo(
     };
     // The doctests of the chosen packages, by `cargo test`, without name filters (see [`is_doctest_name`]): its
     // status, what it said and what it printed.
-    let doctests = |args: Vec<String>| {
+    let doctests = |args: Vec<String>, held: &Held| {
         let doc_stdout = scratch.join(format!("cargo-doc-{pid}.txt"));
         let mut spec = cargo_spec_of(&plain, args, Some(cargo_stderr.clone()));
         spec.stdout_copy = Some(doc_stdout.clone());
+        seated(&mut spec, held);
         let status = (request.spawn)(&spec);
         let said = std::fs::read_to_string(&cargo_stderr).unwrap_or_default();
         let printed = std::fs::read_to_string(&doc_stdout).unwrap_or_default();
@@ -854,10 +878,75 @@ pub(super) fn run_cargo(
     if let Some(path) = &report {
         let _ = std::fs::remove_file(path);
     }
-    let mut spec = cargo_spec(cargo_args.to_vec(), Some(cargo_stderr.clone()));
-    spec.stdout_copy = Some(cargo_stdout.clone());
-    let mut code = (request.spawn)(&spec);
-    let seconds = started.elapsed().as_secs_f64();
+    // Chosen crates under nextest run in batches by a filter, over one and the same build, so the seats can be
+    // given back between two to a run that waits. Any other run is one batch.
+    let filters: Vec<Option<String>> = match request.units {
+        Some(units)
+            if request.seats.takes()
+                && request.only_tests.is_empty()
+                && request.rest.is_empty()
+                && runner_words.is_some_and(|run| narrows_by_filter(run, cargo_args)) =>
+        {
+            let millis = store::or_said(request.main, store::unit_times(request.main, CARGO_SIDE));
+            let batches = seats::batches(units, &millis);
+            match batches.len() {
+                0 | 1 => vec![None],
+                _ => batches
+                    .iter()
+                    .map(|batch| Some(package_filter(batch)))
+                    .collect(),
+            }
+        }
+        _ => vec![None],
+    };
+    let mut code = 0;
+    // What the batches of a run with a report said, and whether one of them was cut short or wrote none.
+    let mut merged: Option<junit::Report> = None;
+    let (mut was_cut, mut lost) = (false, false);
+    for (index, filter) in filters.iter().enumerate() {
+        if index > 0 {
+            held.give_way(request.seats);
+        }
+        if interrupted().is_some() || held.count() == 0 {
+            code = code.max(1);
+            break;
+        }
+        if let Some(path) = &report {
+            let _ = std::fs::remove_file(path);
+        }
+        let mut spec = cargo_spec(cargo_args.to_vec(), Some(cargo_stderr.clone()));
+        spec.stdout_copy = Some(cargo_stdout.clone());
+        seated(&mut spec, &held);
+        if let Some(filter) = filter {
+            filtered_to(&mut spec.args, filter);
+        }
+        let status = (request.spawn)(&spec);
+        // Nextest's own red exit gives way to one that no red test explains.
+        if code == 0 || (code == NEXTEST_RED && status != 0) {
+            code = status;
+        }
+        if let Some(path) = &report {
+            was_cut |= cut_short(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
+            match read_junit(path) {
+                Some(part) => match &mut merged {
+                    Some(all) => {
+                        all.ran += part.ran;
+                        all.failed.extend(part.failed);
+                        all.passed.extend(part.passed);
+                        all.cases.extend(part.cases);
+                        all.stray |= part.stray;
+                    }
+                    None => merged = Some(part),
+                },
+                None => lost = true,
+            }
+        }
+    }
+    if filters.len() > 1 {
+        written = None;
+    }
+    // The wait for a seat is no part of what the run took.
+    let seconds = started.elapsed().saturating_sub(held.waited).as_secs_f64();
     let pressure = mean_pressure(pressure_before, (request.pressure)());
     let cpu_seconds = cpu_before
         .zip(fgos_process::facts::children_cpu_seconds())
@@ -875,7 +964,7 @@ pub(super) fn run_cargo(
     // The units whose output cannot be told apart.
     let mut mixed: BTreeSet<String> = BTreeSet::new();
     let failed = if let Some(path) = &report {
-        let cut = cut_short(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
+        let cut = was_cut;
         let _ = std::fs::remove_file(&cargo_stderr);
         let _ = std::fs::remove_file(&cargo_stdout);
         if cut {
@@ -885,7 +974,8 @@ pub(super) fn run_cargo(
             code = code.max(1);
             stays.push(unnamed(None, "the run was cut short"));
         }
-        let read = read_junit(path);
+        // One batch without a report leaves the run without a whole one.
+        let read = merged.filter(|_| !lost);
         if read.is_some() {
             build = build_of_run();
         } else if code != 0 && !crates.is_empty() && interrupted().is_none() {
@@ -960,7 +1050,7 @@ pub(super) fn run_cargo(
         if code != 0 && !cut && interrupted().is_none() {
             rerun = rerun_failed_names(&failed, cargo_args, rerun_limit, &|args| {
                 let _ = std::fs::remove_file(path);
-                let status = (request.spawn)(&again_spec(args));
+                let status = (request.spawn)(&again_spec(args, &held));
                 let again = read_junit(path);
                 print_junit(again.as_ref());
                 // Green clears a red only when each test that failed is seen to pass.
@@ -990,7 +1080,7 @@ pub(super) fn run_cargo(
         // The runner builds no doctests: they run beside it.
         if let Some(args) = doctest_args(request.units, crates).filter(|_| interrupted().is_none())
         {
-            let (status, said, printed) = doctests(args);
+            let (status, said, printed) = doctests(args, &held);
             counts.extend(cargo_tests_ran(&printed).map(Some));
             if status != 0 {
                 // A runner that is already red keeps its own code.
@@ -1122,7 +1212,7 @@ pub(super) fn run_cargo(
         }
         if code != 0 && interrupted().is_none() {
             rerun = rerun_failed_targets(&targets, cargo_args, rerun_limit, &|args| {
-                (request.spawn)(&again_spec(args))
+                (request.spawn)(&again_spec(args, &held))
             });
             if let Some(again) = &rerun {
                 let passed: Vec<String> = again["flaky"]
@@ -1166,7 +1256,7 @@ pub(super) fn run_cargo(
         if let Some(args) =
             doctest_args(request.units, crates).filter(|_| asked && interrupted().is_none())
         {
-            let (status, said, printed) = doctests(args);
+            let (status, said, printed) = doctests(args, &held);
             counts.extend(cargo_tests_ran(&printed).map(Some));
             if status != 0 {
                 code = status;
@@ -1270,6 +1360,125 @@ pub(super) fn run_cargo(
         run_untraced,
     };
     (outcome, recorded, partial)
+}
+
+/// Hands the number of tests at once to a child: libtest's threads, nextest's `--test-threads`, and the seats
+/// variable a run inside reads.
+fn seated(spec: &mut ChildSpec, held: &Held) {
+    let count = held.count();
+    if count == 0 {
+        return;
+    }
+    // A smaller number the caller set stays.
+    let own = std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|n| n.parse::<u64>().ok());
+    spec.env.push((
+        "RUST_TEST_THREADS".to_owned(),
+        own.map_or(count, |own| own.min(count)).to_string(),
+    ));
+    spec.env.extend(held.variable());
+    if after_nextest_run(&spec.args).is_some() {
+        let threads = threads_of(&spec.args).map_or(count, |own| own.min(count));
+        let mut args = without(
+            &spec.args,
+            &["--test-threads", "-j"],
+            &["--test-threads", "-j"],
+        );
+        if let Some(at) = after_nextest_run(&args) {
+            args.insert(at, format!("--test-threads={threads}"));
+        }
+        spec.args = args;
+    }
+}
+
+/// The index right after `nextest run` in `args`.
+fn after_nextest_run(args: &[String]) -> Option<usize> {
+    let at = args.iter().position(|w| w == "nextest")?;
+    let run = args[at..].iter().position(|w| w == "run")?;
+    Some(at + run + 1)
+}
+
+/// The number of tests at once the words name, `None` when they name none or no plain number.
+fn threads_of(args: &[String]) -> Option<u64> {
+    let mut words = args.iter().take_while(|w| *w != "--");
+    while let Some(word) = words.next() {
+        let value = match word.split_once('=') {
+            Some(("--test-threads" | "-j", value)) => Some(value),
+            _ if word == "--test-threads" || word == "-j" => words.next().map(String::as_str),
+            _ => None,
+        };
+        if let Some(value) = value {
+            return value.parse().ok();
+        }
+    }
+    None
+}
+
+/// Whether the runner is nextest and neither its words nor the run's already filter tests.
+fn narrows_by_filter(run: &[String], cargo_args: &[String]) -> bool {
+    after_nextest_run(run).is_some()
+        && !run.iter().chain(cargo_args).any(|word| {
+            ["-E", "--filterset", "--filter-expr", "--"]
+                .iter()
+                .any(|f| word == f || word.starts_with(&format!("{f}=")))
+        })
+}
+
+/// The nextest filter of the tests of these crates.
+fn package_filter(units: &[String]) -> String {
+    units
+        .iter()
+        .map(|unit| format!("package(={unit})"))
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+/// Narrows a `nextest run` to one batch; a batch whose crates hold no test is no error.
+fn filtered_to(args: &mut Vec<String>, filter: &str) {
+    *args = without(args, &["--no-tests"], &["--no-tests"]);
+    args.extend(["--no-tests=pass", "-E", filter].map(str::to_owned));
+}
+
+/// The child that builds what the run will test and starts none of it; `None` for a runner that cannot be asked to.
+fn build_only(
+    root: &Path,
+    runner: Option<&[String]>,
+    cargo_args: &[String],
+    variables: &[(String, String)],
+) -> Option<ChildSpec> {
+    let units: Vec<String> = cargo_args
+        .iter()
+        .take_while(|w| *w != "--")
+        .cloned()
+        .collect();
+    let (program, args) = match runner {
+        None => {
+            let mut args = vec!["test".to_owned(), "--no-run".to_owned()];
+            args.extend(units);
+            ("cargo".to_owned(), args)
+        }
+        Some(run) => {
+            let at = after_nextest_run(run)?;
+            let mut words = run.to_vec();
+            words[at - 1] = "list".to_owned();
+            let mut args = without(&words, &RUN_ONLY, &RUN_ONLY_VALUED);
+            let program = args.remove(0);
+            args.extend(without(&units, &RUN_ONLY, &RUN_ONLY_VALUED));
+            args.extend(["--list-type", "binaries-only"].map(str::to_owned));
+            (program, args)
+        }
+    };
+    Some(ChildSpec {
+        program,
+        args,
+        env: variables.to_vec(),
+        cwd: root.to_path_buf(),
+        scrub: true,
+        stdout_copy: None,
+        stderr_copy: None,
+        stdout_to_stderr: false,
+    })
 }
 
 /// The options of a `nextest run` that make it stop early, with a value of their own or without.

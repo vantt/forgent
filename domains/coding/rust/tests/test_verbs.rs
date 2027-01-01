@@ -112,16 +112,11 @@ fn test_run_passes_runner_args_after_double_dash_unchanged() {
 }
 
 #[test]
-fn a_compile_cache_that_is_not_served_yet_is_refused_by_name_and_every_scope_is_served() {
-    // The flag table and the refusals meet only in the binary.
+fn a_run_takes_the_compile_cache_flag_and_every_scope_is_served() {
+    // The flag table and the verb meet only in the binary.
     let (_scratch, root) = project("[]");
-    let refused = coding(&root, &["test", "run", "--compile-cache"]);
-    assert_eq!(refused.status.code(), Some(4), "{}", said(&refused));
-    assert!(
-        said(&refused).contains("--compile-cache"),
-        "{}",
-        said(&refused)
-    );
+    let asked = coding(&root, &["test", "run", "--compile-cache"]);
+    assert!(asked.status.success(), "{}", said(&asked));
     for scope in ["own", "affected", "all"] {
         let served = coding(&root, &["test", "run", "--scope", scope]);
         assert!(served.status.success(), "{}", said(&served));

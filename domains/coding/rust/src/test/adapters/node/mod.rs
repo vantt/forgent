@@ -389,6 +389,10 @@ impl Adapter for NodeAdapter {
         true
     }
 
+    fn narrows(&self) -> bool {
+        true
+    }
+
     fn inputs(&self, _root: &Path, unit: &str, _settings: &TestSettings) -> Inputs {
         self.recorded
             .borrow()

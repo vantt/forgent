@@ -164,10 +164,17 @@
     },
     {
       "path": "domains/coding/rust/src/test/adapters/rust/run.rs",
-      "siteId": "compile_cache:d964f4857426db16376b15ede470b04c46a695994ed682ded20bb35a5b2aac3f",
+      "siteId": "compile_cache:b486350e5f231514bbcc27f31e4bd9820fbc37e993989265167155612a4ee4dd",
       "class": "configured-binary",
-      "reason": "sccache found on the search path when the global-only verify.compileCache is sccache, run bounded with --version, --start-server and --show-stats before the cargo child of fgos coding test; it is never git",
+      "reason": "sccache found on the search path when a run asks for the compile cache and the global-only verify.compileCache allows it, run bounded with --version, --start-server and --show-stats before the cargo child of fgos coding test; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary found on the search path"
+    },
+    {
+      "path": "domains/coding/rust/src/test/adapters/rust/run.rs",
+      "siteId": "build_only:d8ee2810320c116011d7bb35467280c888d3ef9eb682590813213f924eed163d",
+      "class": "configured-binary",
+      "reason": "cargo, or the project's declared nextest runner from verify.tests.rust.run, building the test binaries before fgos coding test takes its test seats; it is never git",
+      "retireWhen": "the scanner follows a program read from verify.tests config"
     },
     {
       "path": "domains/coding/rust/src/verify.rs",

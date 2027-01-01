@@ -406,6 +406,31 @@ pub fn unit_millis(main: &Path) -> Result<Vec<u64>, String> {
     })
 }
 
+/// What each unit of `adapter` took the last time it was timed; the time of a unit `<group>::<part>` also counts for
+/// its group.
+pub fn unit_times(main: &Path, adapter: &str) -> Result<BTreeMap<String, u64>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT unit, millis FROM units WHERE adapter = ?1 AND millis IS NOT NULL AND NOT compile ORDER BY run",
+        )?;
+        let rows = query.query_map(params![adapter], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?))
+        })?;
+        let mut latest = BTreeMap::new();
+        for row in rows {
+            let (unit, millis) = row?;
+            latest.insert(unit, millis);
+        }
+        let mut out = latest.clone();
+        for (unit, millis) in &latest {
+            if let Some((group, _)) = unit.split_once("::") {
+                *out.entry(group.to_owned()).or_default() += millis;
+            }
+        }
+        Ok(out)
+    })
+}
+
 /// The distinct `(unit, entries)` a query of two text columns answers.
 fn lists_of(
     main: &Path,

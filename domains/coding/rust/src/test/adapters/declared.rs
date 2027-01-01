@@ -8,7 +8,7 @@
 //! depends on; a test with none runs on every change. A glob is a path, or one with `*` and `**`; anything else that
 //! could never match is refused. While a key names no listed test, every test runs on every change.
 
-use crate::settings::{machine_settings, AdapterSettings, TestSettings};
+use crate::settings::{AdapterSettings, TestSettings};
 use crate::test::adapter::{
     Adapter, AffectedUnits, Inputs, Reach, ReachRequest, ReadyRequest, RunIdentity, RunOutcome,
     RunRequest, Unit, UnnamedFailure,
@@ -85,21 +85,6 @@ impl DeclaredAdapter {
     /// Whether `run` takes the chosen tests, so it can run fewer than all.
     fn narrows(&self) -> bool {
         self.settings.run.iter().flatten().any(|word| word == TESTS)
-    }
-
-    /// Tests at once: the adapter's own setting, else three quarters of the machine's limit.
-    fn parallel(&self, root: &Path) -> Result<u64, Refusal> {
-        if let Some(parallel) = self.settings.parallel {
-            return Ok(parallel);
-        }
-        let machine = machine_settings(root).map_err(|detail| Refusal {
-            code: "settings-invalid",
-            detail,
-        })?;
-        let limit = machine
-            .tests_at_once
-            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get() as u64));
-        Ok((limit.saturating_mul(3) / 4).max(1))
     }
 }
 
@@ -182,6 +167,10 @@ impl DeclaredAdapter {
 impl Adapter for DeclaredAdapter {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    fn narrows(&self) -> bool {
+        self.settings.run.iter().flatten().any(|word| word == TESTS)
     }
 
     fn list(&self, root: &Path, _settings: &TestSettings) -> Result<Option<Vec<Unit>>, String> {
@@ -315,11 +304,13 @@ impl Adapter for DeclaredAdapter {
             }
             _ => {}
         }
-        let parallel = if run.iter().any(|word| word.contains(PARALLEL)) {
-            self.parallel(request.root)?.to_string()
-        } else {
-            String::new()
-        };
+        let parallel = request
+            .held
+            .map_or_else(
+                || request.seats.wanted(&self.name, request.settings),
+                crate::test::seats::Held::count,
+            )
+            .to_string();
         // Narrowed to names that none of the chosen tests has, the run keeps all of them: no word would mean all.
         let chosen = request.units.unwrap_or(request.listed);
         let narrowed: Vec<String> = chosen
@@ -336,11 +327,12 @@ impl Adapter for DeclaredAdapter {
         args.extend(request.rest.iter().cloned());
         let program = args.first().cloned().unwrap_or_default();
         let args = args.into_iter().skip(1).collect();
-        let env = if request.queued {
+        let mut env = if request.queued {
             vec![(QUEUE_HELD_ENV.to_owned(), "1".to_owned())]
         } else {
             Vec::new()
         };
+        env.extend(request.held.and_then(crate::test::seats::Held::variable));
         let started = Instant::now();
         let code = (request.spawn)(&ChildSpec {
             program,
@@ -501,6 +493,8 @@ mod tests {
                     spawn: &spawn,
                     pressure: &Default::default,
                     compile_cache: &|| None,
+                    seats: &crate::test::seats::TestSeats::off(),
+                    held: None,
                 })
                 .map_err(|refusal| refusal.code)?;
         }

@@ -326,7 +326,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             "cargo check --locked --workspace --all-targets".to_owned(),
             "cargo clippy --locked --workspace --all-targets -- -D warnings".to_owned(),
             "cargo build --locked --workspace".to_owned(),
-            format!("fgos coding test run --base {merge_base}"),
+            format!("fgos coding test run --base {merge_base} --compile-cache"),
         ]
     );
     assert_eq!(verified.evidence["checks"][3]["name"], "tests");
@@ -493,7 +493,7 @@ fn a_written_moment_overrides_defaults_by_name_and_warns_about_what_it_leaves_ou
     assert_eq!(own.groups[0], [declared[1].clone(), declared[0].clone()]);
     assert_eq!(
         own.groups[1][0].run.join(" "),
-        "fgos coding test run --base {base}"
+        "fgos coding test run --base {base} --compile-cache"
     );
     assert_eq!(
         own.warnings,

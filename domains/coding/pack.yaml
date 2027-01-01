@@ -217,7 +217,7 @@ verbs:
   paginated: false
 - name: test
   invoke: fgos coding test <plan [--base <ref>] [--scope own|affected|all] [--defer-over <s>]|run [--base <ref>] [--only <adapter>] [--scope own|affected|all] [--compile-cache] [--defer-over <s>] [-- <runner args>]|report>
-  description: 'Select and run the tests a change can reach. plan answers, per adapter, which units are chosen (each with its reason), which heavy ones wait for the full run, and which changed paths nothing lists. A unit is left out only when no changed path is reached or named by a list kept of it and a complete list of it was recorded with the inputs it has now; a base that does not resolve or no change at all answers the whole suite. run runs each adapter''s runner over its chosen units (the runner arguments after -- pass unchanged), inside the machine-wide full-suite queue when the job is suite-sized (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and through a local sccache when the global-only verify.compileCache is sccache), runs at most ten failing files once more (a pass then is green but flaky), and keeps every run''s lists and results in the result store. report summarises the recorded runs.'
+  description: 'Select and run the tests a change can reach. plan answers, per adapter, which units are chosen (each with its reason), which heavy ones wait for the full run, and which changed paths nothing lists. A unit is left out only when no changed path is reached or named by a list kept of it and a complete list of it was recorded with the inputs it has now; a base that does not resolve or no change at all answers the whole suite. run runs each adapter''s runner over its chosen units (the runner arguments after -- pass unchanged), inside the machine-wide full-suite queue when the job is suite-sized, never running more tests at once than the test seats it holds (verify.machine.testsAtOnce for all runs together) (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and, when asked with --compile-cache and the machine allows it, through a local sccache), runs at most ten failing files once more (a pass then is green but flaky), and keeps every run''s lists and results in the result store. report summarises the recorded runs.'
   parameters:
     type: object
     properties:
@@ -280,7 +280,7 @@ verbs:
             - all
           compile-cache:
             type: boolean
-            description: Ask for the compile cache for this run; not served yet, so it is refused.
+            description: 'Build this run through the local sccache when the machine allows it (verify.compileCache is not off); without a usable sccache the run goes on and says why.'
           defer-over:
             type: number
             description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).
