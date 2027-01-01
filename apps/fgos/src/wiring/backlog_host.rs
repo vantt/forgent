@@ -651,7 +651,7 @@ fn opened(at: &Path) -> Result<(fgos_git::GitDriver, fgos_git::RepoHandle), Stri
         .ok_or_else(|| "not a repository".to_owned())
 }
 
-/// Every path under `prefix` at `commit`.
+/// Every path under `prefix` at `commit`, a directory's own entry left out.
 fn paths_at(
     driver: &fgos_git::GitDriver,
     repo: &fgos_git::RepoHandle,
@@ -664,7 +664,11 @@ fn paths_at(
         let page = driver
             .list_tree(repo, commit, prefix.as_bytes(), cursor, 10_000)
             .map_err(|e| e.cause)?;
-        paths.extend(page.entries.into_iter().map(|entry| entry.path));
+        let files = page
+            .entries
+            .into_iter()
+            .filter(|entry| entry.kind != fgos_git::ObjectType::Tree);
+        paths.extend(files.map(|entry| entry.path));
         match page.next_cursor {
             Some(next) if !page.complete => cursor = Some(next),
             _ => return Ok(paths),
