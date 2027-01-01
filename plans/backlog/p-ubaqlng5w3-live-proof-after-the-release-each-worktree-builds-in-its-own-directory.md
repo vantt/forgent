@@ -4,7 +4,7 @@ title: "Live proof after the release: each worktree builds in its own directory"
 status: proposed
 area: execution
 workType: task
-notBefore: 2027-01-01T05:00:00Z
+notBefore: 2027-01-03T05:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-29
 createdBy: agent:claude-i7q6@fg-server2
