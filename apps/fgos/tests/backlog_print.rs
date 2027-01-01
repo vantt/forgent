@@ -93,6 +93,8 @@ mod linux {
             ("hand_edited", hand_edited),
             ("hand_edit_imported", hand_edit_imported),
             ("hand_edit_under_long_history", hand_edit_under_long_history),
+            ("hand_edit_look_back", hand_edit_look_back),
+            ("running_discussions", running_discussions),
             ("a_project_with_old_files", a_project_with_old_files),
             ("size_proof", size_proof),
         ];
@@ -171,7 +173,10 @@ mod linux {
         })
         .map(|print| print.outcome);
         println!("{printed:?}");
-        assert!(matches!(printed, Ok(Printed::Landed(_))), "{printed:?}");
+        match job {
+            "print-unchanged" => assert_eq!(printed.ok(), Some(Printed::NothingToPrint)),
+            _ => assert!(matches!(printed, Ok(Printed::Landed(_))), "{printed:?}"),
+        }
     }
 
     // ---- the scene ------------------------------------------------------------------------------------------------
@@ -741,16 +746,30 @@ mod linux {
     fn unmatched_text() {
         let scene = Scene::new("unmatched");
         scene.record(THIRD_ROW, "not copied", "");
+        scene.record(FOURTH_ROW, "no text anywhere", "");
         let waiting = item_text(THIRD_ROW);
         let differs = item_text(ROW).replace("because", "another reason");
+        let empty = format!("---\nid: {FOURTH_ROW}\ntitle: a row\nstatus: proposed\n---\n");
         scene.by_hand(&[
             (&open_path(THIRD_ROW), &waiting),
             (&open_path(ROW), &differs),
+            (&open_path(FOURTH_ROW), &empty),
         ]);
         let tip = scene.origin_tip();
 
         let first = scene.full_print();
         assert_eq!(first.outcome, Printed::TextNotCopied(1));
+        // The waiting answer also names the files the copy will not take, each with why.
+        assert_eq!(left(&first), [open_path(ROW), open_path(FOURTH_ROW)]);
+        assert!(
+            first.left_alone[0]
+                .reason
+                .contains("differs from the record"),
+            "{:?}",
+            first.left_alone
+        );
+        assert_eq!(first.left_alone[1].reason, "the file holds no text");
+        assert_eq!(first.answer()["leftAlone"][0]["path"], open_path(ROW));
         assert_eq!(first.answer()["result"], "text-not-copied");
         assert_eq!(first.answer()["command"], "fgos backlog import --text");
         assert_eq!(scene.origin_tip(), tip);
@@ -764,7 +783,8 @@ mod linux {
         scene.by_hand(&[(&open_path(THIRD_ROW), &readable)]);
         let printed = scene.full_print();
         landed(&printed);
-        assert_eq!(left(&printed), [open_path(ROW), open_path(THIRD_ROW)]);
+        let all = [open_path(ROW), open_path(THIRD_ROW), open_path(FOURTH_ROW)];
+        assert_eq!(left(&printed), all);
         assert_eq!(
             scene.origin_file(&open_path(ROW)).unwrap(),
             differs.trim_end()
@@ -775,7 +795,7 @@ mod linux {
         scene.close(OTHER_ROW);
         let again = scene.full_print();
         landed(&again);
-        assert_eq!(left(&again), [open_path(ROW), open_path(THIRD_ROW)]);
+        assert_eq!(left(&again), all);
         assert_eq!(
             scene.origin_file(&open_path(ROW)).unwrap(),
             differs.trim_end()
@@ -886,6 +906,140 @@ mod linux {
         assert_eq!(
             scene.origin_file(&open_path(ROW)).unwrap(),
             edited.trim_end()
+        );
+    }
+
+    /// The Git processes one print starts, when several files a hand touched are read against what a print held: as
+    /// many for five of them as for one. Counted by a `git` first on the print's `PATH` that writes one line per
+    /// start. A file no print ever accepted stays left alone, with no commit named, over two later prints.
+    fn hand_edit_look_back() {
+        let processes = |rows: usize| {
+            let scene = Scene::new(&format!("look-{rows}"));
+            let differs = item_text(OTHER_ROW).replace("because", "another reason");
+            scene.by_hand(&[(&open_path(OTHER_ROW), &differs)]);
+            let ids: Vec<String> = (0..rows).map(|n| format!("p-{n:010}")).collect();
+            for id in &ids {
+                scene.record(id, "touched", "# Why\n\nbecause\n");
+            }
+            landed(&scene.full_print());
+
+            let never = format!("| [{}](", open_path(OTHER_ROW));
+            let never_line = |scene: &Scene| {
+                let index = scene.origin_file(INDEX).unwrap();
+                let line = index.lines().find(|line| line.starts_with(&never));
+                line.unwrap_or_else(|| panic!("{index}")).to_owned()
+            };
+            assert!(
+                never_line(&scene).ends_with(" | - |"),
+                "{}",
+                never_line(&scene)
+            );
+
+            // A value the record does not hold, by hand in every file: each is read against the first print.
+            let edited: Vec<(String, String)> = ids
+                .iter()
+                .map(|id| {
+                    let path = scene.linked(id);
+                    let text = scene.origin_file(&path).unwrap() + "\n";
+                    (path, text.replace("area: supervision", "area: elsewhere"))
+                })
+                .collect();
+            let files: Vec<(&str, &str)> = edited
+                .iter()
+                .map(|(path, text)| (path.as_str(), text.as_str()))
+                .collect();
+            scene.by_hand(&files);
+            let second = scene.full_print();
+            landed(&second);
+            assert_eq!(left(&second).len(), rows + 1, "{:?}", second.left_alone);
+            scene.catch_up();
+
+            let log = scene.root.join("git.log");
+            let bin = scene.root.join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            let path = std::env::var_os("PATH").unwrap();
+            let real = std::env::split_paths(&path)
+                .map(|dir| dir.join("git"))
+                .find(|git| git.is_file())
+                .unwrap();
+            let shim = bin.join("git");
+            let script = format!(
+                "#!/bin/sh\necho x >>'{}'\nexec '{}' \"$@\"\n",
+                log.display(),
+                real.display()
+            );
+            fs::write(&shim, script).unwrap();
+            fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+            let path =
+                std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)))
+                    .unwrap();
+            let out = scene
+                .child("print-unchanged")
+                .env("PATH", path)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                never_line(&scene).ends_with(" | - |"),
+                "{}",
+                never_line(&scene)
+            );
+            assert_eq!(
+                scene.origin_file(&open_path(OTHER_ROW)).unwrap(),
+                differs.trim_end()
+            );
+            fs::read_to_string(log).unwrap().lines().count()
+        };
+        assert_eq!(processes(5), processes(1));
+    }
+
+    /// A discussion the record knows under the address with its topic is one line of the open work, with its holder,
+    /// and one the record says is settled is not listed although its file still says open.
+    fn running_discussions() {
+        let scene = Scene::new("running");
+        let file = |dir: &str| format!("plans/discussions/{dir}/DISCUSSION.md");
+        let open = "---\nstatus: open\n---\n\none\n";
+        scene.by_hand(&[
+            (&file("ds-bbbbbbbbbb-y"), open),
+            (&file("ds-cccccccccc-z"), open),
+            (&file("ds-dddddddddd-w"), open),
+        ]);
+        let call = |sub: &str, address: &str, status: Option<&str>, holder: Option<&str>| {
+            let call = DoorCall {
+                sub: sub.into(),
+                positional: vec![address.into()],
+                status: status.map(Into::into),
+                holder: holder.map(Into::into),
+                reason: Some("test".into()),
+                ..Default::default()
+            };
+            backlog_host::run_call(&scene.project, Scene::shipped, &call, &Scene::caller())
+                .unwrap();
+        };
+        // The two forms of address: with the topic, and without.
+        call("claim", "discussion:ds-aaaaaaaaaa-x", None, Some("shaper"));
+        call("set", "discussion:ds-bbbbbbbbbb", Some("paused"), None);
+        call("set", "discussion:ds-cccccccccc-z", Some("settled"), None);
+        call("set", "discussion:ds-dddddddddd", Some("settled"), None);
+        landed(&scene.full_print());
+
+        let index = scene.origin_file(INDEX).unwrap();
+        let running: Vec<&str> = index
+            .lines()
+            .filter(|line| line.contains("ds-") && line.starts_with("| "))
+            .collect();
+        assert_eq!(running.len(), 2, "{index}");
+        assert!(
+            running[0].contains("ds-aaaaaaaaaa") && running[0].contains("| open | shaper |"),
+            "{index}"
+        );
+        assert!(
+            running[1].contains("ds-bbbbbbbbbb") && running[1].contains("| paused | - | - |"),
+            "{index}"
         );
     }
 
