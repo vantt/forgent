@@ -636,3 +636,215 @@ fn list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_tak
     assert_eq!(q["answerStillAccepted"], true);
     assert_eq!(q["acked"]["id"], id);
 }
+
+// ---- approval on the branch ---------------------------------------------------------------------------------
+
+#[path = "support/orphan.rs"]
+mod orphan;
+
+#[path = "support/approval_world.rs"]
+mod approval_world;
+
+use approval_world::{said, World};
+
+/// Every case starts calls that need this machine's private store, which the fgOS gate does not give.
+fn gated(name: &str) -> bool {
+    let confined = fgos_identity::confined_by_os() == Some(true);
+    if confined {
+        eprintln!("skip: {name}: running under the fgOS gate");
+    }
+    confined
+}
+
+fn assert_refused(out: &Output, parts: &[&str]) {
+    assert!(!out.status.success(), "{}", said(out));
+    for part in parts {
+        assert!(said(out).contains(part), "{part} in {}", said(out));
+    }
+}
+
+#[test]
+fn approved_commit_asked_before_the_land_is_settled_after_one_land_and_a_merge_of_main() {
+    if gated("approved_commit_asked_before_the_land") {
+        return;
+    }
+    let world = World::new("land");
+    world.record();
+    let id = world.approved(&world.tree);
+    let allows = world.question(&id)["asked"]["parts"]["scope"]["allows"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        allows.starts_with("settling it\nApproved text: sha256:"),
+        "{allows}"
+    );
+    assert_refused(
+        &world.settle(&world.a),
+        &["end-state-not-approved", "is not on the trunk"],
+    );
+    world.trunk_moves();
+    // The status line, the marker and the one log line of the approval are all the land adds.
+    world.rewrite("status: open", "status: settled");
+    world.rewrite("discussion: open", "discussion: settled");
+    world.rewrite(
+        "- 2026-12-31, round 1.\n",
+        &format!("- 2026-12-31, round 1.\n- 2027-01-01, {id}, Approve\n"),
+    );
+    world.save("record the approval");
+    world.land();
+    let settled = world.settle(&world.a);
+    assert!(settled.status.success(), "{}", said(&settled));
+    let shown = world.shown(&world.a);
+    let approved = world.question(&id)["asked"]["ref"]["commit"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        shown.contains(&format!("approved {approved}, landed ")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn approved_commit_refuses_a_changed_criterion_and_free_text_in_the_log_line() {
+    if gated("approved_commit_refuses_a_changed_criterion") {
+        return;
+    }
+    let world = World::new("changed");
+    world.record();
+    let id = world.approved(&world.tree);
+    world.rewrite("1. It works.", "1. It half works.");
+    world.save("narrow a criterion");
+    world.land();
+    assert_refused(
+        &world.settle(&world.a),
+        &[
+            "end-state-not-approved",
+            "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md",
+            "ask again",
+        ],
+    );
+    world.rewrite("1. It half works.", "1. It works.");
+    world.rewrite(
+        "- 2026-12-31, round 1.\n",
+        &format!("- 2026-12-31, round 1.\n- 2027-01-01, {id}, Approve, but only part 1\n"),
+    );
+    world.save("a log line with more than the approval");
+    git(&world.a.project, &["checkout", BRANCH_OF_TREE, "--", "."]);
+    git(&world.a.project, &["commit", "-qm", "land again"]);
+    git(&world.a.project, &["push", "-q", "origin", "main"]);
+    assert_refused(&world.settle(&world.a), &["differs from what", "ask again"]);
+}
+
+const BRANCH_OF_TREE: &str = "discussion/ds-aaaaaaaaaa-topic";
+
+#[test]
+fn approved_commit_old_question_is_judged_as_before_and_an_askers_own_line_is_refused() {
+    if gated("approved_commit_old_question") {
+        return;
+    }
+    let world = World::new("old");
+    world.record();
+    let forged = format!("settling it\nApproved text: sha256:{}", "0".repeat(64));
+    assert_refused(
+        &world.ask_from(&world.tree, &forged),
+        &["[question-unclear]", "never by the asker"],
+    );
+    // Asked from the main checkout, as a question of before this line was: no digest, and no landed text to hold.
+    world.land();
+    let id = world.approved(&world.a.project);
+    assert_eq!(
+        world.question(&id)["asked"]["parts"]["scope"]["allows"],
+        "settling it"
+    );
+    world.rewrite("1. It works.", "1. It half works.");
+    world.save("change after the approval");
+    let settled = world.settle(&world.a);
+    assert!(settled.status.success(), "{}", said(&settled));
+}
+
+#[test]
+fn approved_commit_asks_nothing_of_text_the_branch_has_not_saved() {
+    if gated("approved_commit_asks_nothing_of_text_the_branch_has_not_saved") {
+        return;
+    }
+    let world = World::new("unsaved");
+    world.rewrite("1. It works.", "1. It half works.");
+    assert_refused(
+        &world.ask_from(&world.tree, "settling it"),
+        &["[ref-invalid]", "DISCUSSION.md is not saved"],
+    );
+}
+
+#[test]
+fn approved_commit_is_settled_from_the_other_machine_that_lacks_the_branch() {
+    if gated("approved_commit_is_settled_from_the_other_machine") {
+        return;
+    }
+    let world = World::new("other");
+    world.record();
+    // Cloned before the land: its main checkout holds no directory of the discussion, and no branch commit.
+    let other = world.second();
+    world.approved(&world.tree);
+    world.land();
+    world.sync(&world.a);
+    world.sync(&other);
+    let settled = world.settle(&other);
+    assert!(settled.status.success(), "{}", said(&settled));
+    assert!(!other.project.join("plans/discussions").exists());
+}
+
+// Why no existing test proves it: the question structs refuse unknown fields, so a release at the branch point loses
+// for good any question whose event grew one. These are the fields it reads.
+#[test]
+fn approved_commit_event_holds_only_the_fields_the_question_structs_of_base_read() {
+    if gated("approved_commit_event_holds_only_the_fields") {
+        return;
+    }
+    let world = World::new("structs");
+    let id = world.approved(&world.tree);
+    let asked = world.question(&id)["asked"].clone();
+    let keys = |value: &serde_json::Value| {
+        value
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let within = |value: &serde_json::Value, base: &[&str]| {
+        let base = base.iter().map(|key| (*key).to_owned()).collect();
+        assert!(keys(value).is_subset(&base), "{value}");
+    };
+    within(
+        &asked,
+        &[
+            "id",
+            "to",
+            "askedAt",
+            "asker",
+            "stage",
+            "ref",
+            "headline",
+            "blocks",
+            "parts",
+            "migrated",
+            "supersedes",
+            "deadline",
+            "boundary",
+        ],
+    );
+    within(
+        &asked["parts"],
+        &[
+            "what",
+            "cause",
+            "options",
+            "recommendation",
+            "default",
+            "scope",
+        ],
+    );
+    within(&asked["parts"]["scope"], &["allows", "forbids"]);
+}

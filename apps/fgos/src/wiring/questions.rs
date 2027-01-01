@@ -861,7 +861,7 @@ pub fn answer(
             migrated,
             supersedes,
         } => {
-            let input = ask_input(request, reference, input, *migrated, supersedes)?;
+            let mut input = ask_input(request, reference, input, *migrated, supersedes)?;
             // The owner approves a plan once: a frame line `ready` would refuse is refused before they see it.
             let word = |at: &str| input.pointer(at).and_then(Value::as_str).unwrap_or("");
             if let Some(rule) = super::backlog_host::frame_line_problem(
@@ -871,6 +871,14 @@ pub fn answer(
             ) {
                 return Err(pass(Refusal::unclear("parts.scope.allows", rule)));
             }
+            // An approval asked on a branch names the text it approves.
+            super::backlog_host::stamp_approved_text(checkout, &mut input).map_err(|why| {
+                use super::backlog_host::AskedText;
+                pass(match why {
+                    AskedText::Written(why) => Refusal::unclear("parts.scope.allows", why),
+                    AskedText::Unnamed(why) => Refusal::new("ref-invalid", why),
+                })
+            })?;
             let Done { value, warning } = questions.ask(&input).map_err(pass)?;
             warn(warning);
             Ok(present(request, json!({ "id": value }), value))

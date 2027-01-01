@@ -1558,3 +1558,103 @@ fn another_domains_planner_that_takes_open_discussions_leaves_a_coding_planners_
     assert_eq!(world.ok("asker", &claim)["claim"], "claimed");
     let _ = fs::remove_dir_all(&world.root);
 }
+
+// Criteria 12 and 13. Why no existing test proves it: every other discussion here is recorded once main holds it; this
+// one is on record from its branch, read by a second machine, approved there and landed once.
+#[test]
+fn new_discussion_on_record_is_read_by_the_other_machine_approved_on_its_branch_and_finished() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: new_discussion_on_record: running under the fgOS gate");
+        return;
+    }
+    let shaper = Shaper::open(World::with_row("on-record"));
+    let path = discussion_path(PARENT);
+    let role = shaper_role();
+    let second = shaper.world.clone_world("on-record-second");
+    // As a real project does: the question view a head writes beside its branch is no work of the branch.
+    write_at(&shaper.world.project, ".git/info/exclude", ".fgos/cache/\n");
+    shaper.save(&[(path.clone(), discussion_text(ROW, "one criterion"))]);
+
+    let address = format!("discussion:{PARENT}");
+    shaper.verb(&["backlog", "set", &address, "--status", "open", "--json"]);
+    let source = [
+        "backlog",
+        "link",
+        ROW,
+        "--source",
+        "discussion:ds-bbbbbbbbbb",
+        "--json",
+    ];
+    shaper.verb(&source);
+    shaper.verb(&["backlog", "claim", &address, "--holder", &role, "--json"]);
+
+    shaper.world.sync_record();
+    second.sync_record();
+    assert!(!second.project.join(&path).exists());
+    let read = |id: &str| {
+        let shown = second.ok("as-person", &["backlog", "show", id, "--json"]);
+        shown.get("data").unwrap_or(&shown).to_string()
+    };
+    let facts = read("discussion:ds-bbbbbbbbbb");
+    assert!(facts.contains(r#""open""#), "{facts}");
+    assert!(facts.contains(&role), "{facts}");
+    let row = read(ROW);
+    assert!(row.contains("discussion:ds-bbbbbbbbbb"), "{row}");
+
+    // The approval is asked on the branch, before main holds the discussion, through the head's own question route.
+    let option =
+        |label: &str| json!({"label": label, "does": "d", "gain": "g", "harm": "h", "cost": "c"});
+    let mut approve = option("Approve");
+    approve["recommended"] = json!(true);
+    let question = json!({
+        "stage": "approve-end-state",
+        "headline": "Approve the discussion?",
+        "blocks": "the settle",
+        "parts": {
+            "what": "it is ready",
+            "cause": "every point is settled",
+            "options": [approve, option("Keep open")],
+            "recommendation": "Approve",
+            "default": "The discussion stays open.",
+            "scope": {"allows": "settling it", "forbids": "anything else"},
+        },
+    });
+    let args = json!({"input": question, "ref": "discussion:topic#Q1"});
+    let request = json!({"v": 1, "verb": "questions ask", "args": args}).to_string();
+    let run_dir = shaper.run_dir.display().to_string();
+    let ask = ["internal", "head-questions", "--run-dir", &run_dir];
+    let asked = shaper.world.run_with("shaper", &ask, Some(&request));
+    let line: Value = serde_json::from_slice(&asked.stdout).unwrap();
+    let id = line["data"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{line}"))
+        .to_owned();
+    shaper
+        .world
+        .ok_as_owner(&["questions", "answer", &id, "--option", "A", "--json"]);
+    shaper.world.ok("shaper", &["questions", "ack", &id]);
+    shaper.landed();
+    let settle = [
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "settled",
+        "--json",
+    ];
+    shaper.world.ok("shaper", &settle);
+
+    // No checkpoint ran: the landed, approved discussion is done as it stands.
+    let request = json!({"id": "f1", "verb": "session finish", "args": {}});
+    let (_, line) = relay_from(
+        &shaper.run_dir,
+        &shaper.world.project,
+        &request,
+        &shaper.world.vars("shaper"),
+    );
+    let finished =
+        format!("FINISHED {role}: discussion:ds-bbbbbbbbbb is settled, nothing outstanding");
+    assert!(line.to_string().contains(&finished), "{line}");
+    let _ = fs::remove_dir_all(&second.root);
+    let _ = fs::remove_dir_all(&shaper.world.root);
+}

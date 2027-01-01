@@ -31,6 +31,7 @@ use fgos_work_item::{
 use fgos_workflow::definition::guide::RIGOR_ORDER;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::backlog_door::{
     open_rows, refusal_text, section_word, text_of_body, CitedRow, CompiledRegistry, Door,
@@ -625,20 +626,368 @@ fn left_end_state_at(events: Vec<(u64, Event)>, address: &str) -> Option<i64> {
     left
 }
 
-/// The topic of the discussion `address` names, and every name (directory, short id, topic) a question may refer to
-/// it by. A topic two directories share names neither.
-fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
-    let name = address.strip_prefix("discussion:").unwrap_or(address);
-    let dirs: Vec<String> = std::fs::read_dir(main.join("plans/discussions"))
+/// A discussion directory's name without its `ds-<id>-`.
+fn topic_of(dir: &str) -> String {
+    fgos_supervision::portfolio::discussion_id(dir)
+        .and_then(|id| dir.strip_prefix(&id)?.strip_prefix('-').map(str::to_owned))
+        .unwrap_or_else(|| dir.to_owned())
+}
+
+// ---- the text an owner approves -----------------------------------------------------------------------------
+
+/// Where a project keeps its discussions.
+const DISCUSSIONS: &str = "plans/discussions";
+/// The words that open the line of an approval question's `scope.allows` naming the text approved. The door writes it.
+const APPROVED_MARKER: &str = "Approved text:";
+/// Largest discussion file read from a commit.
+const DISCUSSION_FILE_LIMIT: usize = 8 * 1024 * 1024;
+
+/// The files of one discussion directory at a commit, by their path inside it.
+type DiscussionFiles = BTreeMap<String, Vec<u8>>;
+
+fn opened(at: &Path) -> Result<(fgos_git::GitDriver, fgos_git::RepoHandle), String> {
+    fgos_git::GitDriver::open_at(at)
+        .map_err(|e| e.cause)?
+        .ok_or_else(|| "not a repository".to_owned())
+}
+
+/// Every path under `prefix` at `commit`.
+fn paths_at(
+    driver: &fgos_git::GitDriver,
+    repo: &fgos_git::RepoHandle,
+    commit: &fgos_git::Oid,
+    prefix: &str,
+) -> Result<Vec<Vec<u8>>, String> {
+    let mut paths = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .list_tree(repo, commit, prefix.as_bytes(), cursor, 10_000)
+            .map_err(|e| e.cause)?;
+        paths.extend(page.entries.into_iter().map(|entry| entry.path));
+        match page.next_cursor {
+            Some(next) if !page.complete => cursor = Some(next),
+            _ => return Ok(paths),
+        }
+    }
+}
+
+fn discussion_files(
+    driver: &fgos_git::GitDriver,
+    repo: &fgos_git::RepoHandle,
+    commit: &fgos_git::Oid,
+    dir: &str,
+) -> Result<DiscussionFiles, String> {
+    let prefix = format!("{DISCUSSIONS}/{dir}/");
+    let paths = paths_at(driver, repo, commit, &prefix)?;
+    let mut files = DiscussionFiles::new();
+    for chunk in paths.chunks(100) {
+        let reads = driver
+            .read_paths_at(repo, commit, chunk, DISCUSSION_FILE_LIMIT)
+            .map_err(|e| e.cause)?;
+        for (path, read) in chunk.iter().zip(reads) {
+            let path = String::from_utf8_lossy(path);
+            let PathValue::Blob(bytes) = read.value else {
+                return Err(format!("{path} is no file that can be read"));
+            };
+            let name = path.strip_prefix(&prefix).unwrap_or(&path);
+            files.insert(name.to_owned(), bytes);
+        }
+    }
+    Ok(files)
+}
+
+/// `DISCUSSION.md` with what a status change rewrites blanked: the frontmatter's `status:` value and the first
+/// `discussion:` marker of the body. Anything else on those lines stays, so it counts as a change.
+fn without_status(bytes: &[u8]) -> Vec<u8> {
+    let word = |value: &str| {
+        let value = value.trim().trim_matches(['"', '\'']);
+        !value.is_empty() && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    };
+    let (mut out, mut front, mut marked) = (Vec::new(), false, false);
+    for (at, line) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
+        let text = String::from_utf8_lossy(line);
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text == "---" && (at == 0 || front) {
+            front = at == 0;
+        }
+        let key = if front { "status:" } else { "discussion:" };
+        if (front || !marked) && text.strip_prefix(key).is_some_and(word) {
+            marked |= !front;
+            out.extend_from_slice(key.as_bytes());
+            out.push(b'\n');
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
+/// `DISCUSSION.md` without the one log line that records the owner's `Approve` of question `id`:
+/// `- <YYYY-MM-DD>, <id>, Approve`. `None` when it holds no such line.
+fn without_approval_line(bytes: &[u8], id: &str) -> Option<Vec<u8>> {
+    let tail = format!(", {id}, {APPROVE}");
+    let is_line = |line: &[u8]| {
+        std::str::from_utf8(line)
+            .ok()
+            .map(|text| text.trim_end_matches(['\n', '\r']))
+            .and_then(|text| text.strip_prefix("- ")?.strip_suffix(&tail))
+            .is_some_and(|date| {
+                date.len() == 10
+                    && date.bytes().enumerate().all(|(at, b)| match at {
+                        4 | 7 => b == b'-',
+                        _ => b.is_ascii_digit(),
+                    })
+            })
+    };
+    let lines: Vec<&[u8]> = bytes.split_inclusive(|b| *b == b'\n').collect();
+    let found = lines.iter().position(|line| is_line(line))?;
+    Some(
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at != found)
+            .flat_map(|(_, line)| line.iter().copied())
+            .collect(),
+    )
+}
+
+/// The files as an approval compares them.
+fn approvable(mut files: DiscussionFiles) -> DiscussionFiles {
+    if let Some(text) = files.get_mut("DISCUSSION.md") {
+        *text = without_status(text);
+    }
+    files
+}
+
+/// One digest of the directory: every path and its bytes, each preceded by its length.
+fn text_digest(files: &DiscussionFiles) -> String {
+    let mut hash = Sha256::new();
+    for (name, bytes) in files {
+        for part in [name.as_bytes(), bytes.as_slice()] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+    }
+    format!("sha256:{:x}", hash.finalize())
+}
+
+/// The digest the door wrote into a question's `scope.allows`, `None` for a question that carries none.
+fn approved_digest(allows: &str) -> Option<&str> {
+    let mut found = allows
+        .lines()
+        .filter_map(|line| line.strip_prefix(APPROVED_MARKER)?.strip_prefix(' '))
+        .filter(|digest| {
+            digest
+                .strip_prefix("sha256:")
+                .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        });
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// Why [`stamp_approved_text`] refused an ask.
+// The test crates that mount the backlog door include this file without the ask door.
+#[allow(dead_code)]
+pub(super) enum AskedText {
+    /// The asker wrote the line the door writes.
+    Written(String),
+    /// The text to approve cannot be named.
+    Unnamed(String),
+}
+
+/// What `questions ask` does to its input before the question is recorded. A line of `parts.scope.allows` the asker
+/// wrote in the door's own form is refused. An approval question about a discussion, asked from a linked worktree
+/// `checkout`, gets the line naming the digest of that discussion's directory as the branch has it committed; a
+/// directory with changes not saved is refused, since the owner would read other text than what can land.
+#[allow(dead_code)]
+pub(super) fn stamp_approved_text(checkout: &Path, input: &mut Value) -> Result<(), AskedText> {
+    let word = |at: &str| {
+        input
+            .pointer(at)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
+    let allows = word("/parts/scope/allows").to_owned();
+    if allows.contains(APPROVED_MARKER) {
+        return Err(AskedText::Written(format!(
+            "the `{APPROVED_MARKER}` line is written by this door, never by the asker"
+        )));
+    }
+    let linked = std::fs::metadata(checkout.join(".git")).is_ok_and(|m| m.is_file());
+    if word("/stage") != APPROVAL_STAGE || allows.trim().is_empty() || !linked {
+        return Ok(());
+    }
+    let Some((name, _)) = word("/ref")
+        .strip_prefix("discussion:")
+        .and_then(|rest| rest.split_once('#'))
+    else {
+        return Ok(());
+    };
+    let unnamed = AskedText::Unnamed;
+    let dirs: Vec<String> = std::fs::read_dir(checkout.join(DISCUSSIONS))
         .into_iter()
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
         .collect();
-    let topic_of = |dir: &str| {
-        fgos_supervision::portfolio::discussion_id(dir)
-            .and_then(|id| dir.strip_prefix(&id)?.strip_prefix('-').map(str::to_owned))
-            .unwrap_or_else(|| dir.to_owned())
+    let dir = match dirs.iter().find(|dir| *dir == name) {
+        Some(dir) => dir,
+        None => {
+            let mut of_topic = dirs.iter().filter(|dir| topic_of(dir) == name);
+            match (of_topic.next(), of_topic.next()) {
+                (Some(dir), None) => dir,
+                // The ref check refuses a discussion the checkout does not hold.
+                (None, _) => return Ok(()),
+                _ => {
+                    return Err(unnamed(format!(
+                        "several discussions have the topic {name}; name the directory in the ref"
+                    )))
+                }
+            }
+        }
     };
+    let (driver, repo) = opened(checkout).map_err(unnamed)?;
+    let head = driver
+        .resolve_commit_ref(&repo, "HEAD")
+        .map_err(|e| unnamed(e.cause))?
+        .ok_or_else(|| unnamed("the checkout has no HEAD commit".to_owned()))?;
+    let path = format!("{DISCUSSIONS}/{dir}/");
+    let unsaved = unsaved_under(&driver, &repo, &path).map_err(unnamed)?;
+    if !unsaved.is_empty() {
+        return Err(unnamed(format!(
+            "{} is not saved: save it, then ask",
+            unsaved.join(", ")
+        )));
+    }
+    let files = discussion_files(&driver, &repo, &head, dir).map_err(unnamed)?;
+    if files.is_empty() {
+        return Err(unnamed(format!("{path} is not saved: save it, then ask")));
+    }
+    let digest = text_digest(&approvable(files));
+    input["parts"]["scope"]["allows"] =
+        Value::from(format!("{allows}\n{APPROVED_MARKER} {digest}"));
+    Ok(())
+}
+
+/// The changed and untracked paths of the checkout under the directory `prefix`.
+fn unsaved_under(
+    driver: &fgos_git::GitDriver,
+    repo: &fgos_git::RepoHandle,
+    prefix: &str,
+) -> Result<Vec<String>, String> {
+    let (mut found, mut cursor) = (Vec::new(), None);
+    loop {
+        let page = driver
+            .status(
+                repo,
+                fgos_git::Untracked::Normal,
+                fgos_git::Submodules::IgnoreDirty,
+                fgos_git::Ignored::Excluded,
+                cursor,
+                1_000,
+            )
+            .map_err(|e| e.cause)?;
+        for entry in page.entries {
+            let path = String::from_utf8_lossy(&entry.path).into_owned();
+            if path.starts_with(prefix) || (path.ends_with('/') && prefix.starts_with(&path)) {
+                found.push(path);
+            }
+        }
+        if page.complete {
+            return Ok(found);
+        }
+        cursor = page.next_cursor;
+    }
+}
+
+/// Passes when the directory of the discussion on the trunk is the one `question` approved, digest for digest, the
+/// one log line that records the approval apart. Answers the approved and the landed commit.
+fn check_landed_text(
+    main: &Path,
+    address: &str,
+    names: &[String],
+    question: &Question,
+    approved: &str,
+    writer: &str,
+) -> Result<String, String> {
+    let id = &question.asked.id;
+    let commit = &question.asked.origin.commit;
+    let (tip, _) = super::branch_refresh::trunk_commit(main, writer, Some(FETCH_BUDGET))?;
+    let (driver, repo) = opened(main)?;
+    let prefix = format!("{DISCUSSIONS}/");
+    let dir = paths_at(&driver, &repo, &tip, &prefix)?
+        .iter()
+        .filter_map(|path| {
+            let path = String::from_utf8_lossy(path);
+            Some(path.strip_prefix(&prefix)?.split_once('/')?.0.to_owned())
+        })
+        .find(|dir| {
+            same_artifact(&format!("discussion:{dir}"), address) || names.iter().any(|n| n == dir)
+        })
+        .ok_or_else(|| {
+            format!(
+                "the discussion {id} approved is not on the trunk (read at {}): land it first",
+                tip.as_str()
+            )
+        })?;
+    let mut landed = approvable(discussion_files(&driver, &repo, &tip, &dir)?);
+    let note = format!("approved {commit}, landed {}", tip.as_str());
+    if text_digest(&landed) == approved {
+        return Ok(note);
+    }
+    if let Some(text) = landed.get_mut("DISCUSSION.md") {
+        if let Some(without) = without_approval_line(text, id) {
+            *text = without;
+            if text_digest(&landed) == approved {
+                return Ok(note);
+            }
+        }
+    }
+    // The changed files are named from the approved commit, where this machine has it.
+    let before = driver
+        .resolve_commit_ref(&repo, commit)
+        .ok()
+        .flatten()
+        .and_then(|at| discussion_files(&driver, &repo, &at, &dir).ok())
+        .map(approvable)
+        .filter(|files| text_digest(files) == approved);
+    let changed = match before {
+        Some(before) => {
+            let files: BTreeSet<&String> = before.keys().chain(landed.keys()).collect();
+            files
+                .into_iter()
+                .filter(|name| before.get(*name) != landed.get(*name))
+                .map(|name| format!("{prefix}{dir}/{name}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+        None => format!(
+            "{prefix}{dir} (the file cannot be named: commit {commit} is not on this machine)"
+        ),
+    };
+    Err(format!(
+        "what is on the trunk differs from what {id} approved: {changed}; ask again"
+    ))
+}
+
+/// The topic of the discussion `address` names, and every name (directory, short id, topic) a question may refer to
+/// it by. The directories are those of the main checkout and those the record names: a discussion just made on a
+/// branch is on record before main holds it. A topic two directories share names neither.
+fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
+    let name = address.strip_prefix("discussion:").unwrap_or(address);
+    let mut dirs: BTreeSet<String> = std::fs::read_dir(main.join(DISCUSSIONS))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .collect();
+    // A record that cannot be read adds no name: the approval is then not found, and the write is refused.
+    if let Ok(view) = view(main, "approval-names") {
+        dirs.extend(
+            view.artifacts
+                .keys()
+                .filter(|key| short_address(key).is_some_and(|short| short != **key))
+                .filter_map(|key| key.strip_prefix("discussion:").map(str::to_owned)),
+        );
+    }
     let Some(dir) = dirs
         .iter()
         .find(|dir| same_artifact(&format!("discussion:{dir}"), address))
@@ -893,8 +1242,14 @@ pub(super) fn approved_frame(
 
 /// Passes when the newest approval question about `address` that is not cancelled was asked after the artifact last
 /// left an end state and the owner approved it, and, with `frame`, that question states the case frame; else says
-/// what to ask.
-fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Result<(), String> {
+/// what to ask. A question about a discussion that names the digest of the approved text also asks that the trunk
+/// holds that text, and answers the approved and the landed commit.
+fn check_approval(
+    main: &Path,
+    address: &str,
+    writer: &str,
+    frame: bool,
+) -> Result<Option<String>, String> {
     let (reference, names) = match address.strip_prefix("plan:") {
         Some(dir) => (address.to_owned(), vec![dir.to_owned()]),
         None => {
@@ -908,7 +1263,8 @@ fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Resu
     );
     let fold = owner_questions(main)
         .map_err(|why| format!("{address}: the question store cannot be read ({why}); {ask}"))?;
-    let unapproved = |why: &str| Err(format!("{address}: {why}; {ask}"));
+    let unapproved =
+        |why: &str| -> Result<Option<String>, String> { Err(format!("{address}: {why}; {ask}")) };
     let Some(question) = approval_questions(&fold, address, &names)
         .into_iter()
         .next()
@@ -935,7 +1291,14 @@ fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Resu
             frame_shape()
         ));
     }
-    Ok(())
+    match approved_digest(&question.asked.parts.scope.allows) {
+        Some(approved) if address.starts_with("discussion:") => {
+            check_landed_text(main, address, &names, question, approved, writer)
+                .map(Some)
+                .or_else(|why| unapproved(&why))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Whether the plan file of the main checkout is a `lane: fast` plan, whose frame its admission approves.
@@ -953,13 +1316,14 @@ fn fast_plan(main: &Path, dir: &str) -> bool {
 /// `lane: fast` the approval states the run frame). Then, for `set plan:<dir> --status
 /// ready`, the coding pack judges the main checkout's plan as `ready` (the record holds the status, so its file may
 /// still say `draft`): a plan that fails, or a pack that cannot answer, is refused `plan-contract-failed`. Any other
-/// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
+/// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`). The second answer is what the
+/// approval adds to the status's reason.
 fn check_ready(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     call: &DoorCall,
     caller: &AddCaller,
-) -> Result<Option<PlanCheck>, AddRefusal> {
+) -> Result<(Option<PlanCheck>, Option<String>), AddRefusal> {
     let first = call
         .positional
         .first()
@@ -967,20 +1331,22 @@ fn check_ready(
         .unwrap_or_default();
     let status = call.status.as_deref().unwrap_or_default();
     if call.sub != "set" || !needs_approval(first, status) {
-        return Ok(None);
+        return Ok((None, None));
     }
     let main = main_root(root);
+    let mut approval = None;
     if needs_owner(&main, payload_root, caller) {
         let frame = first
             .strip_prefix("plan:")
             .is_some_and(|dir| !fast_plan(&main, dir));
-        check_approval(&main, first, &caller.writer, frame).map_err(|detail| AddRefusal {
-            code: "end-state-not-approved".to_owned(),
-            detail,
-        })?;
+        approval =
+            check_approval(&main, first, &caller.writer, frame).map_err(|detail| AddRefusal {
+                code: "end-state-not-approved".to_owned(),
+                detail,
+            })?;
     }
     let Some(dir) = first.strip_prefix("plan:") else {
-        return Ok(None);
+        return Ok((None, approval));
     };
     let refused = |detail: String| AddRefusal {
         code: "plan-contract-failed".to_owned(),
@@ -1006,7 +1372,7 @@ fn check_ready(
             }
             Err(refused(detail))
         }
-        checked => Ok(Some(checked)),
+        checked => Ok((Some(checked), approval)),
     }
 }
 
@@ -2094,7 +2460,12 @@ fn serve_call(
         }
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
-    let checked = check_ready(root, payload_root, call, caller)?;
+    let (checked, approval) = check_ready(root, payload_root, call, caller)?;
+    // The reason of an approved status names the commits the approval joins.
+    let reason = match (call.reason.as_deref(), approval) {
+        (Some(given), Some(commits)) => Some(format!("{given}; {commits}")),
+        (given, commits) => commits.or(given.map(str::to_owned)),
+    };
     let closes = first.strip_prefix("plan:").filter(|_| {
         call.sub == "set"
             && call.status.as_deref() == Some("done")
@@ -2142,7 +2513,7 @@ fn serve_call(
                         answer = Some(door.set_artifact(
                             first,
                             status,
-                            call.reason.as_deref(),
+                            reason.as_deref(),
                             call.lifts.as_deref(),
                             &opts,
                         )?);

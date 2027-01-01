@@ -674,12 +674,34 @@ impl World {
     }
 
     pub(crate) fn run(&self, writer: &str, args: &[&str]) -> Output {
+        self.run_with(writer, args, None)
+    }
+
+    /// [`World::run`] with `stdin` piped in.
+    pub(crate) fn run_with(&self, writer: &str, args: &[&str], stdin: Option<&str>) -> Output {
         let vars = self.vars(writer);
         let vars: Vec<(&str, &str)> = vars
             .iter()
             .map(|(key, value)| (*key, value.to_str().unwrap()))
             .collect();
-        fgos_with(&self.project, &self.state, args, &vars, None)
+        fgos_with(&self.project, &self.state, args, &vars, stdin)
+    }
+
+    /// `fgos store sync`, after the fetch mappings `fgos doctor --fix` records on a real clone: how the record of
+    /// one machine reaches another.
+    pub(crate) fn sync_record(&self) {
+        use fgos_git::RepositoryConfig;
+        let driver = fgos_git::GitDriver::new(&self.state).unwrap();
+        let fgos_git::ResolveRepo::Repository(repo) =
+            driver.resolve_repo(&self.project, &self.project).unwrap()
+        else {
+            panic!("a repository")
+        };
+        let mappings = fgos_git::publication_fetch_mappings("origin").unwrap();
+        driver
+            .ensure_fetch_mapping(&repo, "origin", &mappings, "test-mapping")
+            .unwrap();
+        self.ok("as-person", &["store", "sync", "--json"]);
     }
 
     /// `args` as the owner types them at a terminal: a person writes, and no agent CLI is above the call.
