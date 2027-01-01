@@ -1163,18 +1163,26 @@ fn render(
             .into_keys()
             .map(|path| (path, print.commit.clone()))
             .collect();
-        for (path, accepted) in under {
-            changed.insert(path.clone());
-            match accepted {
-                Some(commit) => bases.insert(path, commit),
-                None => bases.remove(&path),
-            };
-        }
         for (path, left) in &kept {
             match &left.printed {
                 Some(commit) => bases.insert(path.clone(), commit.clone()),
                 None => bases.remove(path),
             };
+        }
+        for (path, accepted) in under {
+            changed.insert(path.clone());
+            match accepted {
+                // A file the print's list keeps holds that line's older base, set above.
+                Some(commit) => {
+                    if !kept.contains_key(&path) {
+                        bases.insert(path, commit);
+                    }
+                }
+                // In doubt: no older commit of the list stands in.
+                None => {
+                    bases.remove(&path);
+                }
+            }
         }
     }
 

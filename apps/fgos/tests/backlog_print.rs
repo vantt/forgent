@@ -103,6 +103,7 @@ mod linux {
             ("hand_edit_under_long_history", hand_edit_under_long_history),
             ("hand_edit_look_back", hand_edit_look_back),
             ("hand_edit_under_a_print", hand_edit_under_a_print),
+            ("left_file_under_a_print", left_file_under_a_print),
             ("unreadable_print_base", unreadable_print_base),
             ("hand_edited_left_list", hand_edited_left_list),
             ("no_origin", no_origin),
@@ -959,6 +960,46 @@ mod linux {
         landed(&back);
         assert!(back.left_alone.is_empty(), "{:?}", back.left_alone);
         assert!(scene.origin_file(&archive_path(OTHER_ROW)).is_some());
+    }
+
+    /// A file already left alone has no base once a hand reaches it under a print: the older commit its line names
+    /// does not stand in, so a hand that puts that commit's text back is not taken for no change.
+    fn left_file_under_a_print() {
+        let scene = Scene::new("under-left");
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        let printed = scene.origin_file(&open_path(OTHER_ROW)).unwrap() + "\n";
+        let edited = printed.replace("because", "a better reason");
+        scene.by_hand(&[(&open_path(OTHER_ROW), &edited)]);
+        scene.close(ROW);
+        let listed = scene.full_print();
+        landed(&listed);
+        assert_eq!(left(&listed), [open_path(OTHER_ROW)]);
+
+        scene.catch_up();
+        scene.record(THIRD_ROW, "third", "# Why\n\nbecause\n");
+        let racing = print(&scene.project, &|step| {
+            if step == Step::Committed {
+                scene.by_hand(&[(&open_path(OTHER_ROW), &printed)]);
+            }
+        })
+        .unwrap();
+        landed(&racing);
+
+        scene.catch_up();
+        scene.close(OTHER_ROW);
+        let next = scene.full_print();
+        landed(&next);
+        assert_eq!(left(&next), [open_path(OTHER_ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(OTHER_ROW)).unwrap(),
+            printed.trim_end()
+        );
+        let index = scene.origin_file(INDEX).unwrap();
+        let line = index
+            .lines()
+            .find(|line| line.starts_with(&format!("| [{}](", open_path(OTHER_ROW))))
+            .unwrap();
+        assert!(line.ends_with(" | - |"), "{line}");
     }
 
     /// When the commit a print says it rendered from cannot be read, no file that print did not write is taken for
