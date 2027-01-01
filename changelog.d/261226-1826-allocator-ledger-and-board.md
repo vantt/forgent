@@ -12,5 +12,5 @@
 - Fixed: a `host` written only in a plan's own `plan.md` pins a plan that is neither claimed nor running, for the allocator and the claim door too, and the placement answer says to remove that line; a `host` beside a `lead` is a claim's and pins nothing.
 - Fixed: checking a signature of an already pinned machine no longer writes to disk, so a step that checks many claims does not wait on a busy disk.
 - Fixed: a keeper run under a hold reads what the hold is judged from once, not once per record, so it takes about as long as a run without one.
-- Fixed: a shaper or planner start that fails gives back what it claimed, so a machine whose terminal host is broken no longer keeps discussions from other machines.
+- Fixed: a shaper or planner start that fails gives back what it claimed, so a machine whose terminal host is broken no longer keeps discussions from other machines. A second start of a head while one is still running is refused `start-in-progress`.
 - Changed: a running plan whose unfinished phases are all parked no longer takes one of the two planner places; it still counts for `supervisor.maxLeads`.

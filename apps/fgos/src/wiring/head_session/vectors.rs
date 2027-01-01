@@ -123,6 +123,10 @@ impl StartPorts for World {
         self.asked
             .borrow_mut()
             .push(format!("give back {role} {}", addresses.join(" ")));
+        if let Some(project) = self.text("startedIn") {
+            let other = start::start_lock(Path::new(project), "shaper", "t-d").map(drop);
+            assert_eq!(other.map_err(|r| r.code), Err("start-in-progress".into()));
+        }
         self.text("giveBack")
             .map_or(Ok(()), |why| Err(why.to_owned()))
     }
@@ -509,16 +513,17 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
                 };
                 rotate::mark_answered(&root, &answer, &world)
             }
-            "start" => start::start(
-                &root,
-                &StartArgs {
+            "start" => {
+                let args = StartArgs {
                     persona: text(a, "persona").unwrap_or_default(),
                     name: text(a, "name").unwrap_or_default(),
                     for_question: text(a, "forQuestion"),
                     beside: None,
-                },
-                &world,
-            ),
+                };
+                let _other = (v["world"]["startRuns"] == true)
+                    .then(|| start::start_lock(&root, &args.persona, &args.name).unwrap());
+                start::start(&root, &args, &world)
+            }
             _ => {
                 let args = StopArgs {
                     persona: text(a, "persona"),
@@ -693,6 +698,8 @@ fn a_failed_start_gives_back_only_what_it_took_and_only_when_no_head_can_come_of
         if w.get("taken").is_none() {
             w["taken"] = json!([address]);
         }
+        // No other start of the role gets in before the claim is given back.
+        w["startedIn"] = json!(project.to_str().unwrap());
         let world = World {
             w,
             ends: Default::default(),

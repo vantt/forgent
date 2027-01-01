@@ -32,12 +32,15 @@ impl HeadRefusal {
         }
     }
 
-    /// The exit category of the code: a malformed argument is validation, a rotation already running is conflict,
-    /// anything else (a refusal, or a request that started nothing) is precondition.
+    /// The exit category of the code: a malformed argument is validation, a rotation or start already running is
+    /// conflict, anything else (a refusal, or a request that started nothing) is precondition.
     pub fn category(&self) -> &'static str {
         if ARGUMENT_CODES.contains(&self.code.as_str()) {
             "validation"
-        } else if self.code == "rotation-in-progress" {
+        } else if matches!(
+            self.code.as_str(),
+            "rotation-in-progress" | "start-in-progress"
+        ) {
             "conflict"
         } else {
             "precondition"

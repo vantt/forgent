@@ -885,6 +885,32 @@ fn give_back(
     refused
 }
 
+/// The lock one start of a head holds from before its claim until it ends, its give back included. Without it a
+/// second start of the role reads the claim as its own and comes up under a claim the first one then gives back.
+pub(super) fn start_lock(
+    root: &Path,
+    persona: &str,
+    name: &str,
+) -> Result<fgos_holder_lock::Handle, HeadRefusal> {
+    use fgos_holder_lock::{Acquire, Mode, Resource, Wait};
+    let locks = root.join(".fgos").join("locks");
+    std::fs::create_dir_all(&locks)
+        .map_err(|e| HeadRefusal::new("start-refused", format!("{}: {e}", locks.display())))?;
+    let lock = Resource::new(
+        "session-start",
+        locks.join(format!("session-start--{persona}-{name}.lock")),
+    );
+    match fgos_holder_lock::acquire(&lock, Mode::Ex, Wait::Try, 1_000) {
+        Acquire::Acquired(held) => Ok(held),
+        _ => Err(HeadRefusal::new(
+            "start-in-progress",
+            format!(
+                "another start of {persona}-{name} holds its lock; start it again when that ends"
+            ),
+        )),
+    }
+}
+
 /// Starts the head `args` names, or fronts the live one. Answers `{ already: true, role, key, fronted: true }` for a
 /// role a live session holds, else `{ already: false, role, key, placement, runDir, cli }` (with `warnings` and
 /// `wake` when there are any).
@@ -899,6 +925,7 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
         ));
     }
     let lineage = lineage_of(root, persona, name)?;
+    let _one_start = start_lock(root, persona, name)?;
     if let Some(holder) = ports.holder(&role)? {
         // One live head per persona-name: its slot key is in its Identity record (the `terminal` group its
         // supervisor wrote), so the head that holds the role is the one fronted.
