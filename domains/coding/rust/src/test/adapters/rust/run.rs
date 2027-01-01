@@ -1282,6 +1282,8 @@ pub(super) fn run_cargo(
             without_name.push(unnamed(None, "red without a test name"));
         }
     }
+    // Nothing runs from here on, so the seats go back before the traces are read and recorded.
+    drop(held);
     let observed = tracer.as_ref().map(Tracer::collect);
     let run_untraced: Vec<(String, String)> = build
         .iter()
