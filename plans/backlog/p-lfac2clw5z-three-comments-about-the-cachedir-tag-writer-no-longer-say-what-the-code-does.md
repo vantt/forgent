@@ -5,6 +5,7 @@ status: proposed
 area: git
 workType: task
 discoveredFrom: p-vt3mvsap3e
+ceiling: execute
 created: 2026-12-22
 createdBy: lead:fgos-m764@fg-server2
 ---

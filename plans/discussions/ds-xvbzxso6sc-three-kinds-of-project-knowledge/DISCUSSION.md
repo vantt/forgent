@@ -6,6 +6,8 @@ domain: coding
 source:
   - p-xfmgdaml2u
 created: 2026-12-30
+planner: head:planner-ds-xvbzxso6sc
+host: fg-server2-jdp2bv
 ---
 
 discussion: open

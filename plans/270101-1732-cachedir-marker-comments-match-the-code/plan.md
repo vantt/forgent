@@ -1,9 +1,11 @@
 ---
 contract: plan-v1
 title: "The comments about the CACHEDIR.TAG writer say what the code does"
-status: ready
+status: running
 blockedBy: []
-base: cb61e067116bf3a67c536be5be92cf729bbd2e57
+lead: head:lead-forgent-270101-1732-cached-ac984
+host: fg-server2-jdp2bv
+base: 7eda40a5e058f5090bbe59871a70425ce81f9132
 footprint:
   - plans/270101-1732-cachedir-marker-comments-match-the-code/**
   - packages/git/rust/src/land.rs
@@ -76,7 +78,7 @@ Prior art: the writer's behaviour and these findings come from `plans/261223-052
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Correct the comments](phase-01-correct-the-comments.md) | - | `packages/git/rust/src/land.rs`, `packages/git/rust/tests/land.rs`, `packages/distribution/rust/src/targets.rs` | 1 | draft |
+| 1 | [Correct the comments](phase-01-correct-the-comments.md) | - | `packages/git/rust/src/land.rs`, `packages/git/rust/tests/land.rs`, `packages/distribution/rust/src/targets.rs` | 1 | done |
 
 ## Unattended run
 
