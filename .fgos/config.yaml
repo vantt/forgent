@@ -332,6 +332,10 @@ scheduler:
       intervalSec: 86400
       switchKey: watcher.enabled
       leavesProcessesRunning: true
+    - name: observer-clock
+      argv: [fgos, mailbox, send, --to, "head:observer-forgent", --wake, "Time to look: run your observer turn."]
+      intervalSec: 900
+      switchKey: watcher.enabled
 # @fgos:doc Whether the end-user docs index is enforced.
 docRegistry:
   # @fgos:doc When true a stale end-user docs index fails the gate; when false it is only reported. Default: false.
@@ -499,9 +503,6 @@ watcher:
     review-due: start-review
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
-  # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
-  # @fgos:why [967768] owner answer q-zyjkkxwsp4: the observer plan 261229-1144 is done, the extra lead slot goes back to 1
-  maxLeads: 1
   # @fgos:doc Free-disk floor in GiB on each filesystem a start writes to (the project, the worktrees directory, a build directory, the checkout the agent works in): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
   # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
   diskFreeFloorGb: 20
@@ -566,11 +567,6 @@ release:
       - fmt
       - --all
       - --check
-  # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
-  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
-  apply:
-    - fgctl
-    - upgrade
   # @fgos:doc The command that proves the new release works after apply, a list of words; a non-zero exit runs the rollback.
   # @fgos:why [463e2dd9-5202-4500-9923-e64fac5fee59] release probe test/live/head-grant-probe.live.mjs refuses to run without FGOS_HEAD_REQUEST_SOCKET, which the release runner deliberately scrubs from every step (scrub_agent_env), so no release run could ever pass its probe and every apply was rolled back (run c-3998822). The probe is now a smoke run of the activated release reading project state; the live head-grant probe stays a separate proof. Land-machine lead:SUPERVISOR, owner goal: release every handed-over plan.
   probe:

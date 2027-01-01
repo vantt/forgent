@@ -19,9 +19,6 @@ footprint:
   - packages/git/contracts/mutation-census.v1.json
   - docs/platform/git/spec.md
   - changelog.d/261215-1038-land-ignored-collision-bounded.md
-lead: head:lead-forgent-261215-1038-land-i-4bf0f
-host: fg-server2-jdp2bv
-base: 26ef4b5a0e69025bc7f5148ad5ba00aa42991d3a
 source:
   - p-w5meuxhkgy
 created: 2026-12-15
