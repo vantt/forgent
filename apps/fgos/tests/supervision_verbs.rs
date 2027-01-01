@@ -5729,6 +5729,89 @@ fn spoil_the_ledger(scene: &Scene) {
         .unwrap();
 }
 
+// The keeper's own gate is proven in the supervision crate; only a host run joins it to the pause step, which
+// frees a slot before that gate, so no other test sees how often one run judges the list.
+#[test]
+fn a_keeper_run_that_completes_a_pause_judges_a_waiting_plan_once() {
+    // A floor no machine meets: the second plan stays listed and unstarted.
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  memoryFreeFloorMb: 999999999\n",
+    );
+    let scene = Scene::new("pause-one-pass", &config);
+    seed_ready_plan(&scene);
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    let address = format!("plan:{PLAN}");
+    scene.data(&[
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "head:lead-gone",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    scene.data(&["backlog", "set", &address, "--status", "running"]);
+    const NEXT: &str = "260102-0000-next";
+    seed_plan(&scene, NEXT, "other/**");
+    let judged = || -> u64 {
+        let spans = scene.data(&[
+            "metrics",
+            "query",
+            "--kind",
+            "fgos.supervisor.wake",
+            "--by",
+            "subject.id",
+            "--json",
+        ]);
+        spans["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["group"]["subject.id"] == format!("plan:{NEXT}"))
+            .filter_map(|row| row["count"].as_u64())
+            .sum()
+    };
+    // This run takes the seat and lists the second plan.
+    keep(&scene);
+    let item = scene
+        .entries()
+        .into_iter()
+        .find(|e| e.phase.artifact == address)
+        .expect("the claim has an entry")
+        .phase
+        .item;
+    // The owner pauses the first plan's item only, so the second stays listed.
+    let hold = [
+        "supervisor",
+        "hold",
+        "--item",
+        &item,
+        "--level",
+        "pause",
+        "--reason",
+        "quiet night",
+        "--json",
+    ];
+    head_data(&scene, "secretary", &hold);
+    let before = judged();
+
+    // The held head is gone, so this one run says it paused.
+    keep(&scene);
+    use fgos_supervision::ledger::Status;
+    let status = |artifact: &str| {
+        scene
+            .entries()
+            .into_iter()
+            .find(|e| e.phase.artifact == artifact)
+            .map(|e| e.status)
+    };
+    assert_eq!(status(&address), Some(Status::Paused));
+    assert_eq!(status(&format!("plan:{NEXT}")), Some(Status::Next));
+    assert_eq!(judged() - before, 1);
+}
+
 // The rotation half of the rule above: the paused heads are `head:` roles, the only ones a release rotates.
 #[test]
 fn a_release_rotates_no_head_that_is_told_to_pause_and_none_when_the_ledger_cannot_be_read() {

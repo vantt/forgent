@@ -42,7 +42,7 @@ pub trait Wake {
     /// Stop the project's supervisor only when it is live and idle.
     fn stop_stuck(&self, subject: &str) -> StopOutcome;
     /// Whether a run that woke nobody still has something for admission: a head waiting marker, fresh or expired,
-    /// or an entry on this machine's list that has not started.
+    /// an entry on this machine's list that has not started, or a slot this run's pauses freed.
     fn awaits_admission(&self) -> bool {
         false
     }

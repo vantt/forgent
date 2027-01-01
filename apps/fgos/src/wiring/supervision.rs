@@ -4791,6 +4791,8 @@ impl watcher::QuestionsView for QuestionsRefresh {
 struct WakeInProcess {
     root: PathBuf,
     payload_root: PayloadRoot,
+    /// A head this run paused gave its slot up: that raises no event, so the run's admission has to follow.
+    slot_freed: bool,
 }
 
 impl keep::Wake for WakeInProcess {
@@ -4830,7 +4832,7 @@ impl keep::Wake for WakeInProcess {
         let head_waits = lanes::read_waiters(&fgos_holder_lock::state_root::lock_root())
             .iter()
             .any(|(_, w)| w.project == project && w.kind != lanes::WORKER_KIND);
-        head_waits || {
+        self.slot_freed || head_waits || {
             let main = fgos_git::main_checkout_root(&self.root)
                 .ok()
                 .flatten()
@@ -7225,7 +7227,8 @@ impl super::allocator::pause::Hands for PauseHands {
 }
 
 /// One allocator run for the project of `root`; a failure is raised, and what it left is what admission reads.
-fn run_allocator(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
+/// Answers whether a pause gave up a slot; the admission that follows is the caller's.
+fn run_allocator(root: &Path, queue: &Queue) -> bool {
     let main = fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
@@ -7239,15 +7242,10 @@ fn run_allocator(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
         woken: Cell::new(0),
     };
     let failed = |subject: &str, why: &str| raise_tending_failure(queue, "pause", subject, why);
-    match super::allocator::pause::tend(&main, &hands, &failed) {
-        // A slot given up raises no event: what the list holds next is admitted into it now.
-        Ok(true) => keep::Wake::admit_waiting(&WakeInProcess {
-            root: root.to_path_buf(),
-            payload_root,
-        }),
-        Ok(false) => {}
-        Err(why) => raise_tending_failure(queue, "pause", why.port, &why.detail),
-    }
+    super::allocator::pause::tend(&main, &hands, &failed).unwrap_or_else(|why| {
+        raise_tending_failure(queue, "pause", why.port, &why.detail);
+        false
+    })
 }
 
 /// One `fgos keeper run`: the tending steps the tick used to ride, then the event rules over the open events the
@@ -7285,11 +7283,12 @@ fn run_keep(
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
     // Before admission: admission starts from the list this leaves.
-    run_allocator(root, payload_root, &queue);
+    let slot_freed = run_allocator(root, &queue);
     laps.done("allocator");
     let wake_adapter = WakeInProcess {
         root: root.to_path_buf(),
         payload_root,
+        slot_freed,
     };
     let notifier = MailboxNotifier::new(
         host_binary().to_string_lossy().into_owned(),
@@ -9895,7 +9894,7 @@ pub fn answer(
         }
         Verb::Wake => {
             // A wake by hand may run where no keeper does: it lists before it admits, as a keeper run does.
-            run_allocator(root, payload_root, &open_queue(root)?);
+            run_allocator(root, &open_queue(root)?);
             let outcome = run_wake(root, payload_root, "manual", "")?;
             let text = format!("supervisor wake: {}", outcome.as_str());
             let mut data = json!({"outcome": outcome.as_str()});
