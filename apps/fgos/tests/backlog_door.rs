@@ -2595,6 +2595,16 @@ fn an_import_resumes_a_paused_row_for_a_person_and_refuses_an_agent() {
         .import(id, &last_render, &edited, &WriteOpts::default())
         .unwrap();
     assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    // A change of the status alone leaves nothing for an `imported` event, which takes no empty `fields`.
+    assert!(
+        !scene
+            .log
+            .read_since(0)
+            .unwrap()
+            .iter()
+            .any(|(_, event)| matches!(event, Event::Imported(_))),
+        "a status move is written as `set` writes it, and nothing else"
+    );
     let resumed = door.show(id).unwrap();
     assert_eq!(resumed["status"], "todo", "{resumed}");
 
@@ -2611,12 +2621,13 @@ fn an_import_resumes_a_paused_row_for_a_person_and_refuses_an_agent() {
     let by_set = door.show(twin).unwrap();
     for field in [
         "status",
-        "statusCategory",
+        "status_category",
         "status_b",
         "status_c",
         "stage",
         "step",
     ] {
+        assert!(by_set.get(field).is_some(), "{field}: {by_set}");
         assert_eq!(resumed[field], by_set[field], "{field}: {resumed} {by_set}");
     }
 
@@ -2635,6 +2646,110 @@ fn an_import_resumes_a_paused_row_for_a_person_and_refuses_an_agent() {
         (&resumed["status"], &resumed["status"]),
         "{shown}"
     );
+}
+
+// Why no existing test proves it: `delivered` to `done` asks for the last stage, which only `set`'s derivation
+// knows; the import tests beside it move a status that asks for no stage.
+#[test]
+fn an_import_closes_a_delivered_row_at_its_last_stage_as_set_does() {
+    let scene = two_rows("import-delivered-done");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", false), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let id = ROW_A;
+    let staged = SetItem {
+        domain: Some("staged".into()),
+        ..SetItem::default()
+    };
+    door.set(id, &staged, &WriteOpts::default()).unwrap();
+    for status in ["todo", "awaiting-approval", "delivered"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(id, &set, &WriteOpts::default()).unwrap();
+    }
+    let view = door.view().unwrap();
+    let file = format!("---\nid: {id}\n---\n\n# Why\n\nbecause\n");
+    let last_render = fgos_work_item::render::render_item_over(&view, id, &file)
+        .unwrap()
+        .text;
+    let edited = last_render.replace("status: delivered", "status: done");
+    assert_ne!(edited, last_render, "{last_render}");
+    let landed = door
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    assert_eq!(door.show(id).unwrap()["status"], "done");
+}
+
+// Why no existing test proves it: a layer-a word that a domain's layer b does not map passes the transition table
+// and is refused only by `set`'s derivation, while the file's other fields must still land.
+#[test]
+fn an_import_refuses_a_status_word_the_domain_does_not_map_and_keeps_the_other_fields() {
+    let scene = two_rows("import-unmapped");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", false), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let moved = SetItem {
+        domain: Some("other".into()),
+        ..SetItem::default()
+    };
+    door.set(ROW_A, &moved, &WriteOpts::default()).unwrap();
+    let view = door.view().unwrap();
+    let file = format!("---\nid: {ROW_A}\n---\n\n# Why\n\nbecause\n");
+    let last_render = fgos_work_item::render::render_item_over(&view, ROW_A, &file)
+        .unwrap()
+        .text;
+    let (status, title) = (&view.items[ROW_A].status_b, &view.items[ROW_A].title);
+    // `todo` is a layer-a status; the domain `other` names it `queued`.
+    let edited = last_render
+        .replace(
+            &format!("status: {}", status.as_deref().unwrap()),
+            "status: todo",
+        )
+        .replace(&format!("title: {title}"), "title: A hand edit");
+    assert!(edited.contains("status: todo"), "{last_render}");
+    let landed = door
+        .import(ROW_A, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    let verdict = |field: &str| {
+        landed["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == field)
+            .map(|f| f["verdict"].clone())
+    };
+    assert_eq!(
+        verdict("status"),
+        Some("refused:transition-not-allowed".into()),
+        "{landed}"
+    );
+    assert_eq!(verdict("title"), Some("import".into()), "{landed}");
+    let shown = door.show(ROW_A).unwrap();
+    assert_eq!(shown["title"], "A hand edit", "{shown}");
+    assert_eq!(shown["status"], "backlog", "{shown}");
 }
 
 #[test]
@@ -6246,6 +6361,13 @@ impl fgos_work_item::Registry for TwoDomains {
         let mut spec = fgos_work_item::Registry::domain(&self.0, "coding")?;
         match domain {
             "coding" => {}
+            // A workflow that declares its stages, so a delivered row reaches its last one.
+            "staged" => {
+                spec.workflows.clear();
+                spec.default_workflow = ["execute", "retrospective"]
+                    .map(|stage| fgos_work_item::model::stage::StageDecl::new(stage, &[]))
+                    .into();
+            }
             "other" => {
                 spec.layer_b = [("queued".to_owned(), "todo".to_owned())].into();
                 spec.layer_c.clear();

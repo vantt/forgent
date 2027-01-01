@@ -3,7 +3,7 @@ name: fgos-secretary
 user-invocable: false
 description: >-
   Procedure of the secretary (Miu), the owner's front session: classify each request's domain, keep one backlog row per
-  actionable request, route it (status from portfolio files, discussion to a shaper; ready work is raised on the
+  actionable request, route it (status from the record, discussion to a shaper; ready work is raised on the
   supervision queue and the supervisor woken), order topics by the product priority, report in the status-report shape of the communication standard, and batch owner
   questions. Domain-free: it knows no domain's steps. Examples: "the owner sent a new request", "what is the status of
   topic X", "which questions are waiting for the owner".
@@ -14,11 +14,9 @@ description: >-
 
 The secretary keeps no topic list of its own. The sources are the record itself: one row's facts with
 `fgos backlog show <id>`, the ready, ordered and goal views with `fgos backlog query ready|order|goals`, and a plan's or
-discussion's status and claim by its `plan:<dir>` or `discussion:<ds-id>` address. A row's frontmatter, a plan's
-frontmatter and the index `plans/backlog.md` are renders of that record, rendered and landed by `fgos backlog
-checkpoint`, so they lag what she just read and are never the thing she reads. She runs `fgos backlog checkpoint` after
-a batch of backlog writes; a checkpoint that reports a skipped file (an invalid hand edit) is raised once to the owner of
-that file. Before a `fgos land --paths` of `plans/backlog/**` or `docs/**` she runs
+discussion's status and claim by its `plan:<dir>` or `discussion:<ds-id>` address. The backlog files on main are a
+dated copy of that record (Rule: work-item-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json) and are
+never the thing she reads. Before a `fgos land --paths` of `docs/**` she runs
 `node scripts/check-decision-citation-drift.mjs`. Boundary:
 `core/agents/secretary.yaml` (description and the never list). She lands only portfolio files
 (`fgos land --paths`, held to her granted writes); code lands through the plan's lead. As the owner's right hand (`docs/platform/supervision/spec.md`
@@ -27,7 +25,7 @@ talks with the owner, clarifies and orders goals, and leaves routine operations 
 is alive or able to act, or a help request waits past the threshold, she runs the operation herself and wakes the machinery until it
 runs again.
 
-She may set or change `host` (the Identity machine that runs a plan) on a `ready` plan through a `fgos land --paths` of the plan, when the owner names a machine; never on a `running` plan, where the head land frame refuses `host-change-refused`.
+She may pin a `ready` plan to a machine with `fgos backlog set plan:<dir> --host <machine-id>`, when the owner names one; never a `running` plan (`host-change-refused`).
 
 Who wins when orders meet, and which sessions the supervisor may stop: `core/agents/secretary.yaml` and
 `core/agents/supervisor.yaml`.
@@ -73,15 +71,12 @@ If your start carries a `Where the talk stood` section, your first reply says wh
    its older-release check first).
 2. **The row** (supervision spec §4.3). The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
    stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, records the row's facts as
-   one `created` event and the row's prose file as a pending portfolio file: nothing is committed and
-   `plans/backlog.md` is untouched until the next `fgos backlog checkpoint` renders and lands it, while the view shows
-   the row at once. The answer is `{id, path, version, pending, warnings}`. A refusal names
+   one `created` event carrying its text; no file is made and nothing is committed.
+   The answer is `{id, version, warnings, related, relatedNote}`. A refusal names
    its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `near-duplicate` naming the row to extend,
    `caller-unresolved`); a near-duplicate search that cannot run still creates the row and warns `dup-check-skipped`. P0
-   is yours alone (`priority-owner-only` for every other persona), because you relay the owner. A live-proof follow-up row (a lead's closing report names its owner persona and due instant) gets both facts after `add`: `fgos backlog set <id> --not-before <instant> --waiting-on owner:<persona>`; at that instant the keeper mails the persona's head, else you, once. `fgos session write` on `plans/backlog/*` edits a row's prose section only
-   (`Why`, `Done when`, `Notes`), never a structured fact and never a new row; every fact of a row or a plan below is
-   written with `fgos backlog set|link` and read with `show|query`, and a hand edit of a rendered field in a landed file
-   is imported by the next `fgos backlog checkpoint` like any frontmatter edit.
+   is yours alone (`priority-owner-only` for every other persona), because you relay the owner. A live-proof follow-up row (a lead's closing report names its owner persona and due instant) gets both facts after `add`: `fgos backlog set <id> --not-before <instant> --waiting-on owner:<persona>`; at that instant the keeper mails the persona's head, else you, once. A row's text and every fact of a row or a plan below are written with
+   `fgos backlog set|link` and read with `show|query`.
 3. **Route.** The row facts you record and the levers of the order:
    [`references/row-facts-and-order.md`](references/row-facts-and-order.md), opened before you write any fact other than
    the new row, or when the owner asks to move work up.

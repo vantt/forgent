@@ -1649,8 +1649,8 @@ impl Door<'_> {
         Ok(json!({ "id": id, "fields": verdicts, "text": text }))
     }
 
-    /// Adds the events of a file's valid fields to `events`: the `imported` event, then, for a status change, the
-    /// events `set --status` derives from the row as that event leaves it.
+    /// Adds the events of a file's valid fields to `events`: the `imported` event of the fields other than a status
+    /// move, when there are any, then the events `set --status` derives from the row as that event leaves it.
     fn push_fields(
         &self,
         scratch: &mut View,
@@ -1660,11 +1660,14 @@ impl Door<'_> {
         fields: FieldImport,
         events: &mut Vec<Event>,
     ) -> Result<(), Refusal> {
-        self.push_part(scratch, who, (id, 0), opts, fields.event, events)?;
+        let first = usize::from(fields.event.is_some());
+        if let Some(event) = fields.event {
+            self.push_part(scratch, who, (id, 0), opts, event, events)?;
+        }
         if let Some(what) = &fields.moved {
             let parts = self.item_parts(scratch, who, id, what)?;
             for (at, part) in parts.into_iter().enumerate() {
-                self.push_part(scratch, who, (id, at + 1), opts, part, events)?;
+                self.push_part(scratch, who, (id, first + at), opts, part, events)?;
             }
         }
         Ok(())
@@ -1690,66 +1693,108 @@ impl Door<'_> {
         };
         let classified = classify(view, self.registry, id, &changes, &[], &ctx)?;
         let mut fields: BTreeMap<String, Value> = BTreeMap::new();
-        let mut verdicts = Vec::new();
+        let mut verdicts: Vec<(&str, String)> = Vec::new();
+        let mut status = None;
         for c in &classified {
-            let (name, word) = match &c.verdict {
-                Verdict::Import => {
-                    fields.insert(
-                        c.change.field.clone(),
-                        c.change.now.as_ref().map_or(Value::Null, event_value),
-                    );
-                    (&c.change.field, "import".to_owned())
+            let name = c.change.field.as_str();
+            let word = match (&c.verdict, c.change.now.as_ref().map(event_value)) {
+                (Verdict::BothSides, _) => "both-sides".to_owned(),
+                // `classify` knows neither the row's stage nor what `set` requires, so its answer on a status word
+                // is not used: `status_move` is the judge.
+                (_, Some(Value::String(wanted))) if name == "status" => {
+                    status = Some(wanted);
+                    "import".to_owned()
                 }
-                Verdict::Refuse(r) => (&c.change.field, format!("refused:{}", r.code)),
-                Verdict::BothSides => (&c.change.field, "both-sides".to_owned()),
+                (Verdict::Import, now) => {
+                    fields.insert(name.to_owned(), now.unwrap_or(Value::Null));
+                    "import".to_owned()
+                }
+                (Verdict::Refuse(r), _) => format!("refused:{}", r.code),
             };
-            verdicts.push(json!({ "field": name, "verdict": word }));
+            verdicts.push((name, word));
         }
-        let import = if fields.is_empty() {
-            None
-        } else {
-            let moved = self.status_move(&view.items[id], &mut fields)?;
-            Some(FieldImport {
-                event: imported(id, fields, file_text),
-                moved,
-            })
-        };
+        let mut moved = None;
+        if let Some(wanted) = status {
+            match self.status_move(view, who, id, wanted, &mut fields) {
+                Ok(what) => moved = what,
+                Err(refusal) => {
+                    refuse_field(&mut verdicts, "status", &refusal);
+                    // A layer-c name the file changed was judged against the refused status: it is judged again
+                    // against the status the row keeps.
+                    if let Err(refusal) = self.kept_layer_c(&view.items[id], &fields) {
+                        fields.remove("statusC");
+                        refuse_field(&mut verdicts, "statusC", &refusal);
+                    }
+                }
+            }
+        }
+        let event = (!fields.is_empty()).then(|| imported(id, fields, file_text));
+        let import = (event.is_some() || moved.is_some()).then_some(FieldImport { event, moved });
+        let verdicts = verdicts
+            .into_iter()
+            .map(|(field, verdict)| json!({ "field": field, "verdict": verdict }))
+            .collect();
         Ok((verdicts, import))
     }
 
-    /// Takes an imported status word out of `fields`: the file shows the layer-b name and the record keeps the
-    /// layer-a one. A move to another layer-a status is `set`'s, with the layer-c name the file changed. A word of
-    /// the status the row already has renames its layer-b status only, for which `set` has no move.
+    /// Judges an imported status word of the held row `id`, and takes it into `fields` or out as a move. The file
+    /// shows the layer-b name and the record keeps the layer-a one. A word of the status the row already has
+    /// renames its layer-b status only, for which `set` has no move. A move to another layer-a status is `set`'s,
+    /// with the layer-c name the file changed, and `set`'s own derivation is the one judge of it.
     fn status_move(
         &self,
-        item: &fgos_work_item::model::item::Item,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        wanted: String,
         fields: &mut BTreeMap<String, Value>,
     ) -> Result<Option<SetItem>, Refusal> {
-        let Some(Value::String(wanted)) = fields.remove("status") else {
-            return Ok(None);
-        };
-        let domain = fields
-            .get("domain")
-            .and_then(Value::as_str)
-            .unwrap_or(&item.domain);
+        let item = &view.items[id];
+        let text = |name: &str| fields.get(name).and_then(Value::as_str).map(str::to_owned);
+        let domain = text("domain").unwrap_or_else(|| item.domain.clone());
         let spec = self
             .registry
-            .domain(domain)
-            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain))?;
+            .domain(&domain)
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain.clone()))?;
         if spec.a_of_b(&wanted).as_ref().unwrap_or(&wanted) == &item.status {
             if item.status_b.as_ref().unwrap_or(&item.status) != &wanted {
                 fields.insert("statusB".to_owned(), Value::String(wanted));
             }
             return Ok(None);
         }
-        let status_c = fields
-            .remove("statusC")
-            .and_then(|c| c.as_str().map(str::to_owned));
+        // Judged on the domain and work type the file's other fields give the row, as it will be written.
+        let judged = SetItem {
+            status: Some(wanted.clone()),
+            status_c: text("statusC"),
+            domain: text("domain"),
+            work_type: text("workType"),
+            ..SetItem::default()
+        };
+        self.item_parts(view, who, id, &judged)?;
+        fields.remove("statusC");
         Ok(Some(SetItem {
             status: Some(wanted),
-            status_c,
+            status_c: judged.status_c,
             ..SetItem::default()
         }))
+    }
+
+    /// Whether the layer-c name among `fields` fits the status `item` has.
+    fn kept_layer_c(
+        &self,
+        item: &fgos_work_item::model::item::Item,
+        fields: &BTreeMap<String, Value>,
+    ) -> Result<(), Refusal> {
+        let text = |name: &str| fields.get(name).and_then(Value::as_str);
+        let Some(c) = text("statusC") else {
+            return Ok(());
+        };
+        let domain = text("domain").unwrap_or(&item.domain);
+        let spec = self
+            .registry
+            .domain(domain)
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain))?;
+        spec.check_layer_c(text("workType").unwrap_or(&item.work_type), c, &item.status)
     }
 
     /// The initial load: a row whose item the record does not hold yet creates it. One `imported` event carries
@@ -1824,7 +1869,7 @@ impl Door<'_> {
             .map(|(field, value)| (field.to_owned(), value))
             .collect();
         let import = FieldImport {
-            event: imported(id, fields, file_text),
+            event: Some(imported(id, fields, file_text)),
             moved: None,
         };
         Ok((verdicts, Some(import)))
@@ -2441,8 +2486,9 @@ impl Door<'_> {
 
 /// What the fields of an imported file write.
 struct FieldImport {
-    /// The `imported` event of every valid field but a status change.
-    event: Part<'static>,
+    /// The `imported` event of every valid field but a status move; none when there is no such field, since the
+    /// event contract takes no empty `fields`.
+    event: Option<Part<'static>>,
     /// The status change, written as `set` writes it.
     moved: Option<SetItem>,
 }
@@ -2452,6 +2498,13 @@ enum TextImport {
     /// The one-time copy of a row the record holds no text of.
     Copy(Box<Event>),
     Change(Part<'static>),
+}
+
+/// Turns the verdict of `field`, when the file changed it, into `refusal`.
+fn refuse_field(verdicts: &mut [(&str, String)], field: &str, refusal: &Refusal) {
+    if let Some((_, word)) = verdicts.iter_mut().find(|(name, _)| *name == field) {
+        *word = format!("refused:{}", refusal.code);
+    }
 }
 
 /// The one `imported` event of a file's fields.
