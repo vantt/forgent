@@ -381,7 +381,7 @@ fn records_inputs_every_run_answers_the_lists_of_whole_passing_files() {
     };
     let node = adapters(&["node"]);
     let mut settings = settings();
-    settings.rust_artifacts = BTreeMap::from([("fgos".to_owned(), "fgos".to_owned())]);
+    settings.tools.rust_artifacts = BTreeMap::from([("fgos".to_owned(), "fgos".to_owned())]);
     let inputs = |unit: &str| named(&node, "node").unwrap().inputs(&root, unit, &settings);
     assert_eq!(inputs(T1), Inputs::Unknown, "nothing ran yet");
     run_left(&root, &node, &plan, recording(&[]), &[left.clone(), left]);
@@ -534,7 +534,10 @@ fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
             adapters: &adapters(&["node"]),
         };
         let settings = TestSettings {
-            node_run: Some(strings(&["node", "run.mjs"])),
+            tools: fgos_coding::settings::ToolSettings {
+                node_run: Some(strings(&["node", "run.mjs"])),
+                ..Default::default()
+            },
             ..TestSettings::default()
         };
         let plan = light_plan(&[T1]);
@@ -608,7 +611,7 @@ fn a_file_that_fails_as_a_whole_is_among_the_reds_the_selection_would_have_left_
         ..Left::default()
     };
     let mut node = settings();
-    node.node_files = strings(&[T1, T2]);
+    node.tools.node_files = strings(&[T1, T2]);
     run_left(
         &root,
         &adapters(&["node"]),
@@ -639,7 +642,7 @@ fn records_inputs_the_surroundings_of_a_run_hold_every_script_its_runner_loads()
     write(&root, "scripts/lib/rec.mjs", "\n");
     write(&root, "scripts/lib/unused.mjs", "\n");
     let mut settings = settings();
-    settings.node_run = Some(strings(&["node", "scripts/run.mjs"]));
+    settings.tools.node_run = Some(strings(&["node", "scripts/run.mjs"]));
     let node = adapters(&["node"]);
     let told = named(&node, "node")
         .unwrap()

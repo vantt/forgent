@@ -20,7 +20,7 @@ pub const JUNIT_ENV: &str = "FGOS_TEST_JUNIT_TO";
 
 /// Node test files without a declared runner, never a green run of zero files.
 pub(crate) fn require_runner(settings: &TestSettings, all_tests: &[String]) -> Result<(), Refusal> {
-    if settings.node_run.is_none() && !all_tests.is_empty() {
+    if settings.tools.node_run.is_none() && !all_tests.is_empty() {
         return Err(Refusal {
             code: "node-runner-undeclared",
             detail: format!(
@@ -39,7 +39,7 @@ pub(crate) fn runner_spec(
     env: Vec<(String, String)>,
     root: &Path,
 ) -> ChildSpec {
-    let run = settings.node_run.clone().unwrap_or_default();
+    let run = settings.tools.node_run.clone().unwrap_or_default();
     let mut files_then_rest = files_then_rest;
     // A runner that is `node --test` itself reads no variable: it takes the number as its own option.
     let handed = env
@@ -124,6 +124,7 @@ impl Drop for Scratch {
 fn identity(request: &RunRequest<'_>, modules: Option<String>) -> Option<RunIdentity> {
     let command: Vec<String> = request
         .settings
+        .tools
         .node_run
         .iter()
         .flatten()
@@ -145,7 +146,7 @@ fn identity(request: &RunRequest<'_>, modules: Option<String>) -> Option<RunIden
 
 /// What surrounds a Node run before one: the runner's words and files, `node`, its variables and the lock.
 pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
-    let words = settings.node_run.clone().unwrap_or_default();
+    let words = settings.tools.node_run.clone().unwrap_or_default();
     RunIdentity {
         tools: vec![said_by(root, "node", &["--version"]).unwrap_or_default()],
         env: told(),
@@ -387,6 +388,7 @@ pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutco
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::ToolSettings;
 
     #[test]
     fn a_lower_number_of_test_files_at_once_of_the_project_stays() {
@@ -397,7 +399,10 @@ mod tests {
         };
         let said = |run: &str, rest: &str| {
             let settings = TestSettings {
-                node_run: Some(words(run)),
+                tools: ToolSettings {
+                    node_run: Some(words(run)),
+                    ..ToolSettings::default()
+                },
                 ..TestSettings::default()
             };
             let env = vec![(crate::test::seats::SEATS_ENV.to_owned(), "12".to_owned())];

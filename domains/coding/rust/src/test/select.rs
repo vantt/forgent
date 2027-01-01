@@ -2,11 +2,12 @@
 //! and what the recorded runs say.
 //!
 //! Lists are recorded only by a run that asks for it (the nightly full run), so a unit with no list, or with one whose
-//! inputs moved on since, is chosen by what its adapter reaches: the crate graph for Rust, and for a test of an adapter
+//! inputs moved on since, is chosen by what its adapter reaches: for some the crate graph, and for a test of an adapter
 //! that reaches by files, every list ever kept of it. A list only adds to that, and only a list that holds (recorded with
 //! the inputs the checkout has now) leaves out what the adapter would reach without one.
 
 use super::adapter::{Choice, Reached};
+use super::adapters::run_line::SECONDS_KEYS;
 use super::fingerprint::{Difference, WorkTree};
 use super::store::KeptList;
 use serde_json::{json, Value};
@@ -318,7 +319,7 @@ pub fn summarize_runs(entries: &[Value]) -> Value {
     let seconds = |v: &Value| v.as_f64().unwrap_or(0.0);
     let mut walls: Vec<f64> = entries
         .iter()
-        .map(|e| seconds(&e["nodeSeconds"]) + seconds(&e["cargoSeconds"]))
+        .map(|e| SECONDS_KEYS.iter().map(|key| seconds(&e[*key])).sum())
         .collect();
     walls.sort_by(f64::total_cmp);
     let mut shares: Vec<f64> = entries

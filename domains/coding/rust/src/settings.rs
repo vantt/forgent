@@ -1,18 +1,15 @@
 //! What the project declares for `fgos coding test` and `fgos coding verify`: `verify.tests` (the adapters' settings,
-//! the Node runner, test file globs and weights file, the Rust artifact table) and `verify.checks`, read through the
+//! those of the built-in ones in `test::adapters::settings`) and `verify.checks`, read through the
 //! config door. Both come whole from the trusted main checkout (`x-fgos-sensitivity: command`), so a branch never
 //! chooses the policy its own evidence records; the digests name the policy a run or a verify used. What the machine
 //! allows test runs (`verify.machine`, `verify.compileCache`) is read here too.
 
-use crate::test::adapters::node::ID as NODE_ADAPTER;
-use crate::test::adapters::rust::ID as RUST_ADAPTER;
+use crate::test::adapters::settings::{compile_cache_allowed, BUILT_IN};
+pub use crate::test::adapters::settings::{JunitRunner, ToolSettings};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
-
-/// The default test file globs, the config standard's.
-pub const DEFAULT_NODE_FILES: &str = "test/**/*.test.mjs";
 
 /// The default of `verify.tests.deferOverSeconds`.
 pub const DEFAULT_DEFER_OVER_SECONDS: u64 = 20;
@@ -40,30 +37,16 @@ pub struct AdapterSettings {
 pub struct TestSettings {
     /// By adapter name; the built-in adapters always have an entry.
     pub adapters: BTreeMap<String, AdapterSettings>,
-    /// Test binaries that are never traced.
-    pub rust_untraced: Vec<String>,
     pub defer_over_seconds: u64,
     pub rerun_limit: u64,
-    pub node_run: Option<Vec<String>>,
-    pub node_files: Vec<String>,
-    pub node_weights: Option<String>,
-    pub rust_artifacts: BTreeMap<String, String>,
-    /// The Rust test runner and the JUnit file it writes; `None` is `cargo test`, read from its own lines.
-    pub rust_junit: Option<JunitRunner>,
-}
-
-/// A Rust runner that reports in a JUnit XML file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JunitRunner {
-    pub run: Vec<String>,
-    /// Relative to the project root: nextest writes under `<root>/target`, wherever cargo builds.
-    pub report: String,
+    /// The settings of the built-in adapters.
+    pub tools: ToolSettings,
 }
 
 impl Default for TestSettings {
     fn default() -> Self {
         // The config standard's values.
-        let sized = |name: &str, from| {
+        let sized = |(name, from): (&str, u64)| {
             let adapter = AdapterSettings {
                 suite_sized_from: Some(from),
                 ..AdapterSettings::default()
@@ -71,15 +54,10 @@ impl Default for TestSettings {
             (name.to_owned(), adapter)
         };
         TestSettings {
-            adapters: BTreeMap::from([sized(NODE_ADAPTER, 100), sized(RUST_ADAPTER, 6)]),
-            rust_untraced: Vec::new(),
+            adapters: BUILT_IN.into_iter().map(sized).collect(),
             defer_over_seconds: DEFAULT_DEFER_OVER_SECONDS,
             rerun_limit: DEFAULT_RERUN_LIMIT,
-            node_run: None,
-            node_files: vec![DEFAULT_NODE_FILES.to_owned()],
-            node_weights: None,
-            rust_artifacts: BTreeMap::new(),
-            rust_junit: None,
+            tools: ToolSettings::default(),
         }
     }
 }
@@ -87,14 +65,7 @@ impl Default for TestSettings {
 impl TestSettings {
     /// The settings as JSON, the form the digest hashes.
     pub fn to_json(&self) -> Value {
-        let mut out = json!({
-            "node": {"run": self.node_run, "files": self.node_files, "weights": self.node_weights},
-            "rust": {"artifacts": self.rust_artifacts},
-        });
-        if let Some(runner) = &self.rust_junit {
-            out["rust"]["run"] = json!(runner.run);
-            out["rust"]["report"] = json!(runner.report);
-        }
+        let mut out = self.tools.to_json();
         // Each later key is written only when it differs from its default, so a project that sets none keeps the
         // digest it had.
         let default = TestSettings::default();
@@ -109,9 +80,6 @@ impl TestSettings {
                 })
                 .collect::<serde_json::Map<_, _>>()
                 .into();
-        }
-        if self.rust_untraced != default.rust_untraced {
-            out["rust"]["untraced"] = json!(self.rust_untraced);
         }
         if self.defer_over_seconds != default.defer_over_seconds {
             out["deferOverSeconds"] = json!(self.defer_over_seconds);
@@ -152,7 +120,7 @@ fn adapter_settings(name: &str, entry: &Value) -> Result<AdapterSettings, String
             .transpose()
     };
     let (list, run) = (command("list")?, command("run")?);
-    if name == RUST_ADAPTER || name == NODE_ADAPTER {
+    if BUILT_IN.iter().any(|(built_in, _)| *built_in == name) {
         if let Some(key) = list
             .as_ref()
             .map(|_| "list")
@@ -239,13 +207,7 @@ impl MachineSettings {
             )?,
             result_days: at_least("resultDays", 1, default.result_days)?,
             compile_cache_gb: at_least("compileCacheGb", 1, default.compile_cache_gb)?,
-            compile_cache_allowed: match compile_cache.as_str() {
-                None if compile_cache.is_null() => true,
-                Some("sccache") => true,
-                // YAML readers that take `off` as a boolean give false.
-                Some("off") => false,
-                _ => return Err("verify.compileCache: not off or sccache".to_owned()),
-            },
+            compile_cache_allowed: compile_cache_allowed(compile_cache)?,
         })
     }
 }
@@ -277,7 +239,7 @@ fn effective(root: &Path, path: &str) -> Result<Option<Value>, String> {
         .map_err(|refusal| format!("{path}: {}: {}", refusal.reason, refusal.detail))
 }
 
-fn words(value: &Value, path: &str) -> Result<Vec<String>, String> {
+pub(crate) fn words(value: &Value, path: &str) -> Result<Vec<String>, String> {
     value
         .as_array()
         .filter(|list| !list.is_empty())
@@ -286,7 +248,7 @@ fn words(value: &Value, path: &str) -> Result<Vec<String>, String> {
 }
 
 /// A project-relative path or glob: never absolute, never through `..`.
-fn relative(raw: &str, path: &str) -> Result<String, String> {
+pub(crate) fn relative(raw: &str, path: &str) -> Result<String, String> {
     fgos_write_scope::canonicalize(raw)
         .map_err(|_| format!("{path}: must be a project-relative path without \"..\""))
 }
@@ -304,12 +266,6 @@ pub fn test_settings(root: &Path) -> Result<TestSettings, String> {
                 .insert(name.clone(), adapter_settings(name, entry)?);
         }
     }
-    if !tests["rust"]["untraced"].is_null() {
-        settings.rust_untraced = tests["rust"]["untraced"]
-            .as_array()
-            .and_then(|list| list.iter().map(|w| w.as_str().map(str::to_owned)).collect())
-            .ok_or("verify.tests.rust.untraced: not a list of test binaries")?;
-    }
     if let Some(seconds) = number(
         &tests["deferOverSeconds"],
         "verify.tests.deferOverSeconds",
@@ -320,51 +276,7 @@ pub fn test_settings(root: &Path) -> Result<TestSettings, String> {
     if let Some(limit) = number(&tests["rerunLimit"], "verify.tests.rerunLimit", 0)? {
         settings.rerun_limit = limit;
     }
-    let node = &tests["node"];
-    if !node["run"].is_null() {
-        settings.node_run = Some(words(&node["run"], "verify.tests.node.run")?);
-    }
-    if let Some(files) = node["files"].as_array() {
-        settings.node_files = files
-            .iter()
-            .map(|f| {
-                f.as_str()
-                    .ok_or_else(|| "verify.tests.node.files: not a list of globs".to_owned())
-                    .and_then(|f| relative(f, "verify.tests.node.files"))
-            })
-            .collect::<Result<_, _>>()?;
-    }
-    if let Some(weights) = node["weights"].as_str() {
-        settings.node_weights = Some(relative(weights, "verify.tests.node.weights")?);
-    }
-    if let Some(table) = tests["rust"]["artifacts"].as_object() {
-        for (name, package) in table {
-            let package = package
-                .as_str()
-                .ok_or_else(|| format!("verify.tests.rust.artifacts.{name}: not a package name"))?;
-            settings
-                .rust_artifacts
-                .insert(name.clone(), package.to_owned());
-        }
-    }
-    let rust = &tests["rust"];
-    match rust["results"].as_str() {
-        None | Some("libtest") => {}
-        Some("junit") => {
-            let report = rust["report"]
-                .as_str()
-                .ok_or("verify.tests.rust.report: missing, and results is junit")?;
-            settings.rust_junit = Some(JunitRunner {
-                run: words(&rust["run"], "verify.tests.rust.run")?,
-                report: relative(report, "verify.tests.rust.report")?,
-            });
-        }
-        Some(other) => {
-            return Err(format!(
-                "verify.tests.rust.results: {other} is not libtest or junit"
-            ))
-        }
-    }
+    settings.tools.read(&tests)?;
     Ok(settings)
 }
 
@@ -480,7 +392,7 @@ pub fn moment(root: &Path, name: &str) -> Result<Option<Moment>, String> {
 /// The CPU weight of each test file from the weights file (`fileCpu`); none declared or no file: no weights. The
 /// file must sit under `root` with no symlinked parent; its contents never appear in an error.
 pub fn weights(root: &Path, settings: &TestSettings) -> Result<BTreeMap<String, f64>, String> {
-    let Some(file) = &settings.node_weights else {
+    let Some((key, file)) = settings.tools.weights() else {
         return Ok(BTreeMap::new());
     };
     let mut at = root.to_path_buf();
@@ -490,16 +402,14 @@ pub fn weights(root: &Path, settings: &TestSettings) -> Result<BTreeMap<String, 
             .symlink_metadata()
             .is_ok_and(|m| m.file_type().is_symlink())
         {
-            return Err(format!(
-                "verify.tests.node.weights: {file} passes through a symlink"
-            ));
+            return Err(format!("{key}: {file} passes through a symlink"));
         }
     }
     let Ok(text) = std::fs::read_to_string(&at) else {
         return Ok(BTreeMap::new());
     };
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|_| format!("verify.tests.node.weights: {file} is not JSON"))?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|_| format!("{key}: {file} is not JSON"))?;
     Ok(value["fileCpu"]
         .as_object()
         .map(|cpu| {
@@ -540,6 +450,7 @@ pub fn checks_digest(groups: &[Vec<VerifyCheck>]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::adapters::settings::DEFAULT_NODE_FILES;
     use std::process::Command;
 
     static PROJECTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -584,11 +495,11 @@ mod tests {
         );
         let settings = test_settings(&root).unwrap();
         assert_eq!(
-            settings.node_run,
+            settings.tools.node_run,
             Some(vec!["node".to_owned(), "run.mjs".to_owned()])
         );
-        assert_eq!(settings.node_files, [DEFAULT_NODE_FILES]);
-        assert_eq!(settings.rust_artifacts["fgos"], "fgos");
+        assert_eq!(settings.tools.node_files, [DEFAULT_NODE_FILES]);
+        assert_eq!(settings.tools.rust_artifacts["fgos"], "fgos");
         assert_eq!(weights(&root, &settings).unwrap()["test/a.test.mjs"], 30.5);
         assert_eq!(
             verify_checks(&root).unwrap(),
@@ -626,7 +537,7 @@ mod tests {
         assert_eq!(declared[0].0, "shell");
         assert_eq!(declared[0].1.inputs["*"], ["data/**"]);
         assert_eq!(declared[0].1.suite_sized_from, None);
-        assert_eq!(settings.rust_untraced, ["all"]);
+        assert_eq!(settings.tools.rust_untraced, ["all"]);
         assert_eq!((settings.defer_over_seconds, settings.rerun_limit), (5, 0));
         assert_ne!(
             tests_digest(&settings),

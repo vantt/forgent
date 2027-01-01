@@ -149,7 +149,7 @@ pub(super) fn keep(
     let whole = !narrowed && matches!(said.status, 0 | 1) && !unattributed;
     let unfinished = unfinished(&text);
     let mut lists = Lists::default();
-    for (owner, list) in input_lists(&text, &request.settings.rust_artifacts) {
+    for (owner, list) in input_lists(&text, &request.settings.tools.rust_artifacts) {
         if !ran_files.contains(&owner) {
             continue;
         }

@@ -271,7 +271,7 @@ fn test_verb(
     // The cache is the check's choice (`--compile-cache`), within what the machine allows.
     let cached = sub == "run" && call.switch("compile-cache").map_err(Failure::Usage)?;
     let compile_cache =
-        || cached.then(|| crate::test::adapters::rust::compile_cache(root, main, &machine))?;
+        || cached.then(|| crate::test::adapters::compile_cache(root, main, &machine))?;
     let ports = run::RunPorts {
         spawn: &run::spawn_child,
         queue: &queue,

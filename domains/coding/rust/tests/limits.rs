@@ -353,7 +353,10 @@ fn parallel_setting_reaches_the_node_runner_as_its_test_concurrency() {
     let root = temp("parallel-node");
     write(&root, "test/a.test.mjs", "");
     let settings = TestSettings {
-        node_run: Some(strings(&["node", "--test"])),
+        tools: fgos_coding::settings::ToolSettings {
+            node_run: Some(strings(&["node", "--test"])),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let machine = MachineSettings {
@@ -445,10 +448,13 @@ fn parallel_setting_reaches_nextest_which_builds_before_it_takes_seats_and_runs_
         .as_secs();
     store::record(&root, &row, 14, now).unwrap();
     let settings = TestSettings {
-        rust_junit: Some(JunitRunner {
-            run: strings(&["cargo", "nextest", "run", "--test-threads=24"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(JunitRunner {
+                run: strings(&["cargo", "nextest", "run", "--test-threads=24"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let machine = MachineSettings {

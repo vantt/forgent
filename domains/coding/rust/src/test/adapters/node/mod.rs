@@ -364,7 +364,7 @@ impl Adapter for NodeAdapter {
     /// A unit is a test file; the names in it are not known before it runs.
     fn list(&self, root: &Path, settings: &TestSettings) -> Result<Option<Vec<Unit>>, String> {
         Ok(Some(
-            discover_tests(root, &settings.node_files)
+            discover_tests(root, &settings.tools.node_files)
                 .into_iter()
                 .map(|name| Unit { name, tests: None })
                 .collect(),

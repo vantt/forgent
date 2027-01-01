@@ -43,15 +43,6 @@ const WORDS: [&str; 18] = [
     "golang",
 ];
 
-/// The core files that still name one. Cleaning a file takes it off this list; no file is added to it.
-const STILL_TO_CLEAN: [&str; 5] = [
-    "cli.rs",
-    "settings.rs",
-    "test/changes.rs",
-    "test/run.rs",
-    "test/select.rs",
-];
-
 /// The lower-cased words of `text`, split at every mark, `_` and case boundary.
 fn words(text: &str) -> Vec<String> {
     let mut out = vec![String::new()];
@@ -110,19 +101,10 @@ fn core_is_language_neutral() {
             words(code).iter().any(|w| WORDS.contains(&w.as_str()))
         })
         .collect();
-    let new: Vec<&String> = named
-        .iter()
-        .filter(|f| !STILL_TO_CLEAN.contains(&f.as_str()))
-        .collect();
     assert!(
-        new.is_empty(),
-        "the core names a language or its tool: {new:?}"
+        named.is_empty(),
+        "the core names a language or its tool: {named:?}"
     );
-    let clean: Vec<&str> = STILL_TO_CLEAN
-        .into_iter()
-        .filter(|f| !named.iter().any(|n| n == f))
-        .collect();
-    assert!(clean.is_empty(), "take these off STILL_TO_CLEAN: {clean:?}");
 }
 
 /// Three declared tests, each reading one file of its own.
@@ -317,7 +299,7 @@ fn planned(root: &Path, base: &str) -> PlanOutcome {
 fn scoped(root: &Path, base: &str, scope: Scope) -> PlanOutcome {
     let adapters = both();
     let mut settings = settings();
-    settings.node_files = strings(&["test/*.test.mjs"]);
+    settings.tools.node_files = strings(&["test/*.test.mjs"]);
     let listed: BTreeMap<String, Vec<Unit>> = adapters
         .iter()
         .filter_map(|a| Some((a.name().to_owned(), a.list(root, &settings).unwrap()?)))
@@ -624,7 +606,7 @@ fn scope_own_runs_the_tests_of_the_changed_package_and_not_those_that_only_use_i
 fn weighted(root: &Path, defer_over: f64) -> PlanOutcome {
     let adapters = both();
     let mut settings = settings();
-    settings.node_files = strings(&["test/*.test.mjs"]);
+    settings.tools.node_files = strings(&["test/*.test.mjs"]);
     let listed: BTreeMap<String, Vec<Unit>> = adapters
         .iter()
         .filter_map(|a| Some((a.name().to_owned(), a.list(root, &settings).unwrap()?)))

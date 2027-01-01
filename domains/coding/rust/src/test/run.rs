@@ -1,6 +1,5 @@
-//! `fgos coding test run|report`: run what a plan selects (the project's Node runner over the chosen files,
-//! `cargo test` over the chosen crates), inside the machine-wide `full-suite` queue when the job is as big as a
-//! suite, else with its cargo child in one of the queue's build seats; keep what each unit depended on; summarise
+//! `fgos coding test run|report`: run what a plan selects, each adapter over its chosen units, inside the machine-wide `full-suite` queue when the job is as big as a
+//! suite, else with its compiling child in one of the queue's build seats; keep what each unit depended on; summarise
 //! the recorded runs.
 //!
 //! The pack's contract with the project's runner is an environment protocol whose names do not change: the runner
@@ -12,8 +11,8 @@
 //! forwarded to the running child's group, the pack waits for it, releases the queue only then, and exits `128+n`.
 
 use super::adapter::{self, Adapter, CompileCache, ReadyRequest, RunOutcome, RunRequest, Unit};
-use super::adapters::node::ID as NODE_SIDE;
-use super::adapters::rust::ID as CARGO_SIDE;
+use super::adapters::run_line::{self, Chosen};
+use super::adapters::NOTHING_TO_RUN;
 use super::changes::{commit_and_tree, is_ancestor};
 use super::fingerprint::{Files, Stand};
 use super::keep::{self, Asked};
@@ -38,19 +37,19 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 /// From this many chosen test files a run is a suite-sized job.
-pub const HEAVY_NODE_FILES: usize = 100;
-/// From this many crates a `cargo test -p ...` is a suite-sized job of its own.
+pub const HEAVY_FILES: usize = 100;
+/// From this many crates a run over chosen crates is a suite-sized job of its own.
 pub const HEAVY_CRATES: usize = 6;
 pub const QUEUE_HELD_ENV: &str = "FGOS_FULL_SUITE_QUEUE_HELD";
 pub const QUEUE_SWITCH_ENV: &str = "FGOS_FULL_SUITE_QUEUE";
-/// The run metrics file, relative to the main checkout (the Node selector's name, so history stays).
+/// The run metrics file, relative to the main checkout (the former selector's name, so history stays).
 pub const RUN_METRICS_PATH: &str = ".fgos/runtime/test-affected-runs.jsonl";
-/// The default of `verify.machine.compilesAtOnce`: the most cargo builds the `full-suite` queue lets run at once on
-/// the machine, its suite seat (a suite-sized job) plus the build seats beside it (a light run's cargo child). Each
-/// build gets [`cargo_build_jobs`] jobs, so the builds the queue admits together use about the machine's cores, not a
+/// The default of `verify.machine.compilesAtOnce`: the most builds the `full-suite` queue lets run at once on
+/// the machine, its suite seat (a suite-sized job) plus the build seats beside it (a light run's compiling child). Each
+/// build gets [`compile_jobs`] jobs, so the builds the queue admits together use about the machine's cores, not a
 /// multiple of them.
-pub const CARGO_SLOTS: usize = 3;
-/// The default of `verify.machine.compileSeatWaitSeconds`: how long a light run's cargo child waits for a build seat
+pub const COMPILE_SLOTS: usize = 3;
+/// The default of `verify.machine.compileSeatWaitSeconds`: how long a light run's compiling child waits for a build seat
 /// before it builds without one (fail open: a seat that never frees must not stop every build).
 pub const BUILD_SEAT_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// How often a waiting run tries the queue again.
@@ -99,17 +98,17 @@ pub type Hold = Box<dyn std::any::Any>;
 /// Which seat of the `full-suite` queue a run asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seat {
-    /// A suite-sized job: the queue lock itself (seat 0, the one the Node door takes too), waited for however long,
-    /// held across the Node and cargo runs.
+    /// A suite-sized job: the queue lock itself (seat 0, the one the project's own runner takes too), waited for
+    /// however long, held across every adapter's run.
     Suite,
-    /// A light run's cargo child: any free build seat beside the suite seat, waited for at most `wait`,
+    /// A light run's compiling child: any free build seat beside the suite seat, waited for at most `wait`,
     /// then none (the build runs without a seat and says so).
     Build { wait: std::time::Duration },
 }
 
-/// Cargo's job count for one build: the machine's cores shared by the `slots` builds the queue admits at once, at
+/// The compiler's job count for one build: the machine's cores shared by the `slots` builds the queue admits at once, at
 /// least 1.
-pub fn cargo_build_jobs(slots: u64) -> usize {
+pub fn compile_jobs(slots: u64) -> usize {
     let slots = usize::try_from(slots).unwrap_or(usize::MAX).max(1);
     (std::thread::available_parallelism().map_or(1, |n| n.get()) / slots).max(1)
 }
@@ -165,7 +164,7 @@ pub struct RunPorts<'a> {
     pub root: PathBuf,
     /// The main checkout: its `.fgos/runtime` holds the result store, the metrics and the scratch files.
     pub main: PathBuf,
-    /// The opt-in local compile cache, asked once right before the cargo child starts (`adapters::rust::compile_cache`).
+    /// The opt-in local compile cache, asked once right before the compiling child starts (`adapters::compile_cache`).
     pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
     /// The project's adapters.
     pub adapters: &'a [Box<dyn Adapter>],
@@ -190,7 +189,7 @@ fn require_tests(listed: &[Option<Vec<Unit>>], root: &Path) -> Result<(), Refusa
         return Err(Refusal {
             code: "no-tests-declared",
             detail: format!(
-                "nothing to run in {}: no file matches verify.tests.node.files and there is no Cargo workspace; \
+                "nothing to run in {}: {NOTHING_TO_RUN}; \
                  declare the project's own verify command (capabilities.<capability>.unitVerify) or its tests",
                 root.display()
             ),
@@ -446,7 +445,7 @@ fn suite_seat(path: &Path, wait_file: Option<&Path>) -> Result<Hold, String> {
 
 /// The first free build seat, tried every [`QUEUE_POLL`] for at most `wait`. Fails open: with no seat by then, or
 /// no lock driver, the build runs without one and says so. An interrupt while waiting is recorded for the run's exit
-/// and answers no seat; the run then starts no cargo child.
+/// and answers no seat; the run then starts no compiling child.
 fn build_seat(
     suite: &Path,
     slots: u64,
@@ -592,20 +591,18 @@ fn jobs(
     out
 }
 
-/// A suite-sized run: an adapter whose chosen units reach its `suiteSizedFrom`, or the whole of the Cargo
-/// workspace. An adapter with none is never suite-sized.
+/// A suite-sized run: an adapter whose chosen units reach its `suiteSizedFrom`, or all of one that builds. An adapter
+/// with none is never suite-sized.
 fn heavy(jobs: &[Job], settings: &TestSettings) -> bool {
     jobs.iter().any(|job| {
         let from = settings
             .adapters
             .get(&job.adapter)
             .and_then(|a| a.suite_sized_from);
-        let size = match (job.adapter.as_str(), &job.units) {
-            (CARGO_SIDE, None) => return from.is_some(),
-            (CARGO_SIDE, Some(units)) => Some(units.len()),
-            _ => job.size(),
-        };
-        from.zip(size)
+        if job.builds && job.units.is_none() {
+            return from.is_some();
+        }
+        from.zip(job.size())
             .is_some_and(|(from, size)| size as u64 >= from)
     })
 }
@@ -1022,26 +1019,6 @@ fn run_body(
         start: agents_start,
         end: (ports.agents)(),
     };
-    let of = |name: &str| outcomes.iter().find(|(n, _)| n == name).map(|(_, o)| o);
-    let (node, cargo) = (of(NODE_SIDE), of(CARGO_SIDE));
-    let node_job = jobs.iter().find(|j| j.adapter == NODE_SIDE);
-    let node_files = node_job.and_then(Job::size).unwrap_or(0);
-    let cargo_seconds = cargo.map(|o| o.seconds);
-    let cargo_cpu_seconds = cargo.and_then(|o| o.cpu_seconds);
-    let cargo_status = cargo.map(|o| o.status);
-    let cache = cargo.and_then(|o| o.cache.clone());
-    let slot_wait = cargo.and(build_wait.or(suite_wait));
-    let rust = listed_side(ports, CARGO_SIDE).then(|| {
-        match jobs.iter().find(|j| j.adapter == CARGO_SIDE) {
-            None => json!("none"),
-            Some(job) => job
-                .units
-                .as_ref()
-                .map_or(json!("all"), |units| json!({"tests": units.len()})),
-        }
-    });
-    let all = plan.all_tests.len();
-    let node_plan = plan.adapter(NODE_SIDE).filter(|_| !plan.full);
     let mut line = json!({
         "at": now(),
         "sha": commit_and_tree(&ports.root, "HEAD").ok().map(|(sha, _)| sha),
@@ -1051,14 +1028,14 @@ fn run_body(
     if plan.full {
         line["why"] = json!(plan.why);
     }
-    let rounded = |s: Option<f64>| s.map(|s| (s * 1000.0).round() / 1000.0);
-    line["counts"] = json!({
-        "all": all,
-        "selected": if plan.full { all } else { node_plan.map_or(0, |a| a.reasons.len()) },
-        "run": node_files,
-        "deferred": node_plan.map_or(0, |a| a.deferred.len()),
-    });
-    line["rust"] = json!(rust);
+    let job = |name: &str| {
+        jobs.iter().find(|j| j.adapter == name).map(|job| Chosen {
+            chosen: job.units.as_ref().map(Vec::len),
+            size: job.size(),
+        })
+    };
+    let has = |name: &str| adapter::named(ports.adapters, name).is_some();
+    run_line::add_selection(&mut line, plan, &job, &has);
     // Both answers for every unit the plan knows, each reason with the units it was given for.
     let mut reasons = serde_json::Map::new();
     for adapter in plan.adapters.iter().filter(|_| !plan.full) {
@@ -1125,40 +1102,20 @@ fn run_body(
             .map(|(adapter, unit)| json!({"adapter": adapter, "unit": unit}))
             .collect::<Vec<_>>());
     }
-    line["nodeSeconds"] = json!(rounded(node.map(|o| o.seconds)));
-    line["cargoSeconds"] = json!(rounded(cargo_seconds));
-    line["cargoCpuSeconds"] = json!(rounded(cargo_cpu_seconds));
-    // How long the run waited for its queue seat (the suite seat of a suite-sized run, else the cargo child's build
-    // seat), and the machine's 1-minute load when the cargo child started and ended: a slow build reads against both.
-    line["cargoSlotWaitSeconds"] = json!(rounded(slot_wait));
-    line["cargoLoad1m"] = json!(cargo.map(|o| &o.load));
-    // The sccache version when the opt-in compile cache served the cargo child, else null. The server is not a child
-    // of the run, so `cargoCpuSeconds` leaves out the compiles it ran: compare cached runs with cached runs only.
-    line["cargoCompileCache"] = json!(cache.as_ref().map(|c| c.version.clone()));
+    let cost = run_line::add_costs(&mut line, &outcomes, build_wait.or(suite_wait));
     line["testsRun"] = json!(tests_run);
-    line["nodeStatus"] = json!(node.map(|o| o.status));
-    line["cargoStatus"] = json!(cargo_status);
-    line["cargoFailedTargets"] = json!(cargo.map(|o| &o.failed_targets));
-    if let Some(rerun) = node.and_then(|o| o.rerun.as_ref()) {
-        line["rerun"] = rerun.clone();
-    }
-    if let Some(rerun) = cargo.and_then(|o| o.rerun.as_ref()) {
-        line["cargoRerun"] = rerun.clone();
-    }
     line["pressure"] = json!(pressure);
     line["agents"] = json!(agents);
     append_line(&ports.main.join(RUN_METRICS_PATH), &line);
-    // With a cargo child the record is that child's alone: the machine learns by comparing the seconds of runs of
-    // like CPU seconds, which Node time or a wait for a seat would skew.
-    let (seconds, pressure) = cargo
-        .and_then(|o| Some((o.seconds, o.pressure?)))
-        .unwrap_or((ran_seconds, pressure));
+    // With a compiling child the record is that child's alone: the machine learns by comparing the seconds of runs of
+    // like CPU seconds, which other tests or a wait for a seat would skew.
+    let (seconds, pressure) = cost.measured.unwrap_or((ran_seconds, pressure));
     let record = RunRecord {
         seconds,
-        cpu_seconds: cargo_cpu_seconds,
+        cpu_seconds: cost.cpu_seconds,
         pressure,
         agents,
-        standard: cargo_status == Some(0) && cache.is_none(),
+        standard: cost.standard,
     };
     if let Err(error) = drop_run(&ports.main, &record) {
         eprintln!("coding test: run not put in the capacity inbox: {error}");
@@ -1275,10 +1232,6 @@ pub(crate) fn report_unnamed_failure(side: &str) {
 const NOT_CHOSEN: &str = "nothing it reads changed";
 
 /// Whether the project has the adapter `name`.
-fn listed_side(ports: &RunPorts<'_>, name: &str) -> bool {
-    adapter::named(ports.adapters, name).is_some()
-}
-
 /// The commit of the last recorded green run of everything that the checkout's history holds.
 fn last_green_trunk_run(ports: &RunPorts<'_>) -> Option<String> {
     let head = commit_and_tree(&ports.root, "HEAD").ok()?.0;

@@ -332,10 +332,13 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
     let root = listed_one("junit-runner");
     let report = root.join("junit.xml");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["cargo", "nextest", "run"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["cargo", "nextest", "run"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
@@ -421,10 +424,13 @@ fn outcomes_a_junit_runner_that_contradicts_its_report_is_not_green() {
         write(&root, "Cargo.toml", "[workspace]\n");
         let report = root.join("junit.xml");
         let settings = TestSettings {
-            rust_junit: Some(fgos_coding::settings::JunitRunner {
-                run: strings(&["fake-runner", "run"]),
-                report: report.display().to_string(),
-            }),
+            tools: fgos_coding::settings::ToolSettings {
+                rust_junit: Some(fgos_coding::settings::JunitRunner {
+                    run: strings(&["fake-runner", "run"]),
+                    report: report.display().to_string(),
+                }),
+                ..Default::default()
+            },
             ..TestSettings::default()
         };
         let spawn = |spec: &ChildSpec| {
@@ -533,10 +539,13 @@ fn outcomes_a_built_rust_test_that_a_junit_report_does_not_answer_makes_the_run_
     commit(&root);
     let report = root.join("junit.xml");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["cargo", "nextest", "run"]),
-            report: report.display().to_string(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["cargo", "nextest", "run"]),
+                report: report.display().to_string(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     // The report answers for `one` only, and the runner is green.
@@ -664,14 +673,17 @@ fn line_of_red(red: Red) -> (i32, Value) {
     };
     let junit = root.join("junit.xml");
     let settings = TestSettings {
-        rust_junit: red.junit.then(|| fgos_coding::settings::JunitRunner {
-            run: if red.nextest {
-                strings(&["cargo", "nextest", "run"])
-            } else {
-                strings(&["fake-runner", "run"])
-            },
-            report: junit.display().to_string(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: red.junit.then(|| fgos_coding::settings::JunitRunner {
+                run: if red.nextest {
+                    strings(&["cargo", "nextest", "run"])
+                } else {
+                    strings(&["fake-runner", "run"])
+                },
+                report: junit.display().to_string(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let calls = RefCell::new(0);
@@ -1146,7 +1158,7 @@ fn traces_itself() {
     assert!(known(&recorded, &id, &settings).is_some());
 
     let mut listed = settings.clone();
-    listed.rust_untraced = vec![format!("{id}::lib::{}", id.replace('-', "_"))];
+    listed.tools.rust_untraced = vec![format!("{id}::lib::{}", id.replace('-', "_"))];
     let (_, recorded) = run_real(&root, &listed, &[]);
     assert_eq!(known(&recorded, &id, &listed).is_some(), !traces());
     let _ = fs::remove_dir_all(&root);
@@ -1665,10 +1677,13 @@ fn result_store_a_test_that_reads_a_file_outside_the_project_has_no_complete_lis
 fn one_of(root: &Path, id: &str, runner: &[&str]) -> (i32, Vec<String>, Vec<store::Kept>) {
     let report = root.join("junit.xml");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(runner),
-            report: report.display().to_string(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(runner),
+                report: report.display().to_string(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let asked: RefCell<Vec<String>> = RefCell::default();
@@ -1729,10 +1744,13 @@ fn result_store_tests_the_runners_own_filter_leaves_out_leave_no_complete_list()
     let lib = "#[test]\nfn one() {}\n#[test]\nfn two() {}\n";
     let junit = "[profile.default.junit]\npath = \"junit.xml\"\n";
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["cargo", "nextest", "run"]),
-            report: "target/nextest/default/junit.xml".to_owned(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["cargo", "nextest", "run"]),
+                report: "target/nextest/default/junit.xml".to_owned(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let config = ".config/nextest.toml".to_owned();
@@ -1784,10 +1802,13 @@ fn result_store_a_cargo_profile_of_the_environment_is_part_of_the_fingerprint() 
 /// The settings of a JUnit runner of these words.
 fn junit_settings(runner: &[&str], report: &str) -> TestSettings {
     TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(runner),
-            report: report.to_owned(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(runner),
+                report: report.to_owned(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     }
 }
@@ -2134,10 +2155,13 @@ fn outcomes_a_second_run_marks_flaky_only_the_test_of_the_suite_it_showed_passin
     write(&root, "Cargo.toml", "[workspace]\n");
     let report = root.join("junit.xml");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: report.display().to_string(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: report.display().to_string(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let spawn = |spec: &ChildSpec| {

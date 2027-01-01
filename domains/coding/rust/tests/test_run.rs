@@ -10,9 +10,9 @@ use fgos_coding::test::adapters::node::FAILED_FILES_ENV;
 use fgos_coding::test::adapters::rust::CompileCache;
 use fgos_coding::test::plan::{plan, render_text, PlanInput, PlanOutcome, Scope};
 use fgos_coding::test::run::{
-    cargo_build_jobs, full_suite_queue, run, spawn_child, ChildSpec, Hold, PressureSnapshot,
-    RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS, HEAVY_CRATES, HEAVY_NODE_FILES,
-    QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
+    compile_jobs, full_suite_queue, run, spawn_child, ChildSpec, Hold, PressureSnapshot, RunArgs,
+    RunPorts, Seat, BUILD_SEAT_WAIT, COMPILE_SLOTS, HEAVY_CRATES, HEAVY_FILES, QUEUE_HELD_ENV,
+    QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
 use fgos_coding::test::seats::TestSeats;
 use fgos_host_runtime::verify_contract::{read_report, Report};
@@ -213,11 +213,11 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     );
     // The cargo child shares the machine's cores with the other builds the queue admits; a suite-sized run's cargo
     // child builds in the suite seat it holds and takes no build seat.
-    let jobs = cargo_build_jobs(CARGO_SLOTS as u64).to_string();
+    let jobs = compile_jobs(COMPILE_SLOTS as u64).to_string();
     assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
     assert_eq!(
-        cargo_build_jobs(CARGO_SLOTS as u64),
-        (std::thread::available_parallelism().unwrap().get() / CARGO_SLOTS).max(1)
+        compile_jobs(COMPILE_SLOTS as u64),
+        (std::thread::available_parallelism().unwrap().get() / COMPILE_SLOTS).max(1)
     );
     assert_eq!(env_of(&taken[0], "CARGO_BUILD_JOBS"), None);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
@@ -338,9 +338,9 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     assert_eq!(lines[1]["cargoCompileCache"], "0.21.0");
     assert_eq!(lines[1]["rust"], serde_json::json!({"tests": 1}));
 
-    // A selection of HEAVY_NODE_FILES files and HEAVY_CRATES crates is suite-sized: queued, the runner gets the
+    // A selection of HEAVY_FILES files and HEAVY_CRATES crates is suite-sized: queued, the runner gets the
     // selected files (not the whole suite) and the crates.
-    let files: Vec<String> = (0..HEAVY_NODE_FILES)
+    let files: Vec<String> = (0..HEAVY_FILES)
         .map(|i| format!("test/t{i}.test.mjs"))
         .collect();
     let crates: Vec<String> = (0..HEAVY_CRATES).map(|i| format!("crate-{i}")).collect();
@@ -358,7 +358,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
             .iter()
             .filter(|a| a.ends_with(".test.mjs"))
             .count(),
-        HEAVY_NODE_FILES
+        HEAVY_FILES
     );
     assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), Some("1"));
 
@@ -754,7 +754,7 @@ fn wait_for(path: &Path, seconds: u64) -> bool {
 #[test]
 fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     if let Ok(state) = std::env::var(QUEUE_ROLE_ENV) {
-        let _hold = full_suite_queue(Seat::Suite, CARGO_SLOTS as u64, None).unwrap();
+        let _hold = full_suite_queue(Seat::Suite, COMPILE_SLOTS as u64, None).unwrap();
         fs::write(Path::new(&state).join("taken"), "").unwrap();
         std::thread::sleep(Duration::from_secs(20));
         return;
@@ -831,7 +831,7 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
                 wait: Duration::from_millis(ms.parse().unwrap()),
             },
         };
-        let _hold = full_suite_queue(seat, CARGO_SLOTS as u64, None).unwrap();
+        let _hold = full_suite_queue(seat, COMPILE_SLOTS as u64, None).unwrap();
         fs::write(Path::new(state).join(format!("taken-{tag}")), "").unwrap();
         std::thread::sleep(Duration::from_secs(30));
         return;
@@ -840,8 +840,8 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
     let said = |tag: &str| fs::read_to_string(state.join(format!("stderr-{tag}"))).unwrap();
     let mut children = vec![seat_child(&state, "suite", "suite")];
     assert!(wait_for(&state.join("taken-suite"), 30), "no suite seat");
-    // A held suite seat does not hold the build seats: CARGO_SLOTS - 1 builds start beside it.
-    for k in 1..CARGO_SLOTS {
+    // A held suite seat does not hold the build seats: COMPILE_SLOTS - 1 builds start beside it.
+    for k in 1..COMPILE_SLOTS {
         let tag = format!("b{k}");
         children.push(seat_child(&state, &tag, "30000"));
         assert!(
@@ -861,7 +861,7 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
     assert!(
         said("over").contains(&format!(
             "waiting for a build slot, {} running",
-            CARGO_SLOTS - 1
+            COMPILE_SLOTS - 1
         )),
         "{}",
         said("over")
@@ -982,10 +982,13 @@ fn doctests_beside_a_junit_runner_follow_its_selection_and_filters() {
     let root = temp("junit-doc");
     write(&root, "Cargo.toml", "[workspace]\n");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
@@ -1054,10 +1057,13 @@ fn a_junit_rerun_that_stays_red_still_records_the_names_that_passed_as_flaky() {
     let root = temp("junit-flaky");
     write(&root, "Cargo.toml", "[workspace]\n");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let spawn = |spec: &ChildSpec| {
@@ -1105,10 +1111,13 @@ fn junit_run(
     let root = temp(label);
     write(&root, "Cargo.toml", "[workspace]\n");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let calls = std::cell::Cell::new(0);
@@ -1247,10 +1256,13 @@ fn a_nextest_runner_the_checkout_cannot_use_falls_back_to_cargo_test() {
     };
     let program_of = |program: String| {
         let settings = TestSettings {
-            rust_junit: Some(fgos_coding::settings::JunitRunner {
-                run: vec![program, "nextest".into(), "run".into()],
-                report: "junit.xml".into(),
-            }),
+            tools: fgos_coding::settings::ToolSettings {
+                rust_junit: Some(fgos_coding::settings::JunitRunner {
+                    run: vec![program, "nextest".into(), "run".into()],
+                    report: "junit.xml".into(),
+                }),
+                ..Default::default()
+            },
             ..TestSettings::default()
         };
         let first: RefCell<Option<String>> = RefCell::new(None);

@@ -622,7 +622,7 @@ fn child_spec(
     root: &Path,
     stderr_copy: Option<std::path::PathBuf>,
 ) -> ChildSpec {
-    let base: Vec<String> = match &settings.rust_junit {
+    let base: Vec<String> = match &settings.tools.rust_junit {
         Some(runner) => runner.run.clone(),
         None => ["cargo", "test", "--no-fail-fast"]
             .map(str::to_owned)

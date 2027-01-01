@@ -44,7 +44,10 @@ pub fn no_pressure() -> PressureSnapshot {
 
 pub fn settings() -> TestSettings {
     TestSettings {
-        node_run: Some(strings(&["runner", "--flag"])),
+        tools: fgos_coding::settings::ToolSettings {
+            node_run: Some(strings(&["runner", "--flag"])),
+            ..Default::default()
+        },
         ..TestSettings::default()
     }
 }

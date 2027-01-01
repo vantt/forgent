@@ -4,7 +4,7 @@
 use super::inputs::{Build, Recorded};
 use super::{cargo_tests_ran, child_spec, libtest, Crate, ID as CARGO_SIDE};
 use super::{libtest_name, trace::Tracer};
-use crate::settings::{MachineSettings, TestSettings, COMPILE_CACHE_KEY};
+use crate::settings::{MachineSettings, TestSettings, ToolSettings, COMPILE_CACHE_KEY};
 use crate::test::adapter::{
     said_by, CompileCache, ListedTest, RunIdentity, RunOutcome, RunRequest, Unit, UnnamedFailure,
 };
@@ -12,7 +12,7 @@ use crate::test::fingerprint;
 use crate::test::junit;
 use crate::test::outcome::{Status, TestResult};
 use crate::test::run::{
-    cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, ChildSpec,
+    compile_jobs, interrupted, mean_pressure, report_unnamed_failure, ChildSpec,
 };
 use crate::test::seats::{self, Held};
 use crate::test::store;
@@ -753,7 +753,7 @@ pub(super) fn run_cargo(
     let pressure_before = (request.pressure)();
     let env: Vec<(String, String)> = [(
         "CARGO_BUILD_JOBS".to_owned(),
-        cargo_build_jobs(request.seats.compiles_at_once).to_string(),
+        compile_jobs(request.seats.compiles_at_once).to_string(),
     )]
     .into_iter()
     .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
@@ -761,10 +761,13 @@ pub(super) fn run_cargo(
     let cargo_stdout = scratch.join(format!("cargo-stdout-{pid}.txt"));
     // A declared runner the machine does not have leaves the run on `cargo test`, said out loud.
     let plain = TestSettings {
-        rust_junit: None,
+        tools: ToolSettings {
+            rust_junit: None,
+            ..settings.tools.clone()
+        },
         ..settings.clone()
     };
-    let junit = settings.rust_junit.as_ref().filter(|runner| {
+    let junit = settings.tools.rust_junit.as_ref().filter(|runner| {
         let why = if runner_installed(&runner.run) {
             runner_unusable(&runner.run, request.root)
         } else {
@@ -791,7 +794,7 @@ pub(super) fn run_cargo(
             Tracer::prepare(
                 request.root,
                 &scratch,
-                &settings.rust_untraced,
+                &settings.tools.rust_untraced,
                 &untraced_builds,
                 request.record,
             )
@@ -822,7 +825,7 @@ pub(super) fn run_cargo(
     // A runner that stops at the first red leaves tests unrun, and the second run of the named one would pass.
     let mut everything = settings.clone();
     let mut all_args = cargo_args.to_vec();
-    if let Some(runner) = everything.rust_junit.as_mut() {
+    if let Some(runner) = everything.tools.rust_junit.as_mut() {
         if may_be_nextest(&runner.run) {
             runner.run = never_stopping(&runner.run);
             all_args = without(cargo_args, &STOPPING, &["--max-fail"]);
@@ -1795,7 +1798,7 @@ pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity 
         said_by(root, "rustc", &["-vV"]).unwrap_or_default(),
         said_by(root, "cargo", &["-V"]).unwrap_or_default(),
     ];
-    let runner = settings.rust_junit.as_ref().map(|r| r.run.clone());
+    let runner = settings.tools.rust_junit.as_ref().map(|r| r.run.clone());
     let runner = runner.unwrap_or_default();
     tools.extend(
         runner
@@ -1827,7 +1830,7 @@ fn identity(
         format!("traced: {traced}"),
         format!("compile cache: {}", cache.unwrap_or("none")),
     ];
-    if let Some(runner) = &settings.rust_junit {
+    if let Some(runner) = &settings.tools.rust_junit {
         let program = runner.run.first()?;
         tools.push(fingerprint::program_stamp(root, program)?);
         // A cargo subcommand is a program of its own and says its own version.
