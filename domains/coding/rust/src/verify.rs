@@ -12,26 +12,28 @@
 //! not clean, or that a check changes, has no evidence; a verify started by one of its own checks is refused.
 //!
 //! Each check gets the verify command contract (`fgos_host_runtime::verify_contract`): the merge base, a file of the
-//! changed paths, and a report file. An inherited report is left to the checks, so their counts reach the caller's
-//! harness, which alone judges them.
+//! changed paths, and a report file of its own. Reds are judged from those files alone, by full test identity, and
+//! the totals are added to the report the verify was handed, which the caller's harness alone judges.
 
 use crate::branch_point::{BuildEnv, Place};
 use crate::checks::Ladder;
 use crate::settings::checks_digest;
 use crate::test::changes::{collect_range, commit_and_tree, head_and_merge_base, status_clean};
 use crate::test::run::{interrupted, ChildSpec, Refusal};
-use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
+use crate::test::store;
 use fgos_host_runtime::verify_contract::{
-    AFTER_UNIT_MOMENT, BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, MOMENT_ENV, REPORT_ENV,
-    SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
+    append_check_report, read_check_report, CheckRead, CheckReport, TestIdentity, TestNames,
+    AFTER_UNIT_MOMENT, BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, MOMENT_ENV, SCOPE_ENV,
+    UNIT_SCOPE, WAIT_FILE_ENV,
 };
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use fgos_session_host::release::{
-    failing_tests, has_unnamed_failure, mark_origins, CheckPorts, CheckResult, CheckoutPorts,
-    InputPorts, Origin, RunOptions,
+    mark_origins, only_tests_env, report_env, CheckPorts, CheckResult, CheckoutPorts, InputPorts,
+    Origin, RunOptions,
 };
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -39,7 +41,7 @@ use std::time::Instant;
 pub const EVIDENCE_DIR: &str = ".fgos/runtime/coding/verify";
 /// Set on every check: a verify run inside a check is a nested call and is refused.
 pub const DEPTH_ENV: &str = "FGOS_CODING_VERIFY_DEPTH";
-/// How many dirty paths a refusal names.
+/// How many dirty paths, or tests, a line of an answer names.
 const DIRTY_SHOWN: usize = 20;
 
 /// What a verify reaches outside itself.
@@ -71,6 +73,8 @@ pub struct VerifyInput<'a> {
     pub tests_digest: &'a str,
     /// The build variables the branch-point run overrides.
     pub build_env: &'a BuildEnv,
+    /// The report the caller handed this verify: the totals of its checks' reports are added to it.
+    pub report: Option<&'a Path>,
 }
 
 /// A recorded verify: its evidence and where it was written.
@@ -103,7 +107,7 @@ impl Offer {
             std::process::id(),
             SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        let made = std::fs::create_dir_all(&dir).is_ok();
+        let _ = std::fs::create_dir_all(&dir);
         let text = |p: &Path| p.to_string_lossy().into_owned();
         // The tree is clean, so the committed range is every change.
         let list = dir.join("changed-files");
@@ -127,9 +131,6 @@ impl Offer {
                 if listed { text(&list) } else { String::new() },
             ),
         ];
-        if std::env::var_os(REPORT_ENV).is_none() && made {
-            env.push((REPORT_ENV.to_owned(), text(&dir.join("report"))));
-        }
         // Under a ticket, a check that has to wait says so in the ticket's progress.
         if let Some(progress) = std::env::var_os(HEAD_TICKET_PROGRESS_ENV) {
             env.push((
@@ -147,30 +148,6 @@ impl Drop for Offer {
     }
 }
 
-/// Runs one check with its output also appended to `log`, where its failing test names are read.
-fn spawn_logged(ports: &VerifyPorts<'_>, mut spec: ChildSpec, log: &Path) -> i32 {
-    let (out, err) = (log.with_extension("out"), log.with_extension("err"));
-    spec.stdout_copy = Some(out.clone());
-    spec.stderr_copy = Some(err.clone());
-    let exit = (ports.spawn)(&spec);
-    for copy in [out, err] {
-        let (Ok(mut from), Ok(mut to)) = (
-            std::fs::File::open(&copy),
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(log),
-        ) else {
-            continue;
-        };
-        let _ = std::io::copy(&mut from, &mut to);
-        // The next line never runs into an unfinished one.
-        let _ = std::io::Write::write_all(&mut to, b"\n");
-        let _ = std::fs::remove_file(&copy);
-    }
-    exit
-}
-
 /// The branch point's side of the comparison: the red checks run again, as on the tip, in a clean checkout of the
 /// merge base.
 struct BranchPoint<'a, 'p> {
@@ -185,8 +162,6 @@ struct BranchPoint<'a, 'p> {
     merge_base: &'a str,
     env: &'a [(String, String)],
     checks_to_stderr: bool,
-    log: PathBuf,
-    report: String,
 }
 
 impl CheckoutPorts for BranchPoint<'_, '_> {
@@ -211,17 +186,6 @@ impl CheckoutPorts for BranchPoint<'_, '_> {
             Some(place) => place.close(tip, self.ports.remove_checkout),
             None => (self.ports.remove_checkout)(path, tip),
         }
-    }
-
-    fn log_len(&self) -> u64 {
-        std::fs::metadata(&self.log).map_or(0, |meta| meta.len())
-    }
-
-    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
-        use std::io::{Seek, SeekFrom};
-        let mut file = std::fs::File::open(&self.log).ok()?;
-        file.seek(SeekFrom::Start(from)).ok()?;
-        Some(Box::new(std::io::BufReader::new(file)))
     }
 }
 
@@ -248,7 +212,13 @@ impl CheckPorts for BranchPoint<'_, '_> {
         Ok(self.merge_base.to_owned())
     }
 
-    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
+    fn run(
+        &self,
+        argv: &[String],
+        dir: &Path,
+        only: &[TestIdentity],
+        report: &Path,
+    ) -> Result<i32, String> {
         if interrupted().is_some() {
             return Err("interrupted".to_owned());
         }
@@ -261,24 +231,24 @@ impl CheckPorts for BranchPoint<'_, '_> {
                 .iter()
                 .flat_map(|place| place.vars.clone()),
         );
-        env.push((REPORT_ENV.to_owned(), self.report.clone()));
-        if !only_tests.is_empty() {
-            env.push((ONLY_TESTS_VAR.to_owned(), json!(only_tests).to_string()));
-        }
-        Ok(spawn_logged(
-            self.ports,
-            ChildSpec {
-                program: argv[0].clone(),
-                args: argv[1..].to_vec(),
-                env,
-                cwd: dir.to_path_buf(),
-                scrub: false,
-                stdout_copy: None,
-                stderr_copy: None,
-                stdout_to_stderr: self.checks_to_stderr,
-            },
-            &self.log,
-        ))
+        env.push(report_env(report));
+        env.extend(only_tests_env(only));
+        Ok((self.ports.spawn)(&ChildSpec {
+            program: argv[0].clone(),
+            args: argv[1..].to_vec(),
+            env,
+            cwd: dir.to_path_buf(),
+            scrub: false,
+            stdout_copy: None,
+            stderr_copy: None,
+            stdout_to_stderr: self.checks_to_stderr,
+        }))
+    }
+
+    fn stored_red(&self, commit: &str, tests: &[TestIdentity]) -> Vec<Option<bool>> {
+        let mut red = store::or_said(self.main, store::red_at(self.main, commit, tests));
+        red.resize(tests.len(), None);
+        red
     }
 }
 
@@ -304,6 +274,108 @@ fn dirty_refusal(code: &'static str, what: &str, dirty: &[String]) -> Refusal {
             }
         ),
     )
+}
+
+/// What the reports of the checks of one verify add up to.
+#[derive(Default)]
+struct Totals {
+    /// The sum of the reports read, names joined with each test once; `None` while no check wrote one.
+    report: Option<CheckReport>,
+    /// The checks that wrote no report.
+    unreported: Vec<String>,
+    /// The checks whose report cannot be read.
+    invalid: Vec<String>,
+    /// A red check wrote no report, so the names are not the whole failure.
+    silent_red: bool,
+}
+
+impl Totals {
+    fn add(&mut self, check: &str, green: bool, read: &CheckRead) {
+        let line = match read {
+            CheckRead::Unreported => {
+                self.unreported.push(check.to_owned());
+                self.silent_red |= !green;
+                return;
+            }
+            CheckRead::Invalid(why) => {
+                self.invalid.push(format!("{check}: {why}"));
+                return;
+            }
+            CheckRead::Reported(line) => line,
+        };
+        let sum = self.report.get_or_insert_with(|| CheckReport {
+            names_are_whole_failure: true,
+            missing_judged: true,
+            ..CheckReport::default()
+        });
+        sum.tests_run = sum.tests_run.saturating_add(line.tests_run);
+        sum.names_are_whole_failure &= green || line.names_are_whole_failure;
+        sum.missing_judged &= line.missing_judged;
+        let join = |into: &mut Vec<TestIdentity>, from: &[TestIdentity]| {
+            let mut seen: BTreeSet<TestIdentity> = from.iter().cloned().collect();
+            seen.extend(into.drain(..));
+            into.extend(seen);
+        };
+        join(&mut sum.names.failing, &line.names.failing);
+        join(&mut sum.names.flaky, &line.names.flaky);
+        join(&mut sum.names.deferred, &line.names.deferred);
+        join(&mut sum.names.skipped, &line.names.skipped);
+        join(&mut sum.names.missing, &line.names.missing);
+    }
+
+    /// Adds the totals to the report at `path`. A report that cannot be read stays one there, so it is never green.
+    fn hand_on(&self, path: &Path) {
+        let mut written = match &self.report {
+            Some(report) => {
+                let mut report = report.clone();
+                report.names_are_whole_failure &= !self.silent_red;
+                append_check_report(path, &report)
+            }
+            None => Ok(()),
+        };
+        if !self.invalid.is_empty() {
+            written = written.and_then(|()| {
+                use std::io::Write;
+                let mut file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)?;
+                writeln!(file, "unreadable check report: {}", self.invalid.join("; "))
+            });
+        }
+        if let Err(error) = written {
+            eprintln!(
+                "coding verify: test count not reported: {}: {error}",
+                path.display()
+            );
+        }
+    }
+
+    /// The evidence's word on the tests that did not simply pass; `None` while no check wrote a report.
+    fn evidence(&self) -> Option<Value> {
+        let report = self.report.as_ref()?;
+        let listed = |tests: &[TestIdentity]| json!({"count": tests.len(), "names": tests.iter().map(shown).collect::<Vec<_>>()});
+        let names: &TestNames = &report.names;
+        Some(json!({
+            "ran": report.tests_run,
+            "skipped": listed(&names.skipped),
+            "deferred": listed(&names.deferred),
+            "flaky": listed(&names.flaky),
+            "missing": listed(&names.missing),
+            "missingJudged": report.missing_judged,
+            "unreportedChecks": self.unreported,
+        }))
+    }
+}
+
+/// A test as one line: its adapter, then its suite, group and name.
+fn shown(test: &TestIdentity) -> String {
+    let parts: Vec<&str> = [&test.suite, &test.classname, &test.name]
+        .into_iter()
+        .map(String::as_str)
+        .filter(|part| !part.is_empty())
+        .collect();
+    format!("{} {}", test.adapter, parts.join("::"))
 }
 
 /// Runs the checks and writes the evidence; a refusal writes nothing and runs nothing it has not run yet.
@@ -349,14 +421,8 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         merge_base: &merge_base,
         env: &env,
         checks_to_stderr: ports.checks_to_stderr,
-        log: offer.dir.join("branch-point.log"),
-        report: offer
-            .dir
-            .join("branch-point-report")
-            .to_string_lossy()
-            .into_owned(),
     };
-    let tip_log = offer.dir.join("tip.log");
+    let mut totals = Totals::default();
     let mut ran: Vec<Value> = Vec::new();
     let mut not_started: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
@@ -383,45 +449,30 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
                     }
                 })
                 .collect();
-            let from = std::fs::metadata(&tip_log).map_or(0, |meta| meta.len());
+            let file = offer.dir.join(format!("report-{}", ran.len()));
+            let mut check_env = env.clone();
+            check_env.push(report_env(&file));
             let started = Instant::now();
-            let exit = spawn_logged(
-                ports,
-                ChildSpec {
-                    program: argv[0].clone(),
-                    args: argv[1..].to_vec(),
-                    env: env.clone(),
-                    cwd: input.root.to_path_buf(),
-                    scrub: false,
-                    stdout_copy: None,
-                    stderr_copy: None,
-                    stdout_to_stderr: ports.checks_to_stderr,
-                },
-                &tip_log,
-            );
+            let exit = (ports.spawn)(&ChildSpec {
+                program: argv[0].clone(),
+                args: argv[1..].to_vec(),
+                env: check_env,
+                cwd: input.root.to_path_buf(),
+                scrub: false,
+                stdout_copy: None,
+                stderr_copy: None,
+                stdout_to_stderr: ports.checks_to_stderr,
+            });
             let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
             ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));
-            let output = || {
-                use std::io::{Seek, SeekFrom};
-                std::fs::File::open(&tip_log)
-                    .and_then(|mut file| file.seek(SeekFrom::Start(from)).map(|_| file))
-                    .map(std::io::BufReader::new)
-            };
-            let (failing, unnamed) = if exit == 0 {
-                (Vec::new(), false)
-            } else {
-                (
-                    output().map(failing_tests).unwrap_or_default(),
-                    output().is_ok_and(has_unnamed_failure),
-                )
-            };
+            let report = read_check_report(&file);
+            totals.add(&check.name, exit == 0, &report);
             results.push(CheckResult {
                 argv,
                 exit: Some(exit),
                 error: None,
                 log: None,
-                failing,
-                unnamed,
+                report,
                 origin: None,
             });
         }
@@ -452,12 +503,16 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         for (entry, result) in ran[first..].iter_mut().zip(&results) {
             if let Some(origin) = result.origin {
                 entry["origin"] = json!(origin.as_str());
-                if !result.failing.is_empty() {
-                    entry["failing"] = json!(result.failing);
+                let failing = result.failing_names();
+                if !failing.is_empty() {
+                    entry["failing"] = json!(failing);
                 }
                 passed &= origin == Origin::Inherited;
             }
         }
+    }
+    if let Some(report) = input.report {
+        totals.hand_on(report);
     }
     if let Some(code) = interrupted() {
         return Err(refusal(
@@ -492,6 +547,9 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
         "passed": passed,
         "checks": ran,
     });
+    if let Some(tests) = totals.evidence() {
+        evidence["tests"] = tests;
+    }
     if let Some((seconds, skipped)) = branch_point {
         let seconds = (seconds * 1000.0).round() / 1000.0;
         let warm = point.warm.get() == Some(true);
@@ -559,6 +617,23 @@ pub fn render_text(verified: &Verified) -> String {
             out.push_str(&format!("; failing: {}", failing.join(", ")));
         }
         out.push('\n');
+    }
+    let tests = &verified.evidence["tests"];
+    for kind in ["skipped", "deferred", "flaky", "missing"] {
+        let count = tests[kind]["count"].as_u64().unwrap_or(0);
+        if count == 0 {
+            continue;
+        }
+        let names = tests[kind]["names"].as_array().into_iter().flatten();
+        let names: Vec<&str> = names.filter_map(Value::as_str).take(DIRTY_SHOWN).collect();
+        out.push_str(&format!("{kind}: {count}: {}", names.join(", ")));
+        if count as usize > names.len() {
+            out.push_str(&format!(" and {} more", count as usize - names.len()));
+        }
+        out.push('\n');
+    }
+    if tests["missingJudged"] == false {
+        out.push_str("missing: not judged\n");
     }
     let compared = &verified.evidence["branchPoint"];
     if compared.is_object() {

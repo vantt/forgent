@@ -12,8 +12,9 @@ use fgos_coding::test::plan::{plan, PlanInput, PlanOutcome, Scope};
 #[cfg(unix)]
 use fgos_coding::test::store::{self, RunRow, UnitRow, UnitStatus};
 #[cfg(unix)]
-use serde_json::Value;
+use fgos_host_runtime::verify_contract::TestIdentity;
 #[cfg(unix)]
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -333,6 +334,7 @@ fn scoped(root: &Path, base: &str, scope: Scope) -> PlanOutcome {
         listed: &listed,
         named_paths: None,
         only_names: &[],
+        only_ids: &[],
     })
 }
 
@@ -518,6 +520,44 @@ fn a_comparison_runs_only_the_adapters_that_own_a_red_test_and_there_only_what_h
         listed: &listed,
         named_paths: Some(strings(&["notes.txt"])),
         only_names: &strings(&["tests::boom"]),
+        only_ids: &[],
+    });
+    assert_eq!(chosen(&out, "rust"), ["b"], "{out:?}");
+    assert!(chosen(&out, "node").is_empty(), "{out:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn compare_at_base_runs_only_the_language_that_holds_a_red_test() {
+    let root = workspace();
+    kept_workspace(&root);
+    let adapters = both();
+    let listed = BTreeMap::from([(
+        "node".to_owned(),
+        vec![Unit {
+            name: "test/reads.test.mjs".to_owned(),
+            tests: None,
+        }],
+    )]);
+    // No kept result names the test: its identity alone says where it is.
+    let out = plan(&PlanInput {
+        root: &root,
+        main: &root,
+        base: "main",
+        scope: Scope::Affected,
+        defer_over: 20.0,
+        weights: &BTreeMap::new(),
+        adapters: &adapters,
+        settings: &settings(),
+        listed: &listed,
+        named_paths: Some(strings(&["notes.txt"])),
+        only_names: &strings(&["tests::boom"]),
+        only_ids: &[TestIdentity {
+            adapter: "rust".to_owned(),
+            suite: "b".to_owned(),
+            classname: String::new(),
+            name: "tests::boom".to_owned(),
+        }],
     });
     assert_eq!(chosen(&out, "rust"), ["b"], "{out:?}");
     assert!(chosen(&out, "node").is_empty(), "{out:?}");
@@ -605,6 +645,7 @@ fn weighted(root: &Path, defer_over: f64) -> PlanOutcome {
         listed: &listed,
         named_paths: None,
         only_names: &[],
+        only_ids: &[],
     })
 }
 
@@ -719,6 +760,7 @@ fn a_comparison_knows_an_escaped_or_leaf_name_and_asks_the_owners_before_it_runs
             listed: &BTreeMap::new(),
             named_paths: Some(strings(paths)),
             only_names: &strings(names),
+            only_ids: &[],
         })
     };
     let escaped = compared(&[r"parses (x) \# one"], &["notes.txt"]);

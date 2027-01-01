@@ -168,6 +168,7 @@ fn plan_of(root: &Path, adapters: &Adapters) -> PlanOutcome {
         listed: &listed,
         named_paths: None,
         only_names: &[],
+        only_ids: &[],
     })
 }
 

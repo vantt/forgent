@@ -10,6 +10,7 @@ pub(crate) use super::select::holds_suite;
 use super::select::{self, Changed, Facts, Why};
 use super::store;
 use crate::settings::TestSettings;
+use fgos_host_runtime::verify_contract::TestIdentity;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -44,6 +45,8 @@ pub struct PlanInput<'a> {
     pub named_paths: Option<Vec<String>>,
     /// The names of the tests a comparison narrows to.
     pub only_names: &'a [String],
+    /// The same tests by full identity, where the caller knows them: they say which adapter and unit holds each.
+    pub only_ids: &'a [TestIdentity],
 }
 
 /// What one adapter runs.
@@ -326,6 +329,17 @@ fn same_test(one: &str, other: &str) -> bool {
 
 /// The units that hold the tests a comparison names, by adapter; `None` when a name's owner is not known.
 fn owners(input: &PlanInput<'_>) -> Option<BTreeMap<String, BTreeSet<String>>> {
+    if !input.only_ids.is_empty() {
+        let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for test in input.only_ids {
+            // A test of an adapter this tree does not have cannot be placed.
+            adapter::named(input.adapters, &test.adapter)?;
+            out.entry(test.adapter.clone())
+                .or_default()
+                .insert(test.suite.clone());
+        }
+        return Some(out);
+    }
     if input.only_names.is_empty() {
         return None;
     }

@@ -2,12 +2,12 @@
 //! host's doors read one flag table), the verb a call names and the flags that verb's sub-command declares. The host
 //! refuses a call outside the table before the pack runs; the pack checks again for a direct run.
 
-use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
+use fgos_host_runtime::child_env::{ONLY_TESTS_VAR, ONLY_TEST_IDS_VAR};
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
 use fgos_host_runtime::verify_contract::{
-    BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, MOMENT_ENV, REPORT_ENV, SCOPE_ENV,
-    UNIT_SCOPE, WAIT_FILE_ENV,
+    TestIdentity, BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, MOMENT_ENV, REPORT_ENV,
+    SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
 };
 use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use std::ffi::OsString;
@@ -308,6 +308,10 @@ fn test_verb(
         .ok()
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
         .unwrap_or_default();
+    let only_ids = std::env::var(ONLY_TEST_IDS_VAR)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<TestIdentity>>(&text).ok())
+        .unwrap_or_default();
     let named_paths = std::env::var_os(CHANGED_FILES_ENV)
         .filter(|_| !only_tests.is_empty())
         .and_then(|file| std::fs::read_to_string(file).ok())
@@ -329,6 +333,7 @@ fn test_verb(
         listed: &listed,
         named_paths,
         only_names: &only_tests,
+        only_ids: &only_ids,
     });
     if sub == "plan" {
         return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));
@@ -344,6 +349,7 @@ fn test_verb(
     let record = call.switch("record").map_err(Failure::Usage)?;
     // Read above and removed, so no test this run starts narrows its own nested runs.
     std::env::remove_var(ONLY_TESTS_VAR);
+    std::env::remove_var(ONLY_TEST_IDS_VAR);
     // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
     let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
     // Either names a verify: an older harness sets the scope only.
@@ -480,6 +486,7 @@ fn verify_verb(
             tip,
         )
     };
+    let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
     let verified = verify(
         &VerifyInput {
             root,
@@ -489,6 +496,7 @@ fn verify_verb(
             ladder: &ladder,
             tests_digest: &tests_digest,
             build_env: &build_env,
+            report: report.as_deref(),
         },
         &VerifyPorts {
             spawn: &crate::test::run::spawn_child,

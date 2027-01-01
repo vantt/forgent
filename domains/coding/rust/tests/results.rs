@@ -97,6 +97,17 @@ fn outcomes_say_whether_the_failing_names_are_the_whole_failure() {
 }
 
 #[test]
+fn outcomes_a_listed_test_without_a_result_keeps_the_failing_names_from_being_the_whole_failure() {
+    let red = suite("<testcase name=\"adds_numbers\"><failure/></testcase>");
+    let project = Project::new("[printf, 'adds_numbers\\ngone\\n']", &writes(&red, 1), "");
+    let output = project.coding(&["test", "run"]);
+    assert_ne!(output.status.code(), Some(0), "{}", said(&output));
+    let report = project.report();
+    assert_eq!(report["failing"][0]["name"], "adds_numbers", "{report}");
+    assert_eq!(report["namesAreWholeFailure"], false, "{report}");
+}
+
+#[test]
 fn outcomes_of_a_report_keep_the_suite_file_time_and_marks_of_each_case() {
     let read = junit::read(
         "<testsuites><testsuite name=\"s\">\

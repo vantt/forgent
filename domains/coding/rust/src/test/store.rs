@@ -8,6 +8,7 @@
 //! cannot do is said in one line a run ([`say`]).
 
 use super::outcome::{Status, TestResult};
+use fgos_host_runtime::verify_contract::TestIdentity;
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ CREATE INDEX IF NOT EXISTS units_by_fingerprint ON units(fingerprint);
 CREATE TABLE IF NOT EXISTS tests(
     run INTEGER NOT NULL, adapter TEXT NOT NULL, suite TEXT NOT NULL, classname TEXT NOT NULL, name TEXT NOT NULL,
     status TEXT NOT NULL, millis INTEGER);
+CREATE INDEX IF NOT EXISTS tests_by_name ON tests(adapter, suite, name);
 CREATE TABLE IF NOT EXISTS reds(fingerprint TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS reds_by_fingerprint ON reds(fingerprint);
 CREATE TABLE IF NOT EXISTS untraced(binary_sha TEXT NOT NULL, unit TEXT NOT NULL, at INTEGER NOT NULL);
@@ -382,6 +384,41 @@ pub fn red_owners(main: &Path) -> Result<BTreeMap<String, BTreeSet<(String, Stri
         }
         Ok(out)
     })
+}
+
+/// What the runs of exactly the commit `commit` on a clean tree said of each of `tests`: `Some(true)` every one
+/// failed it, `Some(false)` one passed it, at once or on a second run, `None` none of them ran it.
+pub fn red_at(
+    main: &Path,
+    commit: &str,
+    tests: &[TestIdentity],
+) -> Result<Vec<Option<bool>>, String> {
+    let mut red = read(main, |db| {
+        let mut statuses = db.prepare(
+            "SELECT DISTINCT t.status FROM tests t JOIN runs r ON r.id = t.run
+             WHERE r.commit_id = ?1 AND r.clean = 1
+               AND t.adapter = ?2 AND t.suite = ?3 AND t.classname = ?4 AND t.name = ?5",
+        )?;
+        tests
+            .iter()
+            .map(|t| {
+                let said = statuses
+                    .query_map(
+                        params![commit, t.adapter, t.suite, t.classname, t.name],
+                        |row| row.get::<_, String>(0),
+                    )?
+                    .collect::<rusqlite::Result<Vec<String>>>()?;
+                let mut ran = said.iter().filter(|s| *s != status_word(Status::Skipped));
+                Ok(ran.next().map(|first| {
+                    first == status_word(Status::Failed)
+                        && ran.all(|s| s == status_word(Status::Failed))
+                }))
+            })
+            .collect::<rusqlite::Result<Vec<Option<bool>>>>()
+    })?;
+    // No store yet answers nothing of any of them.
+    red.resize(tests.len(), None);
+    Ok(red)
 }
 
 /// Whether a result of this fingerprint was ever kept, and whether one of them had a complete list, so was green.
