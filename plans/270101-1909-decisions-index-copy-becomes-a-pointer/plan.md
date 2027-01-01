@@ -1,9 +1,11 @@
 ---
 contract: plan-v1
 title: "The stale copy of the decisions index becomes a pointer to the live one"
-status: ready
+status: running
 blockedBy: []
-base: e4ede120194692704fba9136efd961f6460a7cac
+lead: head:lead-forgent-270101-1909-decisi-4788e
+host: fg-server2-jdp2bv
+base: 868424e34fb640a4eddd7bf316ff66dac3d9b5fa
 footprint:
   - plans/270101-1909-decisions-index-copy-becomes-a-pointer/**
   - docs/knowledge/decisions-index/decision-record.md
@@ -84,7 +86,7 @@ Prior art: the copy came from the registry migration `4ee0e3a3c3`. `impact-analy
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Turn the copy into a pointer](phase-01-turn-the-copy-into-a-pointer.md) | - | `docs/knowledge/decisions-index/decision-record.md`, `docs/enduser-docs-index.json` | 1 | draft |
+| 1 | [Turn the copy into a pointer](phase-01-turn-the-copy-into-a-pointer.md) | - | `docs/knowledge/decisions-index/decision-record.md`, `docs/enduser-docs-index.json` | 1 | parked |
 
 ## Unattended run
 
