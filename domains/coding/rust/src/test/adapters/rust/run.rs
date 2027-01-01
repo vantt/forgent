@@ -256,6 +256,29 @@ fn is_doctest_name(name: &str) -> bool {
     name.contains(" - ") && name.contains("(line ")
 }
 
+/// Adds the report of one more batch. Nextest runs a setup script again in every batch and reports it under one
+/// name each time: it stays one case, red when it was red in any batch.
+fn add_batch(all: &mut junit::Report, part: junit::Report) {
+    all.stray |= part.stray;
+    for case in part.cases {
+        let had = all.cases.iter_mut().find(|had| {
+            case.suite.starts_with("@setup-script:")
+                && had.suite == case.suite
+                && had.name == case.name
+        });
+        match had {
+            Some(had) if case.failed => *had = case,
+            Some(_) => {}
+            None => all.cases.push(case),
+        }
+    }
+    let ran = || all.cases.iter().filter(|case| !case.skipped);
+    let names = |failed| ran().filter(move |c| c.failed == failed);
+    all.ran = ran().count() as u64;
+    all.failed = names(true).map(|case| case.name.clone()).collect();
+    all.passed = names(false).map(|case| case.name.clone()).collect();
+}
+
 fn read_junit(path: &Path) -> Option<junit::Report> {
     junit::read(&std::fs::read_to_string(path).ok()?)
 }
@@ -939,13 +962,7 @@ pub(super) fn run_cargo(
             was_cut |= cut_short(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
             match read_junit(path) {
                 Some(part) => match &mut merged {
-                    Some(all) => {
-                        all.ran += part.ran;
-                        all.failed.extend(part.failed);
-                        all.passed.extend(part.passed);
-                        all.cases.extend(part.cases);
-                        all.stray |= part.stray;
-                    }
+                    Some(all) => add_batch(all, part),
                     None => merged = Some(part),
                 },
                 None => lost = true,
@@ -1410,12 +1427,11 @@ fn seated(spec: &mut ChildSpec, held: &Held) {
     ));
     spec.env.extend(held.variable());
     if after_nextest_run(&spec.args).is_some() {
-        let threads = threads_of(&spec.args).map_or(count, |own| own.min(count));
-        let mut args = without(
-            &spec.args,
-            &["--test-threads", "-j"],
-            &["--test-threads", "-j"],
-        );
+        // The words win over the config file, so the config file's number is read only when they name none.
+        let threads = threads_of(&spec.args)
+            .or_else(|| config_threads_of(spec))
+            .map_or(count, |own| own.min(count));
+        let mut args = without(&spec.args, &THREAD_FLAGS, &THREAD_FLAGS);
         if let Some(at) = after_nextest_run(&args) {
             args.insert(at, format!("--test-threads={threads}"));
         }
@@ -1430,20 +1446,83 @@ fn after_nextest_run(args: &[String]) -> Option<usize> {
     Some(at + run + 1)
 }
 
+/// The spellings of nextest's number of tests at once.
+const THREAD_FLAGS: [&str; 3] = ["--test-threads", "--jobs", "-j"];
+
+/// The flag a word names and the value written in the same word: `--jobs=8`, `-j8` and `-j=8` alike.
+fn flag_of(word: &str) -> (&str, Option<&str>) {
+    match word.strip_prefix("-j") {
+        Some(value) if !value.is_empty() => ("-j", Some(value.strip_prefix('=').unwrap_or(value))),
+        _ => word
+            .split_once('=')
+            .map_or((word, None), |(name, value)| (name, Some(value))),
+    }
+}
+
 /// The number of tests at once the words name, `None` when they name none or no plain number.
 fn threads_of(args: &[String]) -> Option<u64> {
     let mut words = args.iter().take_while(|w| *w != "--");
     while let Some(word) = words.next() {
-        let value = match word.split_once('=') {
-            Some(("--test-threads" | "-j", value)) => Some(value),
-            _ if word == "--test-threads" || word == "-j" => words.next().map(String::as_str),
-            _ => None,
-        };
-        if let Some(value) = value {
+        let (name, value) = flag_of(word);
+        if !THREAD_FLAGS.contains(&name) {
+            continue;
+        }
+        if let Some(value) = value.or_else(|| words.next().map(String::as_str)) {
             return value.parse().ok();
         }
     }
     None
+}
+
+/// The value the words give `option`, as `option value` or `option=value`.
+fn value_of<'a>(args: &'a [String], option: &str) -> Option<&'a str> {
+    let mut words = args.iter().take_while(|w| *w != "--");
+    while let Some(word) = words.next() {
+        let (name, value) = flag_of(word);
+        if name == option {
+            return value.or_else(|| words.next().map(String::as_str));
+        }
+    }
+    None
+}
+
+/// The `test-threads` of the nextest config the child reads.
+fn config_threads_of(spec: &ChildSpec) -> Option<u64> {
+    let file = value_of(&spec.args, "--config-file").unwrap_or(".config/nextest.toml");
+    let config = std::fs::read_to_string(spec.cwd.join(file)).ok()?;
+    let profile = value_of(&spec.args, "--profile")
+        .or_else(|| value_of(&spec.args, "-P"))
+        .unwrap_or("default");
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+    config_threads(&config, profile, cores)
+}
+
+/// The `test-threads` of `profile`, else of the default profile it inherits: a number, a negative one counted back
+/// from the cores, or `num-cpus`.
+fn config_threads(config: &str, profile: &str, cores: u64) -> Option<u64> {
+    let of = |name: &str| {
+        let wanted = format!("[profile.{name}]");
+        let mut section = "";
+        config.lines().map(str::trim).find_map(|line| {
+            if line.starts_with('[') {
+                section = line;
+                return None;
+            }
+            let value = line.strip_prefix("test-threads")?.trim_start();
+            let value = value.strip_prefix('=')?.split('#').next()?.trim();
+            if section != wanted {
+                return None;
+            }
+            match value.trim_matches(['"', '\'']) {
+                "num-cpus" => Some(cores),
+                number => match number.parse::<i64>().ok()? {
+                    n if n < 0 => Some(cores.saturating_sub(n.unsigned_abs()).max(1)),
+                    n => u64::try_from(n).ok().filter(|n| *n > 0),
+                },
+            }
+        })
+    };
+    of(profile).or_else(|| of("default"))
 }
 
 /// Whether the runner is nextest and neither its words nor the run's already filter tests.
@@ -1538,9 +1617,9 @@ fn without(args: &[String], options: &[&str], valued: &[&str]) -> Vec<String> {
             out.extend(words.cloned());
             break;
         }
-        let name = word.split('=').next().unwrap_or(word);
+        let (name, value) = flag_of(word);
         if options.contains(&name) {
-            if valued.contains(&name) && !word.contains('=') {
+            if valued.contains(&name) && value.is_none() {
                 words.next();
             }
             continue;
@@ -1551,12 +1630,13 @@ fn without(args: &[String], options: &[&str], valued: &[&str]) -> Vec<String> {
 }
 
 /// What only `nextest run` takes; `nextest list` refuses it.
-const RUN_ONLY: [&str; 14] = [
+const RUN_ONLY: [&str; 15] = [
     "--fail-fast",
     "--ff",
     "--no-fail-fast",
     "--max-fail",
     "--test-threads",
+    "--jobs",
     "-j",
     "--retries",
     "--no-capture",
@@ -1567,9 +1647,10 @@ const RUN_ONLY: [&str; 14] = [
     "--no-tests",
     "--flaky-result",
 ];
-const RUN_ONLY_VALUED: [&str; 10] = [
+const RUN_ONLY_VALUED: [&str; 11] = [
     "--max-fail",
     "--test-threads",
+    "--jobs",
     "-j",
     "--retries",
     "--success-output",
@@ -1797,5 +1878,90 @@ mod tests {
         assert!(is("cargo-nextest nextest run"));
         assert!(is("cargo an-alias run"));
         assert!(!is("./run-tests nextest"));
+    }
+
+    #[test]
+    fn a_setup_script_reported_by_every_batch_stays_one_test_and_keeps_its_red() {
+        let batch = |test: &str, setup: &str| {
+            junit::read(&format!(
+                "<testsuites><testsuite name=\"@setup-script:prep\"><testcase name=\"prep\" \
+                 classname=\"@setup-script:prep\">{setup}</testcase></testsuite><testsuite name=\"one\">\
+                 <testcase name=\"{test}\" classname=\"one\"/></testsuite></testsuites>"
+            ))
+            .unwrap()
+        };
+        let mut all = batch("a", "");
+        add_batch(&mut all, batch("b", "<failure/>"));
+        add_batch(&mut all, batch("c", ""));
+        let results: Vec<TestResult> = all
+            .cases
+            .iter()
+            .map(|case| result(&case.suite, &case.name, case.status()))
+            .collect();
+        assert_eq!(
+            crate::test::outcome::by_identity(&results).unwrap().len(),
+            4
+        );
+        assert_eq!((all.ran, all.failed.len(), all.passed.len()), (4, 1, 3));
+    }
+
+    #[test]
+    fn a_smaller_number_of_tests_at_once_of_the_project_stays_in_every_spelling_and_in_the_config_file(
+    ) {
+        let words = |line: &str| line.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let root = std::env::temp_dir().join(format!("fgos-threads-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".config")).unwrap();
+        std::fs::write(
+            root.join(".config/nextest.toml"),
+            "[profile.default]\ntest-threads = 3\n[profile.ci]\ntest-threads = 5\n",
+        )
+        .unwrap();
+        let held = crate::test::seats::TestSeats::off().take(12);
+        let said = |line: &str| {
+            let mut spec = ChildSpec {
+                program: "cargo".to_owned(),
+                args: words(line),
+                env: Vec::new(),
+                cwd: root.clone(),
+                scrub: false,
+                stdout_copy: None,
+                stderr_copy: None,
+                stdout_to_stderr: false,
+            };
+            seated(&mut spec, &held);
+            spec.args.join(" ")
+        };
+        for own in [
+            "-j8",
+            "-j=8",
+            "-j 8",
+            "--jobs=8",
+            "--jobs 8",
+            "--test-threads=8",
+        ] {
+            assert_eq!(
+                said(&format!("nextest run {own} --workspace")),
+                "nextest run --test-threads=8 --workspace",
+                "{own}"
+            );
+        }
+        assert_eq!(said("nextest run"), "nextest run --test-threads=3");
+        assert_eq!(
+            said("nextest run -P ci"),
+            "nextest run --test-threads=5 -P ci"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            config_threads("[profile.default]\ntest-threads = -2\n", "x", 16),
+            Some(14)
+        );
+        assert_eq!(
+            config_threads(
+                "[profile.default]\ntest-threads = \"num-cpus\"\n",
+                "default",
+                16
+            ),
+            Some(16)
+        );
     }
 }

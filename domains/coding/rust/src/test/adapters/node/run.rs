@@ -45,8 +45,16 @@ pub(crate) fn runner_spec(
     let handed = env
         .iter()
         .find(|(name, _)| name == crate::test::seats::SEATS_ENV);
+    let mut run = run;
     if let Some((_, parallel)) = handed.filter(|_| run.iter().any(|word| word == "--test")) {
-        files_then_rest.insert(0, format!("--test-concurrency={parallel}"));
+        // Node takes the last number it reads, so the words keep one: the smallest.
+        let seats = parallel.parse::<u64>().ok();
+        let own = take_concurrency(&mut run)
+            .into_iter()
+            .chain(take_concurrency(&mut files_then_rest));
+        if let Some(least) = own.chain(seats).min() {
+            files_then_rest.insert(0, format!("--test-concurrency={least}"));
+        }
     }
     ChildSpec {
         program: run.first().cloned().unwrap_or_default(),
@@ -58,6 +66,27 @@ pub(crate) fn runner_spec(
         stderr_copy: None,
         stdout_to_stderr: false,
     }
+}
+
+/// Removes node's `--test-concurrency` from `words`, in either spelling, and answers the numbers it named.
+fn take_concurrency(words: &mut Vec<String>) -> Vec<u64> {
+    let mut named = Vec::new();
+    let mut at = 0;
+    while at < words.len() {
+        let word = &words[at];
+        if word == "--test-concurrency" {
+            words.remove(at);
+            if at < words.len() {
+                named.extend(words.remove(at).parse::<u64>().ok());
+            }
+        } else if let Some(value) = word.strip_prefix("--test-concurrency=") {
+            named.extend(value.parse::<u64>().ok());
+            words.remove(at);
+        } else {
+            at += 1;
+        }
+    }
+    named
 }
 
 /// A directory of one run's own files, outside the checkout: a run that cannot write the checkout still gets its
@@ -353,4 +382,44 @@ pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutco
         },
         recorded,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_number_of_test_files_at_once_of_the_project_stays() {
+        let words = |line: &str| {
+            line.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let said = |run: &str, rest: &str| {
+            let settings = TestSettings {
+                node_run: Some(words(run)),
+                ..TestSettings::default()
+            };
+            let env = vec![(crate::test::seats::SEATS_ENV.to_owned(), "12".to_owned())];
+            runner_spec(&settings, words(rest), env, Path::new("."))
+                .args
+                .join(" ")
+        };
+        assert_eq!(
+            said("node --test --test-concurrency=2", "a.mjs"),
+            "--test --test-concurrency=2 a.mjs"
+        );
+        assert_eq!(
+            said("node --test", "a.mjs --test-concurrency 3"),
+            "--test --test-concurrency=3 a.mjs"
+        );
+        assert_eq!(
+            said("node --test --test-concurrency=64", "a.mjs"),
+            "--test --test-concurrency=12 a.mjs"
+        );
+        assert_eq!(
+            said("node run.mjs --test-concurrency=2", ""),
+            "run.mjs --test-concurrency=2"
+        );
+    }
 }
