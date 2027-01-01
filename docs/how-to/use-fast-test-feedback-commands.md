@@ -39,16 +39,30 @@ fgos coding test run
 fgos coding test run --only node -- --test-name-pattern=parser   # runner arguments after --
 ```
 
-The selection comes from a measured map, not a hand-written table: a full run
-records, per test file, the repository paths its processes load, read, list and
-start, and a change selects a test when it touches a path the test used or a
-file that imports one through an import added since the map was recorded (an
-import that existed then is already in the test's record). A change only under
-a crate's `tests/`, `benches/` or `examples/` runs that crate's own
-`cargo test -p` and selects no Node test through the crate. The map lives at `.fgos/runtime/test-deps.json` of the
-main checkout. Build or rebuild it with `fgos coding test refresh`,
-which runs the whole suite once. Without a map, with a base that does not
-resolve, or with no change against the base (a clean checkout of the trunk
+The selection comes from what is known about each test, not from a
+hand-written table. What a test read is recorded only by a run that asks with
+`--record`, which the nightly full run does (the `nightly-full-suite` job of
+`jobs:` runs `scripts/nightly-full-suite.mjs`, which passes the flag). Recording
+traces every Rust test binary with strace and has every Node test process note
+the paths it loads, reads, lists and starts, so it costs time and no other run
+does it. The lists are kept in `.fgos/runtime/test-results.sqlite` (and, for
+Node, the map `.fgos/runtime/test-deps.json`) of the main checkout.
+
+A test is chosen when a list kept of it names a changed path, when it was last
+red, or when its adapter's own rule reaches it:
+
+- Rust: the crate graph. A change to `Cargo.lock` or to a file of no crate
+  reaches the whole workspace, except that a crate whose lists all still hold
+  is left out where the change cannot reach it (only links of the lock moved).
+- Node: a test with no complete list always runs; a recorded one is chosen by
+  what any list of it ever named.
+- A declared adapter: a test with no complete list that still holds runs.
+
+In Rust and in a declared adapter, only a list whose files and tools still match
+can leave out a test that the adapter's rule would choose. A recording run gives
+its seats and the machine-wide queue back before its traces are read. With a
+base that does not resolve, or with no change against the base (a clean checkout
+of the trunk
 tip), `plan` and `run` choose the whole suite and the whole workspace.
 One exception: the branch-point run of `fgos coding verify` has no change there,
 so when it gets the failing names (`FGOS_TEST_ONLY_NAMES`) and the branch's
@@ -145,7 +159,7 @@ run (`cargoCompileCache`); the server is not a child of the run, so
 the directory to drop the cache. `fgos doctor` row `compile-cache-tool` reports
 the tool.
 
-Keep the map fresh without the 20-minute full run by adding `--record` to
+Renew the lists without waiting for the nightly run by adding `--record` to
 `run` (recording in a Cargo workspace needs `verify.tests.rust.artifacts`, else
 `artifacts-undeclared`): it records dependencies for the node test files it runs and, after the
 run, replaces the map entry of each file that passed. Failed files keep their old
