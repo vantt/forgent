@@ -29,3 +29,6 @@ During stage 3: `release-rehearsal.md`, Switching it off and going back. After t
 - Stage 1, 2026-12-30: the owner answered `q-sir2z37xjr` "Mở phiên chạy thử bước 1"; that answer covers this one run. It ran and did not
   pass: `reports/rehearsal-261230-1150-stage-1-verdict.md`. Phase 16 round 3 fixes the branch
   (`reports/rehearsal-261230-1200-round-3-brief.md`), then stage 0 and stage 1 run again, stage 1 with a new question to the owner.
+- Stage 1, run 3, 2027-01-01, commit `31dc846f5c`: the owner answered `q-dmiknd3mnt` "Chạy ngay". It passed:
+  `reports/rehearsal-270101-0943-stage-1-run-3-verdict.md`. It also found a slow keeper run under a hold, fixed in phase 16 round 4 before
+  stage 2. Stage 1 is not run again as a whole; the lead measures the held run on the fixed commit.

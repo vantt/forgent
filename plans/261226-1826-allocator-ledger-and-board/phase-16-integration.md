@@ -159,3 +159,16 @@ way the store cuts them, by a gap-free, causally closed prefix of each writer, n
 
 ## Verify
 As above: `fgos coding verify --base main --worktree <plan-branch worktree>`, `passed`.
+
+# Round 4, 2027-01-01: a keeper run under a hold
+
+Why: rehearsal stage 1, run 3 passed, but a keeper run under a `no-new` hold on everything took 460 and 469 s, against 21 to 31 s without.
+Verdict and cause: `reports/rehearsal-270101-0943-stage-1-run-3-verdict.md`.
+
+- `KeeperPlayers::start_hold` judges every record through `held_by_the_owner`. Its facts (the standing holds, the plans, the work items, the
+  record's view, the claims origin holds) are read once per snapshot, like `budget_plans` beside it.
+- `KeeperPlayers::claim` runs right before a start and keeps reading everything again, origin included: a hold placed after the records were judged
+  stops the start. Admission and a start by hand stay as they are.
+- Same answers as today for every scope, for an address already claimed in the record or only at origin, and for holds that cannot be read.
+- Proof: extend the owning tests in `apps/fgos/tests/allocator_holds.rs`; one shows that the number of reads does not grow with the
+  number of records. Then the lead measures a keeper run under a hold on a copy of real data: no step over 60 s.
