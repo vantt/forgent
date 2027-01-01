@@ -20,10 +20,10 @@ Capability: `code:implement`.
 
 1. Test comment: replace the claim that the distribution trim tests only mark an absent name. Name the two tests of
    criterion 1 as proof of the empty case, and say this file runs on Linux only while they do not.
-2. Doc of `write_cachedir_tag`: add that a failed first write or repair write is returned as an error, and that the next
-   call completes what a failed write left. Keep the existing sentences that are true.
+2. Doc of `write_cachedir_tag`: add that a failed create or first write, and a failed reopen or write of the repair, is
+   returned as an error, and that the next call completes what a failed write left. Keep the existing sentences that are true.
 3. Docs of `mark_head_dir` and `mark_real_dir`: say the marker is written when there is none and completed when it is
-   incomplete.
+   incomplete: a plain file holding only the start of the signature, or nothing. Other content is left alone.
 4. Write no plan id, row id or phase number in a comment. Change no line that is not a comment.
 
 ## Verify
@@ -31,12 +31,14 @@ Capability: `code:implement`.
 Commit first, then run, with `<base>` the branch point:
 
 ```bash
-git diff -U0 <base> HEAD -- packages | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -vE '^[+-][[:space:]]*//'
+git diff --name-only <base> HEAD -- . ':!plans/270101-1732-cachedir-marker-comments-match-the-code'
+git diff -U0 <base> HEAD -- . ':!plans/270101-1732-cachedir-marker-comments-match-the-code' | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -vE '^[+-][[:space:]]*//'
 fgos coding test run --base <base>
 ```
 
-Pass: the first command prints nothing while `git diff --stat <base> HEAD -- packages` lists exactly the three files,
-and the second passes with no new red against `<base>`. A reviewer who did not write the change reads each comment
+Pass: the first command lists exactly the three files, the second prints nothing, and the third exits 0 or has only trunk red. `--base` only
+selects the tests, so a red test counts as trunk red only when the same test also fails at `<base>`;
+`fgos coding verify` makes that comparison before the land. A reviewer who did not write the change reads each comment
 against the code.
 
 ## Rollback

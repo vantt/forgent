@@ -3,6 +3,7 @@ contract: plan-v1
 title: "The comments about the CACHEDIR.TAG writer say what the code does"
 status: draft
 blockedBy: []
+base: cb61e067116bf3a67c536be5be92cf729bbd2e57
 footprint:
   - plans/270101-1732-cachedir-marker-comments-match-the-code/**
   - packages/git/rust/src/land.rs
@@ -27,7 +28,7 @@ of the repair that also runs outside Linux. Only comment lines change.
 |---|---|---|
 | above `write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone`, `packages/git/rust/tests/land.rs` | the distribution trim tests only mark an absent name | two of them start from an empty marker and count the completed bytes; `packages/git/rust/tests/land.rs` is Linux only, those two are not |
 | doc of `write_cachedir_tag`, `packages/git/rust/src/land.rs` | names what is left alone without an error, silent on write failures | a failed create, first write, reopen for the repair or repair write is returned |
-| docs of `mark_head_dir` and `mark_real_dir`, `packages/distribution/rust/src/targets.rs` | the marker is written when there is none | an incomplete marker is also completed, by the same call |
+| docs of `mark_head_dir` and `mark_real_dir`, `packages/distribution/rust/src/targets.rs` | the marker is written when there is none | an incomplete marker (a plain file holding only the start of the signature, or nothing) is also completed, by the same call; other content is left alone |
 
 ## Acceptance criteria
 
@@ -36,10 +37,11 @@ of the repair that also runs outside Linux. Only comment lines change.
    `two_idle_targets_together_free_only_the_floor_shortfall` as proof of the empty case, and says they are the proof
    that is not limited to Linux. Check: read the comment; `rg -n "fn <name>" packages/distribution/rust/tests/targets.rs`
    finds each name.
-2. [core] The doc comment of `write_cachedir_tag` says that a failed first write or repair write is returned as an
-   error. Check: read it against the function body.
-3. [core] The doc comments of `mark_real_dir` and `mark_head_dir` say that an incomplete marker is completed.
-   Check: read them.
+2. [core] The doc comment of `write_cachedir_tag` says that a failed create or first write, and a failed reopen or
+   write of the repair, is returned as an error. Check: read it against the function body.
+3. [core] The doc comments of `mark_real_dir` and `mark_head_dir` say that an incomplete marker is completed,
+   where incomplete means a plain file holding only the start of the signature, or nothing.
+   Check: read them against `write_cachedir_tag`.
 4. [core] No code changes: the command under Verify of the phase file prints no changed line that is not a comment.
 
 ## Non-goals
@@ -100,12 +102,23 @@ None before the approval question. The supervisor session asked that this plan s
 
 ## Reality check
 
-Reader: pending.
-Worst case: pending.
-Not checked: pending.
+Reader: a fresh agent that did not write the plan, on 2027-01-01, given only the plan, the row and the code.
+Worst case: a reworded comment is still inexact and the review misses it, or a land conflict in comment lines; runtime
+behaviour cannot change while criterion 4 holds. The only formula is 301 bytes plus the signature, and it matches the fixture.
+Not checked: no test or build was run, so the trunk's present health is unknown; writes in a worker sandbox were not
+tried; the lead's permissions were read from the files; the two named tests were not run on macOS or Windows.
+
+| finding | disposition |
+|---|---|
+| The phase asks for "no new red", but `fgos coding test run` does not compare with the base | accepted: the phase judges its own red by hand against the base, and `fgos coding verify` does the comparison before the land |
+| The comment-only check does not see files outside `packages/` | accepted: it covers the whole branch except this plan's directory |
+| "Incomplete" is looser than the code, which completes only a strict prefix of the signature | accepted: criterion 3 and step 3 define the word |
+| The conflict risk named one file and called draft plans active | accepted: both draft plans and their files are named |
+| A failed reopen is also returned, but criterion 2 and step 2 left it out | accepted: both name it |
 
 ## Risks and rollback
 
-- Another active plan edits `packages/git/rust/src/land.rs`: a conflict is met at land and only comment lines are
-  involved on this side.
+- Two draft plans list the same files: `261226-1516-land-fsync-and-candidate-cost` (`packages/git/rust/src/land.rs` and
+  `packages/git/rust/tests/land.rs`) and `261226-1743-developer-build-cache-budget`
+  (`packages/distribution/rust/src/targets.rs`). A conflict is met at land; this side changes comment lines only.
 - Rollback: revert the single land commit.
