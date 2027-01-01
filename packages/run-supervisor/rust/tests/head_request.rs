@@ -4908,6 +4908,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "write-branch-ahead",
             "write-catch-up-refused",
             "write-failed",
+            "write-file-printed",
             "write-outside-footprint",
             "write-path-dirty",
             "write-path-unreadable"

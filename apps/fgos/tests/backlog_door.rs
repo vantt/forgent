@@ -2595,7 +2595,46 @@ fn an_import_resumes_a_paused_row_for_a_person_and_refuses_an_agent() {
         .import(id, &last_render, &edited, &WriteOpts::default())
         .unwrap();
     assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
-    assert_ne!(door.show(id).unwrap()["status"], "paused");
+    let resumed = door.show(id).unwrap();
+    assert_eq!(resumed["status"], "todo", "{resumed}");
+
+    // The same move made by `set` on a second row is the measure of every derived field.
+    let twin = "p-bbbbbbbbbb";
+    door.add(&row(twin), &WriteOpts::default()).unwrap();
+    for status in ["todo", "paused", "in-flight"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(twin, &set, &WriteOpts::default()).unwrap();
+    }
+    let by_set = door.show(twin).unwrap();
+    for field in [
+        "status",
+        "statusCategory",
+        "status_b",
+        "status_c",
+        "stage",
+        "step",
+    ] {
+        assert_eq!(resumed[field], by_set[field], "{field}: {resumed} {by_set}");
+    }
+
+    // Another word of the same status renames the layer-b status alone.
+    let view = door.view().unwrap();
+    let last_render = fgos_work_item::render::render_item_over(&view, id, &edited)
+        .unwrap()
+        .text;
+    let renamed = last_render.replace("status: in-flight", "status: todo");
+    assert_ne!(renamed, last_render, "{last_render}");
+    door.import(id, &last_render, &renamed, &WriteOpts::default())
+        .unwrap();
+    let shown = door.show(id).unwrap();
+    assert_eq!(
+        (&shown["status"], &shown["status_b"]),
+        (&resumed["status"], &resumed["status"]),
+        "{shown}"
+    );
 }
 
 #[test]

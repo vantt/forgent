@@ -1599,9 +1599,11 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        let (verdicts, part) = self.import_part(&view, &who, id, last_render, file_text)?;
-        if let Some(part) = part {
-            self.append_all(id, opts, vec![part])?;
+        let (verdicts, fields) = self.import_part(&view, &who, id, last_render, file_text)?;
+        if let Some(fields) = fields {
+            let (mut scratch, mut events) = (view.clone(), Vec::new());
+            self.push_fields(&mut scratch, &who, id, opts, fields, &mut events)?;
+            self.append_text(&view, &events)?;
         }
         Ok(json!({ "id": id, "fields": verdicts }))
     }
@@ -1617,18 +1619,18 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        let (fields, part) = self.import_part(&view, &who, id, last_render, file_text)?;
+        let (verdicts, fields) = self.import_part(&view, &who, id, last_render, file_text)?;
         let body = split_frontmatter(file_text).map_or("", |(_, body)| body);
         let (text, write) = self.judge_text(&view, &who, id, body)?;
-        if part.is_some() || write.is_some() {
+        if fields.is_some() || write.is_some() {
             if let Some(base) = &opts.base {
                 check_base_version(&view, id, base)?;
             }
         }
         let mut scratch = view.clone();
         let mut events = Vec::new();
-        if let Some(part) = part {
-            self.push_part(&mut scratch, &who, (id, 0), opts, part, &mut events)?;
+        if let Some(fields) = fields {
+            self.push_fields(&mut scratch, &who, id, opts, fields, &mut events)?;
         }
         match write {
             Some(TextImport::Copy(event)) => events.push(*event),
@@ -1644,10 +1646,31 @@ impl Door<'_> {
         if !events.is_empty() {
             self.append_text(&view, &events)?;
         }
-        Ok(json!({ "id": id, "fields": fields, "text": text }))
+        Ok(json!({ "id": id, "fields": verdicts, "text": text }))
     }
 
-    /// The fields of a file judged against `view`: each field's verdict, and the one event of the valid ones.
+    /// Adds the events of a file's valid fields to `events`: the `imported` event, then, for a status change, the
+    /// events `set --status` derives from the row as that event leaves it.
+    fn push_fields(
+        &self,
+        scratch: &mut View,
+        who: &CallerInfo,
+        id: &str,
+        opts: &WriteOpts,
+        fields: FieldImport,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Refusal> {
+        self.push_part(scratch, who, (id, 0), opts, fields.event, events)?;
+        if let Some(what) = &fields.moved {
+            let parts = self.item_parts(scratch, who, id, what)?;
+            for (at, part) in parts.into_iter().enumerate() {
+                self.push_part(scratch, who, (id, at + 1), opts, part, events)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The fields of a file judged against `view`: each field's verdict, and what the valid ones write.
     fn import_part(
         &self,
         view: &View,
@@ -1655,7 +1678,7 @@ impl Door<'_> {
         id: &str,
         last_render: &str,
         file_text: &str,
-    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
+    ) -> Result<(Vec<Value>, Option<FieldImport>), Refusal> {
         if !view.items.contains_key(id) {
             return self.import_new(view, id, file_text);
         }
@@ -1682,8 +1705,51 @@ impl Door<'_> {
             };
             verdicts.push(json!({ "field": name, "verdict": word }));
         }
-        let part = (!fields.is_empty()).then(|| imported(id, fields, file_text));
-        Ok((verdicts, part))
+        let import = if fields.is_empty() {
+            None
+        } else {
+            let moved = self.status_move(&view.items[id], &mut fields)?;
+            Some(FieldImport {
+                event: imported(id, fields, file_text),
+                moved,
+            })
+        };
+        Ok((verdicts, import))
+    }
+
+    /// Takes an imported status word out of `fields`: the file shows the layer-b name and the record keeps the
+    /// layer-a one. A move to another layer-a status is `set`'s, with the layer-c name the file changed. A word of
+    /// the status the row already has renames its layer-b status only, for which `set` has no move.
+    fn status_move(
+        &self,
+        item: &fgos_work_item::model::item::Item,
+        fields: &mut BTreeMap<String, Value>,
+    ) -> Result<Option<SetItem>, Refusal> {
+        let Some(Value::String(wanted)) = fields.remove("status") else {
+            return Ok(None);
+        };
+        let domain = fields
+            .get("domain")
+            .and_then(Value::as_str)
+            .unwrap_or(&item.domain);
+        let spec = self
+            .registry
+            .domain(domain)
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain))?;
+        if spec.a_of_b(&wanted).as_ref().unwrap_or(&wanted) == &item.status {
+            if item.status_b.as_ref().unwrap_or(&item.status) != &wanted {
+                fields.insert("statusB".to_owned(), Value::String(wanted));
+            }
+            return Ok(None);
+        }
+        let status_c = fields
+            .remove("statusC")
+            .and_then(|c| c.as_str().map(str::to_owned));
+        Ok(Some(SetItem {
+            status: Some(wanted),
+            status_c,
+            ..SetItem::default()
+        }))
     }
 
     /// The initial load: a row whose item the record does not hold yet creates it. One `imported` event carries
@@ -1696,7 +1762,7 @@ impl Door<'_> {
         view: &View,
         id: &str,
         file_text: &str,
-    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
+    ) -> Result<(Vec<Value>, Option<FieldImport>), Refusal> {
         // A row id never carries an address separator: `plan:<dir>` or `plan:<dir>#phase-<id>` names another
         // record, and loading one of those would create an item no backlog row names.
         if id.contains(':') || id.contains('#') {
@@ -1757,7 +1823,11 @@ impl Door<'_> {
             .into_iter()
             .map(|(field, value)| (field.to_owned(), value))
             .collect();
-        Ok((verdicts, Some(imported(id, fields, file_text))))
+        let import = FieldImport {
+            event: imported(id, fields, file_text),
+            moved: None,
+        };
+        Ok((verdicts, Some(import)))
     }
 
     // ---- reads ----------------------------------------------------------------------------------------------
@@ -2367,6 +2437,14 @@ impl Door<'_> {
         });
         Ok(json!({ "check": check, "counts": counts, "rows": answers }))
     }
+}
+
+/// What the fields of an imported file write.
+struct FieldImport {
+    /// The `imported` event of every valid field but a status change.
+    event: Part<'static>,
+    /// The status change, written as `set` writes it.
+    moved: Option<SetItem>,
 }
 
 /// What the text of an imported file writes.
