@@ -147,8 +147,9 @@ the ceiling is lowered and the run says so), after its build, and hands their
 number to its runner: `--test-concurrency` for Node (memory sizing may only lower
 it), `--test-threads` for nextest, `RUST_TEST_THREADS` for `cargo test`,
 `{parallel}` for a declared adapter. With no seat free it waits and names the
-holders. A long run works in batches of about five minutes of recorded test time
-(20 units where none is recorded) and gives its seats back between two while
+holders. A long run works in batches of about five minutes at its seats (that
+much recorded test time for each seat; a unit with no recorded time counts as
+15 seconds) and gives its seats back between two while
 another run waits; a run that can only run everything is one batch. A run inside
 another takes no seat and uses the number handed down in `FGOS_TEST_PARALLEL`;
 `FGOS_FULL_SUITE_QUEUE=off` takes none; a run that cannot open the seats (a
