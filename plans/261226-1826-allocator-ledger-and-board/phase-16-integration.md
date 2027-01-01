@@ -190,3 +190,16 @@ Correction to 36, kept small (lead, 2027-01-01). Two review rounds found a new r
 keeper settled later, so the note goes. The start gives back what it took, at once, and nothing else does. When the give-back itself fails, the
 start reports both errors and the claim stays, as before this round. That cannot pile up: a give-back fails when origin or the record cannot
 be reached, and then no start takes a new claim either. A rotation gives nothing back: it starts no new work, so it adds no claim per run.
+
+# Round 6, 2027-01-01: two defects rehearsal stage 2 found
+
+Verdict: `reports/rehearsal-270101-1600-stage-2-verdict.md`, findings 1 and 3.
+
+- **The board says why there is no seat holder.** When origin does not answer, the board's seat line, in text and in `--json`, carries the
+  word the wake door already uses, `held-origin-unreachable`. A seat nobody holds stays a different answer. The epoch it shows then is the ledger's. Today
+  `survey` in `allocator/board.rs` treats a failed read as no holder, because `OriginSeat::peek` drops the error.
+- **A listed item starts without an event.** The keeper runs admission when an event wakes it or a head waits. It also runs it when this
+  machine's own list holds an item that has not started. One admission per run stays the limit, and an empty list costs none.
+- Proof: the board with origin gone and back in `apps/fgos/tests/allocator_board.rs` or `allocator_two_machines.rs`; the gate in
+  `packages/supervision/rust/tests/keeper.rs`, beside `a_run_that_woke_nobody_judges_a_waiting_head_again`; one host test where an item listed by another
+  machine's seat reaches admission with an empty event queue. The contract `board.v1.json` and the supervision spec say the same.
