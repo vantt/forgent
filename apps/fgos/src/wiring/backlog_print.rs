@@ -18,7 +18,8 @@
 //! only when it says the record's text, and nothing at all is printed while a file's text still waits for the one-time
 //! copy. After that a file is written only when its bytes are those of the last commit that changed the marker line.
 //! A file left alone is listed in the index, which is how the next print still knows it: that commit's tree holds the
-//! file as it was left. It is written again once it says exactly what the record says.
+//! file as it was left. It is written again once the record holds everything changed in it: its text, and each
+//! frontmatter value that differs from what the last print that accepted the file held.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -36,7 +37,8 @@ use fgos_work_item::model::item::Item;
 use fgos_work_item::model::text::{join_body, TextRow};
 use fgos_work_item::model::view::View;
 use fgos_work_item::render::{
-    archive_moves, render_index, render_item, render_item_over, split, CitingDiscussion, CitingPlan,
+    archive_moves, item_fields_of_text, render_index, render_item, render_item_over, split,
+    CitingDiscussion, CitingPlan,
 };
 use serde_json::{json, Value};
 
@@ -58,7 +60,7 @@ const MARKER_CLOSE: &str = " -->";
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 /// Files read by one Git process.
 const READ_GROUP: usize = 500;
-/// Commits of the index looked at for the one that last changed its marker.
+/// Commits of the index read by one Git process while looking back for the prints.
 const MARKER_COMMITS: usize = 256;
 /// Characters of a title that go into a new row file's name.
 const SLUG_CHARS: usize = 60;
@@ -703,42 +705,128 @@ fn tree(trunk: &Trunk, at: &Oid) -> Result<BTreeMap<String, String>, Categorised
         .collect())
 }
 
-/// The row files changed on the trunk since the last print: those that differ from the tree of the last commit that
-/// changed the marker line. A file that commit lacks was added since.
-fn changed_since_print(
+/// Visits the commit of each print on the first-parent line of `tip` with the index it wrote, newest first, until
+/// `visit` answers false. A print's commit is the one that changed the marker line. The history is read in pages and
+/// to its end: a look that stopped short would take a file changed by hand long ago for one a print wrote.
+fn walk_prints(
     trunk: &Trunk,
     tip: &Oid,
-    marker: &str,
-) -> Result<BTreeSet<String>, CategorisedRefusal> {
-    let walked = trunk
-        .driver
-        .walk_changes(
-            &trunk.repo,
-            &WalkChanges {
-                tips: std::slice::from_ref(tip),
-                first_parent: true,
-                since: None,
-                paths: &[INDEX],
-                renames: false,
-                max_commits: MARKER_COMMITS,
-                max_bytes: MAX_FILE_BYTES,
-            },
-        )
-        .map_err(git_failed("history"))?;
-    let mut printed = tip.clone();
-    for commit in walked.commits {
-        let index = trunk.text(&commit.oid, INDEX)?.unwrap_or_default();
-        if marker_line(&index) != Some(marker) {
-            break;
+    mut visit: impl FnMut(&Oid, &str) -> Result<bool, CategorisedRefusal>,
+) -> Result<(), CategorisedRefusal> {
+    let mut from = tip.clone();
+    // The oldest commit read so far of those that hold one marker, with its index.
+    let mut held: Option<(Oid, String)> = None;
+    let mut first_page = true;
+    loop {
+        let walked = trunk
+            .driver
+            .walk_changes(
+                &trunk.repo,
+                &WalkChanges {
+                    tips: std::slice::from_ref(&from),
+                    first_parent: true,
+                    since: None,
+                    paths: &[INDEX],
+                    renames: false,
+                    max_commits: MARKER_COMMITS,
+                    max_bytes: MAX_FILE_BYTES,
+                },
+            )
+            .map_err(git_failed("history"))?;
+        let next = walked.commits.last().map(|commit| commit.oid.clone());
+        // A later page starts at the commit the one before ended with.
+        for commit in walked.commits.into_iter().skip(usize::from(!first_page)) {
+            let index = trunk.text(&commit.oid, INDEX)?.unwrap_or_default();
+            if let Some((oid, newer)) = &held {
+                if marker_line(newer).is_some()
+                    && marker_line(newer) != marker_line(&index)
+                    && !visit(oid, newer)?
+                {
+                    return Ok(());
+                }
+            }
+            held = Some((commit.oid, index));
         }
-        printed = commit.oid;
+        match next {
+            Some(next) if walked.truncated => from = next,
+            _ => break,
+        }
+        first_page = false;
     }
+    if let Some((oid, index)) = held {
+        if marker_line(&index).is_some() {
+            visit(&oid, &index)?;
+        }
+    }
+    Ok(())
+}
+
+/// The row files changed on the trunk since the last print: those that differ from the tree of its commit. A file
+/// that commit lacks was added since.
+fn changed_since_print(trunk: &Trunk, tip: &Oid) -> Result<BTreeSet<String>, CategorisedRefusal> {
+    let mut printed = tip.clone();
+    walk_prints(trunk, tip, |commit, _| {
+        printed = commit.clone();
+        Ok(false)
+    })?;
     let then = tree(trunk, &printed)?;
     Ok(tree(trunk, tip)?
         .into_iter()
         .filter(|(path, held)| then.get(path) != Some(held))
         .map(|(path, _)| path)
         .collect())
+}
+
+/// The files of `candidates` (path to row id) in which the record holds every frontmatter value changed by hand: each
+/// value that differs from the file as the last print that did not leave it alone held it is the record's own. A value
+/// the record moved on since is not a hand's, so it does not keep the file. A file no print ever accepted is not one.
+fn hand_changes_held(
+    trunk: &Trunk,
+    tip: &Oid,
+    view: &View,
+    files: &BTreeMap<String, RowFile>,
+    mut candidates: BTreeMap<String, String>,
+) -> Result<BTreeSet<String>, CategorisedRefusal> {
+    let mut held = BTreeSet::new();
+    if candidates.is_empty() {
+        return Ok(held);
+    }
+    walk_prints(trunk, tip, |commit, index| {
+        let left = left_in(index);
+        let accepted: Vec<String> = candidates
+            .keys()
+            .filter(|path| !left.contains_key(*path))
+            .cloned()
+            .collect();
+        for path in accepted {
+            let (Some(id), Some(was)) = (candidates.remove(&path), trunk.text(commit, &path)?)
+            else {
+                continue;
+            };
+            let Ok(now) = &files[&path].text else {
+                continue;
+            };
+            let Ok(record) = render_item_over(view, &id, now) else {
+                continue;
+            };
+            let (Ok(was), Ok(now), Ok(record)) = (
+                item_fields_of_text(&was),
+                item_fields_of_text(now),
+                item_fields_of_text(&record.text),
+            ) else {
+                continue;
+            };
+            let names: BTreeSet<&String> = was.keys().chain(now.keys()).collect();
+            if names
+                .into_iter()
+                .all(|name| now.get(name) == was.get(name) || now.get(name) == record.get(name))
+            {
+                held.insert(path);
+            }
+        }
+        Ok(!candidates.is_empty())
+    })?;
+    Ok(held)
 }
 
 /// The files the index lists as left alone, by path, each with its reason.
@@ -835,7 +923,7 @@ fn render(
         }
     }
     let changed = match last {
-        Some(marker) => changed_since_print(trunk, tip, marker)?,
+        Some(_) => changed_since_print(trunk, tip)?,
         None => BTreeSet::new(),
     };
     let kept = last.map(|_| left_in(on_trunk)).unwrap_or_default();
@@ -857,6 +945,19 @@ fn render(
             }
         }
     }
+
+    // The files a hand changed whose text the record holds: they come back once their other changes are held too.
+    let edited = held
+        .iter()
+        .filter_map(|(id, paths)| {
+            let [path] = paths.as_slice() else {
+                return None;
+            };
+            let touched = changed.contains(*path) || kept.contains_key(*path);
+            (touched && files[*path].verdict == "already").then(|| ((*path).clone(), id.clone()))
+        })
+        .collect();
+    let taken_back = hand_changes_held(trunk, tip, &view, &files, edited)?;
 
     // Row id to the file the index links, and to the file this print may write.
     let mut linked: BTreeMap<String, String> = BTreeMap::new();
@@ -883,7 +984,10 @@ fn render(
                 } else if last.is_none() {
                     file.verdict == "already"
                 } else {
-                    has_text && (untouched || says_the_record(&view, id, file))
+                    has_text
+                        && (untouched
+                            || says_the_record(&view, id, file)
+                            || taken_back.contains(*path))
                 };
             if may {
                 writable.insert(id.clone(), (*path).clone());
@@ -899,14 +1003,14 @@ fn render(
                 why.clone()
             } else if file.id.is_none() {
                 "the file names no id in its frontmatter".to_owned()
+            } else if last.is_none() && file.verdict == "broken" {
+                file.detail.clone()
             } else if !has_text && !file.stub {
                 format!("the record holds no text of this row: {import}")
             } else if let Some(before) = kept.get(*path) {
                 before.clone()
             } else if last.is_some() {
                 format!("changed on main since the last print: {import}")
-            } else if file.verdict == "broken" {
-                file.detail.clone()
             } else {
                 format!("its text differs from the record: {import}")
             };

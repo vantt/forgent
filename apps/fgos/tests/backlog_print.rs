@@ -91,6 +91,8 @@ mod linux {
             ("plain_clone", plain_clone),
             ("unmatched_text", unmatched_text),
             ("hand_edited", hand_edited),
+            ("hand_edit_imported", hand_edit_imported),
+            ("hand_edit_under_long_history", hand_edit_under_long_history),
             ("a_project_with_old_files", a_project_with_old_files),
             ("size_proof", size_proof),
         ];
@@ -568,6 +570,22 @@ mod linux {
             backlog_host::record_row(&self.project, Self::shipped, &row, &Self::caller()).unwrap();
         }
 
+        /// The record takes `why` as the row's Why section, as the import of its edited file does.
+        fn take_why(&self, id: &str, why: &str) {
+            let file = self.root.join("import.md");
+            // The file names the status the record has, so only its text is taken.
+            let text = item_text(id)
+                .replace("# Why\n\nbecause", &format!("# Why\n\n{why}"))
+                .replace("status: proposed", "status: wontfix");
+            fs::write(&file, text).unwrap();
+            let call = DoorCall {
+                sub: "import".into(),
+                positional: vec![file.display().to_string()],
+                ..Default::default()
+            };
+            backlog_host::run_call(&self.project, Self::shipped, &call, &Self::caller()).unwrap();
+        }
+
         /// What the ordinary catch-up does after a print: the main checkout takes what origin holds.
         fn catch_up(&self) {
             git(&self.project, &["pull", "-q", "--ff-only"]);
@@ -615,14 +633,28 @@ mod linux {
         let scene = Scene::new("broken");
         // A title over the largest scalar a frontmatter block takes: no new file of this row can be rendered.
         scene.record(THIRD_ROW, &"t".repeat(1_100_000), "# Why\n\nkept text\n");
-        // A file with no text at all: the copy answers `broken` for it.
-        let empty = format!("---\nid: {ROW}\ntitle: a row\nstatus: proposed\n---\n");
-        scene.by_hand(&[(&open_path(ROW), &empty)]);
+        // A file with no text at all. Where the record holds the row's text the copy answers that the file differs;
+        // where neither holds any it refuses the row.
+        let no_text = |id: &str| format!("---\nid: {id}\ntitle: a row\nstatus: proposed\n---\n");
+        let empty = no_text(ROW);
+        scene.record(FOURTH_ROW, "no text anywhere", "");
+        scene.by_hand(&[
+            (&open_path(ROW), &empty),
+            (&open_path(FOURTH_ROW), &no_text(FOURTH_ROW)),
+        ]);
         scene.close(OTHER_ROW);
 
         let first = scene.full_print();
         landed(&first);
-        assert_eq!(left(&first), [open_path(ROW)]);
+        assert_eq!(left(&first), [open_path(ROW), open_path(FOURTH_ROW)]);
+        assert!(
+            first.left_alone[0]
+                .reason
+                .contains("differs from the record"),
+            "{:?}",
+            first.left_alone
+        );
+        assert_eq!(first.left_alone[1].reason, "the file holds no text");
         assert_eq!(
             scene.origin_file(&open_path(ROW)).unwrap(),
             empty.trim_end()
@@ -642,7 +674,10 @@ mod linux {
         scene.close(ROW);
         let second = scene.full_print();
         landed(&second);
-        assert_eq!(left(&second), [open_path(ROW), added.to_owned()]);
+        assert_eq!(
+            left(&second),
+            [open_path(ROW), open_path(FOURTH_ROW), added.to_owned()]
+        );
         let index = scene.origin_file(INDEX).unwrap();
         assert!(
             index.contains(&format!("| [{added}](")) && index.contains("holds no such row"),
@@ -790,6 +825,70 @@ mod linux {
         assert!(scene.origin_file(&archive_path(ROW)).is_some());
     }
 
+    /// After a hand edit is in the record, the file is printed again although the record has since moved other facts
+    /// of the row; a value the record does not hold still keeps it.
+    fn hand_edit_imported() {
+        let scene = Scene::new("imported");
+        scene.record(THIRD_ROW, "third", "# Why\n\nbecause\n");
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        let third = scene.linked(THIRD_ROW);
+        let edit = |path: &str, from: &str, to: &str| {
+            scene.origin_file(path).unwrap().replace(from, to) + "\n"
+        };
+        let text = edit(&open_path(ROW), "because", "a better reason");
+        let fact = edit(&third, "area: supervision", "area: elsewhere");
+        scene.by_hand(&[(&open_path(ROW), &text), (&third, &fact)]);
+        scene.close(ROW);
+        scene.close(THIRD_ROW);
+
+        let first = scene.full_print();
+        landed(&first);
+        assert_eq!(left(&first), [open_path(ROW), third.clone()]);
+
+        // The one edit's text goes into the record; the other file's area never does.
+        scene.take_why(ROW, "a better reason");
+        scene.catch_up();
+        let second = scene.full_print();
+        landed(&second);
+        assert_eq!(left(&second), [third.clone()]);
+        assert!(scene.origin_file(&open_path(ROW)).is_none());
+        let printed = scene.origin_file(&archive_path(ROW)).unwrap();
+        assert!(
+            printed.contains("a better reason") && printed.contains("status: wontfix"),
+            "{printed}"
+        );
+        assert_eq!(scene.origin_file(&third).unwrap(), fact.trim_end());
+    }
+
+    /// A file changed by hand stays left alone however many commits of the index follow the print: the look back for
+    /// that print goes past one page of history.
+    fn hand_edit_under_long_history() {
+        let scene = Scene::new("history");
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        let edited = scene
+            .origin_file(&open_path(ROW))
+            .unwrap()
+            .replace("because", "a better reason")
+            + "\n";
+        scene.by_hand(&[(&open_path(ROW), &edited)]);
+        let mut index = scene.origin_file(INDEX).unwrap() + "\n";
+        for n in 0..300 {
+            index.push_str(&format!("note {n}\n"));
+            scene.write(&scene.project, INDEX, &index);
+            git(&scene.project, &["commit", "-qm", "index", "--", INDEX]);
+        }
+        git(&scene.project, &["push", "-q", "origin", "trunk"]);
+        scene.close(ROW);
+
+        let print = scene.full_print();
+        landed(&print);
+        assert_eq!(left(&print), [open_path(ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(ROW)).unwrap(),
+            edited.trim_end()
+        );
+    }
+
     /// A project whose files predate the print: stale frontmatter, a retired priority line, a line no render knows
     /// and a second `# ` heading are all kept through the first print.
     fn a_project_with_old_files() {
@@ -829,7 +928,7 @@ mod linux {
             );
         }
         eprintln!("size: recorded 2100 rows in {:?}", started.elapsed());
-        for round in ["first", "one row closed"] {
+        for (round, close) in [("first", Some(ROW)), ("one row closed", None)] {
             let started = Instant::now();
             let print = scene.full_print();
             let total = started.elapsed();
@@ -842,8 +941,10 @@ mod linux {
                 print.left_alone.len(),
                 print.warned.len()
             );
-            scene.catch_up();
-            scene.close(ROW);
+            if let Some(id) = close {
+                scene.catch_up();
+                scene.close(id);
+            }
         }
     }
 
