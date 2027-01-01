@@ -58,6 +58,17 @@ impl StartPorts for World {
         self.w["rotationHolds"] == json!(true)
     }
     fn holder(&self, _: &str) -> Result<Option<Value>, HeadRefusal> {
+        // What Identity says once a launch was tried: a session that came up behind a failed answer, or nothing it
+        // can tell.
+        if !self.launched.borrow().is_empty() {
+            match self.w.get("holderAfterLaunch") {
+                Some(Value::Null) => {
+                    return Err(HeadRefusal::new("identity-unavailable", "no answer"))
+                }
+                Some(holder) => return Ok(Some(holder.clone())),
+                None => {}
+            }
+        }
         Ok(self.w.get("holder").cloned())
     }
     fn front(&self, _: &str) -> Result<(), String> {
@@ -97,14 +108,23 @@ impl StartPorts for World {
         self.refuse("held")?;
         Ok(self.text("told").map(str::to_owned))
     }
-    fn claim_head(&self, task: &Task, _: &str) -> Result<(), HeadRefusal> {
+    fn claim_head(&self, task: &Task, _: &str) -> Result<Vec<String>, HeadRefusal> {
         self.asked.borrow_mut().push(format!(
             "claim {} {} row={}",
             task.kind,
             task.dir,
             task.row.as_deref().unwrap_or("-")
         ));
-        self.refuse("claim")
+        self.refuse("claim")?;
+        let taken = self.w["taken"].as_array().into_iter().flatten();
+        Ok(taken.filter_map(Value::as_str).map(str::to_owned).collect())
+    }
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String> {
+        self.asked
+            .borrow_mut()
+            .push(format!("give back {role} {}", addresses.join(" ")));
+        self.text("giveBack")
+            .map_or(Ok(()), |why| Err(why.to_owned()))
     }
     fn origin_claim(&self, _: &str) -> Result<Option<start::OriginClaim>, String> {
         match &self.w["origin"] {
@@ -165,7 +185,13 @@ impl StartPorts for World {
     fn launch(&self, request: &Value) -> Result<Value, SessionLaunchError> {
         self.launched.borrow_mut().push(request.clone());
         match self.text("launch") {
-            Some(code) => Err(SessionLaunchError::new(code, "no launch")),
+            Some(code) => {
+                let refused = SessionLaunchError::new(code, "no launch");
+                Err(match self.text("launchState") {
+                    Some(state) => refused.with("launchState", json!(state)),
+                    None => refused,
+                })
+            }
             None => {
                 Ok(json!({ "placement": { "host": "terminal", "key": "k9" }, "runDir": "/r/01" }))
             }
@@ -599,6 +625,120 @@ fn a_waking_head_refused_a_seat_launches_once_and_the_next_start_still_resumes()
     w.as_object_mut().unwrap().remove("launch");
     let answer = start::start(&root, &args, &world(w)).unwrap();
     assert_eq!(answer["wake"]["mode"], "resume", "{answer}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// No vector can say it: the vectors compare refusals, and this is what a refused start leaves claimed.
+#[test]
+fn a_failed_start_gives_back_only_what_it_took_and_only_when_no_head_can_come_of_it() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("head-session-give-back-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let address = "discussion:ds-aaaaaaaaaa-d";
+    let given = vec![format!("give back head:shaper-t-d {address}")];
+    let kept: Vec<String> = Vec::new();
+    let cases = [
+        (
+            "before-the-launch",
+            json!({ "pin": "persona-not-found" }),
+            &given,
+        ),
+        (
+            "refused-unlaunched",
+            json!({ "launch": "lease-refused" }),
+            &given,
+        ),
+        (
+            "exited",
+            json!({ "launch": "launch-unknown", "launchState": "exited" }),
+            &given,
+        ),
+        (
+            "outcome-unknown",
+            json!({ "launch": "launch-unknown", "launchState": "unknown" }),
+            &kept,
+        ),
+        ("key-in-use", json!({ "launch": "head-key-used" }), &kept),
+        (
+            "a-session-lives",
+            json!({ "launch": "error", "holderAfterLaunch": { "ids": {} } }),
+            &kept,
+        ),
+        (
+            "cannot-be-judged",
+            json!({ "launch": "error", "holderAfterLaunch": null }),
+            &kept,
+        ),
+        (
+            "held-before",
+            json!({ "launch": "error", "taken": [] }),
+            &kept,
+        ),
+        ("placement-pending", json!({ "launch": "error" }), &kept),
+    ];
+    for (tag, mut w, expected) in cases {
+        let project = root.join(tag);
+        std::fs::create_dir_all(&project).unwrap();
+        if tag == "placement-pending" {
+            let lineage = super::lineage_of(&project, "shaper", "t-d").unwrap();
+            std::fs::create_dir_all(&lineage).unwrap();
+            std::fs::write(
+                lineage.join("placement.json"),
+                r#"{"placement":{"host":"terminal","key":"k"},"runDir":"/none"}"#,
+            )
+            .unwrap();
+        }
+        w["task"] = json!({ "kind": "discussion", "dir": "ds-aaaaaaaaaa-d",
+            "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" });
+        if w.get("taken").is_none() {
+            w["taken"] = json!([address]);
+        }
+        let world = World {
+            w,
+            ends: Default::default(),
+            opened: Default::default(),
+            launched: Default::default(),
+            bound: Default::default(),
+            asked: Default::default(),
+        };
+        let args = StartArgs {
+            persona: "shaper".into(),
+            name: "t-d".into(),
+            ..Default::default()
+        };
+        start::start(&project, &args, &world).unwrap_err();
+        let gave: Vec<String> = world
+            .asked
+            .borrow()
+            .iter()
+            .filter(|asked| asked.starts_with("give back"))
+            .cloned()
+            .collect();
+        assert_eq!(&gave, expected, "{tag}");
+    }
+    // A give back that fails is said beside the start's own error.
+    let world = World {
+        w: json!({ "launch": "lease-refused", "giveBack": "origin is away", "taken": [address],
+            "task": { "kind": "discussion", "dir": "ds-aaaaaaaaaa-d",
+                "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" } }),
+        ends: Default::default(),
+        opened: Default::default(),
+        launched: Default::default(),
+        bound: Default::default(),
+        asked: Default::default(),
+    };
+    let args = StartArgs {
+        persona: "shaper".into(),
+        name: "t-d".into(),
+        ..Default::default()
+    };
+    let refused = start::start(&root, &args, &world).unwrap_err();
+    assert_eq!(refused.code, "start-refused");
+    assert!(
+        refused.message.contains("no launch") && refused.message.contains("origin is away"),
+        "{}",
+        refused.message
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

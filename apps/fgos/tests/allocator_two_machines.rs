@@ -501,7 +501,8 @@ fn which_head_opens_on_a_row_follows_the_runner_and_route_the_project_declares()
         ];
         let coach = claim_as(&world.a, &pair, "head:coach-door");
         let expected = if coach_opens {
-            json!({ "claim": "claimed" })
+            let row = format!("discussion:{}", world.item);
+            json!({ "claim": "claimed", "taken": [row, "discussion:ds-aaaaaaaaaa-door"] })
         } else {
             json!({ "code": "claim-usage" })
         };

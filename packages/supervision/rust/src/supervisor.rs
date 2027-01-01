@@ -1,6 +1,7 @@
 //! The supervisor's read and drain verbs as library functions the host calls: `plans`,
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
+    allocator::PLAN_CAP,
     portfolio::{
         admission_verdict, all_parked, head_name, lead_head_name, placement, plan_overlaps, Halt,
         Placement, Plan,
@@ -77,6 +78,29 @@ pub fn lead_load(
     holder: &dyn Fn(&str) -> Holder,
     machine: &str,
 ) -> usize {
+    let every = |_: &Plan| true;
+    lead_load_of(
+        plans,
+        roles,
+        project_handle,
+        project_id,
+        holder,
+        machine,
+        &every,
+    )
+}
+
+/// [`lead_load`] over the running plans `counts` takes. A plan it leaves out still accounts for its lead, so that
+/// lead is not counted as one nothing accounts for.
+fn lead_load_of(
+    plans: &[Plan],
+    roles: &[String],
+    project_handle: &str,
+    project_id: &str,
+    holder: &dyn Fn(&str) -> Holder,
+    machine: &str,
+    counts: &dyn Fn(&Plan) -> bool,
+) -> usize {
     let running: Vec<&Plan> = plans.iter().filter(|p| p.status == "running").collect();
     let accounted = |role: &str| {
         running
@@ -89,7 +113,8 @@ pub fn lead_load(
     };
     let here = running
         .iter()
-        .filter(|p| holds_slot(p) && !matches!(placement(p, machine), Placement::Elsewhere(_)))
+        .filter(|p| counts(p) && holds_slot(p))
+        .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
         .count();
     let mut unaccounted: Vec<&String> = roles.iter().filter(|r| !accounted(r)).collect();
     unaccounted.sort();
@@ -107,8 +132,13 @@ pub fn lead_load(
 /// The running `lane: fast` plans on this machine: the part of [`lead_load`] the `supervisor.fastLaneLeads` reserve
 /// may hold outside `supervisor.maxLeads`.
 pub fn fast_lead_load(plans: &[Plan], machine: &str) -> usize {
+    fast_lead_load_of(plans, machine, &|_| true)
+}
+
+fn fast_lead_load_of(plans: &[Plan], machine: &str, counts: &dyn Fn(&Plan) -> bool) -> usize {
     plans
         .iter()
+        .filter(|p| counts(p))
         .filter(|p| p.status == "running" && p.is_fast() && holds_slot(p))
         .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
         .count()
@@ -119,6 +149,39 @@ pub fn fast_lead_load(plans: &[Plan], machine: &str) -> usize {
 /// beyond the reserve stays in the load, as any plan does.
 pub fn capped_lead_load(load: usize, fast_load: usize, fast_lane_leads: usize) -> usize {
     load.saturating_sub(fast_load.min(fast_lane_leads))
+}
+
+/// The leads the planner cap ([`PLAN_CAP`]) counts: [`capped_lead_load`] as if no running plan whose unfinished
+/// phases are all parked ([`all_parked`]) held a place, its live lead included. Every other count keeps such a plan.
+/// The keeper's planner slot and the allocator's `planners_and_leads` both add their planners to this.
+pub fn planner_cap_lead_load(
+    plans: &[Plan],
+    roles: &[String],
+    project_handle: &str,
+    project_id: &str,
+    holder: &dyn Fn(&str) -> Holder,
+    machine: &str,
+    fast_lane_leads: usize,
+) -> usize {
+    let counts = |p: &Plan| !all_parked(p);
+    let load = lead_load_of(
+        plans,
+        roles,
+        project_handle,
+        project_id,
+        holder,
+        machine,
+        &counts,
+    );
+    let fast = fast_lead_load_of(plans, machine, &counts);
+    capped_lead_load(load, fast, fast_lane_leads)
+}
+
+/// Whether one more planner fits: under [`PLAN_CAP`] by what it counts (`under_cap`), and under
+/// `supervisor.maxLeads` by every planner and lead, the all-parked plans among them (`all`), so a parked plan that
+/// goes on never lacks its lead slot.
+pub fn planner_slot_free(under_cap: usize, all: usize, max_leads: usize) -> bool {
+    under_cap < PLAN_CAP && all < max_leads
 }
 
 /// Whether a lead slot is free for a ready plan: a fast plan takes a reserved slot while the running fast plans are

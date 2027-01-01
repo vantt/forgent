@@ -1529,8 +1529,8 @@ fn free_leads(root: &Path) -> Option<u32> {
     }
     .read()
     .ok()?;
-    let load = current_lead_load(root, &RefCell::new(BTreeSet::new()), &plans).ok()?;
-    Some(leads_to_take(&capacity, load))
+    let loads = current_lead_loads(root, &RefCell::new(BTreeSet::new()), &plans).ok()?;
+    Some(leads_to_take(&capacity, loads.all))
 }
 
 /// The smaller of what `maxLeads` leaves over `load` and the head seats no due lead is about to take.
@@ -1598,7 +1598,7 @@ pub(super) fn room_facts(
     };
     let machine = machine_id().ok()?;
     let nothing_started = RefCell::new(BTreeSet::new());
-    let load = current_lead_load(root, &nothing_started, &plans).ok()?;
+    let loads = current_lead_loads(root, &nothing_started, &plans).ok()?;
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
     })?;
@@ -1641,7 +1641,8 @@ pub(super) fn room_facts(
         max_leads: capacity.max_leads,
         fast_lane_leads: capacity.fast_lane_leads,
         head_seats: capacity.head_seats.saturating_sub(capacity.due_leads.len()),
-        lead_load: load,
+        lead_load: loads.all,
+        planner_cap_leads: loads.planner_cap,
         running_fast: supervisor::fast_lead_load(&plans, &machine),
         planners: planners.len(),
         worker_lanes,
@@ -5047,7 +5048,7 @@ fn at_round_cap(
         .is_some_and(|cap| rounds.get(&record.key()).copied().unwrap_or(0) >= cap as usize)
 }
 
-fn placement_pending(bytes: &[u8]) -> bool {
+pub(super) fn placement_pending(bytes: &[u8]) -> bool {
     let Ok(p) = serde_json::from_slice::<Value>(bytes) else {
         return true;
     };
@@ -5081,7 +5082,7 @@ fn pending_planner_roles(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn head_target(role: &str) -> Option<(&str, &str)> {
+pub(super) fn head_target(role: &str) -> Option<(&str, &str)> {
     let lineage = role.strip_prefix("head:")?;
     if lineage.contains(['/', '\\']) {
         return None;
@@ -5175,12 +5176,22 @@ impl KeeperPlayers<'_> {
         }
     }
 
-    fn claim_planner_slot(&self, occupied: usize, max: usize) -> Option<String> {
-        if occupied.saturating_add(self.planner_claims.get()) >= max {
-            Some("at-cap".into())
-        } else {
+    /// Whether this snapshot has a planner place left: `under_cap` and `all` are `supervisor::planner_slot_free`'s.
+    fn planner_slot_free(&self, under_cap: usize, all: usize, max_leads: usize) -> bool {
+        let claimed = self.planner_claims.get();
+        supervisor::planner_slot_free(
+            under_cap.saturating_add(claimed),
+            all.saturating_add(claimed),
+            max_leads,
+        )
+    }
+
+    fn claim_planner_slot(&self, under_cap: usize, all: usize, max_leads: usize) -> Option<String> {
+        if self.planner_slot_free(under_cap, all, max_leads) {
             self.planner_claims.set(self.planner_claims.get() + 1);
             None
+        } else {
+            Some("at-cap".into())
         }
     }
 
@@ -5488,7 +5499,7 @@ impl sources::Resolver for KeeperPlayers<'_> {
                 return Ok(no_room());
             }
             let max = required_capacity(&self.root, "supervisor.maxLeads")?;
-            let load = current_lead_load(&self.root, self.started, self.budget_plans()?)?;
+            let load = current_lead_loads(&self.root, self.started, self.budget_plans()?)?.all;
             // The cap is named before the room, and a start without room claims no slot.
             return Ok(match no_room() {
                 Some(hold) if load.saturating_add(self.lead_claims.get()) < max => Some(hold),
@@ -5496,25 +5507,23 @@ impl sources::Resolver for KeeperPlayers<'_> {
             });
         }
         if head_persona.as_deref() == Some("planner") {
-            let max = required_capacity(&self.root, "supervisor.maxLeads")?
-                .min(fgos_supervision::allocator::PLAN_CAP);
+            let max = required_capacity(&self.root, "supervisor.maxLeads")?;
             let project = wake::Project::project(&HostProject {
                 root: self.root.clone(),
             })
             .ok_or("project-id-missing")?;
-            let load = current_lead_load(&self.root, self.started, self.budget_plans()?)?;
+            let loads = current_lead_loads(&self.root, self.started, self.budget_plans()?)?;
             let (planners, _) = live_or_started_planners(
                 &self.root,
                 self.started,
                 &project.id,
                 self.budget_waiting(),
             )?;
-            let occupied = load.saturating_add(planners.len());
+            let under_cap = loads.planner_cap.saturating_add(planners.len());
+            let all = loads.all.saturating_add(planners.len());
             return Ok(match no_room() {
-                Some(hold) if occupied.saturating_add(self.planner_claims.get()) < max => {
-                    Some(hold)
-                }
-                _ => self.claim_planner_slot(occupied, max),
+                Some(hold) if self.planner_slot_free(under_cap, all, max) => Some(hold),
+                _ => self.claim_planner_slot(under_cap, all, max),
             });
         }
         Ok(no_room())
@@ -5670,14 +5679,20 @@ impl keeper::Recipients for KeeperPlayers<'_> {
     }
 }
 
-/// The count `supervisor.maxLeads` caps right now, through `supervisor::lead_load` over the trunk's plans and this
-/// project's lead roles, less the running fast plans `supervisor.fastLaneLeads` holds (`supervisor::capped_lead_load`,
-/// the same arithmetic admission uses); a lead started in this snapshot counts as unknown, never free.
-fn current_lead_load(
+/// The leads right now, over the trunk's plans and this project's lead roles, less the running fast plans
+/// `supervisor.fastLaneLeads` holds; a lead started in this snapshot counts as unknown, never free.
+struct LeadLoads {
+    /// The count `supervisor.maxLeads` caps (`supervisor::capped_lead_load`, the same arithmetic admission uses).
+    all: usize,
+    /// The count the planner cap adds its planners to (`supervisor::planner_cap_lead_load`).
+    planner_cap: usize,
+}
+
+fn current_lead_loads(
     root: &Path,
     started: &RefCell<BTreeSet<String>>,
     plans: &[Plan],
-) -> Result<usize, String> {
+) -> Result<LeadLoads, String> {
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
     })
@@ -5687,25 +5702,38 @@ fn current_lead_load(
     };
     let roles = wake::Identity::lead_roles(&identity, &project.id)?;
     let machine = machine_id()?;
+    let holder = |role: &str| {
+        if started.borrow().contains(role) {
+            wake::Holder::Unknown
+        } else {
+            wake::Identity::holder(&identity, role)
+        }
+    };
     let load = supervisor::lead_load(
         plans,
         &roles,
         &project.handle,
         &project.id,
-        &|role| {
-            if started.borrow().contains(role) {
-                wake::Holder::Unknown
-            } else {
-                wake::Identity::holder(&identity, role)
-            }
-        },
+        &holder,
         &machine,
     );
-    Ok(supervisor::capped_lead_load(
-        load,
-        supervisor::fast_lead_load(plans, &machine),
-        config_count(root, "supervisor.fastLaneLeads")?,
-    ))
+    let reserve = config_count(root, "supervisor.fastLaneLeads")?;
+    Ok(LeadLoads {
+        all: supervisor::capped_lead_load(
+            load,
+            supervisor::fast_lead_load(plans, &machine),
+            reserve,
+        ),
+        planner_cap: supervisor::planner_cap_lead_load(
+            plans,
+            &roles,
+            &project.handle,
+            &project.id,
+            &holder,
+            &machine,
+            reserve,
+        ),
+    })
 }
 
 /// The standing order's facts, read at the trunk tip: the newest order's text and the status of each backlog row it
@@ -7087,7 +7115,8 @@ impl PauseHands {
         }
         .read()?;
         let nothing = RefCell::new(BTreeSet::new());
-        let load = current_lead_load(root, &nothing, &plans)? + self.woken.get();
+        let loads = current_lead_loads(root, &nothing, &plans)?;
+        let load = loads.all + self.woken.get();
         let max = required_capacity(root, "supervisor.maxLeads")?;
         if persona == "planner" {
             let project = wake::Project::project(&HostProject {
@@ -7096,7 +7125,12 @@ impl PauseHands {
             .ok_or("project-id-missing")?;
             let waiting = planners_waiting_for_approval(root);
             let (planners, _) = live_or_started_planners(root, &nothing, &project.id, &waiting)?;
-            return Ok(load + planners.len() < max.min(fgos_supervision::allocator::PLAN_CAP));
+            let under_cap = loads.planner_cap + self.woken.get() + planners.len();
+            return Ok(supervisor::planner_slot_free(
+                under_cap,
+                load + planners.len(),
+                max,
+            ));
         }
         let fast = plans
             .iter()
@@ -11660,10 +11694,23 @@ mod tests {
         players.lead_claims.set(0);
         assert_eq!(players.claim_lead_slot(4, 4).as_deref(), Some("lead-cap"));
         assert_eq!(players.lead_claims.get(), 0);
-        assert_eq!(players.claim_planner_slot(1, 2), None);
-        assert_eq!(players.claim_planner_slot(1, 2).as_deref(), Some("at-cap"));
+        assert_eq!(players.claim_planner_slot(1, 1, 4), None);
+        assert_eq!(
+            players.claim_planner_slot(1, 1, 4).as_deref(),
+            Some("at-cap")
+        );
         players.planner_claims.set(0);
-        assert_eq!(players.claim_planner_slot(2, 2).as_deref(), Some("at-cap"));
+        assert_eq!(
+            players.claim_planner_slot(2, 2, 4).as_deref(),
+            Some("at-cap")
+        );
+        // What the planner cap leaves out still fills `maxLeads`.
+        assert_eq!(
+            players.claim_planner_slot(0, 2, 2).as_deref(),
+            Some("at-cap")
+        );
+        assert_eq!(players.planner_claims.get(), 0);
+        assert_eq!(players.claim_planner_slot(0, 2, 3), None);
         assert!(head_target("head:../lead-escape").is_none());
         let dir = root.join(".fgos/runtime/session-rotation/lead-sleeping");
         std::fs::create_dir_all(&dir).unwrap();

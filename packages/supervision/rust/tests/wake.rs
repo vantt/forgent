@@ -2243,6 +2243,40 @@ fn a_flow_blocker_listed_for_no_machine_for_want_of_room_across_runs_raises_one_
 }
 
 #[test]
+fn an_all_parked_running_plan_leaves_the_planner_cap_and_stays_in_every_other_count() {
+    let parked = |dir: &str, lead: &str| {
+        let mut plan = running(dir, Some(lead));
+        plan.phases[0].status = "parked".to_owned();
+        plan
+    };
+    let mut fast = parked("q", "lead:S2");
+    fast.lane = Some("fast".to_owned());
+    let mut plans = [parked("p", "lead:S1"), fast];
+    // The plans' own leads live: neither they nor their plans take a planner's place.
+    let roles = ["lead:S1".to_owned(), "lead:S2".to_owned()];
+    let live = |_: &str| Holder::Live {
+        project_id: "p1".into(),
+    };
+    let counted = |plans: &[Plan]| {
+        supervisor::planner_cap_lead_load(plans, &roles, HANDLE, "p1", &live, M, 1)
+    };
+    assert_eq!(counted(&plans), 0);
+    assert!(supervisor::planner_slot_free(0, 1, 2));
+    // `maxLeads` still counts them, so a parked plan that goes on has its lead slot.
+    assert_eq!(
+        supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live, M),
+        2
+    );
+    assert_eq!(supervisor::fast_lead_load(&plans, M), 1);
+    assert!(!supervisor::planner_slot_free(0, 2, 2));
+    // One unfinished phase that is not parked, beside the parked one, and the plan counts again.
+    let mut open = plans[0].phases[0].clone();
+    open.status = "todo".to_owned();
+    plans[0].phases.push(open);
+    assert_eq!(counted(&plans), 1);
+}
+
+#[test]
 fn running_fast_plans_inside_the_reserve_do_not_count_against_max_leads() {
     let mut fast = plan("fast-one", "running");
     fast.lane = Some("fast".to_owned());

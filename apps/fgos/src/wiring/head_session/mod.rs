@@ -138,6 +138,14 @@ pub fn lineage_of(root: &Path, persona: &str, name: &str) -> Result<PathBuf, Hea
         .map_err(|e| HeadRefusal::new("bad-args", e.to_string()))
 }
 
+/// Whether a head of the lineage may have been placed and not ended: its placement record says so, or cannot be read.
+pub fn placement_may_be_pending(lineage: &Path) -> bool {
+    match std::fs::read(lineage.join(fgos_session_host::placement::PLACEMENT_FILE)) {
+        Ok(record) => crate::wiring::supervision::placement_pending(&record),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Who holds `role` on this machine: Identity's record of the one live session (with its `ids`), or `None` when no
 /// live session holds it. Identity stays the only authority for who is alive; nothing is cached here.
 pub fn identity_holder(role: &str) -> Result<Option<Value>, HeadRefusal> {

@@ -4,6 +4,9 @@ use fgos_supervision::allocator::board::working_with_person;
 use fgos_supervision::allocator::snapshot::{PersonLoad, Phase, Project, RoomKind, WithPerson};
 use fgos_supervision::allocator::Reason;
 use fgos_supervision::ledger::{Action, Body, Directive, HoldLevel, PlaceRequest, Status, Wait};
+use fgos_supervision::portfolio::read_plan;
+use fgos_supervision::supervisor::planner_cap_lead_load;
+use fgos_supervision::wake::Holder;
 
 use crate::allocator::*;
 
@@ -303,6 +306,13 @@ fn two_planners_and_leads_together_bound_the_planners_of_a_machine() {
     let d = run(&s);
     assert_eq!(assigned(&d), pairs(&[("a", "m-a")]));
     assert_eq!(reason(&d, "b"), Some(Reason::PlannerCap));
+    // Two running plans whose leads only wait: counted for the planner cap, they leave a planner free to start.
+    let text = "---\ntitle: p\nstatus: running\npriority: P2\ncreated: 2026-11-01\nfootprint:\n  - p/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | t | - | `p/` | 1 | parked |\n";
+    let parked = ["p", "q"].map(|dir| read_plan(dir, text).unwrap());
+    let not_live = |_: &str| Holder::NotLive;
+    let counted = planner_cap_lead_load(&parked, &[], "box", "p1", &not_live, "m-a", 1);
+    s.machines[0].planners_and_leads = u32::try_from(counted).unwrap();
+    assert_eq!(assigned(&run(&s)), pairs(&[("a", "m-a"), ("b", "m-a")]));
 }
 
 #[test]
