@@ -1301,7 +1301,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert!(at_base(&kept).is_empty());
 
     // A recorded green run of the base for the same checks and environment marks every red introduced, and no
-    // base checkout is made; a tip that is its own branch point inherits its red with no rerun either.
+    // base checkout is made; on a tip that is its own branch point every red counts, with no rerun either.
     let mut recorded = CheckFixture::recording(three());
     recorded.base = Some(BASE);
     recorded.failing = vec!["check one"];
@@ -1325,8 +1325,8 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     on_trunk.base = Some(TIP);
     on_trunk.failing = vec!["check one"];
     let report = run_checks_in(&on_trunk, Path::new("/work/wt"), RunOptions::default()).unwrap();
-    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
-    assert!(report.no_new_red);
+    assert_eq!(origins(&report), [Some(Origin::Introduced), None, None]);
+    assert!(!report.no_new_red);
     assert_eq!(on_trunk.ran.borrow().len(), 3, "nothing reruns");
 
     // A green run asks for no branch point and answers noNewRed true.
