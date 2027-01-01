@@ -1756,7 +1756,8 @@ impl Door<'_> {
             .registry
             .domain(&domain)
             .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain.clone()))?;
-        if spec.a_of_b(&wanted).as_ref().unwrap_or(&wanted) == &item.status {
+        // A word the domain does not map is never a rename, even when it spells the row's own status.
+        if spec.a_of_b(&wanted).as_ref() == Some(&item.status) {
             if item.status_b.as_ref().unwrap_or(&item.status) != &wanted {
                 fields.insert("statusB".to_owned(), Value::String(wanted));
             }

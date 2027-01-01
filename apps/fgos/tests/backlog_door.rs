@@ -2716,40 +2716,44 @@ fn an_import_refuses_a_status_word_the_domain_does_not_map_and_keeps_the_other_f
         ..SetItem::default()
     };
     door.set(ROW_A, &moved, &WriteOpts::default()).unwrap();
-    let view = door.view().unwrap();
-    let file = format!("---\nid: {ROW_A}\n---\n\n# Why\n\nbecause\n");
-    let last_render = fgos_work_item::render::render_item_over(&view, ROW_A, &file)
-        .unwrap()
-        .text;
-    let (status, title) = (&view.items[ROW_A].status_b, &view.items[ROW_A].title);
-    // `todo` is a layer-a status; the domain `other` names it `queued`.
-    let edited = last_render
-        .replace(
-            &format!("status: {}", status.as_deref().unwrap()),
-            "status: todo",
-        )
-        .replace(&format!("title: {title}"), "title: A hand edit");
-    assert!(edited.contains("status: todo"), "{last_render}");
-    let landed = door
-        .import(ROW_A, &last_render, &edited, &WriteOpts::default())
-        .unwrap();
-    let verdict = |field: &str| {
-        landed["fields"]
-            .as_array()
+    let held = door.view().unwrap().items[ROW_A].status.clone();
+    // `todo` is a layer-a status that the domain `other` names `queued`; the second word is the layer-a status the
+    // row already has, which the domain does not name either.
+    for (word, title_now) in [("todo", "A hand edit"), (held.as_str(), "Another edit")] {
+        let view = door.view().unwrap();
+        let file = format!("---\nid: {ROW_A}\n---\n\n# Why\n\nbecause\n");
+        let last_render = fgos_work_item::render::render_item_over(&view, ROW_A, &file)
             .unwrap()
-            .iter()
-            .find(|f| f["field"] == field)
-            .map(|f| f["verdict"].clone())
-    };
-    assert_eq!(
-        verdict("status"),
-        Some("refused:transition-not-allowed".into()),
-        "{landed}"
-    );
-    assert_eq!(verdict("title"), Some("import".into()), "{landed}");
-    let shown = door.show(ROW_A).unwrap();
-    assert_eq!(shown["title"], "A hand edit", "{shown}");
-    assert_eq!(shown["status"], "backlog", "{shown}");
+            .text;
+        let (status, title) = (&view.items[ROW_A].status_b, &view.items[ROW_A].title);
+        let edited = last_render
+            .replace(
+                &format!("status: {}", status.as_deref().unwrap()),
+                &format!("status: {word}"),
+            )
+            .replace(&format!("title: {title}"), &format!("title: {title_now}"));
+        assert!(edited.contains(&format!("status: {word}")), "{last_render}");
+        let landed = door
+            .import(ROW_A, &last_render, &edited, &WriteOpts::default())
+            .unwrap();
+        let verdict = |field: &str| {
+            landed["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["field"] == field)
+                .map(|f| f["verdict"].clone())
+        };
+        assert_eq!(
+            verdict("status"),
+            Some("refused:transition-not-allowed".into()),
+            "{word}: {landed}"
+        );
+        assert_eq!(verdict("title"), Some("import".into()), "{landed}");
+        let shown = door.show(ROW_A).unwrap();
+        assert_eq!(shown["title"], title_now, "{shown}");
+        assert_eq!(shown["status"], "backlog", "{shown}");
+    }
 }
 
 #[test]
