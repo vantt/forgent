@@ -11,7 +11,7 @@ mod lock;
 pub(crate) mod run;
 mod trace;
 
-pub(crate) use run::{compile_cache, require_artifacts};
+pub(crate) use run::compile_cache;
 pub use run::{compile_cache_with, sccache_version};
 pub use trace::strace_usable;
 
@@ -19,7 +19,8 @@ use crate::settings::TestSettings;
 pub use crate::test::adapter::AffectedUnits as Affected;
 pub use crate::test::adapter::CompileCache;
 use crate::test::adapter::{
-    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit, UnitRecord,
+    Adapter, Choice, Inputs, Reach, ReachRequest, RunIdentity, RunOutcome, RunRequest, Unit,
+    UnitRecord,
 };
 use crate::test::changes::text_at_revision;
 use crate::test::outcome::TestResult;
@@ -54,6 +55,8 @@ pub struct Crate {
     pub dev_deps: Vec<String>,
     /// The crate has a library, so it can hold doctests.
     pub lib: bool,
+    /// The ids of the test binaries a build of the crate's tests makes.
+    pub binaries: Vec<String>,
 }
 
 /// The crate directories a change touches: `source` the crates whose artifact changes, `test_only` the crates
@@ -96,6 +99,42 @@ pub fn workspace_crates(root: &Path) -> Result<Vec<Crate>, String> {
     crates_from_metadata(root, &String::from_utf8_lossy(&output.stdout))
 }
 
+/// The features of `package` that a build of the workspace may turn on: its default ones, those a member asks of it,
+/// and whatever these name.
+fn enabled_features<'a>(package: &'a Value, packages: &'a [Value]) -> BTreeSet<&'a str> {
+    let name = package["name"].as_str().unwrap_or_default();
+    let words = |value: &'a Value| {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    };
+    let mut waiting = vec!["default"];
+    for other in packages {
+        for dep in other["dependencies"].as_array().into_iter().flatten() {
+            if dep["name"] == name {
+                waiting.extend(words(&dep["features"]));
+            }
+        }
+        for asked in other["features"].as_object().into_iter().flatten() {
+            waiting.extend(
+                words(asked.1)
+                    .filter_map(|f| f.split_once('/'))
+                    .filter(|(of, _)| of.trim_end_matches('?') == name)
+                    .map(|(_, feature)| feature),
+            );
+        }
+    }
+    let mut on = BTreeSet::new();
+    while let Some(feature) = waiting.pop() {
+        if on.insert(feature) {
+            waiting.extend(words(&package["features"][feature]));
+        }
+    }
+    on
+}
+
 /// The crates `cargo metadata` JSON names, with directories relative to `root`.
 pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, String> {
     let value: Value =
@@ -119,13 +158,40 @@ pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>
     packages
         .iter()
         .map(|package| {
+            let features_on = enabled_features(package, packages);
             let manifest = Path::new(package["manifest_path"].as_str().unwrap_or_default());
             let dir = manifest.parent().unwrap_or(Path::new(""));
             // The same spelling on both sides: `cargo metadata` reports the directory as it was reached
             // (a short 8.3 name on Windows) while `root` was resolved to its long form.
             let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
             let dir = resolved.strip_prefix(&root).unwrap_or(dir);
+            let name = package["name"].as_str().unwrap_or_default();
             Ok(Crate {
+                binaries: package["targets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|t| {
+                        t["test"] == true
+                            && t["required-features"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .all(|feature| features_on.contains(feature))
+                    })
+                    .filter_map(|t| {
+                        let target = t["name"].as_str()?;
+                        Some(match t["kind"][0].as_str()? {
+                            "test" => format!("{name}::{target}"),
+                            kind @ ("bin" | "example" | "bench") => {
+                                format!("{name}::{kind}/{target}")
+                            }
+                            "custom-build" => return None,
+                            _ => name.to_owned(),
+                        })
+                    })
+                    .collect(),
                 name: package["name"]
                     .as_str()
                     .ok_or("a package without a name")?
@@ -264,7 +330,96 @@ pub fn rust_reach(
     root: &Path,
     graph: &dyn Fn(&Path) -> Result<Vec<Crate>, String>,
 ) -> RustReach {
-    rust_reach_from(paths, root, graph, None)
+    rust_reach_from(paths, root, graph, None, &BTreeMap::new())
+}
+
+/// Whether a source below `dir` holds a documentation example that `cargo test` runs. No run records what such a
+/// test reads.
+fn has_doctests(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            return has_doctests(&path);
+        }
+        path.extension().is_some_and(|x| x == "rs")
+            && std::fs::read_to_string(&path).is_ok_and(|text| runs_an_example(&text))
+    })
+}
+
+/// The words of each documentation comment of `source`, one group per comment; `None` for a comment taken from a
+/// file or a macro, whose words are not here.
+fn documentation(source: &str) -> Vec<Option<Vec<&str>>> {
+    let mut out = Vec::new();
+    let mut lines = Vec::new();
+    let mut block = false;
+    for line in source.lines().map(str::trim_start) {
+        let started = ["/**", "/*!"].iter().find_map(|o| line.strip_prefix(o));
+        if block || started.is_some() {
+            let text = started.unwrap_or_else(|| line.strip_prefix('*').unwrap_or(line));
+            block = !text.contains("*/");
+            lines.push(text.split("*/").next().unwrap_or_default());
+            if !block {
+                out.push(Some(std::mem::take(&mut lines)));
+            }
+            continue;
+        }
+        if let Some(doc) = line
+            .strip_prefix("///")
+            .or_else(|| line.strip_prefix("//!"))
+        {
+            lines.push(doc);
+            continue;
+        }
+        if !lines.is_empty() {
+            out.push(Some(std::mem::take(&mut lines)));
+        }
+        let attribute = line.starts_with("#[") || line.starts_with("#![");
+        if let Some((_, value)) = line.split_once("doc =").filter(|_| attribute) {
+            let value = value.trim_start();
+            out.push(
+                value
+                    .starts_with('"')
+                    .then(|| vec![value.trim_start_matches('"')]),
+            );
+        }
+    }
+    out.push(Some(lines));
+    out
+}
+
+/// Whether a documentation comment of `source` may hold a fence that is compiled and run.
+fn runs_an_example(source: &str) -> bool {
+    documentation(source).into_iter().any(|comment| {
+        let Some(lines) = comment else { return true };
+        let mut inside = false;
+        lines.iter().any(|line| {
+            let Some(tags) = line.trim_start().strip_prefix("```") else {
+                return false;
+            };
+            inside = !inside;
+            let tags = tags.split(['"', ']']).next().unwrap_or_default();
+            let mut tags = tags.split([',', ' ']).filter(|t| !t.is_empty());
+            inside && tags.all(|t| matches!(t, "rust" | "should_panic") || t.starts_with("edition"))
+        })
+    })
+}
+
+/// The crates into which a changed path was compiled or embedded, wherever it lies.
+fn crates_built_from(paths: &[String], compiled: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    compiled
+        .iter()
+        .filter(|(_, files)| {
+            paths.iter().any(|path| {
+                files
+                    .iter()
+                    .any(|file| crate::test::fingerprint::covers(file, path))
+            })
+        })
+        .filter_map(|(unit, _)| unit.strip_prefix("rust:").map(str::to_owned))
+        .collect()
 }
 
 /// [`rust_reach`] of a change from the commit `base`, whose `Cargo.lock` says what a changed lock reaches.
@@ -273,6 +428,7 @@ pub fn rust_reach_from(
     root: &Path,
     graph: &dyn Fn(&Path) -> Result<Vec<Crate>, String>,
     base: Option<&str>,
+    compiled: &BTreeMap<String, Vec<String>>,
 ) -> RustReach {
     let none = |why: &str| RustReach {
         crates: Some(Affected::default()),
@@ -292,8 +448,15 @@ pub fn rust_reach_from(
         }
     };
     let prefixes = source_prefixes(&crates);
-    if !paths.iter().any(|p| is_rust_source(p, &prefixes)) {
+    let built_from = crates_built_from(paths, compiled);
+    if built_from.is_empty() && !paths.iter().any(|p| is_rust_source(p, &prefixes)) {
         return none("no Rust source changed");
+    }
+    if crates
+        .iter()
+        .any(|c| c.dir.is_empty() && built_from.contains(&c.name))
+    {
+        return all("a file built into the root package changed".to_owned());
     }
     let mut paths = paths.to_vec();
     if paths.iter().any(|p| p == LOCK_FILE) {
@@ -326,6 +489,13 @@ pub fn rust_reach_from(
                 .map(|c| format!("{}/Cargo.toml", c.dir)),
         );
     }
+    // A crate a changed file is built into changed, whatever directory the file lies in.
+    paths.extend(
+        crates
+            .iter()
+            .filter(|c| built_from.contains(&c.name))
+            .map(|c| format!("{}/Cargo.toml", c.dir)),
+    );
     let other = |dir: &str| root.join(dir).join(LOCK_FILE).exists();
     match affected_crates(&paths, &crates, &prefixes, &other) {
         None => all("a workspace manifest changed".to_owned()),
@@ -460,6 +630,10 @@ impl Adapter for RustAdapter {
         Ok((!has_workspace(root)).then(Vec::new))
     }
 
+    fn surroundings(&self, root: &Path, settings: &TestSettings) -> Option<RunIdentity> {
+        Some(run::surroundings(root, settings))
+    }
+
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
         let crates = match has_workspace(request.root) {
             true => self.crates(request.root).unwrap_or_default().to_vec(),
@@ -572,21 +746,52 @@ impl Adapter for RustAdapter {
         Some(out.into_iter().collect())
     }
 
+    /// A crate is the unit of choice; its test binaries keep the lists.
+    fn choices(&self, root: &Path, _listed: Option<&[Unit]>) -> Option<Vec<Choice>> {
+        if !has_workspace(root) {
+            return Some(Vec::new());
+        }
+        let crates = self.crates(root).ok()?;
+        Some(
+            crates
+                .iter()
+                .map(|c| Choice {
+                    name: c.name.clone(),
+                    kept: c.binaries.clone(),
+                    unlisted: (c.lib && has_doctests(&root.join(&c.dir).join("src"))).then(|| {
+                        "it has documentation tests, whose inputs no run records".to_owned()
+                    }),
+                })
+                .collect(),
+        )
+    }
+
+    fn package_units(&self, root: &Path, path: &str) -> Option<Vec<String>> {
+        self.crates(root)
+            .ok()?
+            .iter()
+            .filter(|c| !c.dir.is_empty() && path.starts_with(&format!("{}/", c.dir)))
+            .max_by_key(|c| c.dir.len())
+            .map(|c| vec![c.name.clone()])
+    }
+
+    fn skips_are_static(&self) -> bool {
+        true
+    }
+
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
         let graph = |root: &Path| self.crates(root).map(<[Crate]>::to_vec);
-        let reach = rust_reach_from(request.paths, request.root, &graph, request.base);
+        let reach = rust_reach_from(
+            request.paths,
+            request.root,
+            &graph,
+            request.base,
+            request.compiled,
+        );
         Reach::Units {
             units: reach.crates,
             why: reach.why,
         }
-    }
-
-    /// A recording run needs the artifact table.
-    fn ready(&self, request: &ReadyRequest<'_>) -> Result<(), Refusal> {
-        if request.record {
-            require_artifacts(request.settings, request.root)?;
-        }
-        Ok(())
     }
 
     /// A dropped path under a crate prefix, with no `Cargo.toml` of the change in its package (its first two
@@ -667,6 +872,51 @@ mod tests {
         assert_eq!(READ.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
+    #[test]
+    fn a_documentation_test_is_seen_in_every_form_a_comment_takes() {
+        for source in [
+            "/// ```\n/// f();\n/// ```\n",
+            "//! ```no_run\n//! ```\n//! ```\n//! f();\n//! ```\n",
+            "#![doc = include_str!(\"../README.md\")]\n",
+            "#[doc = include_str!(\"a.md\")]\n",
+            "/** Adds.\n```\nf();\n```\n*/\n",
+            "/*!\n * ```\n * f();\n * ```\n */\n",
+            "#[doc = \"```\"]\n",
+        ] {
+            assert!(runs_an_example(source), "{source}");
+        }
+        for source in [
+            "/// ```text\n/// x\n/// ```\n",
+            "/** Words only. */\nfn f() {}\n",
+            "#[doc(hidden)]\nfn f() {}\n",
+        ] {
+            assert!(!runs_an_example(source), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_target_is_left_out_only_when_its_features_are_really_off() {
+        let target = |name: &str, feature: &str| serde_json::json!({"name": name, "kind": ["test"], "test": true, "required-features": [feature]});
+        let metadata = serde_json::json!({"packages": [
+            {
+                "name": "a",
+                "manifest_path": "/w/a/Cargo.toml",
+                "features": {"default": ["on"], "on": ["onward"], "onward": [], "asked": [], "off": []},
+                "dependencies": [],
+                "targets": [target("by_default", "onward"), target("by_a_member", "asked"), target("never", "off")],
+            },
+            {
+                "name": "b",
+                "manifest_path": "/w/b/Cargo.toml",
+                "features": {},
+                "dependencies": [{"name": "a", "kind": "dev", "features": ["asked"]}],
+                "targets": [],
+            },
+        ]});
+        let crates = crates_from_metadata(Path::new("/w"), &metadata.to_string()).unwrap();
+        assert_eq!(crates[0].binaries, ["a::by_default", "a::by_a_member"]);
+    }
+
     fn krate(name: &str, dir: &str, deps: &[&str], dev: &[&str]) -> Crate {
         Crate {
             name: name.into(),
@@ -674,6 +924,7 @@ mod tests {
             deps: deps.iter().map(|s| s.to_string()).collect(),
             dev_deps: dev.iter().map(|s| s.to_string()).collect(),
             lib: true,
+            binaries: Vec::new(),
         }
     }
 

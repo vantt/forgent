@@ -216,6 +216,14 @@ impl Files {
 }
 
 impl Difference {
+    /// A change of `path`; `named` when the name appeared or went.
+    pub(crate) fn of(path: &str, named: bool) -> Difference {
+        Difference {
+            path: path.to_owned(),
+            named,
+        }
+    }
+
     /// Whether it changes what `entry` says. A plain directory is told by the names it holds.
     pub(crate) fn touches(&self, entry: &str) -> bool {
         if entry == "./" {
@@ -579,6 +587,18 @@ pub fn context(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
         "files": tree.digest(&files)?,
         "programs": programs,
         "release": release()?,
+        "system": system(),
+    });
+    Some(sha(text.to_string().as_bytes()))
+}
+
+/// The digest of what surrounds the runs of an adapter: `identity`, the files its command words name and the system.
+pub fn surroundings(tree: &WorkTree, identity: &RunIdentity) -> Option<String> {
+    let (files, programs) = command_words(tree, identity);
+    let text = json!({
+        "identity": identity,
+        "files": tree.digest(&files)?,
+        "programs": programs,
         "system": system(),
     });
     Some(sha(text.to_string().as_bytes()))

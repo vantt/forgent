@@ -352,7 +352,11 @@ impl Tree<'_> {
             out.broken = Some("a build script's output is not readable".to_owned());
             return out;
         };
+        let mut named = false;
         for line in text.lines() {
+            named |= ["cargo:rerun-if-", "cargo::rerun-if-"]
+                .iter()
+                .any(|said| line.starts_with(said));
             let Some(path) = line
                 .strip_prefix("cargo:rerun-if-changed=")
                 .or_else(|| line.strip_prefix("cargo::rerun-if-changed="))
@@ -363,6 +367,11 @@ impl Tree<'_> {
             if let Some(entry) = self.entry(&path) {
                 let below = if path.is_dir() { "/" } else { "" };
                 out.files.insert(format!("{entry}{below}"));
+            }
+        }
+        if !named {
+            if let Some(entry) = self.entry(package_dir) {
+                out.files.insert(format!("{entry}/"));
             }
         }
         out
@@ -775,6 +784,24 @@ mod tests {
     fn a_dependency_file_names_its_paths_with_escaped_spaces_and_no_comment() {
         let text = "/t/a.d: src/lib.rs src/with\\ space.rs\n\nsrc/lib.rs:\n# env-dep:X=a: b\n";
         assert_eq!(dep_paths(text), ["src/lib.rs", "src/with space.rs"]);
+    }
+
+    #[test]
+    fn a_build_script_that_names_no_file_reads_its_whole_package() {
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-build-script-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("root/a")).unwrap();
+        std::fs::create_dir_all(dir.join("built/a-1/out")).unwrap();
+        std::fs::write(dir.join("built/a-1/output"), "cargo:rustc-cfg=x\n").unwrap();
+        let (root, target) = (dir.join("root"), dir.join("built"));
+        let tree = Tree {
+            root: &root,
+            target: &target,
+        };
+        let read = tree.rerun_paths(&dir.join("built/a-1/out"), &root.join("a"));
+        assert_eq!(read.files, BTreeSet::from(["a/".to_owned()]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

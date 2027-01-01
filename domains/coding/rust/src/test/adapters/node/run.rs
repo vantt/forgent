@@ -100,12 +100,69 @@ fn identity(request: &RunRequest<'_>, modules: Option<String>) -> Option<RunIden
             said_by(request.root, "node", &["--version"])?,
             modules?,
         ],
-        env: ["NODE_OPTIONS", "NODE_ENV"]
-            .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
-            .to_vec(),
+        env: told(),
         command,
         group: Vec::new(),
     })
+}
+
+/// What surrounds a Node run before one: the runner's words and files, `node`, its variables and the lock.
+pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
+    let words = settings.node_run.clone().unwrap_or_default();
+    RunIdentity {
+        tools: vec![said_by(root, "node", &["--version"]).unwrap_or_default()],
+        env: told(),
+        // The files among these that the checkout has are read.
+        command: loaded_by(root, &words)
+            .into_iter()
+            .chain(words)
+            .chain(
+                [
+                    "package.json",
+                    "package-lock.json",
+                    "npm-shrinkwrap.json",
+                    "yarn.lock",
+                    "pnpm-lock.yaml",
+                ]
+                .map(str::to_owned),
+            )
+            .collect(),
+        group: Vec::new(),
+    }
+}
+
+/// The scripts of the checkout that the scripts among `words` import, or name by a file name beside them or in a
+/// `lib` beside them (a preload is named so, not imported), and theirs in turn.
+fn loaded_by(root: &Path, words: &[String]) -> Vec<String> {
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut waiting: Vec<String> = words.iter().filter(|w| super::is_js(w)).cloned().collect();
+    while let Some(file) = waiting.pop() {
+        let Ok(source) = std::fs::read_to_string(root.join(&file)) else {
+            continue;
+        };
+        let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let beside = [dir.to_owned(), format!("{dir}/lib")];
+        let named = source
+            .split(['\'', '"', '`'])
+            .filter(|word| super::is_js(word) && !word.contains(char::is_whitespace))
+            .flat_map(|word| beside.iter().map(move |dir| super::joined(dir, word)));
+        let imported = super::import_bases(&file, &source)
+            .flat_map(|base| super::EXTENSIONS.map(|ext| format!("{base}{ext}")));
+        let found: Vec<String> = named.chain(imported).collect();
+        for found in found {
+            if super::is_js(&found) && root.join(&found).is_file() && seen.insert(found.clone()) {
+                waiting.push(found);
+            }
+        }
+    }
+    seen.into_iter().collect()
+}
+
+/// The variables that shape a Node run, unset ones as empty.
+fn told() -> Vec<(String, String)> {
+    ["NODE_OPTIONS", "NODE_ENV"]
+        .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
+        .to_vec()
 }
 
 /// The digest of the installed modules below `root`: the path, size and times of every file of every node_modules

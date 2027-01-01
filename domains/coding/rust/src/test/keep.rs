@@ -32,6 +32,8 @@ pub(crate) struct Ran<'a> {
     pub asked: &'a [Asked],
     /// The listed tests no result answers.
     pub missing: &'a [TestIdentity],
+    /// The units, as `(adapter, unit)`, two of whose results had one name.
+    pub ambiguous: &'a BTreeSet<(String, String)>,
     /// A signal ended the run: its reds are no word about any test.
     pub interrupted: bool,
     /// The caller narrowed the run by name or by runner arguments.
@@ -119,7 +121,58 @@ fn red_as_of<'a>(
     })
 }
 
-pub(crate) fn keep(ran: &Ran<'_>) {
+/// What one kept unit's run answers to whether it could have been left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Answer {
+    pub adapter: String,
+    pub unit: String,
+    pub why: &'static str,
+    /// An earlier green run had these very inputs and they were never red or flaky.
+    pub skippable: bool,
+    /// An earlier run had these very inputs.
+    pub rerun: bool,
+    /// The same inputs once answered otherwise.
+    pub contradiction: bool,
+    pub millis: u64,
+}
+
+/// What the store says of the inputs `unit` just ran with, asked before this run is added to it.
+fn answer(main: &Path, unit: &UnitRow) -> Answer {
+    let (mut seen, mut green, mut red) = (false, false, false);
+    if let Some(fingerprint) = &unit.fingerprint {
+        (seen, green) = store::or_said(main, store::seen(main, fingerprint));
+        red = store::or_said(main, store::was_red(main, fingerprint));
+    }
+    let skippable = green && !red;
+    let why = match (&unit.fingerprint, red, green) {
+        (None, ..) => "it could not: its inputs are not all known",
+        (Some(_), true, _) => "it could not: these inputs were red or flaky before",
+        (Some(_), false, true) => "it could have been skipped: a green run had these inputs",
+        (Some(_), false, false) => "it could not: no green run had these inputs",
+    };
+    let red_now = matches!(unit.status, Some(UnitStatus::Failed | UnitStatus::Flaky));
+    Answer {
+        adapter: unit.adapter.clone(),
+        unit: unit.unit.clone(),
+        why,
+        skippable,
+        rerun: seen,
+        contradiction: (red_now && green) || (unit.status == Some(UnitStatus::Passed) && red),
+        millis: unit.millis.unwrap_or(0),
+    }
+}
+
+impl Ran<'_> {
+    /// Whether nothing is kept of `unit`.
+    fn drops(&self, adapter: &str, unit: &str) -> bool {
+        self.ambiguous
+            .iter()
+            .any(|(a, u)| a == adapter && u == unit)
+    }
+}
+
+pub(crate) fn keep(ran: &Ran<'_>) -> Vec<Answer> {
+    let mut answers = Vec::new();
     // What earlier runs kept.
     let mut compiled = store::or_said(ran.main, store::compiled(ran.main));
     let after = Stand::read(ran.root);
@@ -191,6 +244,16 @@ pub(crate) fn keep(ran: &Ran<'_>) {
         for result in &outcome.results {
             results.entry(&result.test.suite).or_default().push(result);
         }
+        // A file they name that changed under the run is not what the tests ran with.
+        let around = checked.as_ref().zip(adapter::named(ran.adapters, name));
+        let around = around.and_then(|(checked, adapter)| {
+            let identity = adapter.surroundings(ran.root, ran.settings)?;
+            checked
+                .held(&fingerprint::command_files(&checked.tree, &identity))
+                .then(|| fingerprint::surroundings(&checked.tree, &identity))?
+        });
+        row.surroundings
+            .extend(around.map(|digest| ((*name).to_owned(), digest)));
         let proofs = store::or_said(ran.main, store::proofs(ran.main, name));
         let tests = records.iter().filter(|r| !r.compile);
         let asked = ran.asked.iter().find(|a| a.adapter == *name);
@@ -243,6 +306,9 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             }
         };
         for unit in units {
+            if ran.drops(name, unit) {
+                continue;
+            }
             let record = tests.clone().find(|r| r.unit == unit);
             let answered = results.get(unit).map_or(&[][..], Vec::as_slice);
             let missing = ran
@@ -256,14 +322,22 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             let mut kept = row_of(unit, record);
             kept.status = unit_status(answered, missing, red);
             let millis: Vec<u64> = answered.iter().filter_map(|r| r.millis).collect();
-            kept.millis = (!millis.is_empty()).then(|| millis.iter().sum());
+            kept.millis = (!millis.is_empty())
+                .then(|| millis.iter().sum())
+                .or_else(|| outcome.unit_millis.get(unit).copied());
+            // Green with no passed test: none at all, or only tests their source leaves out, is as much a proof.
+            let proven = kept.status == Some(UnitStatus::Passed)
+                || kept.status == Some(UnitStatus::Skipped)
+                    && (answered.is_empty() && outcome.status == 0
+                        || adapter::named(ran.adapters, name)
+                            .is_some_and(|a| a.skips_are_static()));
             // Inputs that changed under the run, or that have no digest, leave the list incomplete.
             kept.complete = record.is_some_and(|r| r.complete)
                 && kept.inputs_digest.is_some()
                 && !rewritten
                 && !ran.filtered
                 && !whole_red
-                && kept.status == Some(UnitStatus::Passed);
+                && proven;
             // A red unit also spoils every list kept of it, as they stand now.
             let red_unit = matches!(
                 kept.status,
@@ -288,6 +362,7 @@ pub(crate) fn keep(ran: &Ran<'_>) {
                     }
                 }
             }
+            answers.push(answer(ran.main, &kept));
             row.units.push(kept);
         }
         for record in records.iter().filter(|r| r.compile) {
@@ -304,7 +379,13 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             });
             row.reds.extend(red_as_of(checked, run_to));
         }
-        row.tests.extend(outcome.results.iter().cloned());
+        row.tests.extend(
+            outcome
+                .results
+                .iter()
+                .filter(|r| !ran.drops(name, &r.test.suite))
+                .cloned(),
+        );
         row.untraced.extend(outcome.run_untraced.iter().cloned());
     }
     let days = machine_settings(ran.main)
@@ -319,4 +400,5 @@ pub(crate) fn keep(ran: &Ran<'_>) {
             store::path(ran.main).display()
         ));
     }
+    answers
 }

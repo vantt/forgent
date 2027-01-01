@@ -4,6 +4,7 @@
 # Runs the binary plain when FGOS_STRACE_PLAIN=1, when its package or target is in FGOS_STRACE_UNTRACED or its
 # sha256 in the file FGOS_STRACE_UNTRACED_BUILDS names, for a
 # doctest program, and when something already traces it (TracerPid != 0; nothing is written then).
+# With FGOS_STRACE_CAPTURE=1 what the binary prints is also kept, one file per run, under `out/` beside the logs.
 # When the test process ends it detaches from processes left behind instead of waiting for them.
 set -u
 
@@ -68,9 +69,17 @@ if [ "$mode" = "traced" ] && ! env --default-signal=INT,QUIT true 2>/dev/null; t
   exec "$@"
 fi
 printf '%s\n%s\n%s\n' "$mode" "$1" "$PWD" > "$prefix.meta"
-[ "$mode" = "traced" ] || exec "$@"
+
+# Where this run's output is kept; the second run of a red binary is judged by its exit alone.
+capture=""
+if [ "${FGOS_STRACE_CAPTURE:-0}" = "1" ] && [ "$mode" != "rerun" ] && mkdir -p "$log_dir/out" &&
+  env --default-signal=INT,QUIT true 2>/dev/null && : > "$log_dir/out/${prefix##*/}"; then
+  capture="$log_dir/out/${prefix##*/}"
+fi
+[ "$mode" = "traced" ] || [ -n "$capture" ] || exec "$@"
 
 child=""
+follower=""
 
 find_strace_pid() {
   local f p comm
@@ -112,6 +121,7 @@ on_signal() {
     wait "$child" 2>/dev/null || true
   fi
   detach_strace
+  [ -z "$follower" ] || wait "$follower" 2>/dev/null || true
   [ "$1" = "INT" ] && exit 130
   exit 143
 }
@@ -121,12 +131,25 @@ trap 'on_signal TERM' TERM
 
 # -D runs strace as a detached grandchild, so `wait` returns when the test binary exits; -I 1 lets a signal end it.
 # -s keeps every word of a command line whole.
-env --default-signal=INT,QUIT strace -D -I 1 -f --seccomp-bpf -y -s 65536 -e trace=%file,%process,getdents64 -ff -o "$prefix" "$@" &
-child=$!
+trace=()
+if [ "$mode" = "traced" ]; then
+  trace=(strace -D -I 1 -f --seccomp-bpf -y -s 65536 -e trace=%file,%process,getdents64 -ff -o "$prefix")
+fi
+if [ -n "$capture" ]; then
+  env --default-signal=INT,QUIT ${trace[@]+"${trace[@]}"} "$@" >> "$capture" &
+  child=$!
+  # Passed on as it is written, until the binary ends: what a process it left behind writes later is not waited for.
+  tail -c +1 -f -s 0.05 --pid="$child" "$capture" &
+  follower=$!
+else
+  env --default-signal=INT,QUIT "${trace[@]}" "$@" &
+  child=$!
+fi
 
 rc=0
 wait "$child" || rc=$?
 
 detach_strace
+[ -z "$follower" ] || wait "$follower" || true
 printf '%s\n' "$rc" > "$prefix.done"
 exit "$rc"

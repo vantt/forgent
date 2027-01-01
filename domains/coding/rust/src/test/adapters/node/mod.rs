@@ -1,22 +1,22 @@
 //! The Node adapter of test selection: the project's test files (by the globs `verify.tests.node.files` declares),
 //! the import graph of the checkout's JavaScript, and the importers a changed module reaches through an import edge
-//! the recorded map cannot know.
+//! new since the merge base.
 //!
-//! The recorded map says what a test loaded when it was recorded; the import graph says who imports whom now, so a
-//! module that gained an import since the recording still reaches the tests of its importers. Every run records
-//! again (`record`), and reads its results from the runner's JUnit file where the runner writes one (`report`).
+//! A test's list says what it loaded when it was recorded; the import graph says who imports whom now, so a module
+//! that gained an import still reaches the tests of its importers. Every run records again (`record`), and reads its
+//! results from the runner's JUnit file where the runner writes one (`report`).
 
 pub(crate) mod record;
 pub(crate) mod report;
 pub(crate) mod run;
 
-pub(crate) use report::read_failed;
-pub(crate) use run::{require_runner, runner_spec};
+pub(crate) use run::require_runner;
 pub use run::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
 
 use crate::settings::TestSettings;
 use crate::test::adapter::{
-    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit, UnitRecord,
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunIdentity, RunOutcome, RunRequest, Unit,
+    UnitRecord,
 };
 use crate::test::changes::{text_at_revision, ReadAt};
 use crate::test::outcome::TestResult;
@@ -94,6 +94,13 @@ pub(crate) fn discover_tests(root: &Path, globs: &[String]) -> Vec<String> {
         let Ok(glob) = fgos_write_scope::canonicalize(glob) else {
             continue;
         };
+        if !glob.contains('*') {
+            match root.join(&glob).is_file() {
+                true => found.push(glob),
+                false => eprintln!("coding test: verify.tests.node.files names no file: {glob}"),
+            }
+            continue;
+        }
         let start = fgos_write_scope::prefix(&glob);
         let scope = [glob.clone()];
         walk(root, &start, &mut |rel, is_dir| {
@@ -181,9 +188,9 @@ pub(crate) fn importer_graph_of(
     importers
 }
 
-/// `paths` plus the files whose import of them, direct or through other files, the recorded map may not hold. The
+/// `paths` plus the files whose import of them, direct or through other files, the recorded lists may not hold. The
 /// walk goes up the whole importer graph; an importer joins when `is_new(importer, imported)` says that edge is new
-/// since the map was recorded. `paths` come first, then the importers in the order they joined.
+/// since the merge base. `paths` come first, then the importers in the order they joined.
 pub(crate) fn with_importers(
     paths: &[String],
     importers: &Importers,
@@ -224,7 +231,7 @@ fn imports_target(file: &str, source: &str, target: &str) -> bool {
 /// Answers whether the edge "`importer` imports `imported`" is new.
 pub(crate) type EdgeIsNew = Box<dyn Fn(&str, &str) -> bool>;
 
-/// Whether the edge "`importer` imports `imported`" is new since the map's commit: true when the importer is absent
+/// Whether the edge "`importer` imports `imported`" is new since the merge base: true when the importer is absent
 /// there, did not import that file there, or cannot be read there. No reader (no commit): every edge is new.
 pub(crate) fn import_edge_new_since(read_at: Option<ReadAt>) -> EdgeIsNew {
     let Some(read_at) = read_at else {
@@ -364,6 +371,10 @@ impl Adapter for NodeAdapter {
         ))
     }
 
+    fn surroundings(&self, root: &Path, settings: &TestSettings) -> Option<RunIdentity> {
+        Some(run::surroundings(root, settings))
+    }
+
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
         let (outcome, recorded) = run::run_node(request, runner_args(request));
         *self.recorded.borrow_mut() = recorded;
@@ -415,17 +426,16 @@ impl Adapter for NodeAdapter {
         let js: Vec<String> = request.paths.iter().filter(|p| is_js(p)).cloned().collect();
         let mut importers = Vec::new();
         if !js.is_empty() {
-            // The map's records already hold every import edge that existed at its commit, so only the importer of
-            // an edge new since then joins the change.
+            // A list recorded with the merge base's inputs already holds every import edge of then, so only the
+            // importer of an edge new since joins the change.
             let is_new =
-                import_edge_new_since(request.since.map(|sha| text_at_revision(request.root, sha)));
+                import_edge_new_since(request.base.map(|sha| text_at_revision(request.root, sha)));
             for path in with_importers(&js, &importer_graph(request.root), &*is_new) {
                 if !request.paths.contains(&path) {
                     importers.push(path);
                 }
             }
         }
-        importers.extend(record::root_entries(request));
         Reach::Files(importers)
     }
 }
@@ -475,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn an_importer_joins_only_through_an_edge_new_since_the_maps_commit() {
+    fn an_importer_joins_only_through_an_edge_new_since_the_merge_base() {
         let importers = graph(&[
             ("a.mjs", ""),
             ("b.mjs", "import './a.mjs';"),
@@ -526,6 +536,18 @@ mod tests {
             expected.sort();
         }
         assert_eq!(found, expected);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_test_file_named_by_itself_is_found() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-literal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("test")).unwrap();
+        std::fs::write(root.join("test/one.test.mjs"), "").unwrap();
+        let found = discover_tests(&root, &files(&["test/one.test.mjs", "test/gone.test.mjs"]));
+        assert_eq!(found, ["test/one.test.mjs"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

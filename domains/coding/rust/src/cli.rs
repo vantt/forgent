@@ -236,7 +236,7 @@ fn test_verb(
     base: String,
     json: bool,
 ) -> Result<i32, Failure> {
-    use crate::test::{adapter, depmap, plan, run, select};
+    use crate::test::{adapter, plan, run, select};
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let languages = adapter::project_languages(root).map_err(settings_refusal)?;
     let adapters = adapter::registry(&languages, &settings);
@@ -252,7 +252,6 @@ fn test_verb(
             listed.insert(one.name().to_owned(), units);
         }
     }
-    let all_tests: Vec<String> = listed.values().flatten().map(|u| u.name.clone()).collect();
     // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
     let before = call.flags().positional.len().saturating_sub(1);
     if before > 0 {
@@ -278,23 +277,16 @@ fn test_verb(
         adapters: &adapters,
     };
     let caught = || fgos_process::interrupt::catch();
-    if sub == "refresh" {
-        let _caught = caught();
-        return run::refresh(&rest, &all_tests, &settings, &ports).map_err(Failure::Refused);
-    }
-    match call.value("scope").map_err(Failure::Usage)?.as_deref() {
-        None | Some("affected") => {}
-        Some(scope @ ("own" | "all")) => {
-            return Err(Failure::Usage(format!(
-                "--scope {scope} is not served yet: only affected is"
-            )))
-        }
+    let scope = match call.value("scope").map_err(Failure::Usage)?.as_deref() {
+        None | Some("affected") => plan::Scope::Affected,
+        Some("own") => plan::Scope::Own,
+        Some("all") => plan::Scope::All,
         Some(other) => {
             return Err(Failure::Usage(format!(
                 "--scope takes own, affected or all, got \"{other}\""
             )))
         }
-    }
+    };
     if sub == "run" && call.switch("compile-cache").map_err(Failure::Usage)? {
         return Err(Failure::Usage(
             "--compile-cache is not served yet: the machine's verify.compileCache alone chooses the cache"
@@ -324,17 +316,19 @@ fn test_verb(
                 .map(str::to_owned)
                 .collect()
         });
-    let mut outcome = plan::plan(&plan::PlanInput {
+    let outcome = plan::plan(&plan::PlanInput {
         root,
+        main,
         base: &base,
+        scope,
         defer_over,
-        all_tests,
         weights: &weights,
-        map_path: main.join(depmap::DEP_MAP_PATH),
         adapters: &adapters,
+        settings: &settings,
+        listed: &listed,
         named_paths,
+        only_names: &only_tests,
     });
-    outcome.listed = listed;
     if sub == "plan" {
         return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));
     }
@@ -360,7 +354,6 @@ fn test_verb(
         only_tests,
         base,
         only,
-        record: call.switch("record").map_err(Failure::Usage)?,
         rest,
         report,
     };

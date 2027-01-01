@@ -28,12 +28,14 @@ CREATE TABLE IF NOT EXISTS units(
     list INTEGER, inputs INTEGER, inputs_digest TEXT, context TEXT, state TEXT, fingerprint TEXT,
     complete INTEGER NOT NULL, compile INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS units_by_name ON units(adapter, unit, context, state);
+CREATE INDEX IF NOT EXISTS units_by_fingerprint ON units(fingerprint);
 CREATE TABLE IF NOT EXISTS tests(
     run INTEGER NOT NULL, adapter TEXT NOT NULL, suite TEXT NOT NULL, classname TEXT NOT NULL, name TEXT NOT NULL,
     status TEXT NOT NULL, millis INTEGER);
 CREATE TABLE IF NOT EXISTS reds(fingerprint TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS reds_by_fingerprint ON reds(fingerprint);
 CREATE TABLE IF NOT EXISTS untraced(binary_sha TEXT NOT NULL, unit TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS surroundings(run INTEGER NOT NULL, adapter TEXT NOT NULL, digest TEXT NOT NULL);
 ";
 
 /// What a unit's run came to.
@@ -112,6 +114,8 @@ pub struct RunRow {
     pub reds: Vec<String>,
     /// Built test programs, as `(unit, sha256)`, to run unwatched.
     pub untraced: Vec<(String, String)>,
+    /// What each adapter's runs depended on beside their lists, as `(adapter, digest)`.
+    pub surroundings: Vec<(String, String)>,
 }
 
 /// One kept list of a unit.
@@ -309,6 +313,99 @@ pub fn kept(main: &Path, adapter: Option<&str>) -> Result<Vec<Kept>, String> {
     })
 }
 
+/// One list kept of a unit, however many runs recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptList {
+    pub unit: String,
+    /// The list as the unit recorded it, groups by name.
+    pub entries: Vec<String>,
+    /// The entries `digest` was taken over.
+    pub inputs: Option<Vec<String>>,
+    pub digest: Option<String>,
+    pub complete: bool,
+    /// What the run that kept it depended on beside its list.
+    pub surroundings: Option<String>,
+    /// The newest run that kept it.
+    pub run: i64,
+}
+
+/// Every list kept of the test units of `adapter`, of every run and branch.
+pub fn lists(main: &Path, adapter: &str) -> Result<Vec<KeptList>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT u.unit, l.entries, i.entries, u.inputs_digest, u.complete, s.digest, MAX(u.run)
+             FROM units u JOIN lists l ON l.id = u.list LEFT JOIN lists i ON i.id = u.inputs
+             LEFT JOIN surroundings s ON s.run = u.run AND s.adapter = u.adapter
+             WHERE u.adapter = ?1 AND NOT u.compile
+             GROUP BY u.unit, u.list, u.inputs, u.inputs_digest, u.complete, s.digest",
+        )?;
+        let entries = |text: String| serde_json::from_str::<Vec<String>>(&text).unwrap_or_default();
+        let rows = query.query_map(params![adapter], |row| {
+            Ok(KeptList {
+                unit: row.get(0)?,
+                entries: entries(row.get(1)?),
+                inputs: row.get::<_, Option<String>>(2)?.map(entries),
+                digest: row.get(3)?,
+                complete: row.get(4)?,
+                surroundings: row.get(5)?,
+                run: row.get(6)?,
+            })
+        })?;
+        rows.collect()
+    })
+}
+
+/// The newest run, of any branch, in which each unit of `adapter` was red.
+pub fn reds(main: &Path, adapter: &str) -> Result<BTreeMap<String, i64>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT unit, MAX(run) FROM units
+             WHERE adapter = ?1 AND status IN ('failed', 'flaky', 'missing') GROUP BY unit",
+        )?;
+        let rows = query.query_map(params![adapter], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    })
+}
+
+/// The `(adapter, suite)` that each test once red or flaky is of, by test name.
+pub fn red_owners(main: &Path) -> Result<BTreeMap<String, BTreeSet<(String, String)>>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT DISTINCT name, adapter, suite FROM tests WHERE status IN ('failed', 'flaky')",
+        )?;
+        let mut rows = query.query([])?;
+        let mut out: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            out.entry(row.get(0)?)
+                .or_default()
+                .insert((row.get(1)?, row.get(2)?));
+        }
+        Ok(out)
+    })
+}
+
+/// Whether a result of this fingerprint was ever kept, and whether one of them had a complete list, so was green.
+pub fn seen(main: &Path, fingerprint: &str) -> Result<(bool, bool), String> {
+    read(main, |db| {
+        db.query_row(
+            "SELECT COUNT(*) > 0, COALESCE(MAX(complete), 0) FROM units WHERE fingerprint = ?1",
+            params![fingerprint],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    })
+}
+
+/// The time of every kept unit run that was timed, shortest first.
+pub fn unit_millis(main: &Path) -> Result<Vec<u64>, String> {
+    read(main, |db| {
+        let mut query = db.prepare(
+            "SELECT millis FROM units WHERE millis IS NOT NULL AND NOT compile ORDER BY millis",
+        )?;
+        let rows = query.query_map([], |row| row.get(0))?;
+        rows.collect()
+    })
+}
+
 /// The distinct `(unit, entries)` a query of two text columns answers.
 fn lists_of(
     main: &Path,
@@ -438,7 +535,7 @@ fn write(path: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(), Fail
 
     let cutoff = now.saturating_sub(keep_days.saturating_mul(DAY));
     let mut removed = 0;
-    for table in ["units", "tests"] {
+    for table in ["units", "tests", "surroundings"] {
         removed += tx.execute(
             &format!("DELETE FROM {table} WHERE run IN (SELECT id FROM runs WHERE at < ?1)"),
             params![cutoff],
@@ -517,6 +614,12 @@ fn write(path: &Path, run: &RunRow, keep_days: u64, now: u64) -> Result<(), Fail
                 status_word(result.status),
                 result.millis
             ],
+        )?;
+    }
+    for (adapter, digest) in &run.surroundings {
+        tx.execute(
+            "INSERT INTO surroundings(run, adapter, digest) VALUES (?1, ?2, ?3)",
+            params![id, adapter, digest],
         )?;
     }
     for (unit, binary) in &run.untraced {

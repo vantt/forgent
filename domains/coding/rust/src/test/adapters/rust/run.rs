@@ -11,9 +11,7 @@ use crate::test::adapter::{
 use crate::test::fingerprint;
 use crate::test::junit;
 use crate::test::outcome::{Status, TestResult};
-use crate::test::run::{
-    cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, Refusal,
-};
+use crate::test::run::{cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure};
 use crate::test::store;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,17 +170,6 @@ pub fn compile_cache_with(
         env,
         version: version_text,
     })
-}
-
-/// A recording run in a Cargo workspace without the artifact table would drop every binary edge from the map.
-pub(crate) fn require_artifacts(settings: &TestSettings, root: &Path) -> Result<(), Refusal> {
-    if root.join("Cargo.toml").is_file() && settings.rust_artifacts.is_empty() {
-        return Err(Refusal {
-            code: "artifacts-undeclared",
-            detail: "recording needs verify.tests.rust.artifacts in a Cargo workspace: without it the map loses every built-artifact dependency".to_owned(),
-        });
-    }
-    Ok(())
 }
 
 /// Whether the declared runner can start: a `cargo <name>` runner needs `cargo-<name>`; any other is left to the spawn.
@@ -631,6 +618,7 @@ fn libtest_suites(
     build: &Build,
     stderr: &str,
     stdout: &str,
+    apart: &BTreeMap<String, String>,
 ) -> Vec<libtest::Suite> {
     let silent = own_harness(root, crates);
     let skipped = std::cell::Cell::new(false);
@@ -651,12 +639,59 @@ fn libtest_suites(
     if announced.is_empty() {
         return Vec::new();
     }
+    if !apart.is_empty() {
+        return suites_apart(announced, build, apart, stdout);
+    }
+    let summaries = stdout
+        .lines()
+        .filter(|l| l.starts_with("test result:"))
+        .count();
+    let binaries = announced.len();
     let suites = libtest::suites(announced, stdout);
+    // Binaries that start binaries print summaries of their own into the one stream: nothing is told by name.
+    if summaries > binaries && suites.iter().any(|s| s.broken.is_some()) {
+        eprintln!("coding test: more test summaries than binaries -- no results by binary.");
+        return Vec::new();
+    }
     if skipped.get() && suites.iter().any(|s| s.broken.is_some()) {
         eprintln!("coding test: a target with its own harness printed test lines -- no results by binary.");
         return Vec::new();
     }
     suites
+}
+
+/// Each announced binary from what it alone printed; the doctests, which no runner wraps, from the end of the one
+/// stream they print into after all binaries.
+fn suites_apart(
+    announced: Vec<String>,
+    build: &Build,
+    apart: &BTreeMap<String, String>,
+    stdout: &str,
+) -> Vec<libtest::Suite> {
+    let (docs, binaries): (Vec<String>, Vec<String>) =
+        announced.into_iter().partition(|id| id.ends_with("::doc"));
+    let printed = |id: &str| {
+        build
+            .tests
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| apart.get(t.executable.file_name()?.to_str()?))
+    };
+    let mut out: Vec<libtest::Suite> = binaries
+        .into_iter()
+        .map(|id| {
+            let printed = printed(&id).map_or("", String::as_str);
+            libtest::captured(id, printed)
+        })
+        .collect();
+    let blocks: Vec<&str> = stdout.split_inclusive('\n').collect();
+    let starts: Vec<usize> = (0..blocks.len())
+        .filter(|at| blocks[*at].starts_with("running "))
+        .collect();
+    if let Some(at) = starts.iter().rev().nth(docs.len().wrapping_sub(1)) {
+        out.extend(libtest::suites(docs, &blocks[*at..].concat()));
+    }
+    out
 }
 
 /// Runs the cargo/JUnit child, traced where it can be, reruns any named failures once without the trace, runs the
@@ -740,11 +775,15 @@ pub(super) fn run_cargo(
     }
     let cargo_args = all_args.as_slice();
     let chosen = if junit.is_some() { &everything } else { &plain };
-    let run_env: Vec<(String, String)> = env
+    let mut run_env: Vec<(String, String)> = env
         .iter()
         .chain(tracer.iter().flat_map(Tracer::variables))
         .cloned()
         .collect();
+    // Without a report of its own, each binary's output is what names its results.
+    if junit.is_none() && tracer.is_some() {
+        run_env.push(Tracer::capturing());
+    }
     let store = junit.and_then(|r| nextest_store(request.root, &scratch, &r.run, &r.report));
     let (report, store_args) = match store {
         Some((path, args)) => (Some(path), args),
@@ -825,6 +864,7 @@ pub(super) fn run_cargo(
         .map(|(before, after)| (after - before).max(0.0));
     let load = json!({"start": load_before, "end": fgos_process::facts::load_average_1m()});
     let mut counts = Vec::new();
+    let mut unit_millis = BTreeMap::new();
     let mut rerun = None;
     let mut results: Vec<TestResult> = Vec::new();
     let mut without_name: Vec<UnnamedFailure> = Vec::new();
@@ -832,6 +872,8 @@ pub(super) fn run_cargo(
     let mut stays: Vec<UnnamedFailure> = Vec::new();
     // The units red under the trace and green on the plain second run.
     let mut broken_by_trace: BTreeSet<String> = BTreeSet::new();
+    // The units whose output cannot be told apart.
+    let mut mixed: BTreeSet<String> = BTreeSet::new();
     let failed = if let Some(path) = &report {
         let cut = cut_short(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
         let _ = std::fs::remove_file(&cargo_stderr);
@@ -993,8 +1035,11 @@ pub(super) fn run_cargo(
         } else if code != 0 && !crates.is_empty() && interrupted().is_none() {
             built_nothing = build_of_run().is_none();
         }
+        let apart = tracer.as_ref().map(Tracer::printed).unwrap_or_default();
         let suites = match (&build, interrupted()) {
-            (Some(build), None) => libtest_suites(request.root, crates, build, &said, &printed),
+            (Some(build), None) => {
+                libtest_suites(request.root, crates, build, &said, &printed, &apart)
+            }
             _ => Vec::new(),
         };
         if !suites.is_empty() {
@@ -1004,7 +1049,22 @@ pub(super) fn run_cargo(
                 .then_some(path);
         }
         if code != 0 {
-            match libtest_failures(&printed, &targets, sole) {
+            let named = match apart.is_empty() || suites.is_empty() {
+                true => libtest_failures(&printed, &targets, sole),
+                false => Some(
+                    suites
+                        .iter()
+                        .flat_map(|suite| {
+                            suite
+                                .cases
+                                .iter()
+                                .filter(|(_, status)| *status == Status::Failed)
+                                .map(|(name, _)| (suite.id.clone(), name.clone()))
+                        })
+                        .collect(),
+                ),
+            };
+            match named {
                 Some(named) => {
                     results.extend(
                         named
@@ -1033,8 +1093,20 @@ pub(super) fn run_cargo(
             stays.push(unnamed(None, "a failing test line behind a green exit"));
             code = 1;
         }
+        unit_millis.extend(
+            suites
+                .iter()
+                .filter_map(|suite| Some((suite.id.clone(), suite.millis?))),
+        );
         // What passed or was ignored, by name; the failed ones are above.
         for suite in &suites {
+            if suite.dropped {
+                eprintln!(
+                    "coding test: {}: its output cannot be told apart -- nothing is kept of it.",
+                    suite.id
+                );
+                mixed.insert(suite.id.clone());
+            }
             if let Some(why) = suite.broken {
                 eprintln!("coding test: {}: {why} -- this proves nothing.", suite.id);
                 stays.push(unnamed(Some(&suite.id), why));
@@ -1156,6 +1228,8 @@ pub(super) fn run_cargo(
             "the run was filtered"
         } else if nameless || red.contains(id) {
             "its run was not green"
+        } else if mixed.contains(id) {
+            "its output cannot be told apart"
         } else if left_out.as_ref().is_none_or(|out| out.contains(id)) {
             "a filter of the runner may have left tests out"
         } else {
@@ -1190,6 +1264,7 @@ pub(super) fn run_cargo(
         failed_targets: failed,
         rerun,
         identity,
+        unit_millis,
         listed,
         built_nothing,
         run_untraced,
@@ -1349,6 +1424,62 @@ fn passed_again(results: &[TestResult], again: Option<&junit::Report>) -> bool {
     })
 }
 
+/// What the build and the runner are told through the environment: a profile, a linker, a wrapper.
+fn told_env() -> Vec<(String, String)> {
+    let mut told: Vec<String> = std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .filter(|name| {
+            ["CARGO_PROFILE_", "CARGO_BUILD_", "NEXTEST_"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || name.starts_with("CARGO_TARGET_")
+                    && (name.ends_with("_RUSTFLAGS") || name.ends_with("_LINKER"))
+                || name == "RUSTC"
+                || name == "RUSTC_WORKSPACE_WRAPPER"
+        })
+        // How many build at once and where to changes no result.
+        .filter(|name| name != "CARGO_BUILD_JOBS" && !name.ends_with("_DIR"))
+        .collect();
+    told.sort();
+    let env = [
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTDOCFLAGS",
+        "CARGO_BUILD_TARGET",
+        "RUST_TEST_THREADS",
+    ];
+    env.into_iter()
+        .map(str::to_owned)
+        .chain(told)
+        .map(|name| {
+            let value = std::env::var(&name).unwrap_or_default();
+            (name, value)
+        })
+        .collect()
+}
+
+/// What surrounds a cargo run before one: the toolchain, the declared runner and the variables. The lock file and the
+/// toolchain file are in each binary's list.
+pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
+    let mut tools = vec![
+        said_by(root, "rustc", &["-vV"]).unwrap_or_default(),
+        said_by(root, "cargo", &["-V"]).unwrap_or_default(),
+    ];
+    let runner = settings.rust_junit.as_ref().map(|r| r.run.clone());
+    let runner = runner.unwrap_or_default();
+    tools.extend(
+        runner
+            .first()
+            .and_then(|program| fingerprint::program_stamp(root, program)),
+    );
+    RunIdentity {
+        command: runner,
+        group: Vec::new(),
+        tools,
+        env: told_env(),
+    }
+}
+
 /// What a cargo run is made of: the runner's words, how the crates were chosen, the toolchain and the flags that shape
 /// a build. `None` when the toolchain or the runner does not say its version.
 fn identity(
@@ -1374,29 +1505,6 @@ fn identity(
             tools.push(said_by(root, "cargo", &[subcommand, "--version"])?);
         }
     }
-    // What the build and the runner are told through the environment: a profile, a linker, a wrapper.
-    let mut told: Vec<String> = std::env::vars_os()
-        .filter_map(|(name, _)| name.into_string().ok())
-        .filter(|name| {
-            ["CARGO_PROFILE_", "CARGO_BUILD_", "NEXTEST_"]
-                .iter()
-                .any(|prefix| name.starts_with(prefix))
-                || name.starts_with("CARGO_TARGET_")
-                    && (name.ends_with("_RUSTFLAGS") || name.ends_with("_LINKER"))
-                || name == "RUSTC"
-                || name == "RUSTC_WORKSPACE_WRAPPER"
-        })
-        // How many build at once and where to changes no result.
-        .filter(|name| name != "CARGO_BUILD_JOBS" && !name.ends_with("_DIR"))
-        .collect();
-    told.sort();
-    let env = [
-        "RUSTFLAGS",
-        "CARGO_ENCODED_RUSTFLAGS",
-        "RUSTDOCFLAGS",
-        "CARGO_BUILD_TARGET",
-        "RUST_TEST_THREADS",
-    ];
     Some(RunIdentity {
         command: std::iter::once(command.program)
             .chain(command.args)
@@ -1404,15 +1512,7 @@ fn identity(
             .collect(),
         group: cargo_args.to_vec(),
         tools,
-        env: env
-            .into_iter()
-            .map(str::to_owned)
-            .chain(told)
-            .map(|name| {
-                let value = std::env::var(&name).unwrap_or_default();
-                (name, value)
-            })
-            .collect(),
+        env: told_env(),
     })
 }
 

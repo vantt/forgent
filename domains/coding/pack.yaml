@@ -216,8 +216,8 @@ verbs:
   externalEffect: false
   paginated: false
 - name: test
-  invoke: fgos coding test <plan [--base <ref>] [--scope own|affected|all] [--defer-over <s>]|run [--base <ref>] [--only <adapter>] [--scope own|affected|all] [--compile-cache] [--defer-over <s>] [--record] [-- <runner args>]|refresh [-- <runner args>]|report>
-  description: 'Select and run the tests a change can reach. plan answers which test files the dependency map ties to the changed paths (each with its reason), which heavy ones wait for the full run, and which Rust crates the change reaches; a base that does not resolve, no change at all or no map answers the whole suite. run runs the project''s declared Node runner over the chosen files (the runner arguments after -- pass unchanged) and cargo test over the reached crates, inside the machine-wide full-suite queue when the job is suite-sized (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and through a local sccache when the global-only verify.compileCache is sccache), and runs at most ten failing files once more (a pass then is green but flaky). refresh runs the whole suite recording what each test file reads and rebuilds the map; report summarises the recorded runs.'
+  invoke: fgos coding test <plan [--base <ref>] [--scope own|affected|all] [--defer-over <s>]|run [--base <ref>] [--only <adapter>] [--scope own|affected|all] [--compile-cache] [--defer-over <s>] [-- <runner args>]|report>
+  description: 'Select and run the tests a change can reach. plan answers, per adapter, which units are chosen (each with its reason), which heavy ones wait for the full run, and which changed paths nothing lists. A unit is left out only when no changed path is reached or named by a list kept of it and a complete list of it was recorded with the inputs it has now; a base that does not resolve or no change at all answers the whole suite. run runs each adapter''s runner over its chosen units (the runner arguments after -- pass unchanged), inside the machine-wide full-suite queue when the job is suite-sized (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and through a local sccache when the global-only verify.compileCache is sccache), runs at most ten failing files once more (a pass then is green but flaky), and keeps every run''s lists and results in the result store. report summarises the recorded runs.'
   parameters:
     type: object
     properties:
@@ -227,7 +227,6 @@ verbs:
         enum:
         - plan
         - run
-        - refresh
         - report
     positional:
     - sub
@@ -236,12 +235,11 @@ verbs:
   examples:
   - fgos coding test plan --base origin/main
   - fgos coding test run --base origin/main -- --test-concurrency=4
-  - fgos coding test refresh
   - fgos coding test report --json
   subcommands:
     plan:
       effect: read
-      description: 'Print what a change selects against the base: the changed paths, each selected test file with its reason, the heavy files deferred, and the Rust crates reached; --json answers the same in an envelope.'
+      description: 'Print what a change selects against the base: the changed paths, per adapter the chosen units with their reasons and the heavy ones deferred, and the paths nothing lists; --json answers the same in an envelope.'
       parameters:
         type: object
         properties:
@@ -250,7 +248,7 @@ verbs:
             description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
           scope:
             type: string
-            description: 'How widely tests are chosen; only affected (the default) is served yet, own and all are refused.'
+            description: 'How widely tests are chosen: own is the changed tests and the tests of the package a changed file is in (as affected where no package is known), affected (the default) is everything the change can reach, all is everything.'
             enum:
             - own
             - affected
@@ -263,7 +261,7 @@ verbs:
       - fgos coding test plan --base origin/main --json
     run:
       effect: write
-      description: Run the plan. The Node runner gets the chosen files then the arguments after --; cargo test gets the reached crates. --record also records what each chosen file reads and replaces the map entries of the files that passed.
+      description: Run the plan. Each adapters runner gets its chosen units then the arguments after --. Every run records what each unit read and how it answered.
       parameters:
         type: object
         properties:
@@ -275,7 +273,7 @@ verbs:
             description: 'Run only the adapter of this name: a language of the project, or a name under verify.tests.adapters.'
           scope:
             type: string
-            description: 'How widely tests are chosen; only affected (the default) is served yet, own and all are refused.'
+            description: 'How widely tests are chosen: own is the changed tests and the tests of the package a changed file is in (as affected where no package is known), affected (the default) is everything the change can reach, all is everything.'
             enum:
             - own
             - affected
@@ -286,25 +284,13 @@ verbs:
           defer-over:
             type: number
             description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).
-          record:
-            type: boolean
-            description: Record what each chosen file reads and update the map entries of the files that passed.
         required: []
       examples:
       - fgos coding test run --base origin/main
       - fgos coding test run --only node -- --test-name-pattern=parser
-    refresh:
-      effect: write
-      description: Run the whole Node suite with every file recording what it reads, audit the old map against the record, and rebuild the map at HEAD. Waits for the machine-wide full-suite queue.
-      parameters:
-        type: object
-        properties: {}
-        required: []
-      examples:
-      - fgos coding test refresh
     report:
       effect: read
-      description: 'Summarise the recorded runs: how often the whole suite ran and why, wall time per run, the selected share of the suite and the heavy files deferred.'
+      description: 'Summarise the recorded runs: how often the whole suite ran and why, wall time per run, the selected share of the suite, the heavy files deferred, the share of time skipping would save, the median unit time, reruns of the same inputs and contradictions between them, and what a fingerprint does not see.'
       parameters:
         type: object
         properties: {}
@@ -312,14 +298,14 @@ verbs:
       examples:
       - fgos coding test report --json
   guide:
-    changes: plan and report write nothing. run and refresh write the run metrics line and, when recording, the dependency map under the main checkout's .fgos/runtime; the test runner and cargo write what they write.
-    prerequisites: The project declares its Node runner in verify.tests.node.run when it has Node test files (else run refuses node-runner-undeclared), and verify.tests.rust.artifacts in a Cargo workspace before recording (else artifacts-undeclared).
+    changes: plan and report write nothing. run writes the run metrics line and the result store under the main checkout's .fgos/runtime; the test runner and cargo write what they write.
+    prerequisites: The project declares its Node runner in verify.tests.node.run when it has Node test files (else run refuses node-runner-undeclared).
     exitCodes:
     - 0 answered, or every test run passed (a file that passed only on its rerun counts as passed)
     - '1 a test failed (or the exit of the runner or cargo); 128+n when signal n ended the run'
     - '4 refused: unknown sub-command or option, or a bad flag value'
-    - '2 refused by code: settings-invalid, node-runner-undeclared, artifacts-undeclared, no-tests, queue-unavailable'
-    next: Run the deferred heavy files in the full run; refresh the map when report shows many unmapped files.
+    - '2 refused by code: settings-invalid, node-runner-undeclared, no-tests, queue-unavailable'
+    next: Run the deferred heavy files in the full run; read the reasons of a unit that runs more often than expected.
   touchesState: false
   externalEffect: true
   paginated: false
