@@ -8,6 +8,7 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
+sha2.workspace = true
 # The rotation handoff is a start-context contributor (the crate's Contributor port).
 fgos-agent-start-context = { path = "../../agent-start-context/rust" }
 fgos-agent-protocol = { path = "../../agent-protocol/rust" }

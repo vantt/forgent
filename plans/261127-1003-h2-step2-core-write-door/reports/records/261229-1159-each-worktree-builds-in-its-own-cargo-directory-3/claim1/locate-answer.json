@@ -1,0 +1,506 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T07:04:08.548Z",
+  "data_hash": "a96d7f1506137637dd3098d1438b6857dc93222d165babdc623420afd0def5d7",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "5. Supervisor and gate",
+              "5.4 Lane pool (top-level worker seats)"
+            ],
+            "excerpt": "... kind of Convention. An inherited cargo build directory is never passed on.\n- **Shared Cargo target.** When running a check argv ins",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/platform/packaging-distribution/spec.md",
+            "title": "spec",
+            "section": [
+              "Spec: Packaging-Distribution",
+              "6. Doctor And Fix"
+            ],
+            "excerpt": "...ackages/distribution/rust/src/targets.rs`, `apps/fgos/src/wiring/worktree.rs`. `fgos worktree remove` on a dirty worktree answers `worktree-dirty-preserved`. Every kept cache (land, releas",
+            "axes": {
+              "area": "packaging-distribution",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/platform/packaging-distribution/contracts/setup-doctor-registry.md",
+            "title": "setup-doctor-registry",
+            "section": [
+              "Contract: Setup Doctor Registry",
+              "Retained Distribution Source Detail",
+              "Contributor hooks setup"
+            ],
+            "excerpt": "...is a\n  one-time manual step for contributors, not a requirement for installing\n  or running `fgos` itself.\n- In fgOS source checkouts, the ho",
+            "axes": {
+              "area": "packaging-distribution",
+              "question": "obligation"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/knowledge/fgos-cook-worktree-claim-before-drive/fgos-cook-worktree-claim-before-drive.md",
+            "title": "fgos-cook-worktree-claim-before-drive",
+            "section": [
+              "Why `/fgOS:cook` claims a worktree before driving instead of dirtying the main checkout",
+              "The bug, confirmed live before the fix"
+            ],
+            "excerpt": "...\nBefore this item, `plugins/fgOS/skills/cook/SKILL.md`'s own Hard rules\nsection stated the old contract verb",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/knowledge/why-malformed-cli-invocations-now-leave-a-provenance-trace/cli-invocation-fault-provenance.md",
+            "title": "cli-invocation-fault-provenance",
+            "section": [
+              "Why malformed CLI invocations now leave a provenance trace",
+              "Why the record follows the main checkout, never a worktree"
+            ],
+            "excerpt": "...\nLinked worktrees never carry their own `.fgos/` (ADR0020). When the\nresolved store is missing or is a linked worktre",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/knowledge/why-the-main-checkout-lock-hook-used-to-block-worktree-commi/why-the-main-checkout-lock-hook-used-to-block-worktree-commits.md",
+            "title": "why-the-main-checkout-lock-hook-used-to-block-worktree-commits",
+            "section": [
+              "Why the main-checkout-lock hook used to block worktree commits it had no reason to touch",
+              "The asymmetry that gave it away"
+            ],
+            "excerpt": "...\nThe same file already has a second guard,\n`currentFgwBranchIfMainCheckout`, that correctly tells a worktree apart",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+            "title": "install-fgos-in-a-project-and-use-doctor",
+            "section": [
+              "How to install fgOS in a project and use fgos doctor",
+              "4. Every doctor check",
+              "4.1. Machine and installation"
+            ],
+            "excerpt": "...tree code, or rebuild/stage/upgrade to update plain `fgos`; no automatic fix. Skips outside source checkouts, absent activation,",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 8,
+            "path": "docs/how-to/use-fast-test-feedback-commands.md",
+            "title": "use-fast-test-feedback-commands",
+            "section": [
+              "Use The Fast Test-Feedback Commands",
+              "`fgos coding verify`"
+            ],
+            "excerpt": "...and\ntime, at `.fgos/runtime/coding/verify/<tree>/<mergeBase>-<checksDigest>.json`\nof the main checkout. A run against another base or another policy never\nreplaces an earlier rec",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 9,
+            "path": "docs/knowledge/why-a-work-branch-must-never-be-git-checkout-d-directly-on-t/direct-branch-checkout-on-main-checkout-instead-of-worktree.md",
+            "title": "direct-branch-checkout-on-main-checkout-instead-of-worktree",
+            "section": [
+              "Why a work branch must never be `git checkout`'d directly on the main checkout",
+              "Update: a doc reminder alone wasn't enough (`tsk-4hkd`)"
+            ],
+            "excerpt": "...\n> its own git-dir under `.git/worktrees/<name>`). If they're equal (main\n> checkout) AND the curren",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 10,
+            "path": "docs/platform/host-invocation-routing/architecture/release-boundaries.md",
+            "title": "release-boundaries",
+            "section": [
+              "Architecture: Release Boundaries",
+              "Restored class definitions"
+            ],
+            "excerpt": "...is enforced or shipped.\n\n**Code evidence:** `packages/host-runtime/rust/src/contracts.rs:377-393`.\n\n````md\n**Core component** — required for a useful fgOS release; owned by fg",
+            "axes": {
+              "area": "host-invocation-routing",
+              "question": "rationale"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "platform",
+            "home": "docs/",
+            "candidates": 6
+          },
+          {
+            "axis": "area",
+            "value": "packaging-distribution",
+            "home": "docs/platform/packaging-distribution/",
+            "candidates": 2
+          },
+          {
+            "axis": "area",
+            "value": "host-invocation-routing",
+            "home": "docs/platform/host-invocation-routing/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 2
+          },
+          {
+            "axis": "question",
+            "value": "obligation",
+            "home": null,
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "rationale",
+            "home": null,
+            "candidates": 1
+          }
+        ],
+        "mentions": [
+          {
+            "term": "CARGO_TARGET_DIR",
+            "total": 9,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+                "section": [
+                  "How to install fgOS in a project and use fgos doctor",
+                  "1. The two layers and who owns what"
+                ],
+                "line": 41,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/how-to/measure-a-real-case.md",
+                "section": [
+                  "How-To: Measure a Real Case with Observe Metrics",
+                  "5. Staging & Verifying the Host Runtime"
+                ],
+                "line": 114,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/how-to/recover-main-checkout-after-ignored-files-wipe.md",
+                "section": [
+                  "Recover the main checkout after its ignored paths were deleted",
+                  "3. Cargo build"
+                ],
+                "line": 67,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-confinement/spec.md",
+                "section": [
+                  "Spec: Agent Confinement Authority",
+                  "9. Default implementation đầu tiên",
+                  "9.5 Build directory của worktree — build ra đĩa, không ra `/tmp` của lồng"
+                ],
+                "line": 827,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/agent-confinement/spec.md",
+                "section": [
+                  "Spec: Agent Confinement Authority",
+                  "9. Default implementation đầu tiên",
+                  "9.6 Build directory của head — một thư mục cargo ghi được cho mỗi role"
+                ],
+                "line": 873,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/packaging-distribution/spec.md",
+                "section": [
+                  "Spec: Packaging-Distribution",
+                  "6. Doctor And Fix"
+                ],
+                "line": 199,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 215,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "16. Lịch sử quyết định"
+                ],
+                "line": 438,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/session-host/spec.md",
+                "section": [
+                  "Session Host Component Specification",
+                  "8. Head sessions and rotation",
+                  "8.9 The confined door: ticket verbs, `session stop`, `forQuestion`"
+                ],
+                "line": 238,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "<project>-worktrees/targets/<name>",
+            "total": 0,
+            "truncated": false,
+            "sections": []
+          },
+          {
+            "term": "fgos coding verify",
+            "total": 16,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding test plan` and `run`"
+                ],
+                "line": 53,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/how-to/use-fast-test-feedback-commands.md",
+                "section": [
+                  "Use The Fast Test-Feedback Commands",
+                  "`fgos coding verify`"
+                ],
+                "line": 149,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/architecture-map.md",
+                "section": [
+                  "Architecture Map",
+                  "6. Component Registry"
+                ],
+                "line": 290,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "6. Settled facts"
+                ],
+                "line": 335,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Check và moment là hai cấu hình của coding pack"
+                ],
+                "line": 351,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Toolchain port và default ladder trong coding pack"
+                ],
+                "line": 357,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-authority/spec.md",
+                "section": [
+                  "Component Authority Specification",
+                  "7. Lịch sử quyết định",
+                  "Chọn test và verify thành verb của coding pack"
+                ],
+                "line": 369,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/component-boundary.md",
+                "section": [
+                  "Component Boundary",
+                  "4. Current High-Level Components"
+                ],
+                "line": 82,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 225,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "16. Lịch sử quyết định"
+                ],
+                "line": 420,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "5. Flows"
+                ],
+                "line": 303,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/supervision/spec.md",
+                "section": [
+                  "Supervision Component Specification",
+                  "8. Lịch sử quyết định"
+                ],
+                "line": 410,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/system-overview/spec.md",
+                "section": [
+                  "Spec: System Overview",
+                  "Shared Entities"
+                ],
+                "line": 144,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "6. Business Rules"
+                ],
+                "line": 375,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "18. Pointers",
+                  "Lệnh cổng cuối khai trên activity integrate (owner 2026-12-25, row `p-bii76twi4s`)"
+                ],
+                "line": 1106,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/reading-map.md",
+                "section": [
+                  "Documentation Reading Map",
+                  "5. Detailed Product And Source Map"
+                ],
+                "line": 227,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "targets/gate-<name>",
+            "total": 3,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/platform/packaging-distribution/spec.md",
+                "section": [
+                  "Spec: Packaging-Distribution",
+                  "6. Doctor And Fix"
+                ],
+                "line": 201,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "5. Supervisor and gate",
+                  "5.4 Lane pool (top-level worker seats)"
+                ],
+                "line": 215,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/session-host/spec.md",
+                "section": [
+                  "Session Host Component Specification",
+                  "8. Head sessions and rotation",
+                  "8.10 Sleeping heads and the agents view"
+                ],
+                "line": 263,
+                "missedBySearch": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 14,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": {
+      "path": "docs/how-to/use-fast-test-feedback-commands.md",
+      "section": "Evidence"
+    }
+  }
+}

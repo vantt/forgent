@@ -17,7 +17,7 @@ pub use fgos_semantic_search::{EmbedderChoice, SharedLock, WorkerLauncher};
 
 use crate::port::{
     Answer, Candidate, Freshness, Group, IndexKind, IndexState, LocateError, Locator, Part, Place,
-    Query, CANDIDATES_MAX,
+    Query, Registration, CANDIDATES_MAX,
 };
 use crate::profile::{self, PLATFORM};
 use crate::scan;
@@ -325,6 +325,7 @@ fn candidate(found: LocateCandidate) -> Candidate {
         excerpt: found.excerpt,
         axes: found.facets,
         outside_region: found.outside_region,
+        registration: Registration::Unknown,
     }
 }
 

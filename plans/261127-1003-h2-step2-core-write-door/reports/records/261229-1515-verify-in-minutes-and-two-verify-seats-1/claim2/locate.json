@@ -1,0 +1,142 @@
+{
+ "query": "A checkout of the merge base has no diff, so `fgos coding test run` there plans the whole suite; the branch-point run must plan from the branch changed paths in `FGOS_VERIFY_CHANGED_FILES` to run the same selection as the branch.",
+ "candidates": [
+  {
+   "path": "docs/platform/convention/spec.md",
+   "section": [
+    "Convention Component Specification",
+    "3. Rule model",
+    "3.4 Build directories"
+   ],
+   "why_not": "Section 3.4 declares build directory paths, not which tests the branch-point run selects."
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "why_not": "States narrowing by failing test names, not planning from the changed paths; the user-facing selection rule is in the how-to."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+   "section": [
+    "How to install fgOS in a project and use fgos doctor",
+    "4. Every doctor check",
+    "4.3. Agent CLIs, trust and Workflow readiness"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+   "section": [
+    "How to install fgOS in a project and use fgos doctor",
+    "4. Every doctor check",
+    "4.7. Every row and its registered fix"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding test plan` and `run`"
+   ],
+   "missedBySearch": false,
+   "handling": "updated"
+  },
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding verify`"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-confinement/spec.md",
+   "section": [
+    "Spec: Agent Confinement Authority",
+    "9. Default implementation \u0111\u1ea7u ti\u00ean",
+    "9.5 Build directory c\u1ee7a worktree \u2014 build ra \u0111\u0129a, kh\u00f4ng ra `/tmp` c\u1ee7a l\u1ed3ng"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Toolchain port v\u00e0 default ladder trong coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Ch\u1ecdn test v\u00e0 verify th\u00e0nh verb c\u1ee7a coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/packaging-distribution/contracts/setup-doctor-registry.md",
+   "section": [
+    "Contract: Setup Doctor Registry",
+    "Registered inventory"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/packaging-distribution/spec.md",
+   "section": [
+    "Spec: Packaging-Distribution",
+    "Retained Distribution Source Detail",
+    "Spec: Distribution",
+    "Data Dictionary"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/process/spec.md",
+   "section": [
+    "Process Facts And Control Component Specification",
+    "1. Purpose"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "17. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Giao k\u00e8o verify gi\u1eefa harness v\u00e0 l\u1ec7nh c\u1ee7a d\u1ef1 \u00e1n (2026-12-25)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  }
+ ]
+}

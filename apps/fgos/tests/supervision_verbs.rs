@@ -743,39 +743,10 @@ fn git_events(scene: &Scene, event_type: &str) -> usize {
 // deadline (a passed deadline with no event defaults nothing: the keeper reads no clock), applies it once, closes the
 // event, and that a key of 0 turns it off.
 #[test]
-fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
-    let off = Scene::new(
-        "defaults-off",
-        &WATCHER_CONFIG.replace(
-            "  defaultAction: none\nsupervisor:",
-            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nsupervisor:",
-        ),
-    );
+fn a_keeper_run_defaults_a_due_question_once() {
     let started = std::time::Instant::now();
     let on = Scene::new("defaults-on", WATCHER_CONFIG);
-    // The ask refuses a deadline that has passed by the time it reads it, and how long an ask takes to get there
-    // follows the machine's load. Building a scene runs many more processes than one ask, so the time it just
-    // took bounds that; on an idle machine the deadline stays a few seconds ahead.
-    let ahead = started.elapsed().as_secs().max(5);
-    let now = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-    };
-    // Each question's deadline is counted from its own ask, and the tick runs once the later one has passed.
-    let ask_due = |scene: &Scene| {
-        let at = now() + ahead;
-        (
-            ask_with_deadline(scene, &fgos_identity::text::iso_utc(at, 0)),
-            at,
-        )
-    };
-    let (quiet, _) = ask_due(&off);
-    let (due, due_at) = ask_due(&on);
-    while now() <= due_at {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
+    let due = ask_and_wait_until_due(&on, started);
 
     // The deadline has passed but the scheduler has not said so: the keeper waits on the event, not on time.
     keep(&on);
@@ -802,10 +773,42 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     assert_eq!(question_state(&on, &due), "defaulted");
     let defaulted = git_events(&on, "questions.defaulted");
     assert_eq!(defaulted, 1, "one defaulted record across two runs");
+}
 
+#[test]
+fn a_keeper_run_with_a_key_of_zero_defaults_none() {
+    let started = std::time::Instant::now();
+    let off = Scene::new(
+        "defaults-off",
+        &WATCHER_CONFIG.replace(
+            "  defaultAction: none\nsupervisor:",
+            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nsupervisor:",
+        ),
+    );
+    let quiet = ask_and_wait_until_due(&off, started);
     off.data(&["scheduler", "pulse", "--json"]);
     keep(&off);
     assert_eq!(question_state(&off, &quiet), "open");
+}
+
+/// Asks one question with a deadline a few seconds ahead and waits until it has passed. The ask refuses a deadline
+/// that has passed by the time it reads it, and how long an ask takes to get there follows the machine's load.
+/// Building a scene runs many more processes than one ask, so the time since `started`, when the scene's build
+/// began, bounds that; on an idle machine the deadline stays a few seconds ahead.
+fn ask_and_wait_until_due(scene: &Scene, started: std::time::Instant) -> String {
+    let ahead = started.elapsed().as_secs().max(5);
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let at = now() + ahead;
+    let id = ask_with_deadline(scene, &fgos_identity::text::iso_utc(at, 0));
+    while now() <= at {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    id
 }
 
 #[test]
@@ -1106,6 +1109,21 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         named("/dirty", "worktree-dirty-preserved")
             && named("/undelivered", "worktree-delivery-unreachable")
             && !kept.iter().any(|(subject, _)| subject.ends_with(&running)),
+        "{report}"
+    );
+
+    // The refused event stays open. The worktree is used again and its work lands: the old idle verdict is not it.
+    let dirty = worktrees.join("dirty");
+    git(&dirty, &["add", "scratch.txt"]);
+    git(&dirty, &["commit", "-q", "-m", "used again"]);
+    git(&project, &["merge", "-q", "--no-edit", "dirty"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let report = keep(&scene);
+    assert!(
+        alive("dirty")
+            && kept_of(&report).iter().any(|(subject, code)| {
+                subject.ends_with("/dirty") && code == "worktree-not-idle"
+            }),
         "{report}"
     );
 
@@ -4646,92 +4664,103 @@ fn mail_that_arrived_after_the_last_nudge_does_not_inherit_the_spent_tries() {
 // No other test replays old unread mail through the keeper's identity, lock and activity skips.
 // These are conservative skips, not evidence that one caused the historical planner's missed wake.
 #[test]
-fn old_mail_survives_a_missing_holder_a_busy_record_and_unknown_activity_and_is_retried_next_run() {
+fn old_mail_survives_a_missing_holder_and_is_retried_next_run() {
+    old_mail_kept_then_retried("unlisted-head");
+}
+
+#[test]
+fn old_mail_survives_a_holder_without_a_cli_session_and_is_retried_next_run() {
+    old_mail_kept_then_retried("holder-without-cli-session");
+}
+
+#[test]
+fn old_mail_survives_a_busy_record_and_is_retried_next_run() {
+    old_mail_kept_then_retried("record-busy");
+}
+
+#[test]
+fn old_mail_survives_unknown_activity_and_is_retried_next_run() {
+    old_mail_kept_then_retried("activity-unknown");
+}
+
+fn old_mail_kept_then_retried(case: &str) {
     use fgos_mailbox::record::{Paths, Wait};
     let config = WATCHER_CONFIG.replace(
         "  idleIntervalSec: 1",
         "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
     );
-    for case in [
-        "unlisted-head",
-        "holder-without-cli-session",
-        "record-busy",
-        "activity-unknown",
-    ] {
-        let scene = Scene::new(case, &config);
-        let (herdr, record, now) = old_idle_mail(&scene);
-        let identity = fgos_identity::directory::directory(&scene.root.join("state"));
-        let mut removed = Vec::new();
-        if case == "unlisted-head" {
-            for entry in fs::read_dir(&identity).unwrap().flatten() {
-                if entry.path().extension().is_some_and(|e| e == "json") {
-                    removed.push((entry.path(), fs::read(entry.path()).unwrap()));
-                    fs::remove_file(entry.path()).unwrap();
-                }
+    let scene = Scene::new(case, &config);
+    let (herdr, record, now) = old_idle_mail(&scene);
+    let identity = fgos_identity::directory::directory(&scene.root.join("state"));
+    let mut removed = Vec::new();
+    if case == "unlisted-head" {
+        for entry in fs::read_dir(&identity).unwrap().flatten() {
+            if entry.path().extension().is_some_and(|e| e == "json") {
+                removed.push((entry.path(), fs::read(entry.path()).unwrap()));
+                fs::remove_file(entry.path()).unwrap();
             }
-            assert!(!removed.is_empty(), "the registered holder was removed");
         }
-        // Identity still lists the head as running, so the keeper reaches its holder and finds no CLI session.
-        if case == "holder-without-cli-session" {
-            for entry in fs::read_dir(&identity).unwrap().flatten() {
-                if entry.path().extension().is_some_and(|e| e == "json") {
-                    removed.push((entry.path(), fs::read(entry.path()).unwrap()));
-                }
-            }
-            edit_head_identity(&scene, |record| {
-                record["ids"].as_object_mut().unwrap().remove("cliSession");
-            });
-            let listed = scene.data(&["session", "list", "--json"]).to_string();
-            assert!(listed.contains("head:planner-old-mail"), "{listed}");
-        }
-        if case == "activity-unknown" {
-            fs::write(herdr.dir.join("agent-status"), "unknown").unwrap();
-        }
-        let mut lock = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
-        if case == "record-busy" {
-            lock.acquire(
-                Paths::lock_name(),
-                &record.paths().lock_params().unwrap(),
-                Wait::Try,
-            )
-            .unwrap();
-        }
-        let out = scene.run(&["keeper", "run", "--json"]);
-        assert!(out.status.success(), "{case}: {}", text(&out));
-        assert!(
-            !idle_nudge_history(&scene).exists(),
-            "{case}: no try consumed"
-        );
-        assert!(
-            !String::from_utf8_lossy(&out.stderr).contains("idle-nudge at="),
-            "{case}: no wake attempted"
-        );
-        drop(lock);
-        let limits = fgos_mailbox::limits::load(None).unwrap().limits;
-        let key = fgos_mailbox_core::WriterKey::new("old-mail").unwrap();
-        let stamp = fgos_mailbox_core::Timestamp::from_millis(now as u64 * 1000);
-        assert_eq!(
-            fgos_mailbox::verbs::pending_age_secs(&record, &key, Wait::Try, stamp, &limits)
-                .unwrap(),
-            Some(120),
-            "{case}: mail remains pending"
-        );
-        for (path, bytes) in removed {
-            fs::write(path, bytes).unwrap();
-        }
-        fs::write(herdr.dir.join("agent-status"), "idle").unwrap();
-        keep(&scene);
-        let retried: Value =
-            serde_json::from_slice(&fs::read(idle_nudge_history(&scene)).unwrap()).unwrap();
-        assert_eq!(
-            retried["head:planner-old-mail"]["tries"], 1,
-            "{case}: {retried}"
-        );
-        assert_eq!(
-            retried["head:planner-old-mail"]["result"]["status"], "refused",
-            "{case}: {retried}"
-        );
+        assert!(!removed.is_empty(), "the registered holder was removed");
     }
+    // Identity still lists the head as running, so the keeper reaches its holder and finds no CLI session.
+    if case == "holder-without-cli-session" {
+        for entry in fs::read_dir(&identity).unwrap().flatten() {
+            if entry.path().extension().is_some_and(|e| e == "json") {
+                removed.push((entry.path(), fs::read(entry.path()).unwrap()));
+            }
+        }
+        edit_head_identity(&scene, |record| {
+            record["ids"].as_object_mut().unwrap().remove("cliSession");
+        });
+        let listed = scene.data(&["session", "list", "--json"]).to_string();
+        assert!(listed.contains("head:planner-old-mail"), "{listed}");
+    }
+    if case == "activity-unknown" {
+        fs::write(herdr.dir.join("agent-status"), "unknown").unwrap();
+    }
+    let mut lock = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+    if case == "record-busy" {
+        lock.acquire(
+            Paths::lock_name(),
+            &record.paths().lock_params().unwrap(),
+            Wait::Try,
+        )
+        .unwrap();
+    }
+    let out = scene.run(&["keeper", "run", "--json"]);
+    assert!(out.status.success(), "{case}: {}", text(&out));
+    assert!(
+        !idle_nudge_history(&scene).exists(),
+        "{case}: no try consumed"
+    );
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains("idle-nudge at="),
+        "{case}: no wake attempted"
+    );
+    drop(lock);
+    let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+    let key = fgos_mailbox_core::WriterKey::new("old-mail").unwrap();
+    let stamp = fgos_mailbox_core::Timestamp::from_millis(now as u64 * 1000);
+    assert_eq!(
+        fgos_mailbox::verbs::pending_age_secs(&record, &key, Wait::Try, stamp, &limits).unwrap(),
+        Some(120),
+        "{case}: mail remains pending"
+    );
+    for (path, bytes) in removed {
+        fs::write(path, bytes).unwrap();
+    }
+    fs::write(herdr.dir.join("agent-status"), "idle").unwrap();
+    keep(&scene);
+    let retried: Value =
+        serde_json::from_slice(&fs::read(idle_nudge_history(&scene)).unwrap()).unwrap();
+    assert_eq!(
+        retried["head:planner-old-mail"]["tries"], 1,
+        "{case}: {retried}"
+    );
+    assert_eq!(
+        retried["head:planner-old-mail"]["result"]["status"], "refused",
+        "{case}: {retried}"
+    );
 }
 
 #[test]
@@ -6334,226 +6363,233 @@ fn a_keeper_run_never_runs_an_unmarked_addon_script_or_another_projects() {
 // The one keeper pass over bare committed items; what takes a place is proved beside `discovering` in
 // apps/fgos/src/wiring/supervision.rs, and the start itself in apps/fgos/tests/workflow_verbs.rs.
 #[test]
-fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_starts_none() {
-    for (limit, started) in [(None, 2), (Some(0), 0)] {
-        let mut config = WATCHER_CONFIG.replace(
-            "  defaultAction: none\n",
-            "  defaultAction: none\n  schedulingSources: [workflow-cases]\n",
+fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest() {
+    discoveries_under(None, 2);
+}
+
+#[test]
+fn max_discoveries_of_zero_starts_none() {
+    discoveries_under(Some(0), 0);
+}
+
+fn discoveries_under(limit: Option<u32>, started: usize) {
+    let mut config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [workflow-cases]\n",
+    );
+    if let Some(limit) = limit {
+        config = config.replace(
+            "supervisor:\n",
+            &format!("supervisor:\n  maxDiscoveries: {limit}\n"),
         );
-        if let Some(limit) = limit {
-            config = config.replace(
-                "supervisor:\n",
-                &format!("supervisor:\n  maxDiscoveries: {limit}\n"),
-            );
-        }
-        let scene = Scene::new(&format!("discoveries-{started}"), &config);
-        // The first row in pull order has a discussion, and the scene's seed discussion and plan stand beside them:
-        // none of those takes a place.
-        let created: Vec<String> = [
-            "Fable loom",
-            "Alpha door",
-            "Bravo lamp",
-            "Cedar gate",
-            "Delta well",
-            "Ember kiln",
-        ]
-        .iter()
-        .map(|title| add_backlog_row(&scene, title))
-        .collect();
-        git(
-            &scene.project(),
-            &["add", "-f", "domains/coding/compiled.json"],
-        );
-        git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
-        for row in &created {
-            scene.data(&["backlog", "set", row, "--ceiling", "plan"]);
-        }
-        // A pull order that is neither the order of creation nor of the ids: the smaller the effort and risk, the
-        // earlier a row is pulled.
-        let mut by_id = created[1..].to_vec();
-        by_id.sort();
-        let mut pulled: Vec<String> = created[1..].iter().rev().cloned().collect();
-        if pulled == by_id {
-            pulled.swap(0, 1);
-        }
-        let mut rows = vec![created[0].clone()];
-        rows.extend(pulled);
-        let sizes = [
-            ("S", "low"),
-            ("S", "medium"),
-            ("S", "high"),
-            ("M", "low"),
-            ("M", "medium"),
-            ("M", "high"),
-        ];
-        for (row, (effort, risk)) in rows.iter().zip(sizes) {
-            scene.data(&[
-                "backlog",
-                "set",
-                row,
-                "--effort",
-                effort,
-                "--risk",
-                risk,
-                "--evidence",
-                "from text only: fixture",
-            ]);
-        }
-        let shaped = rows.remove(0);
-        let discussion = scene.project().join("plans/discussions/ds-ffffffffff-loom");
-        fs::create_dir_all(&discussion).unwrap();
-        fs::write(
-            discussion.join("DISCUSSION.md"),
-            format!("---\nid: ds-ffffffffff\nstatus: open\nsource: [{shaped}]\n---\n"),
-        )
-        .unwrap();
-        git(&scene.project(), &["add", "-f", "plans/discussions"]);
-        git(&scene.project(), &["commit", "-q", "-m", "discussion"]);
+    }
+    let scene = Scene::new(&format!("discoveries-{started}"), &config);
+    // The first row in pull order has a discussion, and the scene's seed discussion and plan stand beside them:
+    // none of those takes a place.
+    let created: Vec<String> = [
+        "Fable loom",
+        "Alpha door",
+        "Bravo lamp",
+        "Cedar gate",
+        "Delta well",
+        "Ember kiln",
+    ]
+    .iter()
+    .map(|title| add_backlog_row(&scene, title))
+    .collect();
+    git(
+        &scene.project(),
+        &["add", "-f", "domains/coding/compiled.json"],
+    );
+    git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
+    for row in &created {
+        scene.data(&["backlog", "set", row, "--ceiling", "plan"]);
+    }
+    // A pull order that is neither the order of creation nor of the ids: the smaller the effort and risk, the
+    // earlier a row is pulled.
+    let mut by_id = created[1..].to_vec();
+    by_id.sort();
+    let mut pulled: Vec<String> = created[1..].iter().rev().cloned().collect();
+    if pulled == by_id {
+        pulled.swap(0, 1);
+    }
+    let mut rows = vec![created[0].clone()];
+    rows.extend(pulled);
+    let sizes = [
+        ("S", "low"),
+        ("S", "medium"),
+        ("S", "high"),
+        ("M", "low"),
+        ("M", "medium"),
+        ("M", "high"),
+    ];
+    for (row, (effort, risk)) in rows.iter().zip(sizes) {
         scene.data(&[
             "backlog",
             "set",
-            "discussion:ds-ffffffffff",
-            "--status",
-            "open",
+            row,
+            "--effort",
+            effort,
+            "--risk",
+            risk,
+            "--evidence",
+            "from text only: fixture",
         ]);
-        // Its shaper is already on the way, so the pass starts no head (this scene serves none).
-        let placed = scene
-            .project()
-            .join(".fgos/runtime/session-rotation/shaper-demo-ds-ffffffffff-loom");
-        fs::create_dir_all(&placed).unwrap();
-        fs::write(placed.join("placement.json"), "{}").unwrap();
-        give_coding_routes(&scene);
-        // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
-        scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);
-        git(&scene.project(), &["push", "-q", "origin", "main"]);
-        let first_hop = |r: &&serde_json::Value| {
-            r["step"] == "coding/discover" || r["step"] == "coding/investigate"
-        };
-        let wake = || {
-            scene.data(&["supervisor", "wake", "--json"]);
-            let records = scene.data(&["supervisor", "records", "--json"]);
-            let found: Vec<(String, String, String)> = records["records"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(first_hop)
-                .map(|r| {
-                    (
-                        r["item"].as_str().unwrap().to_owned(),
-                        r["decision"]["action"]["kind"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                        r["decision"]["reason"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                    )
-                })
-                .collect();
-            (found, records)
-        };
-        // Another project holds the only worker seat: every discovery is held for room and claims no place
-        // (a claim would name the cap on the rows behind), and a cap that refuses too is named first.
-        let state = scene.root.join("state");
-        write_level(&scene, 1);
-        let seat = fgos_run_supervisor::lanes::take_seat(
-            &state.join("locks"),
-            &state,
-            &fgos_run_supervisor::lanes::SeatRequest {
-                project: "p-other",
-                kind: fgos_run_supervisor::lanes::WORKER_KIND,
-                role: None,
-                attempt_id: "theirs",
-                ceiling: 4,
-                replaces: false,
-            },
-            0,
-        )
-        .unwrap();
-        let (held, records) = wake();
-        let refusal = if limit == Some(0) {
-            "discover-cap"
-        } else {
-            "resource-held"
-        };
-        assert_eq!(held.len(), rows.len(), "{records}");
-        for (item, action, reason) in &held {
-            assert_eq!(
-                (action.as_str(), reason.as_str()),
-                ("hold", refusal),
-                "{item}: {records}"
-            );
-        }
-        drop(seat);
-        write_level(&scene, 4);
-        // Another machine discovers the first row in pull order: it takes no place, and the places go to those behind.
-        let elsewhere = limit.is_none().then(|| {
-            let tag = format!("discoveries-{started}-other");
-            let other = Scene::clone_of(&scene, &tag, WATCHER_CONFIG);
-            other.data(&[
-                "backlog",
-                "claim",
-                &format!("discussion:{}", rows[0]),
-                "--holder",
-                &format!("discover:{}", rows[0]),
-                "--why",
-                "discovery on the other machine",
-                "--json",
-            ]);
-            let host = fgos_identity::machine::mint_here(&other.root.join("state"))
-                .unwrap()
-                .1;
-            format!("held-other-machine:{host}")
-        });
-        let taken = usize::from(elsewhere.is_some());
-        let (found, records) = wake();
-        let bug = records["records"]
+    }
+    let shaped = rows.remove(0);
+    let discussion = scene.project().join("plans/discussions/ds-ffffffffff-loom");
+    fs::create_dir_all(&discussion).unwrap();
+    fs::write(
+        discussion.join("DISCUSSION.md"),
+        format!("---\nid: ds-ffffffffff\nstatus: open\nsource: [{shaped}]\n---\n"),
+    )
+    .unwrap();
+    git(&scene.project(), &["add", "-f", "plans/discussions"]);
+    git(&scene.project(), &["commit", "-q", "-m", "discussion"]);
+    scene.data(&[
+        "backlog",
+        "set",
+        "discussion:ds-ffffffffff",
+        "--status",
+        "open",
+    ]);
+    // Its shaper is already on the way, so the pass starts no head (this scene serves none).
+    let placed = scene
+        .project()
+        .join(".fgos/runtime/session-rotation/shaper-demo-ds-ffffffffff-loom");
+    fs::create_dir_all(&placed).unwrap();
+    fs::write(placed.join("placement.json"), "{}").unwrap();
+    give_coding_routes(&scene);
+    // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
+    scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let first_hop = |r: &&serde_json::Value| {
+        r["step"] == "coding/discover" || r["step"] == "coding/investigate"
+    };
+    let wake = || {
+        scene.data(&["supervisor", "wake", "--json"]);
+        let records = scene.data(&["supervisor", "records", "--json"]);
+        let found: Vec<(String, String, String)> = records["records"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|r| r["item"] == rows[1].as_str())
-            .unwrap();
-        assert_eq!(bug["step"], "coding/investigate", "{records}");
-        assert_eq!(bug["needs"]["ref"], "coding:investigate", "{records}");
-        // The seam lists bare items in pull order, which the first two places follow.
-        let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
-        assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
-        for (i, (item, action, reason)) in found.iter().enumerate() {
-            let expected = match &elsewhere {
-                Some(held) if i == 0 => ("hold", held.as_str()),
-                _ if i < started + taken => ("start", "actionable"),
-                _ => ("hold", "discover-cap"),
-            };
-            assert_eq!(
-                (action.as_str(), reason.as_str()),
-                expected,
-                "{item}: {records}"
-            );
-        }
-        assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
-        // A started discovery is the Workflow's own start on its item, not a case activity: it opens the item's case.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        for item in rows.iter().skip(taken).take(started) {
-            let named = format!("\"work:{item}\"");
-            loop {
-                let cases: String = fs::read_dir(scene.project().join(".fgos/workflow-runs"))
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .filter_map(|case| fs::read_to_string(case.path().join("events.jsonl")).ok())
-                    .collect();
-                if cases.contains(&named) {
-                    break;
-                }
-                let log = fs::read_to_string(scene.project().join(".fgos/runtime/keeper/runs.log"))
-                    .unwrap_or_default();
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "{item} has no case: {cases}\n{log}"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(200));
+            .filter(first_hop)
+            .map(|r| {
+                (
+                    r["item"].as_str().unwrap().to_owned(),
+                    r["decision"]["action"]["kind"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    r["decision"]["reason"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
+            })
+            .collect();
+        (found, records)
+    };
+    // Another project holds the only worker seat: every discovery is held for room and claims no place
+    // (a claim would name the cap on the rows behind), and a cap that refuses too is named first.
+    let state = scene.root.join("state");
+    write_level(&scene, 1);
+    let seat = fgos_run_supervisor::lanes::take_seat(
+        &state.join("locks"),
+        &state,
+        &fgos_run_supervisor::lanes::SeatRequest {
+            project: "p-other",
+            kind: fgos_run_supervisor::lanes::WORKER_KIND,
+            role: None,
+            attempt_id: "theirs",
+            ceiling: 4,
+            replaces: false,
+        },
+        0,
+    )
+    .unwrap();
+    let (held, records) = wake();
+    let refusal = if limit == Some(0) {
+        "discover-cap"
+    } else {
+        "resource-held"
+    };
+    assert_eq!(held.len(), rows.len(), "{records}");
+    for (item, action, reason) in &held {
+        assert_eq!(
+            (action.as_str(), reason.as_str()),
+            ("hold", refusal),
+            "{item}: {records}"
+        );
+    }
+    drop(seat);
+    write_level(&scene, 4);
+    // Another machine discovers the first row in pull order: it takes no place, and the places go to those behind.
+    let elsewhere = limit.is_none().then(|| {
+        let tag = format!("discoveries-{started}-other");
+        let other = Scene::clone_of(&scene, &tag, WATCHER_CONFIG);
+        other.data(&[
+            "backlog",
+            "claim",
+            &format!("discussion:{}", rows[0]),
+            "--holder",
+            &format!("discover:{}", rows[0]),
+            "--why",
+            "discovery on the other machine",
+            "--json",
+        ]);
+        let host = fgos_identity::machine::mint_here(&other.root.join("state"))
+            .unwrap()
+            .1;
+        format!("held-other-machine:{host}")
+    });
+    let taken = usize::from(elsewhere.is_some());
+    let (found, records) = wake();
+    let bug = records["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["item"] == rows[1].as_str())
+        .unwrap();
+    assert_eq!(bug["step"], "coding/investigate", "{records}");
+    assert_eq!(bug["needs"]["ref"], "coding:investigate", "{records}");
+    // The seam lists bare items in pull order, which the first two places follow.
+    let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
+    assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
+    for (i, (item, action, reason)) in found.iter().enumerate() {
+        let expected = match &elsewhere {
+            Some(held) if i == 0 => ("hold", held.as_str()),
+            _ if i < started + taken => ("start", "actionable"),
+            _ => ("hold", "discover-cap"),
+        };
+        assert_eq!(
+            (action.as_str(), reason.as_str()),
+            expected,
+            "{item}: {records}"
+        );
+    }
+    assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
+    // A started discovery is the Workflow's own start on its item, not a case activity: it opens the item's case.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    for item in rows.iter().skip(taken).take(started) {
+        let named = format!("\"work:{item}\"");
+        loop {
+            let cases: String = fs::read_dir(scene.project().join(".fgos/workflow-runs"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|case| fs::read_to_string(case.path().join("events.jsonl")).ok())
+                .collect();
+            if cases.contains(&named) {
+                break;
             }
+            let log = fs::read_to_string(scene.project().join(".fgos/runtime/keeper/runs.log"))
+                .unwrap_or_default();
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{item} has no case: {cases}\n{log}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(200));
         }
     }
 }

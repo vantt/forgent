@@ -117,7 +117,7 @@ This is item `p-ixrbglli5o`, and stop 1 of [document identity](../document-ident
 
 1. states the one to three **claims** the item showed (a fact, rule, failure mode, decision or procedure, one each);
 2. for each claim, drafts it in the corpus's language and locates ([document identity 8.1](../document-identity/spec.md#81-locate-before-every-write));
-3. when a candidate unit carries the claim, adds the item as **evidence** to that unit (a link to the work item and its decision or incident) and refines the claim's statement only if the item changed it;
+3. when a candidate unit carries the claim, adds the item as **evidence** to that unit (a link to the work item and its decision or incident) and refines the claim's statement only if the item changed it. This applies to a page locate marks `registered` or `unknown`; on an `unregistered` page the writer adds no evidence, edits the section only when the claim changes what it states, and reports `outside the registry: plan:<dir> | <path>#<heading> | <reason>` (the skill holds the three cases);
 4. when no candidate carries it, hands the claim and the item's material to an admission request (below).
 
 The story of the item stays where it already is, in the work item and the event log (platform-foundations L1: log against state). Units therefore grow with the number of distinct claims, not with the number of items; most items add a line of evidence and create nothing.

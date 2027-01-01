@@ -50,6 +50,9 @@ main checkout. Build or rebuild it with `fgos coding test refresh`,
 which runs the whole suite once. Without a map, with a base that does not
 resolve, or with no change against the base (a clean checkout of the trunk
 tip), `plan` and `run` choose the whole suite and the whole workspace.
+One exception: the branch-point run of `fgos coding verify` has no change there,
+so when it gets the failing names (`FGOS_TEST_ONLY_NAMES`) and the branch's
+changed paths (`FGOS_VERIFY_CHANGED_FILES`), it plans from those paths.
 A change inside a package root that is a Cargo workspace of its own (it holds
 its own `Cargo.lock`, like `apps/fgos-gateway`) reaches no crate of the root
 workspace. A test chosen because it imports a changed module is listed as
@@ -166,14 +169,16 @@ verify:
 ```
 
 Every check of a group runs and all its reds are reported together. A red check
-runs again in a clean checkout of the merge base (only red checks do; its build
-output is its own, so expect a cold build):
+whose failing names are the whole of its failure runs again in a clean checkout
+of the merge base, never in the branch's build directories. One verify at a time
+keeps a warm cache for that run (`verify.branchPoint.cacheEnv`; dependencies are
+kept); otherwise it is a cold build:
 
 | At the merge base | Verdict | Effect |
 |---|---|---|
 | red, every failing test name of the branch run among its own | trunk red | does not fail the branch |
 | green, or a failing name it does not have | new red | fails |
-| red, and the check names no failing test; or the checkout could not be made | not compared | fails |
+| red, and all or part of the failure names no failing test (such as a compile error), so it is not run there; or the checkout could not be made | not compared | fails |
 
 The next group starts only when the group has no red that fails; the answer names each check
 that did not start (`<name>: not started`, `notStarted` with `--json`).
@@ -197,6 +202,16 @@ not run, and when a written moment leaves out a default check. In this
 repository the first group is the plan contract, authority diff, format check
 and citation drift, and the second `fgos coding test run`.
 
+**Build directories.** Never point one `CARGO_TARGET_DIR` at two checkouts:
+cargo judges freshness by file time and names a workspace crate the same in every
+checkout, so a check can compile against the other tree's crate, and fail on code
+its branch does not have or pass although its own code is wrong. fgOS gives a
+linked worktree `<project>-worktrees/targets/<name>`, and its ticketed
+`fgos coding verify` `targets/gate-<name>`; a value you export yourself in a
+shell is not covered. The price is one cold build per directory (about 4 to 5
+minutes for the whole workspace at load 30 to 67, measured 2026-12-29) and 20 to
+22 GB of disk each; warm builds take the same time as in a shared directory.
+
 ```sh
 fgos coding verify --base origin/main
 fgos coding verify --base origin/main --json
@@ -211,3 +226,13 @@ or each red one is trunk red, and 1 otherwise, and refuses with exit 2 by code:
 `verify-checks-undeclared`, `verify-base-unresolvable`, `verify-tree-dirty`
 (commit first), `verify-tree-changed` (a check changed the tree; no evidence),
 and `verify-nested` (a check started verify again).
+
+## Evidence
+
+- 2026-12-30 261229-1159-each-worktree-builds-in-its-own-cargo-directory: with one shared build directory, tree B after tree A compiled 0 crates and took A's artifacts as its own.
+- 2026-12-30 261229-1159-each-worktree-builds-in-its-own-cargo-directory: per-worktree directories cost a cold build of 304 crates (220 to 305 s) and 20 to 22 GB each; warm builds unchanged.
+
+Evidence for how failing names are read:
+
+- 2026-12-29 261229-1405-verify-ignores-echoed-tap-lines: inside cargo output a `not ok` line without a `---` block is a test child's echo, not a failing name; naming it turned trunk red into new red.
+- 2026-12-29 261229-1405-verify-ignores-echoed-tap-lines: another log writer can split a node `not ok` from its `---`; node's `# fail`/`# cancelled` counts above the named failures make the red not compared.

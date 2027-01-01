@@ -25,7 +25,7 @@ impl wal::FileSystem for Barrier {
         Ok(())
     }
 }
-/// The files the move writes that the checkout already holds, in the matrix's second run.
+/// The files the move writes that the checkout already holds, in the matrix over files already at the incoming content.
 const EQUAL: [(&str, &str); 2] = [("b", "incoming b\n"), ("arrived", "incoming arrived\n")];
 #[test]
 #[ignore = "invoked as a child with stdin configuration by the crash matrix"]
@@ -147,9 +147,11 @@ fn child(
 }
 #[test]
 fn sigkill_at_every_acknowledged_wal_pin_cas_checkout_and_receipt_boundary() {
-    for equal in [false, true] {
-        kill_at_every_land_boundary(equal);
-    }
+    kill_at_every_land_boundary(false);
+}
+#[test]
+fn sigkill_at_every_land_boundary_over_files_already_at_the_incoming_content() {
+    kill_at_every_land_boundary(true);
 }
 fn kill_at_every_land_boundary(equal: bool) {
     let (_, _, boundaries, status) = child(usize::MAX, false, equal);

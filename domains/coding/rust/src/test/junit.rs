@@ -6,6 +6,7 @@
 pub struct Report {
     pub ran: u64,
     pub failed: Vec<String>,
+    pub passed: Vec<String>,
     /// Every test case, skipped ones included.
     pub cases: Vec<Case>,
 }
@@ -68,6 +69,8 @@ pub fn read(xml: &str) -> Option<Report> {
                         report.ran += 1;
                         if red {
                             report.failed.push(name.clone());
+                        } else {
+                            report.passed.push(name.clone());
                         }
                     }
                     report.cases.push(Case {
@@ -145,8 +148,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            (report.ran, report.failed),
-            (2, vec!["m::red<u8>".to_owned()])
+            (report.ran, report.failed, report.passed),
+            (
+                2,
+                vec!["m::red<u8>".to_owned()],
+                vec!["m::green".to_owned()]
+            )
         );
         assert_eq!(read("error: no tests"), None);
     }

@@ -1,0 +1,487 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-30T07:03:14.233Z",
+  "data_hash": "73b741f37af608b467a1f060cf13875295e17a184ac4fcb3ac6d52b653f6cc31",
+  "data": {
+    "partial": false,
+    "state": "ready",
+    "action": null,
+    "parts": [
+      {
+        "candidates": [
+          {
+            "rank": 1,
+            "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+            "title": "spec",
+            "section": [
+              "Runner Business Rules",
+              "Business Rules"
+            ],
+            "excerpt": "...disabled one `account-pin-disabled`. A pinned seat launches through an invocation whose CLI the pinned account holds a login store for: the transport's choice when it does, else the first invocation",
+            "axes": {
+              "area": "runner",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 2,
+            "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+            "title": "install-fgos-in-a-project-and-use-doctor",
+            "section": [
+              "How to install fgOS in a project and use fgos doctor",
+              "5. Before your first Workflow run",
+              "5.3.1. A claude seat in the sandbox needs its own login"
+            ],
+            "excerpt": "... credentialStore: {claude: \"${HOME}/.fgos/private/claude-login\"}}' --reason \"claude seat u",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 3,
+            "path": "docs/platform/runner/contracts/unit-run-result.md",
+            "title": "unit-run-result",
+            "section": [
+              "Unit Run Result Contract — Execution to Workflow",
+              "4. Attempt shape fields (RunResult version 3, optional fields)"
+            ],
+            "excerpt": "...ce. Two paths have no binding to copy and keep their own labels: `fgos dispatch probe-account` and a Work-hint assignment w",
+            "axes": {
+              "area": "runner",
+              "question": "obligation"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 4,
+            "path": "docs/platform/run-supervisor/spec.md",
+            "title": "spec",
+            "section": [
+              "Run Supervisor Component Specification",
+              "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+              "9.1 Controller death"
+            ],
+            "excerpt": "...no other selector, and it is refused beside `--terminal` or `--provider-capacity`.\n\n`--resume` goes through",
+            "axes": {
+              "area": "run-supervisor",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 5,
+            "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+            "title": "h-36d872fbb0e5",
+            "section": [
+              "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+              "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+              "D-ADR0077 (Invocation names state their confinement) — an invocation id is `<cli>-<transport>[-bwrap]` and the `-bwrap` suffix is present exactly when the invocation sets `confinement.backend: bwrap` (supersedes the name freeze at `docs/platform/agent-confinement/spec.md:413`)"
+            ],
+            "excerpt": "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4) > Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4) > D-ADR0077 (Invocation names state their confinement) — an invocation id is `<cli>-<transport>[-bwrap]` and the `-",
+            "axes": {
+              "area": "runner",
+              "question": "choice"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 6,
+            "path": "docs/how-to/compare-discussion-setups-with-metrics-eval.md",
+            "title": "compare-discussion-setups-with-metrics-eval",
+            "section": [
+              "Compare discussion setups with metrics eval",
+              "2. Blind the judge; distinguish data blindness from isolation"
+            ],
+            "excerpt": "...e target project using its installed `fgos` (installed through\nfgctl), with a configured judge executor and explicit separate pro",
+            "axes": {
+              "area": "platform"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 7,
+            "path": "docs/platform/runner/contracts/executor-model.md",
+            "title": "executor-model",
+            "section": [
+              "Executor Model Contract — Execution",
+              "7. The decide answer"
+            ],
+            "excerpt": "...Otherwise a purpose routes\nthrough Seat Binding only when its own capability entry (the exact entry, never the prefix entry) has a `prefer` pool;\nthe executor named is the one th",
+            "axes": {
+              "area": "runner",
+              "question": "obligation"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 8,
+            "path": "docs/platform/runner/spec.md",
+            "title": "spec",
+            "section": [
+              "Spec: Runner (vòng tự hành)",
+              "Execution Core and Dispatch: target shape and standing rules (2026-11-06)"
+            ],
+            "excerpt": "...er is evidence.** OK, YES and NO count as a reported answer; TODO, TBD, N/A, NONE, PLACEHOLDER and heading words stay placeholders, a",
+            "axes": {
+              "area": "runner",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 9,
+            "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P04.1/redteam-report.md",
+            "title": "redteam-report",
+            "section": [
+              "P04.1 Red-Team — `fgos-architecture-panel` production skill",
+              "What is weak"
+            ],
+            "excerpt": "... two the skill forbids elsewhere (inline authorship; \"the\n  panel would probably say\"). One sentence closes this.\n- **A8c — `actors[].model` citation.** The *rule",
+            "axes": {
+              "area": "agent-coordination",
+              "question": "proof"
+            },
+            "outsideRegion": false
+          },
+          {
+            "rank": 10,
+            "path": "docs/platform/seat-binding/spec.md",
+            "title": "spec",
+            "section": [
+              "Spec: Seat Binding (một authority cho câu hỏi \"ghế này chạy bằng gì\")",
+              "17. Erratum (điều đợt triển khai chứng minh là sai, kèm bằng chứng)"
+            ],
+            "excerpt": "...the persona block lived only in the shared main checkout), so the secretary's seat had no persona",
+            "axes": {
+              "area": "seat-binding",
+              "question": "current-truth"
+            },
+            "outsideRegion": false
+          }
+        ],
+        "places": [
+          {
+            "axis": "area",
+            "value": "runner",
+            "home": "docs/platform/runner/",
+            "candidates": 5
+          },
+          {
+            "axis": "area",
+            "value": "platform",
+            "home": "docs/",
+            "candidates": 2
+          },
+          {
+            "axis": "area",
+            "value": "agent-coordination",
+            "home": "docs/platform/agent-coordination/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "run-supervisor",
+            "home": "docs/platform/run-supervisor/",
+            "candidates": 1
+          },
+          {
+            "axis": "area",
+            "value": "seat-binding",
+            "home": "docs/platform/seat-binding/",
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "current-truth",
+            "home": null,
+            "candidates": 4
+          },
+          {
+            "axis": "question",
+            "value": "obligation",
+            "home": null,
+            "candidates": 2
+          },
+          {
+            "axis": "question",
+            "value": "choice",
+            "home": null,
+            "candidates": 1
+          },
+          {
+            "axis": "question",
+            "value": "proof",
+            "home": null,
+            "candidates": 1
+          }
+        ],
+        "mentions": [
+          {
+            "term": "prefer",
+            "total": 247,
+            "truncated": true,
+            "sections": [
+              {
+                "path": "docs/decisions/index.md",
+                "section": [
+                  "Decisions index"
+                ],
+                "line": 45,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+                "section": [],
+                "line": 2,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+                "section": [
+                  "Why `capabilities.<name>.prefer` no longer requires a matching `for` on the executor"
+                ],
+                "line": 5,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+                "section": [
+                  "Why `capabilities.<name>.prefer` no longer requires a matching `for` on the executor",
+                  "Why remove it rather than restore it"
+                ],
+                "line": 29,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+                "section": [
+                  "Why `capabilities.<name>.prefer` no longer requires a matching `for` on the executor",
+                  "What changed, mechanically"
+                ],
+                "line": 41,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/decide-for-prefer-fix-and-dispatchplan-minimal.md",
+                "section": [],
+                "line": 2,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/decide-for-prefer-fix-and-dispatchplan-minimal.md",
+                "section": [
+                  "`decide --for` ignored the exact config field it was supposed to read"
+                ],
+                "line": 7,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/decide-for-prefer-fix-and-dispatchplan-minimal.md",
+                "section": [
+                  "`decide --for` ignored the exact config field it was supposed to read",
+                  "The bug"
+                ],
+                "line": 16,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/dispatch-activation-and-handoff-redesign.md",
+                "section": [
+                  "Why dispatch activation and handoff got redesigned (tsk-2uf)"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/dispatch-execute-concurrency-guard.md",
+                "section": [
+                  "Why `dispatch.mjs execute` needed a per-item concurrency guard"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/dispatch-execute-lost-uncommitted-paths-warning.md",
+                "section": [
+                  "An out-of-process dispatch could silently wipe the driver's own uncommitted edits — now detected and warned, not prevented"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/dispatch-execute-prompt-file-flag.md",
+                "section": [
+                  "`dispatch execute --prompt-file` closes the shell-round-trip friction directly"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/dispatch-execute-repo-root-cwd-separation.md",
+                "section": [
+                  "`dispatch execute` had one `cwd` for two different jobs — now it has two"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/dispatch-execute-unsignaled-outcome.md",
+                "section": [
+                  "`dispatch execute` now flags a worker that never signaled `[DONE]`/`[BLOCKED]`"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/dispatch-plan-protocol-redesign.md",
+                "section": [
+                  "An 8-phase redesign, deliberately cut to 3 shippable pieces before any code landed",
+                  "Seven real findings that motivated the redesign"
+                ],
+                "line": 17,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/eventlog-sweep-checkpoint-redesign.md",
+                "section": [
+                  "Retiring the dedicated periodic `.fgos/events` checkpoint commit — swept into the next real merge instead",
+                  "Why this was unsafe before, and what made it safe now"
+                ],
+                "line": 55,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/executor-dispatch-manual-log-gap-and-step-b5-fix.md",
+                "section": [
+                  "Why manual out-of-process dispatches went unlogged, and how Step B.5 fixes it"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/fanout-batch-background-execution-and-orphan-recovery.md",
+                "section": [
+                  "`fanout-batch` must run backgrounded — and a caller can outlive it"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/fanout-execute-consolidation.md",
+                "section": [
+                  "The out-of-process fanout wave loop is now one verb, not spelled-out bash"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/explanation/fgos-fanout-out-of-process-dispatch.md",
+                "section": [
+                  "Why `fgos-fanout` gained a real out-of-process firing path"
+                ],
+                "line": 11,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "fgos run --resume",
+            "total": 7,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/platform/intent-preservation-ledger.md",
+                "section": [
+                  "Platform Intent Preservation Ledger",
+                  "4. Platform-Level Preserved Intents"
+                ],
+                "line": 92,
+                "missedBySearch": true
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+                  "9.1 Controller death"
+                ],
+                "line": 308,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/run-supervisor/spec.md",
+                "section": [
+                  "Run Supervisor Component Specification",
+                  "15. Known limits"
+                ],
+                "line": 413,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+                "section": [
+                  "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+                  "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+                  "D-ADR0060 — Controller chết: attempt settle, unit chờ `--resume` tường minh; tự resume là việc hoãn có tên"
+                ],
+                "line": 1858,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+                "section": [
+                  "Runner Business Rules",
+                  "Business Rules"
+                ],
+                "line": 185,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/seat-binding/spec.md",
+                "section": [
+                  "Spec: Seat Binding (một authority cho câu hỏi \"ghế này chạy bằng gì\")",
+                  "5. Tier",
+                  "5.4 Hợp tier (project thắng, `maxTier` là cần gạt ngân sách)"
+                ],
+                "line": 157,
+                "missedBySearch": false
+              },
+              {
+                "path": "docs/platform/workflow/spec.md",
+                "section": [
+                  "Spec: Workflow (guide, case, admission)",
+                  "6. Business Rules"
+                ],
+                "line": 430,
+                "missedBySearch": true
+              }
+            ]
+          },
+          {
+            "term": "seat-continuity-unavailable",
+            "total": 1,
+            "truncated": false,
+            "sections": [
+              {
+                "path": "docs/platform/seat-binding/spec.md",
+                "section": [
+                  "Spec: Seat Binding (một authority cho câu hỏi \"ghế này chạy bằng gì\")",
+                  "5. Tier",
+                  "5.4 Hợp tier (project thắng, `maxTier` là cần gạt ngân sách)"
+                ],
+                "line": 157,
+                "missedBySearch": false
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "group": null,
+    "staleDocuments": 14,
+    "indexUpdatedAt": "2026-12-29T22:50:35.475Z",
+    "intended": "none"
+  }
+}

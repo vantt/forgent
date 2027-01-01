@@ -1,0 +1,10 @@
+{
+ "captureId": "261229-0955-store-leftover-chores",
+ "claim": "A watcher or keeper pass still reads each observe source once per window, but answers the observe definitions one at a time, not at the same time: each definition builds its own working set over the shared records, and running them all at once stacked those sets at the memory peak.",
+ "decision": "grow",
+ "docPath": "docs/platform/supervision/spec.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "corrections": []
+}

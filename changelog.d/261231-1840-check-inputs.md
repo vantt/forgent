@@ -1,0 +1,1 @@
+- Added: `checks.recordPaths` names the paths that only record work. A check verdict holds while the other files are unchanged: a green `release check` is reused across record commits, and a release that failed its checks is not started again by them.

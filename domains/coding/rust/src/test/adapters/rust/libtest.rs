@@ -16,7 +16,7 @@ pub(super) struct Suite {
 }
 
 /// The line without the colour codes cargo writes when told to.
-fn plain(line: &str) -> String {
+pub(super) fn plain(line: &str) -> String {
     let mut out = String::new();
     let mut chars = line.chars();
     while let Some(c) = chars.next() {

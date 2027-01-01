@@ -410,7 +410,7 @@ fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_le
 /// What a fake cargo or JUnit runner does on its first call and on the doctests.
 struct Red {
     junit: bool,
-    /// The declared JUnit runner is `cargo nextest`, not another program.
+    /// The declared JUnit runner may be nextest (an alias behind cargo, so nothing probes it), not another program.
     nextest: bool,
     first: i32,
     cargo_said: String,
@@ -425,7 +425,7 @@ fn line_of_red(red: Red) -> (i32, Value) {
     let settings = TestSettings {
         rust_junit: red.junit.then(|| fgos_coding::settings::JunitRunner {
             run: if red.nextest {
-                strings(&["cargo-nextest", "nextest", "run"])
+                strings(&["cargo-nextest", "an-alias", "run"])
             } else {
                 strings(&["fake-runner", "run"])
             },

@@ -1,0 +1,12 @@
+{
+ "captureId": "261229-1157-resume-keeps-seat-across-drivers",
+ "claim": "A `--resume` of a blocked Unit run does not still hold what its blocked round released: the settle ended the case reservation and unbound the worktree, so a resume must go through `admit` for a new reservation before its first write, else a full producer round ends in `reservation-not-live` with no commit; fixing only the visible seat refusal would have hidden this second fault.",
+ "decision": "grow",
+ "docPath": "docs/platform/workflow/spec.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "section": "6. Business Rules, RUL-WF-47",
+ "noTextAdded": "docs/platform/workflow/spec.md 6. Business Rules, RUL-WF-47 already states this claim (written by the plan itself); it is a spec, so no evidence line is added.",
+ "corrections": []
+}

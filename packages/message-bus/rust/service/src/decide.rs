@@ -362,7 +362,8 @@ pub struct Bus {
     counts: BTreeMap<String, Count>,
     projects: Vec<Project>,
     peers: BTreeMap<String, Peer>,
-    up: BTreeSet<String>,
+    /// When each linked machine opened its link.
+    up: BTreeMap<String, u64>,
     sent: BTreeMap<(String, String), Sent>,
     /// At most [`PEER_QUEUE`] of one peer and project; one over it is sent once.
     replies: BTreeMap<(String, String), Unconfirmed>,
@@ -439,7 +440,7 @@ impl Bus {
             .map(|peer| (peer.machine.clone(), peer))
             .collect();
         let peers = &self.peers;
-        self.up.retain(|machine| peers.contains_key(machine));
+        self.up.retain(|machine, _| peers.contains_key(machine));
         self.buckets
             .retain(|(machine, _, _), _| peers.contains_key(machine));
         self.carries
@@ -573,7 +574,7 @@ impl Bus {
             } else if older {
                 Some(Refusal::UnknownChannel)
             } else {
-                (!self.up.contains(&machine)).then_some(Refusal::Unreachable)
+                (!self.up.contains_key(&machine)).then_some(Refusal::Unreachable)
             };
             if let Some(refusal) = refusal {
                 let answer = Answer::refusal(&item.id, refusal);
@@ -765,15 +766,33 @@ impl Bus {
         actions
     }
 
-    /// The link to `machine` came up or was lost.
-    pub fn link(&mut self, machine: &str, up: bool, now_ms: u64) -> Vec<Action> {
+    /// When the linked `machine` opened its link, absent while there is no link. Another instant is the link coming up
+    /// again (the peer restarted), though it may never have been seen down: what was on the way to the link before it
+    /// may be lost, so it no longer holds a place in a send window.
+    pub fn link(&mut self, machine: &str, opened: Option<u64>, now_ms: u64) -> Vec<Action> {
         let mut actions = Vec::new();
-        let changed = if up {
-            self.up.insert(machine.to_owned())
-        } else {
-            self.carries.remove(machine);
-            self.up.remove(machine)
+        let up = opened.is_some();
+        let (changed, gone) = match opened {
+            Some(opened) => {
+                let before = self.up.insert(machine.to_owned(), opened);
+                (
+                    before != opened.into(),
+                    before.is_some_and(|held| held != opened),
+                )
+            }
+            None => {
+                self.carries.remove(machine);
+                let was = self.up.remove(machine).is_some();
+                (was, was)
+            }
         };
+        if gone {
+            for ((to, _), lane) in &mut self.lanes {
+                if to == machine {
+                    lane.unconfirmed.clear();
+                }
+            }
+        }
         if changed {
             self.report(machine, now_ms);
             self.compare(machine, now_ms);
@@ -1257,7 +1276,7 @@ impl Bus {
             .carries
             .get(machine)
             .is_some_and(|channels| channels.contains(&row.name));
-        if !carried || !self.up.contains(machine) {
+        if !carried || !self.up.contains_key(machine) {
             return;
         }
         let shared: Vec<(String, PathBuf)> = self
@@ -1328,7 +1347,7 @@ impl Bus {
                 cancels: None,
                 created_at_ms: now_ms,
                 deadline_ms: now_ms + row.deadline_ms,
-                body: json!({ "kind": "link", "up": self.up.contains(machine) }),
+                body: json!({ "kind": "link", "up": self.up.contains_key(machine) }),
             },
             machine: machine.to_owned(),
             source: Source::Link,

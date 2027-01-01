@@ -94,6 +94,12 @@ it missing or stale runs in the pre-land verify on the host (the domain's verify
 yourself and ask nobody for it. You keep two doors for a
 main checkout that is stuck: `fgos git recover` and `fgos land --catch-up`.
 
+## Gone observer
+
+`session-gone` or `head-gone` for `head:observer-*`: look for a ledger whose header says `state: open` under
+`.fgos/observe/private/observer/`. With one, run `fgos session start observer --name <project handle>` (it goes on in
+that ledger). With none open, the watch is over: start nothing. Either way mark the event handled.
+
 ## Release
 
 You neither run a release nor wait for one. A release happens only when somebody asks for it, and the keeper's

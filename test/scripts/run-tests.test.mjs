@@ -1202,6 +1202,26 @@ function runRealTestFile(base, source, options = {}) {
   return { result, logs: logs.join('\n') };
 }
 
+test('the dependency record the caller asked for may sit in .fgos; a file beside it is still a leak', () => {
+  const base = tempBase();
+  const tmp = path.join(fs.realpathSync(base), '.fgos', 'runtime', 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const record = path.join(tmp, 'test-deps-1.jsonl');
+  const run = (...files) => runRealTestFile(base, [
+    "import fs from 'node:fs';",
+    ...files.map((file) => `fs.appendFileSync(${JSON.stringify(file)}, '{}\\n');`),
+  ].join('\n'), { env: { ...process.env, FGOS_TEST_DEP_RECORD_TO: record } });
+
+  const recording = run(record);
+  assert.equal(recording.result.status, 0, recording.logs);
+  assert.equal(recording.result.fgosDiff.leaked, false);
+
+  const beside = run(path.join(tmp, 'other.jsonl'));
+  assert.equal(beside.result.status, 1, beside.logs);
+  assert.deepEqual(beside.result.fgosDiff.added, [path.join('runtime', 'tmp', 'other.jsonl')]);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
 test('a touched .fgos path is added, modified or deleted only when it differs from its state at first touch, secrets and allowed paths aside', () => {
   const base = tempBase();
   const fgosDir = path.join(base, '.fgos');
@@ -1927,6 +1947,29 @@ test('a full run names the test files that failed through the reporter, and a pa
     assert.notEqual(run.status, 0);
     const named = [...new Set(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean))];
     assert.deepEqual(named, [path.join(dir, 'bad.test.mjs')]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('on a terminal the reporter still reads every event: the failing file is named, printed and counted', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-reporter-tty-'));
+  try {
+    const failed = path.join(dir, 'failed.txt');
+    const counts = path.join(dir, 'counts.json');
+    const script = `
+      process.stdout.isTTY = true;
+      const { default: reporter } = await import(${JSON.stringify(pathToFileURL(path.resolve('scripts/run-tests.mjs')).href)});
+      const event = { type: 'test:fail', data: { name: 'fails', nesting: 0, testNumber: 1, file: 'bad.test.mjs', details: { duration_ms: 1, error: new Error('x') } } };
+      for await (const chunk of reporter((async function* () { yield event; })())) process.stdout.write(chunk);
+    `;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8', env: { PATH: process.env.PATH, FGOS_TEST_FAILED_FILES_TO: failed, FGOS_TEST_CASE_COUNT_LOG: counts },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /fails/);
+    assert.equal(fs.readFileSync(failed, 'utf8').trim(), 'bad.test.mjs');
+    assert.deepEqual(JSON.parse(fs.readFileSync(counts, 'utf8')), { 'bad.test.mjs': 1 });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

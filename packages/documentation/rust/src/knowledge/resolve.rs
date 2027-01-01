@@ -84,6 +84,15 @@ fn superseded_by_chain<'a>(view: &'a View, id: &str) -> Option<&'a Doc> {
     }
 }
 
+/// The registered unit at `path`: the one doc the path resolves to, when `path` is its current path. This is what
+/// `knowledge attest` accepts; an alias, an ambiguous path and an unknown one are not.
+pub fn registered_unit<'a>(view: &'a View, path: &str) -> Option<&'a Doc> {
+    match resolve_doc_path(view, path) {
+        Some(Resolved::One(doc)) if doc.current_path == path => Some(doc),
+        _ => None,
+    }
+}
+
 /// The doc (or docs) `path` names in `view`; `None` when it names none.
 pub fn resolve_doc_path<'a>(view: &'a View, path: &str) -> Option<Resolved<'a>> {
     if path.is_empty() {

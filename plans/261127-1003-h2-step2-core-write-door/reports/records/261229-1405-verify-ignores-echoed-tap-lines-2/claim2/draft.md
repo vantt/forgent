@@ -1,0 +1,1 @@
+Node writes a `not ok` line and its `---` block separately, so another writer of the same log can split them and the name is lost; `has_unnamed_failure` then finds more failures in node's `# fail` and `# cancelled` summaries than were named, so the red is incomplete and fails the branch instead of reading as trunk red.

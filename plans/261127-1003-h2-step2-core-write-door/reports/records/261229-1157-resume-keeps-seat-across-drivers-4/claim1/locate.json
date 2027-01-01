@@ -1,0 +1,336 @@
+{
+ "query": "A kept seat's continuity identity must hold only what the seat was chosen by (executor, model, pool, effort, and an invocation only when pinned by a `prefer` entry or override); an unpinned invocation follows the terminal that drives the run, so comparing it refuses `fgos run --resume` from another terminal with `seat-continuity-unavailable`, which looks like quota but is not.",
+ "candidates": [
+  {
+   "path": "docs/platform/seat-binding/spec.md",
+   "section": [
+    "5.4 point 6 (Liên tục)"
+   ],
+   "why_not": "Carrier: already states this claim since the plan's land; no text added."
+  },
+  {
+   "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+   "section": [
+    "Runner Business Rules",
+    "Business Rules"
+   ],
+   "why_not": "Runner rules on resume, commit and seats; does not state this claim."
+  },
+  {
+   "path": "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+   "section": [
+    "How to install fgOS in a project and use fgos doctor",
+    "5. Before your first Workflow run",
+    "5.3.1. A claude seat in the sandbox needs its own login"
+   ],
+   "why_not": "Install and doctor procedure; no resume continuity rule."
+  },
+  {
+   "path": "docs/platform/runner/contracts/unit-run-result.md",
+   "section": [
+    "Unit Run Result Contract — Execution to Workflow",
+    "4. Attempt shape fields (RunResult version 3, optional fields)"
+   ],
+   "why_not": "Result shape contract; does not state this claim."
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+    "9.1 Controller death"
+   ],
+   "why_not": "Controller death and adoption; says nothing about this claim."
+  },
+  {
+   "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+   "section": [
+    "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "D-ADR0077 (Invocation names state their confinement) — an invocation id is `<cli>-<transport>[-bwrap]` and the `-bwrap` suffix is present exactly when the invocation sets `confinement.backend: bwrap` (supersedes the name freeze at `docs/platform/agent-confinement/spec.md:413`)"
+   ],
+   "why_not": "Decision history; does not state this claim."
+  },
+  {
+   "path": "docs/how-to/compare-discussion-setups-with-metrics-eval.md",
+   "section": [
+    "Compare discussion setups with metrics eval",
+    "2. Blind the judge; distinguish data blindness from isolation"
+   ],
+   "why_not": "Metrics eval procedure; unrelated."
+  },
+  {
+   "path": "docs/platform/runner/contracts/executor-model.md",
+   "section": [
+    "Executor Model Contract — Execution",
+    "7. The decide answer"
+   ],
+   "why_not": "Executor selection contract; not seat continuity across resume."
+  },
+  {
+   "path": "docs/platform/runner/spec.md",
+   "section": [
+    "Spec: Runner (vòng tự hành)",
+    "Execution Core and Dispatch: target shape and standing rules (2026-11-06)"
+   ],
+   "why_not": "Target shape of Execution Core; does not state this claim."
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P04.1/redteam-report.md",
+   "section": [
+    "P04.1 Red-Team — `fgos-architecture-panel` production skill",
+    "What is weak"
+   ],
+   "why_not": "Past proof report; unrelated."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/decisions/index.md",
+   "section": [
+    "Decisions index"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+   "section": [
+    "Why `capabilities.<name>.prefer` no longer requires a matching `for` on the executor"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+   "section": [
+    "Why `capabilities.<name>.prefer` no longer requires a matching `for` on the executor",
+    "Why remove it rather than restore it"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/capabilities-prefer-symmetry-removed.md",
+   "section": [
+    "Why `capabilities.<name>.prefer` no longer requires a matching `for` on the executor",
+    "What changed, mechanically"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/decide-for-prefer-fix-and-dispatchplan-minimal.md",
+   "section": [],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/decide-for-prefer-fix-and-dispatchplan-minimal.md",
+   "section": [
+    "`decide --for` ignored the exact config field it was supposed to read"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/decide-for-prefer-fix-and-dispatchplan-minimal.md",
+   "section": [
+    "`decide --for` ignored the exact config field it was supposed to read",
+    "The bug"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/dispatch-activation-and-handoff-redesign.md",
+   "section": [
+    "Why dispatch activation and handoff got redesigned (tsk-2uf)"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/dispatch-execute-concurrency-guard.md",
+   "section": [
+    "Why `dispatch.mjs execute` needed a per-item concurrency guard"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/dispatch-execute-lost-uncommitted-paths-warning.md",
+   "section": [
+    "An out-of-process dispatch could silently wipe the driver's own uncommitted edits — now detected and warned, not prevented"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/dispatch-execute-prompt-file-flag.md",
+   "section": [
+    "`dispatch execute --prompt-file` closes the shell-round-trip friction directly"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/dispatch-execute-repo-root-cwd-separation.md",
+   "section": [
+    "`dispatch execute` had one `cwd` for two different jobs — now it has two"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/dispatch-execute-unsignaled-outcome.md",
+   "section": [
+    "`dispatch execute` now flags a worker that never signaled `[DONE]`/`[BLOCKED]`"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/dispatch-plan-protocol-redesign.md",
+   "section": [
+    "An 8-phase redesign, deliberately cut to 3 shippable pieces before any code landed",
+    "Seven real findings that motivated the redesign"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/eventlog-sweep-checkpoint-redesign.md",
+   "section": [
+    "Retiring the dedicated periodic `.fgos/events` checkpoint commit — swept into the next real merge instead",
+    "Why this was unsafe before, and what made it safe now"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/executor-dispatch-manual-log-gap-and-step-b5-fix.md",
+   "section": [
+    "Why manual out-of-process dispatches went unlogged, and how Step B.5 fixes it"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/fanout-batch-background-execution-and-orphan-recovery.md",
+   "section": [
+    "`fanout-batch` must run backgrounded — and a caller can outlive it"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/fanout-execute-consolidation.md",
+   "section": [
+    "The out-of-process fanout wave loop is now one verb, not spelled-out bash"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/explanation/fgos-fanout-out-of-process-dispatch.md",
+   "section": [
+    "Why `fgos-fanout` gained a real out-of-process firing path"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`prefer` is an ordinary word (247 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/intent-preservation-ledger.md",
+   "section": [
+    "Platform Intent Preservation Ledger",
+    "4. Platform-Level Preserved Intents"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+    "9.1 Controller death"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "15. Known limits"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+   "section": [
+    "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "D-ADR0060 — Controller chết: attempt settle, unit chờ `--resume` tường minh; tự resume là việc hoãn có tên"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+   "section": [
+    "Runner Business Rules",
+    "Business Rules"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/seat-binding/spec.md",
+   "section": [
+    "Spec: Seat Binding (một authority cho câu hỏi \"ghế này chạy bằng gì\")",
+    "5. Tier",
+    "5.4 Hợp tier (project thắng, `maxTier` là cần gạt ngân sách)"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "6. Business Rules"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  }
+ ]
+}

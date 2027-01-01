@@ -12,7 +12,7 @@
 
 use super::store_host::kept_rules::DOCUMENTATION_FOLD;
 use crate::routing::Call;
-use fgos_documentation::knowledge::resolve::{resolve_doc_path, Resolved};
+use fgos_documentation::knowledge::resolve::{registered_unit, resolve_doc_path, Resolved};
 use fgos_documentation::knowledge::view::{Doc, Lifecycle, View};
 use fgos_documentation::knowledge::writer::{write, KnowledgeLog, LogFailure, WriteError, Written};
 use fgos_documentation::knowledge::{EventKind, KnowledgeEvent, RequestItems, STREAM};
@@ -427,7 +427,7 @@ impl Registry {
     }
 
     /// The registry as the stream holds it now.
-    fn view(&self) -> Result<View, CategorisedRefusal> {
+    pub(super) fn view(&self) -> Result<View, CategorisedRefusal> {
         self.read().map(|(view, _)| view)
     }
 
@@ -795,7 +795,6 @@ fn attest(request: &KnowledgeRequest) -> Result<VerbAnswer, CategorisedRefusal> 
     )?;
     let r = Registry::open(&request.root)?;
     let view = r.view()?;
-    let resolved = resolve_doc_path(&view, &doc_path);
     if !exists_at_head(&r.clone, &doc_path) {
         return Err(validation(format!(
             "knowledge attest: path '{doc_path}' is not committed at git HEAD. Remedy: commit file '{doc_path}' to git HEAD first."
@@ -810,35 +809,35 @@ fn attest(request: &KnowledgeRequest) -> Result<VerbAnswer, CategorisedRefusal> 
         request.flag("capture-id"),
         "knowledge attest requires --capture-id",
     )?;
-    let target = match resolved {
-        Some(Resolved::Many(docs)) if enforce => {
-            let ids: Vec<&str> = docs.iter().map(|d| d.doc_id.as_str()).collect();
-            return Err(validation(format!(
-                "knowledge attest: path '{doc_path}' resolves ambiguously to {} docs ({}) — fail-closed rather than guess which one to attest.",
-                ids.len(),
-                ids.join(", ")
-            )));
-        }
-        None if enforce => {
-            return Err(validation(format!(
-                "knowledge attest: path '{doc_path}' is not registered in knowledge registry. Remedy: run 'fgos doc reserve' or 'fgos doc register' first."
-            )));
-        }
-        Some(Resolved::One(doc)) if doc.current_path == doc_path => doc,
-        Some(Resolved::One(doc)) if enforce => {
-            return Err(validation(format!(
-                "knowledge attest: path '{doc_path}' is an ALIAS, not currentPath '{0}'. Remedy: use official currentPath '{0}'.",
-                doc.current_path
-            )));
-        }
-        _ => {
-            // Enforcement is off and no single live doc carries this path: say so instead of "attested: true".
+    let target = match registered_unit(&view, &doc_path) {
+        Some(doc) => doc,
+        // Enforcement is off and no single live doc carries this path: say so instead of "attested: true".
+        None if !enforce => {
             return Ok(answer(json!({
                 "attested": false,
                 "reason": "docRegistry.enforce is off and this path does not resolve to a single registered currentPath",
                 "docPath": doc_path,
                 "captureId": capture,
             })));
+        }
+        None => {
+            return Err(validation(match resolve_doc_path(&view, &doc_path) {
+                Some(Resolved::Many(docs)) => {
+                    let ids: Vec<&str> = docs.iter().map(|d| d.doc_id.as_str()).collect();
+                    format!(
+                        "knowledge attest: path '{doc_path}' resolves ambiguously to {} docs ({}) — fail-closed rather than guess which one to attest.",
+                        ids.len(),
+                        ids.join(", ")
+                    )
+                }
+                Some(Resolved::One(doc)) => format!(
+                    "knowledge attest: path '{doc_path}' is an ALIAS, not currentPath '{0}'. Remedy: use official currentPath '{0}'.",
+                    doc.current_path
+                ),
+                None => format!(
+                    "knowledge attest: path '{doc_path}' is not registered in knowledge registry. Remedy: run 'fgos doc reserve' or 'fgos doc register' first."
+                ),
+            }));
         }
     };
     let locate = match request.flag("locate-file") {

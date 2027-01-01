@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
+import { holdLockUntilKilled } from '../helpers/hold-lock-in-child.mjs';
 import { useReleaseFixture, releaseDirName, fixture, runFgctl, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
@@ -140,7 +140,7 @@ test('a live activation holder refuses init and changes nothing under installati
       return file;
     });
 
-    const holder = await holdLockInChild('activation', { fgosDir });
+    const holder = await holdLockUntilKilled('activation', { fgosDir });
     try {
       const refused = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
       assert.notEqual(refused.status, 0, 'a live holder must refuse init');

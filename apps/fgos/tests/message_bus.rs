@@ -259,6 +259,9 @@ fn a_stopped_bus_a_cut_link_and_a_receiver_killed_before_answering_lose_no_mail(
     assert_eq!(world.b.bodies().len(), bodies.len());
 }
 
+/// How long a step that must happen may take on a machine busy with other tests. Only the failure is slower.
+const PATIENCE: Duration = Duration::from_secs(60);
+
 /// Waits until the second machine's record holds `body`.
 fn recorded(world: &World, body: &str) {
     eventually("the mail recorded", Duration::from_secs(20), || {
@@ -298,7 +301,7 @@ fn an_older_release_and_a_switched_off_bus_leave_the_mail_to_git() {
     for (mail, mode) in [(0, "unknown-channel"), (1, "no-door")] {
         world.b.release_mode(mode);
         let (_, id) = sent(&world, mail, mode);
-        eventually("the release to be asked", Duration::from_secs(10), || {
+        eventually("the release to be asked", PATIENCE, || {
             (world.b.deliveries().iter())
                 .filter(|(_, channel, said)| channel == "mail" && said == "start")
                 .nth(mail)
@@ -311,17 +314,15 @@ fn an_older_release_and_a_switched_off_bus_leave_the_mail_to_git() {
 
     // The bus switched off on the receiving machine, then on the sending one.
     world.b.global_config("messageBus:\n  enabled: false\n");
-    eventually("the bus to say disabled", Duration::from_secs(10), || {
+    eventually("the bus to say disabled", PATIENCE, || {
         (world.b.status()["state"] == "disabled").then_some(())
     });
     let (_, id) = sent(&world, 2, "receiver disabled");
     not_over_link(&world, &id);
     world.a.global_config("messageBus:\n  enabled: false\n");
-    eventually(
-        "the sender's bus to say disabled",
-        Duration::from_secs(10),
-        || (world.a.status()["state"] == "disabled").then_some(()),
-    );
+    eventually("the sender's bus to say disabled", PATIENCE, || {
+        (world.a.status()["state"] == "disabled").then_some(())
+    });
     let before = world.a.receipts().len();
     sent(&world, 3, "sender disabled");
     assert_eq!(

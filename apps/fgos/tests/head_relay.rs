@@ -1314,10 +1314,7 @@ fn a_retry_after_a_land_died_behind_its_claim_still_takes_one_new_discussion_tha
 #[test]
 fn the_keeper_records_that_a_row_the_owner_wants_discussed_needs_a_shaper_and_no_discovery() {
     let world = World::with_row("intent");
-    world.ok(
-        "as-person",
-        &["backlog", "set", ROW, "--intent", "discuss", "--json"],
-    );
+    world.ok_as_owner(&["backlog", "set", ROW, "--intent", "discuss", "--json"]);
     world.ok(
         "as-person",
         &["backlog", "set", ROW, "--ceiling", "plan", "--json"],
