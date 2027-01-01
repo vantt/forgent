@@ -23,3 +23,4 @@ A --sync run (or the land door's refresh) on a linked worktree whose skip-worktr
 # Notes
 
 Related done rows: p-z5swnbvzm2 (sync kept a stale skip-worktree config.yaml), p-imgwkzc7zs (land restores tracked .fgos). Worktree: /home/vantt/projects/forgent-worktrees/261217-2011-macos-node-suite-portable-plan.
+2027-01-02, fg-server, second case: plan 261231-1228-backlog-view-off-main is blocked the same way at its last phase (run c-91265-1798835919756, policy-refusal:merge-refused; owner question q-xknc5iurvx). Its lead adds a second half: a plan that edits core/instructions must regenerate and commit .fgos/instructions/effective/rules.json, and the runner's commit silently leaves it out because of the same flag, even when the file is in the unit's declared writes (friction rnd:76aa4b6d4b1976c139b4c27b2671e67d).
