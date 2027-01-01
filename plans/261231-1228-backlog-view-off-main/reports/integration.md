@@ -1,10 +1,13 @@
 # Integration and the corpus proof (phase 11, steps 3 to 6)
 
-2027-01-02, fg-server, branch `backlog-view-off-main/p11` at `fcb66380c6` (phases 1 to 10 and main merged).
+2027-01-02, fg-server, branch `backlog-view-off-main/p11` (phases 1 to 10 and main merged). Steps 3 and 5 ran at
+`fcb66380c6`; steps 4 and 6 were run again at `c9e49eea25`.
 
-Summary: every criterion command I ran is green and the corpus copy has 0 unmatched rows. Open for the lead:
-the rollback rehearsal did not run any older release, criterion 8 has three extra lines in the lock registry, the
-regenerated `rules.json` is still not committable from this seat, and blank lines can change in a printed row file.
+Summary: the corpus copy has 0 unmatched rows, but the slice is **not fully proven from this seat**. Open for the lead
+and the host: criteria 12 and 13 and the close from a head's window skip themselves inside the fgOS gate and must be run
+outside it; criteria 8 and 15 are not met by their letter; the rollback rehearsal ran no older release; the regenerated
+`rules.json` is still not committable from this seat; `fgos coding test run` on the host answered exit 1 and its failing
+test was not identified here.
 
 ## How the scratch proofs ran
 
@@ -70,14 +73,14 @@ lead decides whether this one is accepted too.
 | Command | Result |
 |---|---|
 | `cargo test -p fgos --test supervision_verbs wrong_statuses_in_files` | 1 passed |
-| `cargo test -p fgos-run-supervisor close_plan_runs_once_through_a_leads_request_window` | 1 passed (`tests/all.rs`) |
+| `cargo test -p fgos-run-supervisor close_plan_runs_once_through_a_leads_request_window` | **skipped, not proven**: printed `skip: running under the fgOS gate`, then counted as 1 passed (`tests/all.rs`) |
 
 ## Step 5: rollback rehearsal
 
-**Not proven at the level the plan asks.** No older release ran. Running the installed shim needs an approval this seat
-does not get, and building `base` needs Git writes that are refused. So "confirm with the release of `base` the rows,
-texts and footprint it shows" is **not done**, and the old checkpoint was played by hand: its one effect used here, an
-index without the print marker.
+**Not proven at the level the plan asks.** No older release ran. Running the installed shim is refused here (`fgos
+--version`: "This command requires approval"), so no older binary was run in the scratch clone and none was built from
+`base`. So "confirm with the release of `base` the rows, texts and footprint it shows" is **not done**, and the old
+checkpoint was played by hand: its one effect used here, an index without the print marker.
 
 What this tree's code did, in the order of `Risks and rollback`:
 
@@ -92,37 +95,47 @@ What this tree's code did, in the order of `Risks and rollback`:
 | Print after the import | 0 left alone; the file held both the edit and the earlier note |
 | Widen after | still listed live (1), now also in `plan.md` |
 
-Older readers at the level of their data model, both green: `a_stream_with_text_facts_reads_the_same_by_an_older_release_in_both_arrival_orders`
-(in the criterion 11 run) and `approved_commit_event_is_read_by_the_question_structs_of_base` (criterion 13 run).
+Older readers at the level of their data model: `a_stream_with_text_facts_reads_the_same_by_an_older_release_in_both_arrival_orders`
+passed (in the criterion 11 run). `approved_commit_event_is_read_by_the_question_structs_of_base` (criterion 13 run)
+**skipped** inside the fgOS gate, so it proves nothing here.
 
 ## Step 6: acceptance criteria
 
+Each command was run on its own, with `-- --nocapture` added so that a test which returns early says so.
+
 | # | Command | Count | Result |
 |---|---|---|---|
-| 1 | `cargo test -p fgos --test backlog_door close_plan` | 18 | green |
-| 2 | `... --test backlog_door text_on_the_other_machine` | 2 | green |
-| 3 | `cargo test -p fgos --test supervision_verbs wrong_statuses_in_files` | 1 | green |
-| 4 | `cargo test -p fgos --test backlog_print stopped_at` | 1 (11 `stopped:` points) | green |
-| 5 | `... backlog_print broken_row` | 1 | green |
-| 6 | `... backlog_print older_record` | 1 | green |
-| 7 | `... backlog_print plain_clone` | 1 | green |
-| 8 | the search below | 10 lines | **met except 3 registry lines** |
-| 9 | `... backlog_print authored_files` | 1 | green |
-| 10 | `cargo test -p fgos-coding --test all record_holder` | 5 | green |
-| 11 | `cargo test -p fgos-work-item text` | 10 | green |
-| 12 | `cargo test -p fgos --test all new_discussion_on_record` | 1 | green |
-| 13 | `cargo test -p fgos --test all approved_commit` (corrected, see below) | 8 | green |
+| 1 | `cargo test -p fgos --test backlog_door close_plan` | 18 passed | green |
+| 2 | `cargo test -p fgos --test backlog_door text_on_the_other_machine` | 2 passed | green |
+| 3 | `cargo test -p fgos --test supervision_verbs wrong_statuses_in_files` | 1 passed | green |
+| 4 | `cargo test -p fgos --test backlog_print stopped_at` | 1 passed (11 `stopped:` points) | green |
+| 5 | `cargo test -p fgos --test backlog_print broken_row` | 1 passed | green |
+| 6 | `cargo test -p fgos --test backlog_print older_record` | 1 passed | green |
+| 7 | `cargo test -p fgos --test backlog_print plain_clone` | 1 passed | green |
+| 8 | the search below | 10 lines | **not met by its letter: 3 registry lines are not spec history** |
+| 9 | `cargo test -p fgos --test backlog_print authored_files` | 1 passed | green |
+| 10 | `cargo test -p fgos-coding --test all record_holder` | 5 passed | green |
+| 11 | `cargo test -p fgos-work-item text` | 10 passed | green |
+| 12 | `cargo test -p fgos --test all new_discussion_on_record` | 1 counted, 1 skipped | **not proven: skipped by the sandbox** |
+| 13 | `cargo test -p fgos --test all approved_commit` (corrected, see below) | 8 counted, 8 skipped | **not proven: skipped by the sandbox** |
 | 14 | live proof | - | not due; scratch holds 1.16 s and 1.00 s above |
-| 15 | `... backlog_print unmatched_text` and step 3 | 1; 2120 rows | green, unmatched 0; see the blank-line finding |
-| 16 | `... backlog_door text_commands` | 2 | green |
-| 17 | `... backlog_door sentence_moved` | 1 | green |
-| 18 | `... backlog_door long_row` | 1 | green |
+| 15 | `cargo test -p fgos --test backlog_print unmatched_text` and step 3 | 1 passed; 2120 rows, unmatched 0 | **not met by its letter: 7 files also differ in blank lines** (finding above) |
+| 16 | `cargo test -p fgos --test backlog_door text_commands` | 2 passed | green |
+| 17 | `cargo test -p fgos --test backlog_door sentence_moved` | 1 passed | green |
+| 18 | `cargo test -p fgos --test backlog_door long_row` | 1 passed | green |
 | 19 | live proof | - | not due |
 
-How they were run: criteria 1, 2 and 16 to 18 from one run of the whole `backlog_door` target (105 passed, 0 failed, 0
-ignored), counted by name. Criteria 4 to 7, 9 and 15 from one run:
-`cargo test -p fgos --test backlog_print -- stopped_at broken_row older_record plain_clone authored_files unmatched_text`
-(6 passed). No test was skipped or red because of the sandbox.
+**Skipped because of the sandbox.** Each test below returns early and cargo still reports `ok`. The message is
+`skip: <name>: running under the fgOS gate` (for the run-supervisor test, `skip: running under the fgOS gate`).
+
+- `close_plan_runs_once_through_a_leads_request_window` (step 4)
+- `new_discussion_on_record` (criterion 12)
+- criterion 13, all in `head_session::approval`: `approved_commit_old_question`, `approved_commit_asked_before_the_land`,
+  `approved_commit_on_record_by_short_id_is_settled`, `approved_commit_on_record_by_short_id_before_the_land`,
+  `approved_commit_is_settled_from_the_other_machine`, `approved_commit_event_is_read_by_the_question_structs_of_base`,
+  `approved_commit_asks_nothing_of_text_the_branch_has_not_saved`, `approved_commit_refuses_a_changed_criterion`
+
+No other command above printed a `skip:` line.
 
 **Criterion 13, corrected command.** `plan.md` names `--test questions_verb approved_commit`. That filter matches no test
 (`0 passed; 9 filtered out`), which is a red result. The tests are in `apps/fgos/tests/head_session.rs`, in the `all`
@@ -142,19 +155,23 @@ target, so the command above was run instead (correction by the lead).
 | `packages/holder-lock/contracts/lock-registry.v1.json:9`, `:160`, `:164` | not history: the retired rank and lock row, kept so a hold an older release left is still listed and can be fenced |
 
 No code, permission or guidance calls the verb. The three registry lines are outside what criterion 8 allows by its
-letter.
+letter, so the criterion stays open until the lead accepts them or has the retired row removed.
 
 ## Not run here
 
-`fgos coding test run`, the whole `cargo test -p fgos --test all` and the pre-land verify: the host runs them.
+`fgos coding test run`, the whole `cargo test -p fgos --test all` and the pre-land verify: the host runs them. The
+host's `fgos coding test run` after the round before answered exit 1 with 8732 tests run; the output handed to this seat
+shows no failing test name. Checked here after that: `node --test test/docs/*.test.mjs` 33 passed, `cargo check -p
+fgos-land` clean.
 
 ## Leftovers of the slice before
 
-- `.fgos/instructions/effective/rules.json`: `git update-index --no-skip-worktree` on that file was refused ("This
-  command requires approval"), so the branch does **not** carry it yet. The disk copy differs from `HEAD` (sha256
-  `1cc68ee0...` against `434f15e2...`). `npm run build:skills` answered "instruction projections already up to date" and
-  left its sha256 the same.
+- `.fgos/instructions/effective/rules.json`: `git update-index --no-skip-worktree` on that file was refused in both rounds
+  ("This command requires approval"), so the branch does **not** carry it yet. In the round before, the disk copy differed
+  from `HEAD` (sha256 `1cc68ee0...` against `434f15e2...`) and `npm run build:skills` answered "instruction projections
+  already up to date" and left its sha256 the same.
 - `docs/platform/land/spec.md`: the two sentences that named a held-slot client are corrected. `with_target_slot` is used
-  only by `catch_up`, and `land_paths_held` no longer exists.
+  only by `catch_up`, and `land_paths_held` no longer exists. The doc comment of `HeldSlot` in
+  `packages/land/rust/src/land.rs` now says the same.
 - Same stale wording in code, not in my write scope: the doc comment at `packages/git/rust/src/lib.rs:11` still says the
   slot is held across "a client's own work and a paths land".

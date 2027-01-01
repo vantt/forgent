@@ -334,8 +334,8 @@ pub struct ConsentRefusal {
 /// What the composition root supplies to ask for the consent of a land onto the trunk.
 pub type ConsentFn<'a> = dyn Fn(&TrunkChange) -> Result<(), ConsentRefusal> + 'a;
 
-/// The target's merge slot, held by a caller across its own work and a paths land: taken by
-/// [`with_target_slot`], lent to [`sync_held`], freed when the closure returns.
+/// The target's merge slot while it is held: taken by [`with_target_slot`], lent to [`sync_held`] (the only use
+/// is [`catch_up`]), freed when the closure returns.
 pub struct HeldSlot {
     target: String,
     slot: MergeSlot,
