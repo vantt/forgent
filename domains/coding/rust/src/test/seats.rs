@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 pub const SEATS_ENV: &str = "FGOS_TEST_PARALLEL";
 /// What a run that cannot open the seats (a sandbox) runs at once.
 pub const UNOPENABLE_PARALLEL: u64 = 2;
-/// About how much recorded test time one batch holds.
+/// About how long one batch holds its seats: the recorded test time of one batch, for each seat that runs it.
 pub const BATCH_MILLIS: u64 = 300_000;
 /// How many units of unknown time make one batch.
 pub const BATCH_UNTIMED_UNITS: u64 = 20;
@@ -279,14 +279,16 @@ impl TestSeats {
     }
 }
 
-/// The chosen units in batches of about [`BATCH_MILLIS`] by their recorded time, a unit of unknown time counting as
-/// one of [`BATCH_UNTIMED_UNITS`]. The order is kept.
-pub fn batches(units: &[String], millis: &BTreeMap<String, u64>) -> Vec<Vec<String>> {
+/// The chosen units in batches of about [`BATCH_MILLIS`] on each of the `seats` that run them side by side, by their
+/// recorded time, a unit of unknown time counting as one of [`BATCH_UNTIMED_UNITS`]. The order is kept. A batch ends
+/// only when its slowest unit does, so one smaller than the seats can take in that time makes the run slower.
+pub fn batches(units: &[String], millis: &BTreeMap<String, u64>, seats: u64) -> Vec<Vec<String>> {
     let unknown = BATCH_MILLIS / BATCH_UNTIMED_UNITS;
+    let full = BATCH_MILLIS.saturating_mul(seats.max(1));
     let mut out: Vec<Vec<String>> = Vec::new();
-    let mut filled = BATCH_MILLIS;
+    let mut filled = full;
     for unit in units {
-        if filled >= BATCH_MILLIS {
+        if filled >= full {
             out.push(Vec::new());
             filled = 0;
         }
@@ -306,7 +308,7 @@ mod tests {
     fn a_batch_closes_at_five_minutes_of_recorded_time_or_twenty_units_of_unknown_time() {
         let units: Vec<String> = (0..45).map(|n| format!("u{n}")).collect();
         let sizes = |millis: &BTreeMap<String, u64>| {
-            batches(&units, millis)
+            batches(&units, millis, 1)
                 .iter()
                 .map(Vec::len)
                 .collect::<Vec<_>>()
@@ -314,6 +316,13 @@ mod tests {
         assert_eq!(sizes(&BTreeMap::new()), [20, 20, 5]);
         let slow = BTreeMap::from([("u0".to_owned(), 400_000), ("u1".to_owned(), 299_000)]);
         assert_eq!(sizes(&slow), [1, 2, 20, 20, 2]);
-        assert!(batches(&[], &BTreeMap::new()).is_empty());
+        assert!(batches(&[], &BTreeMap::new(), 1).is_empty());
+    }
+
+    #[test]
+    fn a_batch_grows_with_the_seats_that_run_it_side_by_side() {
+        let units: Vec<String> = (0..45).map(|n| format!("u{n}")).collect();
+        assert_eq!(batches(&units, &BTreeMap::new(), 18).len(), 1);
+        assert_eq!(batches(&units, &BTreeMap::new(), 2).len(), 2);
     }
 }

@@ -924,7 +924,7 @@ pub(super) fn run_cargo(
                 && runner_words.is_some_and(|run| narrows_by_filter(run, cargo_args)) =>
         {
             let millis = store::or_said(request.main, store::unit_times(request.main, CARGO_SIDE));
-            let batches = seats::batches(units, &millis);
+            let batches = seats::batches(units, &millis, held.count());
             match batches.len() {
                 0 | 1 => vec![None],
                 _ => batches

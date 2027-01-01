@@ -1191,7 +1191,7 @@ impl RunOf<'_> {
                     &self.ports.main,
                     store::unit_times(&self.ports.main, &job.adapter),
                 );
-                seats::batches(units, &millis)
+                seats::batches(units, &millis, held.count())
                     .into_iter()
                     .map(Some)
                     .collect()

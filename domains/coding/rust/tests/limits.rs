@@ -443,13 +443,13 @@ fn parallel_setting_reaches_nextest_which_builds_before_it_takes_seats_and_runs_
         ".config/nextest.toml",
         "[profile.default.junit]\npath = \"junit.xml\"\n",
     );
-    // Crate `a` was timed above one batch, so `b` runs in the next.
+    // Crate `a` was timed above one batch of the three seats the run gets, so `b` runs in the next.
     let row = RunRow {
         units: vec![UnitRow {
             adapter: "rust".to_owned(),
             unit: "a".to_owned(),
             status: Some(UnitStatus::Passed),
-            millis: Some(400_000),
+            millis: Some(1_000_000),
             ..UnitRow::default()
         }],
         ..RunRow::default()
