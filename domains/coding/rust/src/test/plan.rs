@@ -7,7 +7,7 @@ use super::adapter::{self, Adapter, Choice, ReachRequest, Reached, Unit};
 use super::changes::{collect_changed, Change};
 use super::fingerprint::{self, Stand, WorkTree};
 pub(crate) use super::select::holds_suite;
-use super::select::{self, Changed, Facts, Why, DEFER_OVER_SECONDS};
+use super::select::{self, Changed, Facts, Why};
 use super::store;
 use crate::settings::TestSettings;
 use serde_json::{json, Value};
@@ -67,8 +67,10 @@ pub struct AdapterPlan {
 }
 
 /// A plan: everything with its reason, or the selection of each adapter.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PlanOutcome {
+    /// The seconds from which a test reached only through a dependency was deferred.
+    pub defer_over: f64,
     pub full: bool,
     pub why: Option<String>,
     pub all_tests: Vec<String>,
@@ -392,6 +394,7 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     // A comparison runs only the adapters that own a red test, and there only the units that hold one.
     if let Some(owners) = owners(input) {
         let mut out = PlanOutcome {
+            defer_over: input.defer_over,
             all_tests: all_tests(input.listed),
             paths: match changes.is_empty() {
                 true => named.to_vec(),
@@ -471,6 +474,7 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         })
         .collect();
     let mut out = PlanOutcome {
+        defer_over: input.defer_over,
         all_tests: all_tests(input.listed),
         paths: changed.iter().map(|c| c.path.clone()).collect(),
         listed: input.listed.clone(),
@@ -539,7 +543,8 @@ pub fn render_text(plan: &PlanOutcome) -> String {
         ));
         if !adapter.deferred.is_empty() {
             out.push_str(&format!(
-                "  deferred (each costs at least {DEFER_OVER_SECONDS} s of CPU in the suite baseline): {}\n",
+                "  deferred (each costs at least {} s of CPU in the suite baseline): {}\n",
+                plan.defer_over,
                 adapter.deferred.join(", ")
             ));
         }

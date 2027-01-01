@@ -13,6 +13,9 @@ import { resolveActiveHostBin } from '../../scripts/lib/host-bin.mjs';
 import { nativeDoor } from '../../scripts/lib/native-door.mjs';
 import {
   acquireFullSuiteQueue,
+  acquireTestSeats,
+  SEATS_ENV,
+  UNOPENABLE_PARALLEL,
   HEAVY_CRATES,
   HEAVY_NODE_FILES,
   isHeavyRun,
@@ -20,7 +23,7 @@ import {
   QUEUE_HELD_ENV,
   QUEUE_SWITCH_ENV,
 } from '../../scripts/lib/full-suite-queue.mjs';
-import { queueAfterStaging, runTests } from '../../scripts/run-tests.mjs';
+import { configuredTestLimits, queueAfterStaging, runTests } from '../../scripts/run-tests.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
 
@@ -236,4 +239,54 @@ test('the CLI door stages the checkout\'s door before it takes the queue, and gi
     queue: () => { queued = true; return () => {}; },
   }), /cargo is required/);
   assert.equal(queued, false, 'a failed staging never takes the queue');
+});
+
+// Takes seats through the real lib, prints how many it got and holds them until killed.
+const SEATED = `
+const { acquireTestSeats } = await import(process.env.QUEUE_URL);
+const { count } = acquireTestSeats({ env: {}, lockRoot: process.env.LOCK_ROOT, ceiling: 3, wanted: 2 });
+process.stdout.write(JSON.stringify({ pid: process.pid, count }) + '\\n');
+setInterval(() => {}, 1000);
+`;
+
+test('test seats never pass the ceiling across processes, and a killed holder frees its own', { skip: NEEDS_HOST_POSIX }, async () => {
+  const lockRoot = tmpDir('test-seats-');
+  const env = childEnv({ LOCK_ROOT: lockRoot });
+  const seated = () => startNode(SEATED, env);
+  const answer = (run) => waitFor(() => firstLine(run.out.stdout), `seats (${run.out.stderr})`);
+  const a = await answer(seated());
+  const b = await answer(seated());
+  assert.deepEqual([a.count, b.count], [2, 1], 'the second run gets only the seat left');
+  const third = seated();
+  await waitFor(() => third.out.stderr.includes('all 3 test seats of this machine are held'), 'the waiter to say so');
+  assert.equal(firstLine(third.out.stdout), null, 'with every seat held a run waits');
+  process.kill(a.pid, 'SIGKILL');
+  assert.equal((await answer(third)).count, 2, 'the dead holder left its two seats');
+});
+
+test('a run inside another takes no seat, and one that cannot open the seats runs two tests at once', () => {
+  const closed = path.join(tmpDir('test-seats-closed-'), 'file');
+  fs.writeFileSync(closed, '');
+  const inherited = acquireTestSeats({ env: { [SEATS_ENV]: '3' }, lockRoot: closed, ceiling: 8, wanted: 6 });
+  assert.deepEqual([inherited.count, inherited.handDown], [3, true]);
+
+  const off = acquireTestSeats({ env: { [QUEUE_SWITCH_ENV]: 'off' }, lockRoot: closed, ceiling: 8, wanted: 6 });
+  assert.deepEqual([off.count, off.handDown], [6, false], 'the switched-off queue takes no seat and hands nothing down');
+
+  const said = [];
+  const blind = acquireTestSeats({ env: {}, lockRoot: closed, ceiling: 8, wanted: 6, log: (line) => said.push(line) });
+  assert.deepEqual([blind.count, blind.handDown], [UNOPENABLE_PARALLEL, true]);
+  assert.match(said.join('\n'), /test seats cannot be opened .* running 2 tests at once/);
+});
+
+test('the limits of a Node run come from configuration, and a number above the machine\'s is lowered and said', () => {
+  const said = [];
+  const read = (values) => (key) => values[key];
+  const options = { cores: 8, log: (line) => said.push(line) };
+  assert.deepEqual(configuredTestLimits({ ...options, read: read({}) }), { ceiling: 8, wanted: 6, suiteSizedFrom: HEAVY_NODE_FILES });
+  const configured = { 'verify.machine.testsAtOnce': 4, 'verify.tests.adapters.node.parallel': 9, 'verify.tests.adapters.node.suiteSizedFrom': 7 };
+  assert.deepEqual(configuredTestLimits({ ...options, read: read(configured) }), { ceiling: 4, wanted: 4, suiteSizedFrom: 7 });
+  assert.match(said.join('\n'), /parallel is 9, above this machine's limit of 4 tests at once: lowered to 4/);
+  assert.equal(isHeavyRun({ nodeFiles: 7, suiteSizedFrom: 7 }), true);
+  assert.equal(isHeavyRun({ nodeFiles: 500, suiteSizedFrom: null }), false);
 });

@@ -10,6 +10,7 @@ use fgos_coding::test::adapter::{
 use fgos_coding::test::outcome::{Status, TestResult};
 use fgos_coding::test::plan::{plan, render_text, PlanInput, PlanOutcome, Scope};
 use fgos_coding::test::run::{run, ChildSpec, Hold, Refusal, RunArgs, RunPorts, Seat};
+use fgos_coding::test::seats::TestSeats;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -103,6 +104,7 @@ fn run_of(
         root: root.to_path_buf(),
         main: root.to_path_buf(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters,
     };
     run(plan, args, &TestSettings::default(), &ports)

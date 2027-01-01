@@ -593,37 +593,56 @@ fn strace_row(linux: bool, env: &[(String, String)]) -> RowOutcome {
 
 // compile-cache-tool ------------------------------------------------------------------------------------------
 
-/// The global-only switch of the opt-in local compile cache of `fgos coding test run`.
+/// The global-only switch by which a machine refuses the local compile cache of `fgos coding test run`.
 const COMPILE_CACHE_KEY: &str = "verify.compileCache";
 
-/// Whether the tool of the opt-in compile cache is there when the switch asks for it. The cache only speeds up a
-/// build, and `fgos coding test run` checks the version itself (0.21.0 or later) and says on every run why it
-/// builds without the cache, so this row reports and warns, never fails.
+/// Whether the tool of the compile cache is there when a check of this project would use it: the machine allows it
+/// and a check passes `--compile-cache`. The cache only speeds up a build, and `fgos coding test run` checks the
+/// version itself (0.21.0 or later) and says why it builds without the cache, so this row reports and warns, never
+/// fails.
 fn compile_cache_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
-    compile_cache_said(compile_cache_named(root), env)
+    let read = |path: &str| config_value(root, path);
+    compile_cache_said(compile_cache_wanted(&read), env)
 }
 
-/// Whether a config file names `sccache` itself. The standard's `sccache` is only the machine's permission: a run
-/// builds without the cache until a config names it (the coding pack's `compile_cache_named`).
-fn compile_cache_named(root: &Path) -> bool {
+fn config_value(root: &Path, path: &str) -> serde_json::Value {
     use fgos_config::provider::{answer, ConfigRequest, Verb};
     let request = ConfigRequest {
         root: root.to_owned(),
         verb: Verb::Show {
-            path: Some(COMPILE_CACHE_KEY.to_owned()),
+            path: Some(path.to_owned()),
         },
     };
-    answer(&request).is_ok_and(|shown| {
-        shown.data["value"] == "sccache" && shown.data["provenance"][0]["layer"] != "standard"
-    })
+    answer(&request).map_or(serde_json::Value::Null, |shown| shown.data["value"].clone())
+}
+
+/// Whether the machine allows the cache and a check asks for it: a check of the project that passes
+/// `--compile-cache`, or the coding pack's own `tests` check of a Rust project, which `verify.checks` has not
+/// replaced.
+fn compile_cache_wanted(read: &dyn Fn(&str) -> serde_json::Value) -> bool {
+    if read(COMPILE_CACHE_KEY) == "off" {
+        return false;
+    }
+    let checks = |path: &str| read(path).as_array().cloned().unwrap_or_default();
+    let (verify, release) = (checks("verify.checks"), checks("release.checks"));
+    let asks = |check: &serde_json::Value| {
+        check["run"]
+            .as_array()
+            .is_some_and(|words| words.iter().any(|word| word == "--compile-cache"))
+    };
+    let rust = read("startContext.languages")
+        .as_array()
+        .is_some_and(|languages| languages.iter().any(|language| language == "rust"));
+    verify.iter().chain(&release).any(asks)
+        || rust && !verify.iter().any(|check| check["name"] == "tests")
 }
 
 /// [`compile_cache_row`] once the switch is read.
-fn compile_cache_said(on: bool, env: &[(String, String)]) -> RowOutcome {
-    if !on {
+fn compile_cache_said(wanted: bool, env: &[(String, String)]) -> RowOutcome {
+    if !wanted {
         return judged(
             true,
-            format!("the local compile cache is off (opt in per machine: {COMPILE_CACHE_KEY}: sccache in the global config)"),
+            format!("no check of this project uses the local compile cache on this machine (a check asks with --compile-cache; {COMPILE_CACHE_KEY}: off refuses it)"),
         );
     }
     let path = var(env, "PATH").unwrap_or_default();
@@ -636,7 +655,7 @@ fn compile_cache_said(on: bool, env: &[(String, String)]) -> RowOutcome {
     ) else {
         return judged(
             true,
-            format!("warning: {COMPILE_CACHE_KEY} is sccache but sccache is not on PATH, so `fgos coding test run` builds without the cache -- install sccache 0.21.0 or later"),
+            "warning: a check of this project asks for the compile cache but sccache is not on PATH, so it builds without the cache -- install sccache 0.21.0 or later",
         );
     };
     let printed = match fgos_process::spawn::run_bounded(
@@ -879,14 +898,13 @@ mod tests {
         let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
         let (passed, off) = said_by(compile_cache_said(false, &empty));
         assert!(
-            passed && off.starts_with("the local compile cache is off"),
+            passed && off.starts_with("no check of this project uses the local compile cache"),
             "{off}"
         );
         let (passed, missing) = said_by(compile_cache_said(true, &empty));
         assert!(passed, "a missing sccache warns, never fails");
         assert!(
-            missing
-                .starts_with("warning: verify.compileCache is sccache but sccache is not on PATH"),
+            missing.starts_with("warning: a check of this project asks for the compile cache"),
             "{missing}"
         );
         let bin = fixture.temp.join("bin");
@@ -897,6 +915,29 @@ mod tests {
         let found = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
         let (passed, named) = said_by(compile_cache_said(true, &found));
         assert!(passed && named.starts_with("sccache 0.21.0 at "), "{named}");
+    }
+
+    #[test]
+    fn the_compile_cache_is_wanted_only_when_the_machine_allows_it_and_a_check_asks_for_it() {
+        use serde_json::{json, Value};
+        let wanted = |switch: &str, languages: &[&str], checks: Value| {
+            compile_cache_wanted(&|path| match path {
+                "verify.compileCache" => json!(switch),
+                "startContext.languages" => json!(languages),
+                "verify.checks" => checks.clone(),
+                _ => json!([]),
+            })
+        };
+        let asking = json!([{ "name": "x", "run": ["a", "--compile-cache"] }]);
+        let replaced = json!([{ "name": "tests", "run": ["a"] }]);
+        assert!(
+            wanted("sccache", &["rust"], json!([])),
+            "the pack's tests check"
+        );
+        assert!(wanted("sccache", &["node"], asking.clone()));
+        assert!(!wanted("sccache", &["rust"], replaced));
+        assert!(!wanted("sccache", &["node"], json!([])));
+        assert!(!wanted("off", &["rust"], asking));
     }
 
     #[test]

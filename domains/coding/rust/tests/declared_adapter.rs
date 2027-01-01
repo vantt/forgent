@@ -69,6 +69,8 @@ impl Project {
             .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env_remove("FGOS_RELEASE_BASE")
             .env_remove("FGOS_TEST_ONLY_NAMES")
+            // The seats an outer run holds are not the fixture's.
+            .env_remove("FGOS_TEST_PARALLEL")
             .env("FGOS_FULL_SUITE_QUEUE", "off")
             .env("FGOS_STATE_HOME", self.base.join("state"))
             .env(REPORT_ENV, self.base.join("report"))

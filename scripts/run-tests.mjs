@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
 import { CPU_LOG_ENV, readTestFileCpu, waitedCpuSeconds } from './lib/test-file-cpu.mjs';
-import { acquireFullSuiteQueue, isHeavyRun, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV } from './lib/full-suite-queue.mjs';
+import { acquireFullSuiteQueue, acquireTestSeats, isHeavyRun, HEAVY_NODE_FILES, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, SEATS_ENV } from './lib/full-suite-queue.mjs';
 import { configEntries, repositoryDirs, worktreeRegistrationsUnder } from './lib/git-dir-layout.mjs';
 import { pruneGoneCheckouts } from './lib/git-ports.mjs';
 import { lexSource } from './lib/js-source-lexer.mjs';
@@ -397,6 +397,41 @@ export function configuredMemoryPercent(read = () => invokeHost(['config', 'show
   }
 }
 
+/**
+ * The limits of a Node run as configured: `verify.machine.testsAtOnce` (global-only; else the cores) and the Node
+ * adapter's `parallel` (else three quarters of that) and `suiteSizedFrom`. A value that cannot be read is the default;
+ * a `parallel` above the machine's limit is lowered, and said.
+ */
+export function configuredTestLimits({
+  read = (key) => invokeHost(['config', 'show', '--path', key, '--json'], { dir: REPO_ROOT }).value,
+  cores = os.availableParallelism(),
+  log = (msg) => console.error(msg),
+} = {}) {
+  const value = (key) => {
+    try {
+      return read(key);
+    } catch {
+      return undefined;
+    }
+  };
+  const count = (n) => (Number.isInteger(n) && n >= 1 ? n : null);
+  const ceiling = count(value('verify.machine.testsAtOnce')) ?? cores;
+  let wanted = count(value('verify.tests.adapters.node.parallel')) ?? Math.max(1, Math.floor((ceiling * 3) / 4));
+  if (wanted > ceiling) {
+    log(`run-tests: verify.tests.adapters.node.parallel is ${wanted}, above this machine's limit of ${ceiling} tests at once: lowered to ${ceiling}.`);
+    wanted = ceiling;
+  }
+  const from = value('verify.tests.adapters.node.suiteSizedFrom');
+  return { ceiling, wanted, suiteSizedFrom: from === null ? null : count(from) ?? HEAVY_NODE_FILES };
+}
+
+/** The test seats of a run on this machine, by its configured limits. */
+function takeTestSeats(env) {
+  // A run inside another takes no seat, so it reads no limit.
+  const limits = env[SEATS_ENV] ? {} : configuredTestLimits();
+  return acquireTestSeats({ ...limits, env });
+}
+
 let testScopeCounter = 0;
 
 let userScopeProbe;
@@ -474,6 +509,11 @@ export function forwardedConcurrency(forwardedArgs) {
 }
 
 const mib = (bytes) => Math.round(bytes / (1024 * 1024));
+
+/** `args` without the caller's `--test-concurrency`, in either spelling. */
+function withoutConcurrency(args) {
+  return args.filter((arg, i) => !arg.startsWith('--test-concurrency') && args[i - 1] !== '--test-concurrency');
+}
 
 /**
  * How many test files run at once when the caller named no `--test-concurrency`: as many slots as the memory budget
@@ -1075,6 +1115,9 @@ export function runSelectedTests(files, {
   // Total and available memory; a seam.
   readMemory = readMeminfo,
   cores = os.availableParallelism(),
+  // The most test files at once this run may have: its test seats, else the number its parent handed down. The memory
+  // sizing and a caller's `--test-concurrency` may only lower it. Null: no limit of this kind.
+  seats = Number(env[SEATS_ENV]) || null,
 } = {}) {
   const relFiles = files.map((file) => path.relative(cwd, file));
   const stray = strayFgosAbove(env.TMPDIR || os.tmpdir());
@@ -1105,7 +1148,12 @@ export function runSelectedTests(files, {
     ? { concurrency: explicitConcurrency, line: `run-tests: test concurrency ${explicitConcurrency} (--test-concurrency given)` }
     : memoryRecordPath ? sizeConcurrency({ record: readRunMemory(memoryRecordPath), percent, memory: readMemory(), cores }) : { concurrency: null, line: null };
   if (sizing.line) log(sizing.line);
-  const runArgs = explicitConcurrency === null && sizing.concurrency !== null ? [`--test-concurrency=${sizing.concurrency}`, ...forwardedArgs] : forwardedArgs;
+  const named = explicitConcurrency ?? sizing.concurrency;
+  const concurrency = seats === null ? named : Math.min(seats, named ?? seats);
+  if (concurrency !== named) log(`run-tests: test concurrency ${concurrency} (${seats} test seats)`);
+  const runArgs = concurrency === null || concurrency === explicitConcurrency
+    ? forwardedArgs
+    : [`--test-concurrency=${concurrency}`, ...withoutConcurrency(forwardedArgs)];
   const scopeUnit = `fgos-test-${process.pid}-${testScopeCounter++}`;
   let runTemp = null;
   try {
@@ -1202,9 +1250,9 @@ export function runSelectedTests(files, {
       const peakBytes = supervisor.memoryPeak?.() ?? null;
       if (peakBytes !== null && memoryRecordPath) {
         // Node's default runs one fewer file at once than there are cores.
-        const concurrency = sizing.concurrency ?? Math.max(1, cores - 1);
-        log(`run-tests: memory peak ${mib(peakBytes)} MiB at test concurrency ${concurrency} over ${relFiles.length} files`);
-        try { recordRunMemory(memoryRecordPath, { peakBytes, concurrency, files: relFiles.length }); } catch (err) { log(`run-tests: warning: memory peak not recorded: ${err.message}`); }
+        const ran = concurrency ?? Math.max(1, cores - 1);
+        log(`run-tests: memory peak ${mib(peakBytes)} MiB at test concurrency ${ran} over ${relFiles.length} files`);
+        try { recordRunMemory(memoryRecordPath, { peakBytes, concurrency: ran, files: relFiles.length }); } catch (err) { log(`run-tests: warning: memory peak not recorded: ${err.message}`); }
       }
     }
     for (const root of [runTemp, fixtureRoot]) {
@@ -1396,6 +1444,8 @@ export function runTests({
   cwd = REPO_ROOT,
   stdio = 'inherit',
   queue = null,
+  // Takes the run's test seats after the queue; the CLI door passes `takeTestSeats`.
+  takeSeats = null,
   allowedFgosMutations = new Set(),
   // `{ index, total }`: run only that shard of the discovered files, split by `weights` (repo-relative path -> seconds).
   shard = null,
@@ -1423,10 +1473,21 @@ export function runTests({
   // `queue` (the CLI door passes acquireFullSuiteQueue): taken only once
   // there is real work to run, and marked on the child's env so a test that
   // spawns this door itself never waits on its own parent's lock.
-  if (!queue) return run(files, { cwd, forwardedArgs, execPath, spawn, env, stdio, allowedFgosMutations, ...limitOptions });
-  const release = queue({ env });
+  const release = queue?.({ env });
   try {
-    return run(files, { cwd, forwardedArgs, execPath, spawn, env: { ...env, [QUEUE_HELD_ENV]: '1' }, stdio, allowedFgosMutations, ...limitOptions });
+    return withSeats(takeSeats, queue ? { ...env, [QUEUE_HELD_ENV]: '1' } : env, (held) =>
+      run(files, { cwd, forwardedArgs, execPath, spawn, env: held.env, seats: held.seats, stdio, allowedFgosMutations, ...limitOptions }));
+  } finally {
+    release?.();
+  }
+}
+
+/** Runs `run` holding the test seats `takeSeats` gives, if any, with their number handed to its children. */
+function withSeats(takeSeats, env, run) {
+  if (!takeSeats) return run({ env });
+  const { count, handDown, release } = takeSeats(env);
+  try {
+    return run({ env: handDown ? { ...env, [SEATS_ENV]: String(count) } : env, seats: count });
   } finally {
     release();
   }
@@ -1481,6 +1542,9 @@ export function runChosenTests(paths, {
   queue = acquireFullSuiteQueue,
   stage = stageLockDriver,
   env = process.env,
+  takeSeats = null,
+  // Read only once the named files are known to exist.
+  suiteSizedFrom = () => HEAVY_NODE_FILES,
   ...options
 } = {}) {
   const files = paths.map((file) => path.resolve(cwd, file));
@@ -1488,13 +1552,17 @@ export function runChosenTests(paths, {
   if (missing.length > 0) {
     return { status: 1, files: [], message: `run-tests: no such test file: ${missing.join(', ')}` };
   }
-  const run = (runEnv) => {
+  const run = (runEnv) => withSeats(takeSeats, runEnv, (held) => {
     // A release-tree test stages from the release artifacts, so a chosen run that names one builds them first
     // (the full run does it in `queueAfterStaging`); a run naming only other tests builds nothing.
     if (files.some((file) => usesReleaseArtifacts(file))) artifacts();
-    return runSelectedTests(files, { cwd, env: runEnv, ...options });
-  };
-  if (!isHeavyRun({ nodeFiles: files.length })) return run(env);
+    return runSelectedTests(files, { cwd, env: held.env, seats: held.seats, ...options });
+  });
+  if (!isHeavyRun({ nodeFiles: files.length, suiteSizedFrom: suiteSizedFrom() })) {
+    // The seats are locks too, taken through the staged driver.
+    if (takeSeats) stage(env);
+    return run(env);
+  }
   const release = stagedQueue({ env }, { stage, queue });
   try {
     return run({ ...env, [QUEUE_HELD_ENV]: '1' });
@@ -1574,7 +1642,8 @@ if (isMainModule(import.meta.url)) {
     process.exit(1);
   }
   if (chosen.length > 0) {
-    const result = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) }));
+    const suiteSizedFrom = () => configuredTestLimits({ log: () => {} }).suiteSizedFrom;
+    const result = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)), takeSeats: takeTestSeats, suiteSizedFrom }), { log: (msg) => console.error(msg) }));
     if (result.message) console.error(result.message);
     process.exit(exitStatus(result));
   }
@@ -1588,6 +1657,7 @@ if (isMainModule(import.meta.url)) {
     shard,
     weights,
     queue: (options) => queueAfterStaging(options),
+    takeSeats: takeTestSeats,
   }), { log: (msg) => console.error(msg) }));
   if (message) console.error(message);
   let reportStatus = 0;

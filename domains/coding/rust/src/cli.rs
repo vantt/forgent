@@ -236,7 +236,7 @@ fn test_verb(
     base: String,
     json: bool,
 ) -> Result<i32, Failure> {
-    use crate::test::{adapter, plan, run, select};
+    use crate::test::{adapter, plan, run};
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let languages = adapter::project_languages(root).map_err(settings_refusal)?;
     let adapters = adapter::registry(&languages, &settings);
@@ -265,7 +265,13 @@ fn test_verb(
         .iter()
         .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()))
         .map(std::path::PathBuf::from);
-    let queue = |seat| run::full_suite_queue(seat, wait_file.as_deref());
+    let machine = crate::settings::machine_settings(main).map_err(settings_refusal)?;
+    let seats = crate::test::seats::TestSeats::of_env(&machine, wait_file.as_deref());
+    let queue = |seat| run::full_suite_queue(seat, machine.compiles_at_once, wait_file.as_deref());
+    // The cache is the check's choice (`--compile-cache`), within what the machine allows.
+    let cached = sub == "run" && call.switch("compile-cache").map_err(Failure::Usage)?;
+    let compile_cache =
+        || cached.then(|| crate::test::adapters::rust::compile_cache(root, main, &machine))?;
     let ports = run::RunPorts {
         spawn: &run::spawn_child,
         queue: &queue,
@@ -273,8 +279,9 @@ fn test_verb(
         agents: &run::agents_now,
         root: root.to_path_buf(),
         main: main.to_path_buf(),
-        compile_cache: &|| crate::test::adapters::rust::compile_cache(root, main),
+        compile_cache: &compile_cache,
         adapters: &adapters,
+        seats: &seats,
     };
     let caught = || fgos_process::interrupt::catch();
     let scope = match call.value("scope").map_err(Failure::Usage)?.as_deref() {
@@ -287,14 +294,8 @@ fn test_verb(
             )))
         }
     };
-    if sub == "run" && call.switch("compile-cache").map_err(Failure::Usage)? {
-        return Err(Failure::Usage(
-            "--compile-cache is not served yet: the machine's verify.compileCache alone chooses the cache"
-                .to_owned(),
-        ));
-    }
     let defer_over = match call.value("defer-over").map_err(Failure::Usage)? {
-        None => select::DEFER_OVER_SECONDS,
+        None => settings.defer_over_seconds as f64,
         Some(raw) => raw
             .parse::<f64>()
             .ok()

@@ -387,6 +387,32 @@ test('a heavy chosen run waits on the full-suite lock and a light one does not',
   assert.equal(QUEUE_HELD_ENV in childEnv, false, 'nothing claims a hold a light run never took');
 });
 
+test('a run holding test seats hands their number down and runs no more files at once than it has seats', () => {
+  const root = tmpFixtureRoot();
+  const file = path.relative(root, write(root, 'light.test.mjs'));
+  let released = 0;
+  let seen = null;
+  const run = (forwardedArgs) => runChosenTests([file], {
+    cwd: root,
+    env: {},
+    forwardedArgs,
+    stage: () => {},
+    takeSeats: () => ({ count: 3, handDown: true, release: () => { released += 1; } }),
+    spawn: (_exec, argv, opts) => { seen = { argv, env: opts.env }; return { status: 0 }; },
+  });
+  const concurrency = () => seen.argv.filter((arg) => arg.startsWith('--test-concurrency'));
+
+  assert.equal(run([]).status, 0);
+  assert.deepEqual(concurrency(), ['--test-concurrency=3']);
+  assert.equal(seen.env.FGOS_TEST_PARALLEL, '3');
+  assert.equal(released, 1);
+
+  assert.equal(run(['--test-concurrency=24']).status, 0);
+  assert.deepEqual(concurrency(), ['--test-concurrency=3'], 'a caller may only lower it');
+  assert.equal(run(['--test-concurrency=2']).status, 0);
+  assert.deepEqual(concurrency(), ['--test-concurrency=2']);
+});
+
 test('runTests forwards extra runner args without letting them replace the full file list (R5)', () => {
   const root = tmpFixtureRoot();
   write(root, 'one.test.mjs');

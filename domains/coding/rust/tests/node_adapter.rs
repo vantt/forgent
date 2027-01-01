@@ -9,6 +9,7 @@ use fgos_coding::test::adapter::{named, Adapters, Inputs};
 use fgos_coding::test::adapters::node::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
 use fgos_coding::test::plan::PlanOutcome;
 use fgos_coding::test::run::{run, ChildSpec, Hold, RunArgs, RunPorts, Seat, RUN_METRICS_PATH};
+use fgos_coding::test::seats::TestSeats;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -48,6 +49,7 @@ fn records_inputs_every_run_records_and_a_narrowed_run_completes_no_list() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &node,
     };
     assert_eq!(
@@ -90,6 +92,7 @@ fn a_red_known_only_by_its_file_names_no_test_and_says_so_on_the_report_line() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &both(),
     };
     let mut asked = args(&[]);
@@ -121,6 +124,7 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters: &both(),
     };
     let refusal = run(
@@ -209,6 +213,7 @@ fn run_left(
         root: root.to_path_buf(),
         main: root.to_path_buf(),
         compile_cache: &|| None,
+        seats: &TestSeats::off(),
         adapters,
     };
     let report = root.join("report");
@@ -521,6 +526,7 @@ fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
+            seats: &TestSeats::off(),
             adapters: &adapters(&["node"]),
         };
         let settings = TestSettings {

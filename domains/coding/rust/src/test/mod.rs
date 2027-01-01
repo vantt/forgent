@@ -13,5 +13,6 @@ pub mod keep;
 pub mod outcome;
 pub mod plan;
 pub mod run;
+pub mod seats;
 pub mod select;
 pub mod store;

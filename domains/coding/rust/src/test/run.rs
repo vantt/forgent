@@ -19,6 +19,7 @@ use super::fingerprint::{Files, Stand};
 use super::keep::{self, Asked};
 use super::outcome;
 use super::plan::{self, holds_suite, render_text, PlanInput, PlanOutcome, Scope};
+use super::seats::{self, TestSeats, SEATS_ENV};
 use super::select::{read_json_lines, summarize_runs};
 use super::store;
 use crate::settings::TestSettings;
@@ -40,19 +41,17 @@ use std::time::{Duration, Instant};
 pub const HEAVY_NODE_FILES: usize = 100;
 /// From this many crates a `cargo test -p ...` is a suite-sized job of its own.
 pub const HEAVY_CRATES: usize = 6;
-/// A red Node run naming at most this many failing files, or a red cargo run naming at most this many failing
-/// targets, runs them once more.
-pub const RERUN_LIMIT: usize = crate::settings::DEFAULT_RERUN_LIMIT as usize;
 pub const QUEUE_HELD_ENV: &str = "FGOS_FULL_SUITE_QUEUE_HELD";
 pub const QUEUE_SWITCH_ENV: &str = "FGOS_FULL_SUITE_QUEUE";
 /// The run metrics file, relative to the main checkout (the Node selector's name, so history stays).
 pub const RUN_METRICS_PATH: &str = ".fgos/runtime/test-affected-runs.jsonl";
-/// The most cargo builds the `full-suite` queue lets run at once on the machine: its suite seat (a suite-sized job)
-/// plus `CARGO_SLOTS - 1` build seats (a light run's cargo child). Each build gets [`cargo_build_jobs`] jobs, so the
-/// builds the queue admits together use about the machine's cores, not a multiple of them.
+/// The default of `verify.machine.compilesAtOnce`: the most cargo builds the `full-suite` queue lets run at once on
+/// the machine, its suite seat (a suite-sized job) plus the build seats beside it (a light run's cargo child). Each
+/// build gets [`cargo_build_jobs`] jobs, so the builds the queue admits together use about the machine's cores, not a
+/// multiple of them.
 pub const CARGO_SLOTS: usize = 3;
-/// How long a light run's cargo child waits for a build seat before it builds without one (fail open: a seat that
-/// never frees must not stop every build).
+/// The default of `verify.machine.compileSeatWaitSeconds`: how long a light run's cargo child waits for a build seat
+/// before it builds without one (fail open: a seat that never frees must not stop every build).
 pub const BUILD_SEAT_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// How often a waiting run tries the queue again.
 const QUEUE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
@@ -100,15 +99,16 @@ pub enum Seat {
     /// A suite-sized job: the queue lock itself (seat 0, the one the Node door takes too), waited for however long,
     /// held across the Node and cargo runs.
     Suite,
-    /// A light run's cargo child: any free build seat (seats 1 to `CARGO_SLOTS - 1`), waited for at most `wait`,
+    /// A light run's cargo child: any free build seat beside the suite seat, waited for at most `wait`,
     /// then none (the build runs without a seat and says so).
     Build { wait: std::time::Duration },
 }
 
-/// Cargo's job count for one build: the machine's cores shared by the [`CARGO_SLOTS`] builds the queue admits at
-/// once, at least 1.
-pub fn cargo_build_jobs() -> usize {
-    (std::thread::available_parallelism().map_or(1, |n| n.get()) / CARGO_SLOTS).max(1)
+/// Cargo's job count for one build: the machine's cores shared by the `slots` builds the queue admits at once, at
+/// least 1.
+pub fn cargo_build_jobs(slots: u64) -> usize {
+    let slots = usize::try_from(slots).unwrap_or(usize::MAX).max(1);
+    (std::thread::available_parallelism().map_or(1, |n| n.get()) / slots).max(1)
 }
 
 /// The machine's pressure totals at one moment, `at` counted from any fixed origin: two snapshots give the mean of
@@ -166,6 +166,8 @@ pub struct RunPorts<'a> {
     pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
     /// The project's adapters.
     pub adapters: &'a [Box<dyn Adapter>],
+    /// The machine's test seats and compile limits.
+    pub seats: &'a TestSeats,
 }
 
 /// A refusal by code: the CLI prints `fgos: error: <code>: <detail>` with the `precondition` exit.
@@ -206,7 +208,7 @@ pub fn interrupted() -> Option<i32> {
 }
 
 /// Records an interrupt the pack caught, so the run ends `128+n` once its child is waited for.
-fn note_interrupt(caught: fgos_process::interrupt::Interrupt) {
+pub(crate) fn note_interrupt(caught: fgos_process::interrupt::Interrupt) {
     use fgos_process::interrupt::Interrupt;
     let number = match caught {
         Interrupt::Interrupt => 2,
@@ -341,14 +343,16 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
     status.code().unwrap_or(1)
 }
 
-/// The production queue: a no-op hold when the caller's run already holds it (`FGOS_FULL_SUITE_QUEUE_HELD=1`) or the
+/// The production queue: a no-op hold when the caller's run already holds it (`FGOS_FULL_SUITE_QUEUE_HELD=1`), when
+/// the run is inside one that holds test seats (`FGOS_TEST_PARALLEL`) or the
 /// queue is switched off (`FGOS_FULL_SUITE_QUEUE=off`); else a seat of the `full-suite` queue under the state root:
 /// the queue lock itself for [`Seat::Suite`], one of the build seats beside it (`full-suite-<k>.lock`) for
-/// [`Seat::Build`]. Both are kernel locks, so a holder that dies frees its seat at once. A wait says who holds what.
-pub fn full_suite_queue(seat: Seat, wait_file: Option<&Path>) -> Result<Hold, String> {
+/// [`Seat::Build`], `slots` builds at once with the suite seat (a single one is the suite seat itself). Both are kernel locks, so a holder that dies frees its seat at once. A wait says who holds what.
+pub fn full_suite_queue(seat: Seat, slots: u64, wait_file: Option<&Path>) -> Result<Hold, String> {
     use fgos_holder_lock::lock_path;
     if std::env::var(QUEUE_SWITCH_ENV).as_deref() == Ok("off")
         || std::env::var(QUEUE_HELD_ENV).as_deref() == Ok("1")
+        || std::env::var_os(SEATS_ENV).is_some()
     {
         return Ok(Box::new(()));
     }
@@ -362,7 +366,7 @@ pub fn full_suite_queue(seat: Seat, wait_file: Option<&Path>) -> Result<Hold, St
     }
     match seat {
         Seat::Suite => suite_seat(&path, wait_file),
-        Seat::Build { wait } => Ok(build_seat(&path, wait, wait_file)),
+        Seat::Build { wait } => Ok(build_seat(&path, slots, wait, wait_file)),
     }
 }
 
@@ -386,7 +390,7 @@ fn holder_pids(resources: &[fgos_holder_lock::Resource]) -> String {
 }
 
 /// Names in the ticket's progress file what this run waits for; `None` clears it.
-fn note_wait(wait_file: Option<&Path>, waiting_on: Option<String>) {
+pub(crate) fn note_wait(wait_file: Option<&Path>, waiting_on: Option<String>) {
     let Some(path) = wait_file else { return };
     let mut fields = serde_json::Map::new();
     fields.insert(
@@ -440,9 +444,14 @@ fn suite_seat(path: &Path, wait_file: Option<&Path>) -> Result<Hold, String> {
 /// The first free build seat, tried every [`QUEUE_POLL`] for at most `wait`. Fails open: with no seat by then, or
 /// no lock driver, the build runs without one and says so. An interrupt while waiting is recorded for the run's exit
 /// and answers no seat; the run then starts no cargo child.
-fn build_seat(suite: &Path, wait: std::time::Duration, wait_file: Option<&Path>) -> Hold {
+fn build_seat(
+    suite: &Path,
+    slots: u64,
+    wait: std::time::Duration,
+    wait_file: Option<&Path>,
+) -> Hold {
     use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
-    let seats: Vec<Resource> = (1..CARGO_SLOTS)
+    let mut seats: Vec<Resource> = (1..slots)
         .map(|k| {
             Resource::new(
                 "full-suite",
@@ -450,6 +459,9 @@ fn build_seat(suite: &Path, wait: std::time::Duration, wait_file: Option<&Path>)
             )
         })
         .collect();
+    if seats.is_empty() {
+        seats.push(Resource::new("full-suite", suite));
+    }
     let started = Instant::now();
     let mut announced = false;
     loop {
@@ -577,19 +589,21 @@ fn jobs(
     out
 }
 
-/// A suite-sized run: many Node files, the whole workspace, many crates, or a declared adapter's own size.
+/// A suite-sized run: an adapter whose chosen units reach its `suiteSizedFrom`, or the whole of the Cargo
+/// workspace. An adapter with none is never suite-sized.
 fn heavy(jobs: &[Job], settings: &TestSettings) -> bool {
-    jobs.iter().any(|job| match job.adapter.as_str() {
-        NODE_SIDE => job.size().unwrap_or(0) >= HEAVY_NODE_FILES,
-        CARGO_SIDE => job
-            .units
-            .as_ref()
-            .is_none_or(|units| units.len() >= HEAVY_CRATES),
-        name => {
-            let from = settings.adapters.get(name).and_then(|a| a.suite_sized_from);
-            from.zip(job.size())
-                .is_some_and(|(from, size)| size as u64 >= from)
-        }
+    jobs.iter().any(|job| {
+        let from = settings
+            .adapters
+            .get(&job.adapter)
+            .and_then(|a| a.suite_sized_from);
+        let size = match (job.adapter.as_str(), &job.units) {
+            (CARGO_SIDE, None) => return from.is_some(),
+            (CARGO_SIDE, Some(units)) => Some(units.len()),
+            _ => job.size(),
+        };
+        from.zip(size)
+            .is_some_and(|(from, size)| size as u64 >= from)
     })
 }
 
@@ -666,7 +680,7 @@ pub fn run(
     // stop behind another's. A release and a run that certifies the trunk keep the suite seat.
     let asked = if args.shared {
         Seat::Build {
-            wait: BUILD_SEAT_WAIT,
+            wait: ports.seats.compile_seat_wait,
         }
     } else {
         Seat::Suite
@@ -827,7 +841,7 @@ fn run_body(
             let waited = Instant::now();
             seat = Some(
                 (ports.queue)(Seat::Build {
-                    wait: BUILD_SEAT_WAIT,
+                    wait: ports.seats.compile_seat_wait,
                 })
                 .unwrap_or_else(|detail| {
                     eprintln!("coding test: no build slot ({detail}) -- building without one.");
@@ -845,22 +859,18 @@ fn run_body(
             units: job.units.clone(),
             listed: names.clone(),
         });
-        let mut outcome = adapter::named(ports.adapters, &job.adapter)
-            .expect("a job is made from an adapter")
-            .run(&RunRequest {
-                root: &ports.root,
-                main: &ports.main,
-                settings,
-                units: job.units.as_deref(),
-                listed: &names,
-                only_tests: &args.only_tests,
-                rest: &args.rest,
-                queued,
-                rerun_limit: RERUN_LIMIT,
-                spawn: ports.spawn,
-                pressure: ports.pressure,
-                compile_cache: ports.compile_cache,
-            })?;
+        let adapter =
+            adapter::named(ports.adapters, &job.adapter).expect("a job is made from an adapter");
+        let run = RunOf {
+            args,
+            settings,
+            ports,
+            listed: &names,
+            queued,
+        };
+        let Some(mut outcome) = run.job(adapter, job)? else {
+            continue;
+        };
         let (gone, could) = unanswered(job, &outcome, args);
         // A listed test must answer. A unit listed without names must only where the adapter reports every unit.
         let gone_red: Vec<TestIdentity> = gone
@@ -1111,6 +1121,98 @@ fn run_body(
         eprintln!("coding test: run not put in the capacity inbox: {error}");
     }
     Ok(status)
+}
+
+/// What every batch of a job is run with.
+struct RunOf<'a> {
+    args: &'a RunArgs,
+    settings: &'a TestSettings,
+    ports: &'a RunPorts<'a>,
+    listed: &'a [String],
+    queued: bool,
+}
+
+impl RunOf<'_> {
+    fn batch(
+        &self,
+        adapter: &dyn Adapter,
+        units: Option<&[String]>,
+        held: Option<&seats::Held>,
+        rerun_limit: usize,
+    ) -> Result<RunOutcome, Refusal> {
+        adapter.run(&RunRequest {
+            root: &self.ports.root,
+            main: &self.ports.main,
+            settings: self.settings,
+            units,
+            listed: self.listed,
+            only_tests: &self.args.only_tests,
+            rest: &self.args.rest,
+            queued: self.queued,
+            rerun_limit,
+            spawn: self.ports.spawn,
+            pressure: self.ports.pressure,
+            compile_cache: self.ports.compile_cache,
+            seats: self.ports.seats,
+            held,
+        })
+    }
+
+    /// Runs one job: a build takes its own seats once built; any other holds them here, over batches of the chosen
+    /// units when its adapter can run a part, giving them back between two batches to a run that waits. `None` when a
+    /// signal ended the wait before anything ran.
+    fn job(&self, adapter: &dyn Adapter, job: &Job) -> Result<Option<RunOutcome>, Refusal> {
+        let limit = usize::try_from(self.settings.rerun_limit).unwrap_or(usize::MAX);
+        if job.builds {
+            return self
+                .batch(adapter, job.units.as_deref(), None, limit)
+                .map(Some);
+        }
+        let wanted = self.ports.seats.wanted(&job.adapter, self.settings);
+        let mut held = self.ports.seats.take(wanted);
+        // The caller's own words and names are not split: only chosen units are.
+        let narrowed = !self.args.rest.is_empty() || !self.args.only_tests.is_empty();
+        let batches = match &job.units {
+            // Without real seats there is nothing to give back between two batches.
+            Some(units) if self.ports.seats.takes() && adapter.narrows() && !narrowed => {
+                let millis = store::or_said(
+                    &self.ports.main,
+                    store::unit_times(&self.ports.main, &job.adapter),
+                );
+                seats::batches(units, &millis)
+                    .into_iter()
+                    .map(Some)
+                    .collect()
+            }
+            units => vec![units.clone()],
+        };
+        let mut whole: Option<RunOutcome> = None;
+        let mut rerun = 0;
+        for (index, units) in batches.iter().enumerate() {
+            if index > 0 {
+                held.give_way(self.ports.seats);
+            }
+            if held.count() == 0 || interrupted().is_some() {
+                break;
+            }
+            let outcome = self.batch(
+                adapter,
+                units.as_deref(),
+                Some(&held),
+                limit.saturating_sub(rerun),
+            )?;
+            rerun += outcome
+                .rerun
+                .as_ref()
+                .and_then(|r| r["files"].as_array())
+                .map_or(0, Vec::len);
+            match &mut whole {
+                Some(whole) => whole.absorb(outcome),
+                None => whole = Some(outcome),
+            }
+        }
+        Ok(whole)
+    }
 }
 
 /// Says that a red side named no failing test or target, so the run's other failing names are not the whole of its

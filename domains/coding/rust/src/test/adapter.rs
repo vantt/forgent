@@ -6,6 +6,7 @@
 use super::adapters;
 use super::outcome::TestResult;
 use super::run::{ChildSpec, PressureSnapshot, Refusal};
+use super::seats::{Held, TestSeats};
 use crate::settings::TestSettings;
 use fgos_run_supervisor::machine_capacity::RunPressure;
 use serde_json::Value;
@@ -146,6 +147,10 @@ pub struct RunRequest<'a> {
     pub spawn: &'a dyn Fn(&ChildSpec) -> i32,
     pub pressure: &'a dyn Fn() -> PressureSnapshot,
     pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
+    /// The machine's test seats: a run that builds takes its own after it has built.
+    pub seats: &'a TestSeats,
+    /// The seats already held for a run that builds nothing; `None` otherwise.
+    pub held: Option<&'a Held>,
 }
 
 /// What an adapter is asked before anything of a run starts.
@@ -203,6 +208,57 @@ pub struct RunOutcome {
     /// Built test programs, as `(unit, sha256)`, that were red watched and green unwatched: run them unwatched
     /// until they are built anew.
     pub run_untraced: Vec<(String, String)>,
+}
+
+fn both<T: Clone>(a: Option<T>, b: &Option<T>, join: impl FnOnce(T, T) -> T) -> Option<T> {
+    match (a, b.clone()) {
+        (Some(a), Some(b)) => Some(join(a, b)),
+        (a, b) => a.or(b),
+    }
+}
+
+impl RunOutcome {
+    /// Adds the outcome of the next batch of the same run.
+    pub(crate) fn absorb(&mut self, next: RunOutcome) {
+        // Status 1 alone says that failing tests are all that is red, so any other red outranks it.
+        if self.status == 0 || (self.status == 1 && next.status > 1) {
+            self.status = next.status;
+        }
+        self.junit = None;
+        self.counts.extend(next.counts);
+        self.results.extend(next.results);
+        self.partial |= next.partial;
+        self.unnamed.extend(next.unnamed);
+        self.seconds += next.seconds;
+        self.failed_targets.extend(next.failed_targets);
+        self.unit_millis.extend(next.unit_millis);
+        self.built_nothing |= next.built_nothing;
+        self.run_untraced.extend(next.run_untraced);
+        self.rerun = both(self.rerun.take(), &next.rerun, joined_reruns);
+        // Batches that ran with different things cannot be compared with anything.
+        self.identity = self
+            .identity
+            .take()
+            .filter(|i| next.identity.as_ref() == Some(i));
+    }
+}
+
+/// Two reruns as one: every file and flaky file of both, red when either was.
+fn joined_reruns(mut a: Value, b: Value) -> Value {
+    for key in ["files", "targets", "flaky"] {
+        let more = b[key].as_array().cloned().unwrap_or_default();
+        match a[key].as_array_mut() {
+            Some(list) => list.extend(more),
+            None if !more.is_empty() => a[key] = Value::from(more),
+            None => {}
+        }
+    }
+    if a["status"] == 0 {
+        a["status"] = b["status"].clone();
+    }
+    let seconds = a["seconds"].as_f64().unwrap_or(0.0) + b["seconds"].as_f64().unwrap_or(0.0);
+    a["seconds"] = Value::from(seconds);
+    a
 }
 
 /// One way of testing a project.
@@ -304,6 +360,11 @@ pub trait Adapter {
     /// Whether a run that is not partial has a result from every unit it ran, so a unit listed without test names can
     /// be judged by its results.
     fn reports_every_unit(&self) -> bool {
+        false
+    }
+
+    /// Whether a run of some units runs only those, so the chosen ones can run in batches.
+    fn narrows(&self) -> bool {
         false
     }
 
