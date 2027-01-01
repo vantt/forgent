@@ -97,9 +97,8 @@ fn function(path: &str, name: &str) -> String {
 
 fn constructors(text: &str) -> BTreeSet<String> {
     // Host refusals are defined at their literal constructor sites, not in the model registry.
-    // `refusal(` is the checkpoint's own constructor (`wiring/backlog_checkpoint.rs`).
     // `refused(` is the print's (`wiring/backlog_print.rs`).
-    let mut codes: BTreeSet<String> = ["Refusal::new(", "code:", "refusal(", "refused("]
+    let mut codes: BTreeSet<String> = ["Refusal::new(", "code:", "refused("]
         .into_iter()
         .flat_map(|marker| text.split(marker).skip(1))
         .filter_map(|tail| tail.trim_start().strip_prefix('"'))
@@ -136,7 +135,6 @@ fn every_refusal_code_the_schema_names_is_registered() {
     const ARTIFACT: &str = "packages/work-item/rust/src/model/artifact.rs";
     const LAYER: &str = "packages/work-item/rust/src/model/layer.rs";
     const ITEM: &str = "packages/work-item/rust/src/render/item.rs";
-    const CHECKPOINT: &str = "apps/fgos/src/wiring/backlog_checkpoint.rs";
     const PRINT: &str = "apps/fgos/src/wiring/backlog_print.rs";
     let schema = contract("backlog-door.v1.json");
     let registry = contract("work-item-refusals.v1.json");
@@ -147,23 +145,22 @@ fn every_refusal_code_the_schema_names_is_registered() {
         .map(|r| r["code"].as_str().unwrap())
         .collect();
     let host_codes = constructors(&format!(
-        "{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}",
         source(DOOR),
         source(ORIGIN),
         source(HOST),
         source(PORTFOLIO),
-        source(CHECKPOINT),
         source(PRINT)
     ));
     for verb in schema["verbs"].as_array().unwrap() {
         let name = verb["verb"].as_str().unwrap();
-        // The checkpoint and the print are not door calls: their refusals sit on their own paths.
-        let mut paths = if matches!(name, "checkpoint" | "print") {
+        // The print is not a door call: its refusals sit on its own path.
+        let mut paths = if name == "print" {
             Vec::new()
         } else {
             vec![(DOOR, name)]
         };
-        if !matches!(name, "show" | "query" | "checkpoint" | "print") {
+        if !matches!(name, "show" | "query" | "print") {
             paths.extend([
                 (PORTFOLIO, "resolve_caller"),
                 (HOST, "serialize_write"),
@@ -273,12 +270,6 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 ),
             ]),
             "show" => paths.extend([(DOOR, "show_over"), (HOST, "row_file_body")]),
-            "checkpoint" => paths.extend([
-                (CHECKPOINT, "under_slot"),
-                (CHECKPOINT, "render"),
-                (CHECKPOINT, "open_record"),
-                (CHECKPOINT, "checkpoint_load"),
-            ]),
             "print" => paths.extend(
                 [
                     "run",

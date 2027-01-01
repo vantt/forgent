@@ -12,9 +12,6 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
-#[path = "../src/wiring/backlog_checkpoint.rs"]
-mod backlog_checkpoint;
-#[allow(dead_code)]
 #[path = "../src/wiring/backlog_door.rs"]
 mod backlog_door;
 #[allow(dead_code)]
@@ -184,7 +181,7 @@ impl Scene {
             "hostBin": "/bin/false",
             "cwd": project,
             "identity": {"writerId": "att-own"},
-            "session": {"role": ROLE, "verbs": ["session write"], "writes": ["docs/note.md", "plans/backlog/*"],
+            "session": {"role": ROLE, "verbs": ["session write"], "writes": ["docs/note.md", "plans"],
                         "requestSocketPath": socket},
             "steps": [{"stepId": "finalize-home", "env": {}}]
         });
@@ -688,7 +685,7 @@ fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_fo
     // case) own it; a write runs no gate of its own to move it from here.
 
     a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(&scene);
-    a_new_backlog_item_is_created_validated_and_published_alone(&scene);
+    a_printed_file_is_refused_and_the_refusal_names_the_command(&scene);
     a_line_insert_into_a_file_over_the_frame_cap_lands(&scene);
         },
     );
@@ -822,95 +819,58 @@ fn a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(scene: 
     );
 }
 
-/// A backlog item's text: the frontmatter contract and the three body sections.
-fn item_text(id: &str, title: &str) -> String {
-    let fence = concat!("-", "-", "-");
-    format!(
-        "{fence}\nid: {id}\ntitle: {title}\nstatus: proposed\npriority: P2\narea: general\ncreated: 2026-11-21\n{fence}\n\n# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n"
-    )
-}
+/// A head's `session write` of a file `fgos backlog print` writes (the index, a row's file) is refused
+/// `write-file-printed`, naming the command that changes the record, and neither the file nor the remote changes. No
+/// other test reaches the publisher's refusal. (A step of the scene's one scenario.)
+fn a_printed_file_is_refused_and_the_refusal_names_the_command(scene: &Scene) {
+    use portfolio::{AddCaller, NewBacklogRow};
+    let shipped: fn() -> Result<PathBuf, String> =
+        || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let row = NewBacklogRow {
+        id: "p-abcdefghi2".into(),
+        title: "First item".into(),
+        priority: "P2".into(),
+        area: "general".into(),
+        path: "plans/backlog/p-abcdefghi2-first-item.md".into(),
+        prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+        discovered_from: None,
+        value: None,
+        work_type: None,
+    };
+    let caller = AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "att-own".into(),
+        machine: "m-test".into(),
+        is_agent: true,
+    };
+    backlog_host::record_row(&scene.project, shipped, &row, &caller).unwrap();
+    let tip = scene.remote_tip();
+    let refused = |path: &str, names: &str| {
+        let before = fs::read_to_string(scene.project.join(path)).ok();
+        let reply = scene.write(path, "edited\n");
+        assert_eq!(reply["result"], "refused", "{reply}");
+        assert_eq!(reply["code"], "write-file-printed", "{reply}");
+        assert!(reply["detail"].as_str().unwrap().contains(names), "{reply}");
+        assert_eq!(fs::read_to_string(scene.project.join(path)).ok(), before);
+    };
 
-/// A head's `session write` of a file that does not exist yet beneath `plans/backlog/*` creates it atomically,
-/// validates the item contract, its `<id>-<slug>.md` name and that no other tracked file holds its id, and publishes
-/// the file alone (the index is the next `fgos backlog checkpoint`'s render); an invalid item, a misnamed one, a
-/// duplicate id and a nested path publish nothing. (A step of the scene's one scenario.)
-fn a_new_backlog_item_is_created_validated_and_published_alone(scene: &Scene) {
+    refused("plans/backlog.md", "`fgos backlog set <id>`");
+    // A recorded row's file, not printed yet: the command names the row.
     fs::create_dir_all(scene.project.join("plans/backlog")).unwrap();
-    let path = "plans/backlog/p-abcdefghi2-first-item.md";
-    let reply = scene.write(path, &item_text("p-abcdefghi2", "First item"));
-    assert_eq!(reply["result"], "done", "{reply}");
-    let commit = reply["data"]["commit"]
-        .as_str()
-        .expect("published")
-        .to_owned();
-    assert_eq!(commit, scene.remote_tip(), "the remote holds the commit");
-    let files: Vec<String> = git(
-        &scene.project,
-        &["show", "--format=", "--name-only", &commit],
-    )
-    .lines()
-    .map(str::to_owned)
-    .collect();
-    assert_eq!(files, [path], "the write publishes its file alone");
+    refused(&row.path, "`fgos backlog set p-abcdefghi2`");
+    refused("plans/backlog/p-bcdefghij2-unknown.md", "`fgos backlog add");
+    // A closed row's file lives in the archive and is printed too.
+    fs::create_dir_all(scene.project.join("plans/backlog-archive")).unwrap();
+    refused(
+        "plans/backlog-archive/p-abcdefghi2-first-item.md",
+        "`fgos backlog set p-abcdefghi2`",
+    );
+    assert_eq!(scene.remote_tip(), tip, "nothing was published");
     assert_eq!(
         git(&scene.project, &["status", "--porcelain", "--", "plans"]),
         ""
     );
-
-    let second = "plans/backlog/p-bcdefghij2-second.md";
-    let reply = scene.write(second, &item_text("p-bcdefghij2", "Second"));
-    assert_eq!(reply["result"], "done", "{reply}");
-
-    // Refused: the item contract, the file name, a nested path. Nothing is published.
-    let tip = scene.remote_tip();
-    let broken = scene.write(
-        "plans/backlog/p-cdefghij23-broken.md",
-        "no frontmatter at all\n",
-    );
-    assert_eq!(
-        broken["data"]["publish"]["refusal"], "write-item-invalid",
-        "{broken}"
-    );
-    let misnamed = scene.write(
-        "plans/backlog/wrong-name.md",
-        &item_text("p-defghij234", "Misnamed"),
-    );
-    assert_eq!(
-        misnamed["data"]["publish"]["refusal"], "write-item-invalid",
-        "{misnamed}"
-    );
-    let nested = scene.write("plans/backlog/sub/p-efghij2345-deep.md", "x\n");
-    assert_eq!(nested["code"], "path-not-granted", "{nested}");
-    assert_eq!(scene.remote_tip(), tip, "nothing was published");
-
-    // A refused new item leaves no file, so the same path retried with valid content is published.
-    assert!(!scene
-        .project
-        .join("plans/backlog/p-cdefghij23-broken.md")
-        .exists());
-    assert!(!scene.project.join("plans/backlog/wrong-name.md").exists());
-    let retry = scene.write(
-        "plans/backlog/p-cdefghij23-broken.md",
-        &item_text("p-cdefghij23", "Fixed"),
-    );
-    assert_eq!(retry["result"], "done", "{retry}");
-    assert!(retry["data"]["commit"].is_string(), "{retry}");
-
-    // A duplicate id is refused before the land and leaves no file behind.
-    let tip = scene.remote_tip();
-    let dup = scene.write(
-        "plans/backlog/p-cdefghij23-again.md",
-        &item_text("p-cdefghij23", "Again"),
-    );
-    assert_eq!(
-        dup["data"]["publish"]["refusal"], "write-item-invalid",
-        "{dup}"
-    );
-    assert!(!scene
-        .project
-        .join("plans/backlog/p-cdefghij23-again.md")
-        .exists());
-    assert_eq!(scene.remote_tip(), tip);
 }
 
 // ---- a discussion branch stays current: the shaper's own save and `branch_refresh` ------------------------------
@@ -922,7 +882,7 @@ const NOTES: &str = "plans/discussions/ds-aaaaaaaaaa-topic/notes.md";
 const DOC_TEXT: &str = "# Topic\n\none\ntwo\nthree\nfour\nfive\nsix\nseven\n";
 
 fn shaper_writes() -> Vec<String> {
-    vec!["plans/discussions".into(), "plans/backlog/*".into()]
+    vec!["plans/discussions".into()]
 }
 
 /// The scene with the discussion on origin's trunk and the shaper's worktree on its branch.

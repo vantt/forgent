@@ -320,25 +320,27 @@ impl<'a> Checker<'a> {
     }
 
     /// Lays the record's facts of a plan over its file's: the status (unless `as_status` asks for one) and, of the
-    /// claim, its holder and base. A plan the record does not know keeps its file's lines.
+    /// claim, its holder and base. A plan the record does not know keeps its file's lines. Answers whether the record
+    /// calls the plan `ready` and holds no claim for it.
     fn lay_record(
         &self,
         result: &mut PlanResult,
         meta: &mut Map<String, Value>,
         as_status: Option<&str>,
-    ) {
+    ) -> bool {
         let name = result.name();
         let record = match self.record(&name) {
             Ok(Some(record)) => record,
-            Ok(None) => return,
+            Ok(None) => return false,
             Err(why) => {
                 result.errors.push(Note::new(
                     "read-failed",
                     format!("cannot read plan:{name} from the record: {why}"),
                 ));
-                return;
+                return false;
             }
         };
+        let handed_over = record.claim.is_none() && record.status.as_deref() == Some("ready");
         if let (Some(status), None) = (record.status.as_ref(), as_status) {
             meta.insert("status".to_owned(), Value::String(status.clone()));
             result.status = Some(status.clone());
@@ -362,6 +364,7 @@ impl<'a> Checker<'a> {
             }
             None => {}
         }
+        handed_over
     }
 
     /// Checks one plan directory. `as_status` judges the plan as if its status were that word (the status fact lives
@@ -409,8 +412,8 @@ impl<'a> Checker<'a> {
             result.legacy_errors = legacy_status_errors(meta.get("status"));
             return result;
         }
-        self.lay_record(&mut result, &mut meta, as_status);
-        self.check_marked(&mut result, &meta, &body, &plans_root);
+        let handed_over = self.lay_record(&mut result, &mut meta, as_status);
+        self.check_marked(&mut result, &meta, &body, &plans_root, handed_over);
         result
     }
 
@@ -456,6 +459,7 @@ impl<'a> Checker<'a> {
         meta: &Map<String, Value>,
         body: &str,
         plans_root: &Path,
+        handed_over: bool,
     ) {
         let errors = &mut result.errors;
         let vocabulary = vocabulary();
@@ -572,7 +576,8 @@ impl<'a> Checker<'a> {
         } else if ready_or_running && footprint_missing {
             errors.push(fm(format!("footprint is required when status is {status}")));
         }
-        if ready_or_running && get("base").is_none() {
+        // A plan handed over as `ready` has no claim, so nothing to hold a base until the next one.
+        if ready_or_running && !(status == "ready" && handed_over) && get("base").is_none() {
             errors.push(fm(format!("base is required when status is {status}")));
         }
         for (name, _) in PLAN_SECTIONS {

@@ -7,7 +7,6 @@ pub mod allocator;
 #[allow(dead_code)]
 pub mod allocator_seat;
 pub mod attempt_step;
-pub mod backlog_checkpoint;
 #[allow(dead_code)]
 pub mod backlog_door;
 pub mod backlog_host;

@@ -1,6 +1,6 @@
 //! `fgos.plan.status` records of a plan's phases, projected from the work-item record: every status fact
 //! `fgos backlog set plan:<dir>#phase-<id> --status ...` wrote is one record, at the instant the fact carries
-//! (`Envelope.at`), not the instant a checkpoint rendered it. Nothing is stored: every query reads the stream again
+//! (`Envelope.at`), not the instant anything was printed. Nothing is stored: every query reads the stream again
 //! through the backlog door's own log port and converging fold, so an event that lost a race is no fact here either.
 //!
 //! A record's subject is the plan, `plan:plans/<dir>`, the id the plan history and a run attempt's plan ref carry;

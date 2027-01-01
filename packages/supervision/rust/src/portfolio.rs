@@ -617,7 +617,7 @@ pub trait ArtifactRecord {
 }
 
 /// A plan read from its file, with status, lead and host taken from the record, and each phase's status where the
-/// record holds one (a park is seen the moment it is recorded, before a checkpoint renders it). The rest of the body
+/// record holds one (a park is seen the moment it is recorded; no file write carries it). The rest of the body
 /// (footprint, phases, `blockedBy`) stays the file's. The record is the one authority for readiness: a plan it does not hold, or
 /// holds without a status, is never `ready`, whatever its file says.
 pub fn plan_on_record(
