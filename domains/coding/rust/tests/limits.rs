@@ -24,7 +24,8 @@ report=$1
 parallel=$2
 shift 2
 echo "$NAME start parallel=$parallel handed=$FGOS_TEST_PARALLEL tests=$#" >>"$LOG"
-while [ -n "$GATE" ] && [ ! -e "$GATE" ]; do sleep 0.05; done
+# A gate whose directory is gone never opens: a runner its test left behind ends there.
+while [ -n "$GATE" ] && [ ! -e "$GATE" ] && [ -d "${GATE%/*}" ]; do sleep 0.05; done
 [ "$#" -gt 0 ] || set -- t
 {
   printf '<testsuites><testsuite name="shell">'
@@ -38,12 +39,12 @@ const RUN: &str = "[sh, gated.sh, '{report}', '{parallel}']";
 const ONE: &str = "[sh, -c, 'echo t']";
 
 /// One machine: its state root (where the seats are), its configured limits and the log its runners write.
-struct Machine {
-    dir: PathBuf,
+pub(crate) struct Machine {
+    pub(crate) dir: PathBuf,
 }
 
 impl Machine {
-    fn new(label: &str, tests_at_once: u64) -> Machine {
+    pub(crate) fn new(label: &str, tests_at_once: u64) -> Machine {
         let dir = temp(label);
         write(
             &dir,
@@ -53,7 +54,7 @@ impl Machine {
         Machine { dir }
     }
 
-    fn log(&self) -> Vec<String> {
+    pub(crate) fn log(&self) -> Vec<String> {
         fs::read_to_string(self.dir.join("log"))
             .unwrap_or_default()
             .lines()
@@ -61,7 +62,7 @@ impl Machine {
             .collect()
     }
 
-    fn open(&self, gate: &str) {
+    pub(crate) fn open(&self, gate: &str) {
         fs::write(self.dir.join(gate), "").unwrap();
     }
 
@@ -75,7 +76,18 @@ impl Machine {
     /// `test run` of `project` on this machine, as the runner `name`; its output goes to `<name>.out`. An empty
     /// `gate` is an open one.
     fn command(&self, project: &Project, name: &str, gate: &str) -> Command {
-        let mut command = project.command(&["test", "run"]);
+        self.command_of(project, &["test", "run"], name, gate)
+    }
+
+    /// [`Self::command`] of any call of the pack.
+    pub(crate) fn command_of(
+        &self,
+        project: &Project,
+        args: &[&str],
+        name: &str,
+        gate: &str,
+    ) -> Command {
+        let mut command = project.command(args);
         let out = fs::File::create(self.dir.join(format!("{name}.out"))).unwrap();
         let gate = match gate {
             "" => PathBuf::new(),
@@ -106,11 +118,11 @@ impl Machine {
         }
     }
 
-    fn output(&self, name: &str) -> String {
+    pub(crate) fn output(&self, name: &str) -> String {
         fs::read_to_string(self.dir.join(format!("{name}.out"))).unwrap_or_default()
     }
 
-    fn until(&self, what: &str, holds: impl Fn(&Machine) -> bool) {
+    pub(crate) fn until(&self, what: &str, holds: impl Fn(&Machine) -> bool) {
         let since = Instant::now();
         while !holds(self) {
             assert!(
@@ -123,7 +135,7 @@ impl Machine {
         }
     }
 
-    fn logged(&self, line: &str) -> bool {
+    pub(crate) fn logged(&self, line: &str) -> bool {
         self.log().iter().any(|l| l.starts_with(line))
     }
 }
@@ -136,12 +148,12 @@ impl Drop for Machine {
 }
 
 /// A started run, whose process group dies with it when a test fails.
-struct Run {
-    child: Child,
+pub(crate) struct Run {
+    pub(crate) child: Child,
 }
 
 impl Run {
-    fn green(mut self) {
+    pub(crate) fn green(mut self) {
         let status = self.child.wait().unwrap();
         assert!(status.success(), "{status}");
     }

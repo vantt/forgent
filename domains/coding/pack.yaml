@@ -315,8 +315,8 @@ verbs:
   paginated: false
 - name: verify
   effect: write
-  invoke: fgos coding verify [--base <ref>] [--moment <name>]
-  description: 'The one command before a land. Run the checks of one moment (--moment, default before-land: verify.moments.before-land, else verify.moments.land (its old name, said in the answer), else verify.checks, else the pack''s defaults; after-unit, after-phase and before-release have pack defaults too) in this worktree, group by group, with no shell: every check of a group runs, a new red ends the run after its group and the answer names what did not start. A red check runs again in a clean checkout of the merge base (only red checks do): red there too with the same failing test names is trunk red and does not fail the branch; green there, a further failing name, or a red that names no failing test fails it. Record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos ticket reads; --base and --moment go with it.'
+  invoke: fgos coding verify [--base <ref>] [--moment <name>] [--dirty]
+  description: 'The one command before a land. Run the checks of one moment (--moment, default before-land: verify.moments.before-land, else verify.moments.land (its old name, said in the answer), else verify.checks, else the pack''s defaults; after-unit, after-phase and before-release have pack defaults too) in this worktree, group by group, with no shell: every check of a group runs, a new red ends the run after its group and the answer names what did not start. A red check runs again in a clean checkout of the merge base (only red checks do): red there too with the same failing test names is trunk red and does not fail the branch; green there, a further failing name, or a red that names no failing test fails it. Record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence; after a unit or a phase (--moment after-unit or after-phase) --dirty verifies the uncommitted tree instead, which must end as it started, with evidence named by its content, and evidence that cannot be written is then a note, not a refusal. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos ticket reads; --base and --moment go with it.'
   parameters:
     type: object
     properties:
@@ -326,17 +326,21 @@ verbs:
       moment:
         type: string
         description: 'The moment whose groups run, from verify.moments (default: before-land; land is its old name). The pack has a default order for after-unit, after-phase, before-land and before-release; any other name must be written.'
+      dirty:
+        type: boolean
+        description: 'Verify the uncommitted tree as it stands; only with --moment after-unit or after-phase, and only in this process: a lead''s ticket does not carry it.'
     required: []
   examples:
   - fgos coding verify --base origin/main --json
+  - fgos coding verify --moment after-unit --dirty
   guide:
     changes: Writes one evidence file under the main checkout's .fgos/runtime/coding/verify/<tree>/; the checks write what they write.
-    prerequisites: The project declares verify.checks, or uses a language the pack has default checks for (Rust); the worktree is clean (committed).
+    prerequisites: The project declares verify.checks, or uses a language the pack has default checks for (Rust); the worktree is clean (committed), unless --dirty is asked after a unit or a phase.
     exitCodes:
     - 0 every check passed, or each red one is trunk red; the evidence records passed
     - 1 a check has a new red, or a red that could not be compared; the evidence records failed
     - '4 refused: unknown option'
-    - '2 refused by code: verify-checks-undeclared, verify-base-unresolvable, verify-tree-dirty, verify-tree-changed, verify-nested, verify-interrupted, verify-evidence-unwritable, verify-moment-unknown, settings-invalid'
+    - '2 refused by code: verify-checks-undeclared, verify-base-unresolvable, verify-tree-dirty, verify-tree-changed, verify-nested, verify-interrupted, verify-evidence-unwritable, verify-moment-unknown, verify-dirty-moment, settings-invalid'
     next: Land the branch when the evidence records passed for its tree.
   touchesState: false
   externalEffect: true

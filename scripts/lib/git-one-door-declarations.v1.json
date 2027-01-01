@@ -178,7 +178,7 @@
     },
     {
       "path": "domains/coding/rust/src/verify.rs",
-      "siteId": "verify:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
+      "siteId": "verify:040167155969efaa6c28224508b2a32f22ab6452cb66002aece3c06c086321d9",
       "class": "configured-binary",
       "reason": "a check of verify.checks from the main checkout's config, run by fgos coding verify as its declared argv with no shell, in the worktree and, when red, in a checkout of the merge base; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"

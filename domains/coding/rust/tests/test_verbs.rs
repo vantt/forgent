@@ -379,6 +379,29 @@ fn moments_by_name_every_d15_moment_runs_through_one_verb_and_tells_its_checks()
     );
 }
 
+#[test]
+fn verify_dirty_is_a_flag_of_the_binary_after_a_unit_and_refused_before_a_land() {
+    let (_scratch, root) =
+        project("[{name: t, run: [sh, -c, 'test -f new.txt']}]\n  moments:\n    after-unit: [[t]]");
+    on_a_branch(&root);
+    fs::write(root.join("new.txt"), "not committed\n").unwrap();
+
+    let output = coding(
+        &root,
+        &["verify", "--moment", "after-unit", "--dirty", "--json"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["data"]["dirty"], serde_json::json!(["new.txt"]));
+
+    let refused = coding(&root, &["verify", "--dirty"]);
+    assert!(
+        said(&refused).contains("verify-dirty-moment"),
+        "{}",
+        said(&refused)
+    );
+}
+
 /// `worktree create` leaves a linked worktree with no `.fgos`: it is still the project, so `verify` runs its checks
 /// there on the main checkout's policy, while a directory of no project is refused.
 #[test]

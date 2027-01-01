@@ -10,17 +10,17 @@ verify:
   moments: {}
   # @fgos:doc The local compile cache of the cargo child of `fgos coding test run` (and so of the release check and the land gate) on this machine, per user: sccache turns it on when sccache 0.21.0 or later is on the search path, with a cache directory and server socket of the user's own; a missing or older sccache, or a server that does not answer, leaves it off and the run says why. off never uses one. Never a cache shared between machines or users. Values: off | sccache. Default: sccache.
   compileCache: sccache
-  # @fgos:doc The limits of test runs on this machine, per user, shared by every project. Read now; they take effect in a later release.
+  # @fgos:doc The limits of test runs on this machine, per user, shared by every project.
   machine:
-    # @fgos:doc How many tests run at once on this machine, all runs together. Null: the number of cores. Read now; it takes effect in a later release. Minimum: 1.
+    # @fgos:doc How many tests run at once on this machine, all runs together. Null: the number of cores. Minimum: 1.
     testsAtOnce: null
-    # @fgos:doc How many test runs compile at once on this machine. Read now; it takes effect in a later release. Minimum: 1. Default: 3.
+    # @fgos:doc How many test runs compile at once on this machine. Minimum: 1. Default: 3.
     compilesAtOnce: 3
-    # @fgos:doc How many seconds a test run waits for a compile seat before it goes on without one. Read now; it takes effect in a later release. Minimum: 0. Default: 600.
+    # @fgos:doc How many seconds a test run waits for a compile seat before it goes on without one. Minimum: 0. Default: 600.
     compileSeatWaitSeconds: 600
-    # @fgos:doc How many days a recorded test result is kept. Read now; it takes effect in a later release. Minimum: 1. Default: 14.
+    # @fgos:doc How many days a recorded test result is kept. Minimum: 1. Default: 14.
     resultDays: 14
-    # @fgos:doc The size of the local compile cache in gigabytes, above which the least recently used entries go. Read now; it takes effect in a later release. Minimum: 1. Default: 10.
+    # @fgos:doc The size of the local compile cache in gigabytes, above which the least recently used entries go. Minimum: 1. Default: 10.
     compileCacheGb: 10
   # @fgos:doc How the comparison of a red check with the branch point (the merge base) builds.
   branchPoint:
@@ -28,27 +28,27 @@ verify:
     cacheEnv: null
   # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
   tests:
-    # @fgos:doc Settings per test adapter, by adapter name. A name that is not built in (rust, node) declares an adapter of the project's own, which needs its list and run commands. Read now; it takes effect in a later release.
+    # @fgos:doc Settings per test adapter, by adapter name. A name that is not built in (rust, node) declares an adapter of the project's own, which needs its list and run commands.
     adapters:
       # @fgos:doc The settings of one adapter.
       rust:
-        # @fgos:doc How many tests of this adapter one run runs at once, within the machine's limit. Null: three quarters of that limit. Read now; it takes effect in a later release. Minimum: 1.
+        # @fgos:doc How many tests of this adapter one run runs at once, within the machine's limit. Null: three quarters of that limit. Minimum: 1.
         parallel: null
-        # @fgos:doc The number of units from which a run of this adapter counts as suite-sized: test files for node, crates for rust. Null: no run of this adapter does. Read now; it takes effect in a later release. Minimum: 1. Default: 6.
+        # @fgos:doc The number of units from which a run of this adapter counts as suite-sized: test files for node, crates for rust. Null: no run of this adapter does. Minimum: 1. Default: 6.
         suiteSizedFrom: 6
-        # @fgos:doc Files tests depend on that the adapter cannot see: from a unit name, or `*` for every unit, to project-relative globs. Read now; it takes effect in a later release.
+        # @fgos:doc Files tests depend on that the adapter cannot see: from a unit name, or `*` for every unit, to project-relative globs.
         inputs: {}
       # @fgos:doc The settings of one adapter.
       node:
-        # @fgos:doc How many tests of this adapter one run runs at once, within the machine's limit. Null: three quarters of that limit. Read now; it takes effect in a later release. Minimum: 1.
+        # @fgos:doc How many tests of this adapter one run runs at once, within the machine's limit. Null: three quarters of that limit. Minimum: 1.
         parallel: null
-        # @fgos:doc The number of units from which a run of this adapter counts as suite-sized: test files for node, crates for rust. Null: no run of this adapter does. Read now; it takes effect in a later release. Minimum: 1. Default: 100.
+        # @fgos:doc The number of units from which a run of this adapter counts as suite-sized: test files for node, crates for rust. Null: no run of this adapter does. Minimum: 1. Default: 100.
         suiteSizedFrom: 100
-        # @fgos:doc Files tests depend on that the adapter cannot see: from a unit name, or `*` for every unit, to project-relative globs. Read now; it takes effect in a later release.
+        # @fgos:doc Files tests depend on that the adapter cannot see: from a unit name, or `*` for every unit, to project-relative globs.
         inputs: {}
-    # @fgos:doc A test selected only through a dependency and costing at least this many seconds is left to the full run. Read now; it takes effect in a later release. Minimum: 1. Default: 20.
+    # @fgos:doc A test selected only through a dependency and costing at least this many seconds is left to the full run. Minimum: 1. Default: 20.
     deferOverSeconds: 20
-    # @fgos:doc The most failing tests of one run that are run again once; above it none is, and 0 runs none again. Read now; it takes effect in a later release. Minimum: 0. Default: 10.
+    # @fgos:doc The most failing tests of one run that are run again once; above it none is, and 0 runs none again. Minimum: 0. Default: 10.
     rerunLimit: 10
     # @fgos:doc The Node test files and the runner that runs them.
     node:
@@ -67,7 +67,7 @@ verify:
       results: libtest
       # @fgos:doc The JUnit file the runner writes, relative to the project root (nextest writes under <root>/target/nextest, even when cargo builds elsewhere). Null unless results is junit.
       report: null
-      # @fgos:doc Test binaries whose runtime file reads are never traced, so no list of them is kept and the crate graph alone chooses them. Read now; it takes effect in a later release. Default: [].
+      # @fgos:doc Test binaries whose runtime file reads are never traced, so no list of them is kept and the crate graph alone chooses them. Default: [].
       untraced: []
       # @fgos:doc Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package.
       artifacts: {}
