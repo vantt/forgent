@@ -108,7 +108,7 @@ impl StartPorts for World {
         self.refuse("held")?;
         Ok(self.text("told").map(str::to_owned))
     }
-    fn claim_head(&self, task: &Task, _: &str) -> Result<Vec<String>, HeadRefusal> {
+    fn claim_head(&self, task: &Task, _: &str) -> Result<Vec<(String, String)>, HeadRefusal> {
         self.asked.borrow_mut().push(format!(
             "claim {} {} row={}",
             task.kind,
@@ -117,9 +117,11 @@ impl StartPorts for World {
         ));
         self.refuse("claim")?;
         let taken = self.w["taken"].as_array().into_iter().flatten();
-        Ok(taken.filter_map(Value::as_str).map(str::to_owned).collect())
+        let claim = |address: &str| (address.to_owned(), format!("claim-of-{address}"));
+        Ok(taken.filter_map(Value::as_str).map(claim).collect())
     }
-    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String> {
+    fn give_back(&self, role: &str, claims: &[(String, String)]) -> Result<(), String> {
+        let addresses: Vec<&str> = claims.iter().map(|(address, _)| address.as_str()).collect();
         self.asked
             .borrow_mut()
             .push(format!("give back {role} {}", addresses.join(" ")));
