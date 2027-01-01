@@ -9,8 +9,9 @@
 //! - `path_oid` is the git blob id of the file as the main checkout holds it, hashed by the Git door (never written).
 //! - `publish` lands the path: only that path is committed with the subject `docs(<role>): write <path>` and the
 //!   head's writer key, and the checked-out branch is pushed without force; a land refusal comes back by its own
-//!   name. A file `fgos backlog print` writes (the index and the row files) is refused `write-file-printed`, naming
-//!   the command that changes the record instead. A plan's or a discussion's file is landed as any other.
+//!   name. A plan's or a discussion's file is landed as any other.
+//! - `refuses_write` answers which paths no head may write: a file `fgos backlog print` writes (the index and the row
+//!   files) is refused `write-file-printed`, naming the command that changes the record instead.
 //!
 //! The composition root hands it to the supervisor route as a parameter (`fgos_run_supervisor::route::main`).
 // The land refusal is the land door's by-value error and a few publisher entry points are wired by a later step;
@@ -28,7 +29,9 @@ use fgos_git::{
     ResolveRepo, ResultCode, Submodules, Untracked,
 };
 use fgos_land::land::{catch_up, catch_up_if_behind, LandCommand, LandPorts};
-use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, SaveBy, WritePublisher};
+use fgos_run_supervisor::route::{
+    CatchUpRefusal, PathRefusal, PublishRefusal, SaveBy, WritePublisher,
+};
 
 use super::branch_refresh;
 
@@ -56,6 +59,7 @@ pub fn publisher() -> WritePublisher {
 /// ceiling, so it is not refused for contention a running land would wait out.
 pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
     WritePublisher {
+        refuses_write: std::sync::Arc::new(printed_refusal),
         catch_up: std::sync::Arc::new(move |root, writer| {
             catch_up_main_within(root, writer, catch_up_slot_wait_ms)
         }),
@@ -567,7 +571,7 @@ use super::portfolio;
 
 /// Why `path` is not a head's to write: `fgos backlog print` writes it from the record. Names the command that changes
 /// what the file shows: the file's own row's, or `backlog add` where the record holds no such row.
-fn printed_refusal(root: &Path, path: &str) -> Option<PublishRefusal> {
+fn printed_refusal(root: &Path, path: &str) -> Option<PathRefusal> {
     const ADD: &str = "a new row is opened with `fgos backlog add --input <file|->`";
     let change = if path == "plans/backlog.md" {
         format!("change a row with `fgos backlog set <id>`; {ADD}")
@@ -586,10 +590,10 @@ fn printed_refusal(root: &Path, path: &str) -> Option<PublishRefusal> {
             ),
         }
     };
-    Some(refusal(
-        "write-file-printed",
-        format!("{path} is printed from the record: {change}"),
-    ))
+    Some(PathRefusal {
+        code: "write-file-printed",
+        detail: format!("{path} is printed from the record: {change}"),
+    })
 }
 
 /// Lands `path` from the main checkout of `root` for the head holding `role`, written as `writer`. Returns the commit.
@@ -605,9 +609,6 @@ pub fn publish_within(
     writer: &str,
     wait_ms: u64,
 ) -> Result<String, PublishRefusal> {
-    if let Some(printed) = printed_refusal(root, path) {
-        return Err(printed);
-    }
     let checkout = open_main(root)?;
     let command = LandCommand {
         target: Some(checked_out_branch(&checkout)?),

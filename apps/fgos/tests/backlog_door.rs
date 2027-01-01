@@ -2551,6 +2551,53 @@ fn the_import_of_a_row_the_record_does_not_hold_creates_it_and_show_answers_with
     assert_eq!(door.show(id).unwrap()["title"], "A hand edit");
 }
 
+// Why no existing test proves it: `model/transitions` owns the rule that only a person resumes a paused row; only the
+// door can show that an import judges it by its own caller, and that the refused field writes nothing.
+#[test]
+fn an_import_resumes_a_paused_row_for_a_person_and_refuses_an_agent() {
+    let scene = Scene::new("import-person-only");
+    let (person, agent, claims, pending) = (
+        who("m1", false),
+        who("m1", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&person, &claims, &cache, &pending);
+    let id = "p-aaaaaaaaaa";
+    door.add(&row(id), &WriteOpts::default()).unwrap();
+    for status in ["todo", "paused"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(id, &set, &WriteOpts::default()).unwrap();
+    }
+    let view = door.view().unwrap();
+    let file = "---\nid: p-aaaaaaaaaa\n---\n\n# Why\n\nbecause\n";
+    let last_render = fgos_work_item::render::render_item_over(&view, id, file)
+        .unwrap()
+        .text;
+    let edited = last_render.replace("status: paused", "status: in-flight");
+    assert_ne!(edited, last_render, "{last_render}");
+
+    let refused = scene
+        .door(&agent, &claims, &cache, &pending)
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        refused["fields"][0]["verdict"], "refused:transition-not-allowed",
+        "{refused}"
+    );
+    assert_eq!(door.show(id).unwrap()["status"], "paused");
+
+    let landed = door
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    assert_ne!(door.show(id).unwrap()["status"], "paused");
+}
+
 #[test]
 fn the_import_of_an_address_that_is_not_a_row_id_is_refused() {
     // `plan:<dir>` names a plan record, not a row: loading one as an item would create an item no backlog row

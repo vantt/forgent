@@ -181,7 +181,7 @@ impl Scene {
             "hostBin": "/bin/false",
             "cwd": project,
             "identity": {"writerId": "att-own"},
-            "session": {"role": ROLE, "verbs": ["session write"], "writes": ["docs/note.md", "plans/backlog.md", "plans/backlog/*", "plans/backlog-archive/*"],
+            "session": {"role": ROLE, "verbs": ["session write"], "writes": ["docs/note.md", "plans"],
                         "requestSocketPath": socket},
             "steps": [{"stepId": "finalize-home", "env": {}}]
         });
@@ -849,12 +849,9 @@ fn a_printed_file_is_refused_and_the_refusal_names_the_command(scene: &Scene) {
     let refused = |path: &str, names: &str| {
         let before = fs::read_to_string(scene.project.join(path)).ok();
         let reply = scene.write(path, "edited\n");
-        let publish = &reply["data"]["publish"];
-        assert_eq!(publish["refusal"], "write-file-printed", "{reply}");
-        assert!(
-            publish["detail"].as_str().unwrap().contains(names),
-            "{reply}"
-        );
+        assert_eq!(reply["result"], "refused", "{reply}");
+        assert_eq!(reply["code"], "write-file-printed", "{reply}");
+        assert!(reply["detail"].as_str().unwrap().contains(names), "{reply}");
         assert_eq!(fs::read_to_string(scene.project.join(path)).ok(), before);
     };
 
@@ -885,7 +882,7 @@ const NOTES: &str = "plans/discussions/ds-aaaaaaaaaa-topic/notes.md";
 const DOC_TEXT: &str = "# Topic\n\none\ntwo\nthree\nfour\nfive\nsix\nseven\n";
 
 fn shaper_writes() -> Vec<String> {
-    vec!["plans/discussions".into(), "plans/backlog/*".into()]
+    vec!["plans/discussions".into()]
 }
 
 /// The scene with the discussion on origin's trunk and the shaper's worktree on its branch.

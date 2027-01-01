@@ -831,6 +831,8 @@ mod linux {
         assert!(first.left_alone[0]
             .reason
             .contains(&format!("fgos backlog import {}", open_path(ROW))));
+        // The closed row's file is left where it is: no archive twin of it is printed beside it.
+        assert!(scene.origin_file(&archive_path(ROW)).is_none());
 
         scene.catch_up();
         scene.close(OTHER_ROW);
