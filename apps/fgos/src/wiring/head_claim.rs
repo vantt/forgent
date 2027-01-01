@@ -272,9 +272,7 @@ pub(super) fn claim_discussion(
         input,
         base: None,
     };
-    claim_all(&record, role, &machine, &[wanted])
-        .map(drop)
-        .map_err(|refused| (refused.code, refused.detail))
+    claim_all(&record, role, &machine, &[wanted]).map(drop)
 }
 
 /// Who holds the claim of a backlog row, as one head asks it. `base` is what the claim says the holder's work stands
@@ -526,18 +524,7 @@ fn publishing(main: &Path, holder: &str) -> bool {
         })
 }
 
-/// Whether no session of `role` lives or may still be starting. What cannot be judged is a head.
-fn no_head(main: &Path, role: &str) -> bool {
-    let pending = super::supervision::head_target(role).is_none_or(|(persona, name)| {
-        super::head_session::lineage_of(main, persona, name).map_or(true, |lineage| {
-            super::head_session::placement_may_be_pending(&lineage)
-        })
-    });
-    !pending && matches!(super::head_session::identity_holder(role), Ok(None))
-}
-
-/// Settles the claims failed starts noted ([`settle_owed`]), then gives back every claim this machine holds of
-/// work that is over: any holder's once its plan or discussion is done
+/// Gives back every claim this machine holds of work that is over: any holder's once its plan or discussion is done
 /// or withdrawn, a shaper's once its discussion is settled or paused (also when another machine wrote that), a row's
 /// held for discussions once every one of them is, a planner's once every plan naming it left the planner's hands and
 /// its head is gone, a discovery's once no process runs it. `busy` are the items the keeper just started a discovery
@@ -551,8 +538,6 @@ pub(super) fn release_ended_claims(
     let main = main_of(root);
     let me = machine_id()?;
     let record = DoorRecord::resolved(&main)?;
-    // Before the holders are read: what this gives back is not judged again.
-    let mut failed = settle_owed(&main, &me, &record);
     // Read before the holders: a claim taken between the two reads does not match what is judged, so it stays.
     let seen = backlog_host::view(&main, "claim-release").map_err(|e| e.code)?;
     let artifacts = record.artifacts()?;
@@ -583,6 +568,7 @@ pub(super) fn release_ended_claims(
         .iter()
         .map(|(source, status)| (source.as_slice(), status.as_str()))
         .collect();
+    let mut failed = Vec::new();
     for (address, (holder, known, claim)) in own {
         let status = portfolio::discussion_status_on_record(&artifacts, &address);
         let closed = portfolio::work_closed(status.as_deref());
@@ -719,281 +705,43 @@ struct Wanted {
 /// The reason a claim is given back with when the start that took it failed.
 const START_REFUSED: &str = "start-refused";
 
-/// A claim refused: the code, the detail, and what the call had taken and could not give back.
-struct ClaimsRefused {
-    code: String,
-    detail: String,
-    kept: Vec<String>,
-}
-
-/// Gives back each of `addresses`, which a start of `head` took, last first. `Err` is each one that stays, with why.
-fn release_taken(
-    record: &DoorRecord,
-    head: &str,
-    addresses: &[&str],
-) -> Result<(), Vec<(String, String)>> {
-    let kept: Vec<(String, String)> = addresses
+/// Gives back each of `addresses`, which a start of `head` took, last first. `Err` says each one that stays, and why.
+fn release_taken(record: &DoorRecord, head: &str, addresses: &[String]) -> Result<(), String> {
+    let kept: Vec<String> = addresses
         .iter()
         .rev()
         .filter_map(|address| {
             let why = release(record, address, head, true, START_REFUSED, None).err()?;
-            Some(((*address).to_owned(), why))
+            Some(format!("{address} was not given back ({why})"))
         })
         .collect();
     if kept.is_empty() {
         Ok(())
     } else {
-        Err(kept)
+        Err(kept.join("; "))
     }
 }
 
-fn not_given_back(kept: &[(String, String)]) -> String {
-    kept.iter()
-        .map(|(address, why)| format!("{address} was not given back ({why})"))
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-/// A claim a start took: its address and the claim's own id. A later claim of the same address has another id.
-type TakenClaim = (String, String);
-
-/// `addresses`, each with the id of the claim the record holds of it now: asked right after they were taken. The id
-/// is empty when the record cannot say.
-pub(super) fn taken_claims(root: &Path, addresses: &[String]) -> Vec<TakenClaim> {
-    let view = backlog_host::view(&main_of(root), "claim-taken").ok();
-    let id_of = |address: &str| view.as_ref()?.claim_of(address)?.id.clone();
-    addresses
-        .iter()
-        .map(|address| (address.clone(), id_of(address).unwrap_or_default()))
-        .collect()
-}
-
-/// Where the claims a failed start could not give back are noted, in the lineage folder of its head.
-fn owed_file(main: &Path, role: &str) -> Option<PathBuf> {
-    let (persona, name) = super::supervision::head_target(role)?;
-    let lineage = super::head_session::lineage_of(main, persona, name).ok()?;
-    Some(lineage.join("claims-owed.json"))
-}
-
-/// The claims of `role` a failed start still owes origin.
-fn owed(main: &Path, role: &str) -> Vec<TakenClaim> {
-    owed_file(main, role)
-        .and_then(|file| std::fs::read(file).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-/// Writes what `role` still owes; nothing owed leaves no note.
-fn write_owed(main: &Path, role: &str, claims: &[TakenClaim]) -> Result<(), String> {
-    let file = owed_file(main, role).ok_or("claim-note-unwritable")?;
-    let unwritable = |e: std::io::Error| format!("claim-note-unwritable: {e}");
-    if claims.is_empty() {
-        return std::fs::remove_file(file).map_err(unwritable);
-    }
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(unwritable)?;
-    }
-    std::fs::write(file, json!(claims).to_string()).map_err(unwritable)
-}
-
-/// Notes `claims` as owed by `role`, so the keeper's next run gives them back. A claim of unknown id is not noted:
-/// nothing would tell it from a later claim of its address.
-fn owe(main: &Path, role: &str, claims: &[TakenClaim]) -> Result<(), String> {
-    let (known, unknown): (Vec<_>, Vec<_>) =
-        claims.iter().cloned().partition(|(_, id)| !id.is_empty());
-    if !known.is_empty() {
-        let mut all = owed(main, role);
-        all.retain(|(address, _)| !known.iter().any(|(new, _)| new == address));
-        all.extend(known);
-        write_owed(main, role, &all)?;
-    }
-    match unknown.is_empty() {
-        true => Ok(()),
-        false => Err("claim-note-unwritable: the claim's id is not known".to_owned()),
-    }
-}
-
-/// The head roles that have a note of owed claims.
-fn owing_roles(main: &Path) -> Vec<String> {
-    std::fs::read_dir(main.join(".fgos/runtime/session-rotation"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| Some(format!("head:{}", entry.file_name().to_str()?)))
-        .filter(|role| !owed(main, role).is_empty())
-        .collect()
-}
-
-/// Whether the claim standing for an address is still the claim `id` that `role` took on machine `me`: origin's
-/// claim, or the record's where origin's ref is deleted and the release is still to be written. `None` when origin's
-/// claim does not say its id.
-fn still_owed(
-    me: &str,
-    role: &str,
-    id: &str,
-    recorded: Option<(&str, &str, Option<&str>)>,
-    on_origin: Option<&ClaimHolder>,
-) -> Option<bool> {
-    match on_origin {
-        Some(held) if held.id.is_empty() => None,
-        Some(held) => Some(held.host == me && held.holder == role && held.id == id),
-        None => Some(recorded == Some((me, role, Some(id)))),
-    }
-}
-
-/// Gives back one claim `role` owes. `Ok(true)` when its note is settled: given back, or the standing claim is
-/// another one or none. `Ok(false)` while a head of the role is there or may still be starting.
-fn settle_claim(
-    main: &Path,
-    me: &str,
-    record: &DoorRecord,
-    role: &str,
-    (address, id): &TakenClaim,
-) -> Result<bool, String> {
-    let on_origin = origin_holder(main, me, address)?;
-    let artifacts = record.artifacts()?;
-    let view = backlog_host::view(main, "claim-owed").map_err(|e| e.code)?;
-    let recorded = view.claim_of(address);
-    let stands = still_owed(
-        me,
-        role,
-        id,
-        recorded.map(|c| (c.host.as_str(), c.holder.as_str(), c.id.as_deref())),
-        on_origin.as_ref(),
-    );
-    match stands {
-        None => return Ok(false),
-        Some(false) => return Ok(true),
-        Some(true) => {}
-    }
-    if !no_head(main, role) {
-        return Ok(false);
-    }
-    // What the door judges again before it writes: a claim that replaced this one meanwhile stays.
-    let claim = match recorded {
-        Some(claim) => (claim.id.clone(), claim.epoch),
-        None => (
-            Some(id.clone()),
-            on_origin.as_ref().map_or(0, |held| held.epoch),
-        ),
-    };
-    let judged = Judged {
-        claim,
-        status: portfolio::discussion_status_on_record(&artifacts, address),
-    };
-    let known = recorded.is_some();
-    match release(record, address, role, known, START_REFUSED, Some(judged)) {
-        Ok(()) => Ok(true),
-        Err(why) if why == JUDGED_CHANGED => Ok(false),
-        Err(why) => Err(why),
-    }
-}
-
-/// Gives back what failed starts still owe, and drops each note once it is settled. A note stays while origin or the
-/// record cannot be read, while a head of its role lives or may still be starting, and while its holder's land
-/// publishes. Answers what failed, by address.
-fn settle_owed(main: &Path, me: &str, record: &DoorRecord) -> Vec<(String, String)> {
-    let mut failed = Vec::new();
-    for role in owing_roles(main) {
-        let _lock = match claim_lock(main, &role) {
-            Ok(lock) => lock,
-            Err(why) => {
-                failed.push((role, why));
-                continue;
-            }
-        };
-        if publishing(main, &role) {
-            continue;
-        }
-        let mut left = owed(main, &role);
-        // Last taken first, as a start gives them back.
-        for claim in left.clone().iter().rev() {
-            match settle_claim(main, me, record, &role, claim) {
-                Ok(true) => {
-                    left.retain(|kept| kept != claim);
-                    if let Err(why) = write_owed(main, &role, &left) {
-                        failed.push((claim.0.clone(), why));
-                    }
-                }
-                Ok(false) => {}
-                Err(why) => failed.push((claim.0.clone(), why)),
-            }
-        }
-    }
-    failed
-}
-
-/// A new start of `role` asked for `wanted` and holds every one of them, so their notes are settled. A note that
-/// names the standing claim makes that claim this start's own, added to `taken`: the start gives it back if it fails.
-/// The caller holds the role's claim lock.
-fn adopt_owed(
-    main: &Path,
-    role: &str,
-    wanted: &[Wanted],
-    taken: &mut Vec<String>,
-) -> Result<(), String> {
-    let (asked, left): (Vec<_>, Vec<_>) = owed(main, role).into_iter().partition(|(noted, _)| {
-        wanted
-            .iter()
-            .any(|claim| same_artifact(&claim.address, noted))
-    });
-    if asked.is_empty() {
-        return Ok(());
-    }
-    let addresses: Vec<String> = asked.iter().map(|(address, _)| address.clone()).collect();
-    for standing in taken_claims(main, &addresses) {
-        if asked.contains(&standing) && !taken.contains(&standing.0) {
-            taken.push(standing.0);
-        }
-    }
-    write_owed(main, role, &left)
-}
-
-/// Notes the claims a failed placing of `role` took and leaves standing: the keeper gives them back once no head of
-/// the role is there.
-pub(super) fn owe_start(root: &Path, role: &str, claims: &[TakenClaim]) -> Result<(), String> {
+/// Gives back the claims the failed start of the head `role` took. A claim whose holder's land still publishes is left
+/// to that land.
+pub(super) fn give_back_start(root: &Path, role: &str, addresses: &[String]) -> Result<(), String> {
     let main = main_of(root);
     let _lock = claim_lock(&main, role)?;
-    owe(&main, role, claims)
-}
-
-/// Gives back the claims the failed start of the head `role` took. One that stays is noted for the keeper's next run.
-/// A claim whose holder's land still publishes is left to that land.
-pub(super) fn give_back_start(
-    root: &Path,
-    role: &str,
-    claims: &[TakenClaim],
-) -> Result<(), String> {
-    let main = main_of(root);
-    let noted = |claims: &[TakenClaim], why: String| match owe(&main, role, claims) {
-        Ok(()) => why,
-        Err(unnoted) => format!("{why}; {unnoted}"),
-    };
-    let _lock = claim_lock(&main, role).map_err(|why| noted(claims, why))?;
     if publishing(&main, role) {
         return Ok(());
     }
-    let record = DoorRecord::resolved(&main).map_err(|why| noted(claims, why))?;
-    let taken: Vec<&str> = claims.iter().map(|(address, _)| address.as_str()).collect();
-    release_taken(&record, role, &taken).map_err(|kept| {
-        let stay: Vec<TakenClaim> = claims
-            .iter()
-            .filter(|(address, _)| kept.iter().any(|(stays, _)| stays == address))
-            .cloned()
-            .collect();
-        noted(&stay, not_given_back(&kept))
-    })
+    release_taken(&DoorRecord::resolved(&main)?, role, addresses)
 }
 
 /// Takes every claim of `wanted`, in order, or none: when one is refused, those this call took are given back, and one
-/// the head already held is kept. `Ok` names those taken now.
+/// the head already held is kept. `Ok` names those taken now. `Err` is the refusal's code and detail.
 fn claim_all(
     record: &DoorRecord,
     head: &str,
     machine: &str,
     wanted: &[Wanted],
-) -> Result<Vec<String>, ClaimsRefused> {
-    let mut taken: Vec<&str> = Vec::new();
+) -> Result<Vec<String>, (String, String)> {
+    let mut taken: Vec<String> = Vec::new();
     for claim in wanted {
         let code = match portfolio::claim_head_on_record(
             record,
@@ -1004,8 +752,8 @@ fn claim_all(
             claim.base.as_deref(),
         ) {
             Ok(PlannerClaim::Claim) => {
-                if !taken.contains(&claim.address.as_str()) {
-                    taken.push(&claim.address);
+                if !taken.contains(&claim.address) {
+                    taken.push(claim.address.clone());
                 }
                 continue;
             }
@@ -1013,14 +761,12 @@ fn claim_all(
             Ok(PlannerClaim::Refused(code)) | Err(code) => code,
         };
         let mut detail = record.take_refused_detail().unwrap_or_default();
-        let mut kept = Vec::new();
-        if let Err(stay) = release_taken(record, head, &taken) {
-            detail.push_str(&format!("; {}", not_given_back(&stay)));
-            kept = stay.into_iter().map(|(address, _)| address).collect();
+        if let Err(why) = release_taken(record, head, &taken) {
+            detail.push_str(&format!("; {why}"));
         }
-        return Err(ClaimsRefused { code, detail, kept });
+        return Err((code, detail));
     }
-    Ok(taken.into_iter().map(str::to_owned).collect())
+    Ok(taken)
 }
 
 /// `fgos internal claim-head [--discussion <dir>] [--row <id>] --head <head role> [--wait-ms <n>] --json`: takes the
@@ -1167,34 +913,10 @@ pub fn claim_head(args: &[String]) -> i32 {
     if wanted.len() == 2 {
         wanted.push(wanted[0].clone());
     }
-    // One interval with the keeper's give back: a noted claim is either given back before this asks, or this start's.
-    let _lock = match claim_lock(&main, &head) {
-        Ok(lock) => lock,
-        Err(code) => return refuse(&code),
-    };
-    let claimed =
-        claim_all(&record, &head, &machine, &wanted).and_then(|mut taken| {
-            match adopt_owed(&main, &head, &wanted, &mut taken) {
-                Ok(()) => Ok(taken),
-                Err(code) => Err(ClaimsRefused {
-                    code,
-                    detail: String::new(),
-                    kept: taken,
-                }),
-            }
-        });
-    match claimed {
+    match claim_all(&record, &head, &machine, &wanted) {
         Ok(taken) if taken.is_empty() => say(json!({ "claim": "ours" }), 0),
         Ok(taken) => say(json!({ "claim": "claimed", "taken": taken }), 0),
-        Err(refused) => {
-            let mut detail = refused.detail;
-            if !refused.kept.is_empty() {
-                if let Err(why) = owe(&main, &head, &taken_claims(&main, &refused.kept)) {
-                    detail.push_str(&format!("; {why}"));
-                }
-            }
-            say(json!({ "code": refused.code, "detail": detail }), 1)
-        }
+        Err((code, detail)) => say(json!({ "code": code, "detail": detail }), 1),
     }
 }
 

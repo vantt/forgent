@@ -139,7 +139,7 @@ pub fn lineage_of(root: &Path, persona: &str, name: &str) -> Result<PathBuf, Hea
 }
 
 /// Whether a head of the lineage may have been placed and not ended: its placement record says so, or cannot be read.
-pub fn placement_may_be_pending(lineage: &Path) -> bool {
+fn placement_may_be_pending(lineage: &Path) -> bool {
     match std::fs::read(lineage.join(fgos_session_host::placement::PLACEMENT_FILE)) {
         Ok(record) => crate::wiring::supervision::placement_pending(&record),
         Err(e) => e.kind() != std::io::ErrorKind::NotFound,

@@ -108,7 +108,7 @@ impl StartPorts for World {
         self.refuse("held")?;
         Ok(self.text("told").map(str::to_owned))
     }
-    fn claim_head(&self, task: &Task, _: &str) -> Result<Vec<(String, String)>, HeadRefusal> {
+    fn claim_head(&self, task: &Task, _: &str) -> Result<Vec<String>, HeadRefusal> {
         self.asked.borrow_mut().push(format!(
             "claim {} {} row={}",
             task.kind,
@@ -117,23 +117,14 @@ impl StartPorts for World {
         ));
         self.refuse("claim")?;
         let taken = self.w["taken"].as_array().into_iter().flatten();
-        let claim = |address: &str| (address.to_owned(), format!("claim-of-{address}"));
-        Ok(taken.filter_map(Value::as_str).map(claim).collect())
+        Ok(taken.filter_map(Value::as_str).map(str::to_owned).collect())
     }
-    fn give_back(&self, role: &str, claims: &[(String, String)]) -> Result<(), String> {
-        let addresses: Vec<&str> = claims.iter().map(|(address, _)| address.as_str()).collect();
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String> {
         self.asked
             .borrow_mut()
             .push(format!("give back {role} {}", addresses.join(" ")));
         self.text("giveBack")
             .map_or(Ok(()), |why| Err(why.to_owned()))
-    }
-    fn owe(&self, role: &str, claims: &[(String, String)]) -> Result<(), String> {
-        let addresses: Vec<&str> = claims.iter().map(|(address, _)| address.as_str()).collect();
-        self.asked
-            .borrow_mut()
-            .push(format!("owe {role} {}", addresses.join(" ")));
-        Ok(())
     }
     fn origin_claim(&self, _: &str) -> Result<Option<start::OriginClaim>, String> {
         match &self.w["origin"] {
@@ -725,39 +716,25 @@ fn a_failed_start_gives_back_only_what_it_took_and_only_when_no_head_can_come_of
             .collect();
         assert_eq!(&gave, expected, "{tag}");
     }
-    // A rotation's placing gives nothing back itself: what it took is noted, unless a head may come of it.
-    for (launch, noted) in [
-        (
-            "lease-refused",
-            vec![format!("owe head:shaper-t-d {address}")],
-        ),
-        ("head-key-used", Vec::new()),
-    ] {
-        let world = World {
-            w: json!({ "launch": launch, "taken": [address],
-                "task": { "kind": "discussion", "dir": "ds-aaaaaaaaaa-d",
-                    "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" } }),
-            ends: Default::default(),
-            opened: Default::default(),
-            launched: Default::default(),
-            bound: Default::default(),
-            asked: Default::default(),
-        };
-        let args = StartArgs {
-            persona: "shaper".into(),
-            name: "t-d".into(),
-            ..Default::default()
-        };
-        assert!(start::place_head(&root, &args, Some(2), None, true, &world).is_err());
-        let said: Vec<String> = world
-            .asked
-            .borrow()
-            .iter()
-            .filter(|asked| asked.starts_with("owe") || asked.starts_with("give back"))
-            .cloned()
-            .collect();
-        assert_eq!(said, noted, "{launch}");
-    }
+    // A rotation's placing gives nothing back.
+    let world = World {
+        w: json!({ "launch": "lease-refused", "taken": [address],
+            "task": { "kind": "discussion", "dir": "ds-aaaaaaaaaa-d",
+                "path": "plans/discussions/ds-aaaaaaaaaa-d/DISCUSSION.md" } }),
+        ends: Default::default(),
+        opened: Default::default(),
+        launched: Default::default(),
+        bound: Default::default(),
+        asked: Default::default(),
+    };
+    let args = StartArgs {
+        persona: "shaper".into(),
+        name: "t-d".into(),
+        ..Default::default()
+    };
+    assert!(start::place_head(&root, &args, Some(2), None, true, &world).is_err());
+    let asked = world.asked.borrow().join("\n");
+    assert!(!asked.contains("give back"), "{asked}");
     // A give back that fails is said beside the start's own error.
     let world = World {
         w: json!({ "launch": "lease-refused", "giveBack": "origin is away", "taken": [address],

@@ -5087,7 +5087,7 @@ fn pending_planner_roles(root: &Path) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn head_target(role: &str) -> Option<(&str, &str)> {
+fn head_target(role: &str) -> Option<(&str, &str)> {
     let lineage = role.strip_prefix("head:")?;
     if lineage.contains(['/', '\\']) {
         return None;

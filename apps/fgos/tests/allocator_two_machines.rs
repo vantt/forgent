@@ -310,65 +310,6 @@ fn release_as(machine: &Machine, name: &str, head: &str) {
     ]));
 }
 
-// Why no existing test proves it: the start tests give back at the start itself; this is the keeper reading the note
-// a give back that failed left, against claims origin holds.
-#[test]
-fn a_noted_claim_is_given_back_only_while_it_still_stands_and_its_note_goes_once_settled() {
-    let world = World::new("owed");
-    let (a, dir, head) = (&world.a, "ds-aaaaaaaaaa-door", "head:shaper-door");
-    let address = format!("discussion:{dir}");
-    let note = a
-        .root
-        .join(".fgos/runtime/session-rotation/shaper-door/claims-owed.json");
-    // The claim of `head` just taken, noted as a start that could not give it back notes it.
-    let claim_and_note = || {
-        assert_eq!(a.claim_head(dir, head)["claim"], "claimed");
-        let reference = format!("refs/fgos/claims/discussion/{dir}");
-        let id = git(&world.remote, &["rev-parse", &reference]);
-        fs::create_dir_all(note.parent().unwrap()).unwrap();
-        fs::write(&note, json!([[address, id]]).to_string()).unwrap();
-    };
-
-    claim_and_note();
-    let away = world.remote.with_extension("away");
-    fs::rename(&world.remote, &away).unwrap();
-    let report = a.keep();
-    fs::rename(&away, &world.remote).unwrap();
-    assert!(note.exists(), "origin cannot be read: {report}");
-    assert!(world.claim_ref(dir).is_some(), "{report}");
-
-    let report = a.keep();
-    assert_eq!(world.claim_ref(dir), None, "{report}");
-    assert!(!note.exists(), "given back: {report}");
-
-    claim_and_note();
-    release_as(a, dir, head);
-    let report = a.keep();
-    assert!(!note.exists(), "no claim stands: {report}");
-
-    claim_and_note();
-    release_as(a, dir, head);
-    // Taken past the start's own claim step, which would settle the note itself.
-    data(&a.run(&[
-        "backlog", "claim", &address, "--holder", head, "--why", "test", "--json",
-    ]));
-    let report = a.keep();
-    assert!(
-        world.claim_ref(dir).is_some(),
-        "a later claim of the address stays: {report}"
-    );
-    assert!(!note.exists(), "another claim stands: {report}");
-    release_as(a, dir, head);
-
-    // A new start that finds the noted claim standing takes it over, so the keeper no longer gives it back.
-    claim_and_note();
-    let adopted = a.claim_head(dir, head);
-    assert_eq!(adopted["taken"], json!([address]), "{adopted}");
-    assert!(!note.exists(), "the new start holds it: {adopted}");
-    let report = a.keep();
-    assert!(world.claim_ref(dir).is_some(), "{report}");
-}
-
 fn set_discussion(machine: &Machine, dir: &str, status: &str) {
     data(&machine.run(&[
         "backlog",

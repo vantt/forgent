@@ -64,14 +64,10 @@ pub trait StartPorts {
         Ok(())
     }
     /// Takes the claim on origin of the discussion or backlog row a planner or shaper head starts on, and answers the
-    /// claims this call took, each as `(address, claim id)`: none for a claim the head already held.
-    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<(String, String)>, HeadRefusal>;
-    /// Gives back the claims a start that failed took, on origin and in the record. One it cannot give back is left
-    /// to the keeper's next run.
-    fn give_back(&self, role: &str, claims: &[(String, String)]) -> Result<(), String>;
-    /// Notes claims a failed placing took and does not give back itself, for the keeper to give back once no head of
-    /// the role is there.
-    fn owe(&self, role: &str, claims: &[(String, String)]) -> Result<(), String>;
+    /// addresses this call took: none for a claim the head already held.
+    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<String>, HeadRefusal>;
+    /// Gives back the claims a start that failed took, on origin and in the record.
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String>;
     /// What the owner's hold says of a new head on `task`: nothing, words the start answers with (its caller may pass
     /// the hold), or the refusal.
     fn held(&self, _task: &Task, _role: &str) -> Result<Option<String>, HeadRefusal> {
@@ -625,27 +621,15 @@ pub fn place_head(
     replaces: bool,
     ports: &dyn StartPorts,
 ) -> Result<Placed, HeadRefusal> {
+    // A rotation gives nothing back: it starts no new work, so a failed one adds no claim per try.
     let mut claimed = Claimed::default();
-    place_claiming(root, args, gen, wake_from, replaces, ports, &mut claimed).map_err(
-        |mut refused| {
-            // A rotation's old head may still live, or be ending: what this took is noted, not given back now.
-            if !claimed.claims.is_empty() && !claimed.may_be_starting {
-                let role = head_role(&args.persona, &args.name);
-                if let Err(why) = ports.owe(&role, &claimed.claims) {
-                    refused
-                        .message
-                        .push_str(&format!("; its claim was not noted ({why})"));
-                }
-            }
-            refused
-        },
-    )
+    place_claiming(root, args, gen, wake_from, replaces, ports, &mut claimed)
 }
 
 /// What a placing took, and whether a head may come of it although it failed: what [`give_back`] judges.
 #[derive(Default)]
 struct Claimed {
-    claims: Vec<(String, String)>,
+    claims: Vec<String>,
     may_be_starting: bool,
 }
 
@@ -1217,13 +1201,10 @@ impl StartPorts for HostStart<'_> {
             _ => Ok(()),
         }
     }
-    fn give_back(&self, role: &str, claims: &[(String, String)]) -> Result<(), String> {
-        crate::wiring::head_claim::give_back_start(self.root, role, claims)
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String> {
+        crate::wiring::head_claim::give_back_start(self.root, role, addresses)
     }
-    fn owe(&self, role: &str, claims: &[(String, String)]) -> Result<(), String> {
-        crate::wiring::head_claim::owe_start(self.root, role, claims)
-    }
-    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<(String, String)>, HeadRefusal> {
+    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<String>, HeadRefusal> {
         let flag = if task.kind == "backlog" {
             "--row"
         } else {
@@ -1253,8 +1234,7 @@ impl StartPorts for HostStart<'_> {
             .unwrap_or(Value::Null);
         if status == 0 && matches!(answer["claim"].as_str(), Some("claimed" | "ours")) {
             let taken = answer["taken"].as_array().into_iter().flatten();
-            let taken: Vec<String> = taken.filter_map(Value::as_str).map(str::to_owned).collect();
-            return Ok(crate::wiring::head_claim::taken_claims(self.root, &taken));
+            return Ok(taken.filter_map(Value::as_str).map(str::to_owned).collect());
         }
         let fallback = format!("{persona}-claim-failed");
         let code = answer["code"]

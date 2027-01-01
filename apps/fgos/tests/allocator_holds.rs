@@ -242,8 +242,9 @@ fn under_a_hold_the_keeper_still_lets_a_claim_held_only_at_origin_go_on() {
     };
     let held = format!("held-by-hold:{id}");
     assert_eq!(decided(&unclaimed), held.as_str(), "{read}");
-    // The claim at origin is why it waits, not the hold.
-    assert_eq!(decided(claimed), "held-claimed:head:shaper-door", "{read}");
+    // The claim at origin passed the hold: the item got to the gate after it, which says the item is not listed, as the
+    // allocator has not run in this scene. An item the hold stops answers `held-by-hold`, as the other one does.
+    assert_eq!(decided(claimed), "held-not-listed", "{read}");
 }
 
 #[test]
