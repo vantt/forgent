@@ -5,7 +5,7 @@ status: proposed
 area: documentation
 workType: task
 discoveredFrom: p-nqu7y7rr3j
-notBefore: 2027-01-01T06:00:00Z
+notBefore: 2027-01-03T06:00:00Z
 waitingOn: owner:lead
 created: 2026-12-30
 createdBy: lead:fgos-l2dr@fg-server
