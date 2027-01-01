@@ -273,6 +273,11 @@ fn workspace() -> PathBuf {
     }
     commit(&root, "base");
     git(&root, &["checkout", "-q", "-b", "work"]);
+    // A recorded map that names no dependency: what it chooses is a changed test file alone.
+    map_of(
+        &root,
+        &[("test/starts.test.mjs", &[]), ("test/reads.test.mjs", &[])],
+    );
     root
 }
 
@@ -455,11 +460,10 @@ fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_conten
 fn select_inputs_a_crate_or_node_test_with_no_list_is_chosen_as_the_crate_graph_and_no_record_say()
 {
     let root = workspace();
-    // Nothing recorded yet: a change that is no Rust source leaves every crate out, and every Node test runs.
+    // No list recorded yet: a change that is no Rust source leaves every crate out.
     write(&root, "notes.txt", "2\n");
     let cold = planned(&root, "main");
     assert!(chosen(&cold, "rust").is_empty(), "{cold:?}");
-    assert_eq!(chosen(&cold, "node").len(), 2, "{cold:?}");
     // A file of no crate reaches the whole workspace without a list, and no crate with lists that hold.
     write(&root, "notes.txt", "1\n");
     write(&root, "crates/nobody/data.json", "{}\n");
@@ -765,6 +769,27 @@ fn a_narrow_list_that_holds_leaves_out_what_the_map_names_and_a_list_adds_what_i
 
 #[cfg(unix)]
 #[test]
+fn a_map_that_cannot_be_read_runs_everything_however_many_lists_are_kept() {
+    let root = workspace();
+    kept_workspace(&root);
+    write(&root, "notes.txt", "2\n");
+    assert!(!weighted(&root, 20.0).full);
+    let path = root.join(depmap::DEP_MAP_PATH);
+    for stored in [None, Some("{"), Some("{\"version\": 99}")] {
+        let _ = fs::remove_file(&path);
+        if let Some(text) = stored {
+            fs::write(&path, text).unwrap();
+        }
+        let plan = weighted(&root, 20.0);
+        assert!(plan.full && plan.adapters.is_empty(), "{stored:?} {plan:?}");
+        let why = plan.why.unwrap();
+        assert!(why.contains("dependency map"), "{why}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_crate_with_a_list_of_everything_is_chosen_as_the_crate_graph_says() {
     let root = workspace();
     keep_list(&root, "rust", "a", &["**"], false);
@@ -824,6 +849,8 @@ fn a_heavy_unit_waits_only_when_it_has_a_complete_list_and_was_last_green() {
     };
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
     store::record(&root, &run, 30, now).unwrap();
+    // The map has not seen the heavy test either.
+    map_of(&root, &[("test/reads.test.mjs", &[])]);
     write(&root, "crates/a/src/lib.rs", "pub fn f() {}\n");
     let plan = weighted(&root, 20.0);
     assert!(chosen(&plan, "node").iter().any(|u| u == heavy), "{plan:?}");
@@ -896,6 +923,7 @@ fn a_comparison_knows_an_escaped_or_leaf_name_and_asks_the_owners_before_it_runs
     assert_eq!(chosen(&leaf, "rust"), ["b"], "{leaf:?}");
     // An owner not known: the paths the branch changed choose here as they did there.
     let _ = fs::remove_dir_all(root.join(".fgos"));
+    map_of(&root, &[]);
     let unknown = compared(&["who"], &["crates/b/src/lib.rs"]);
     assert_eq!(chosen(&unknown, "rust"), ["b"], "{unknown:?}");
     let _ = fs::remove_dir_all(&root);

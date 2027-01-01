@@ -191,17 +191,22 @@ fn lists_of(main: &Path, adapter: &str) -> BTreeMap<String, Vec<store::KeptList>
     out
 }
 
-/// The dependency map of the adapter `name`, where it has one. A project that has recorded none has none: its units
-/// without a list then run. One that cannot be read is said.
+/// The dependency map of the adapter `name`, where it has one.
 fn map_of(input: &PlanInput<'_>, name: &str) -> Option<DepMap> {
     adapter::named(input.adapters, name).filter(|a| a.has_map())?;
-    let path = input.main.join(depmap::DEP_MAP_PATH);
-    if !path.exists() {
+    depmap::read(&input.main.join(depmap::DEP_MAP_PATH)).ok()
+}
+
+/// Why the dependency map cannot be read, where an adapter with units to choose needs one. No selection is made
+/// without it: a list of a unit, however old, would otherwise leave that unit out.
+fn map_unread(input: &PlanInput<'_>) -> Option<String> {
+    let needed = input.adapters.iter().any(|a| {
+        a.has_map() && choices_of(input, a.as_ref()).is_none_or(|choices| !choices.is_empty())
+    });
+    if !needed {
         return None;
     }
-    depmap::read(&path)
-        .map_err(|why| eprintln!("coding test: {why}"))
-        .ok()
+    depmap::read(&input.main.join(depmap::DEP_MAP_PATH)).err()
 }
 
 /// Why each unit of `choices` has to run.
@@ -525,6 +530,9 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
             ),
             input.listed,
         );
+    }
+    if let Some(why) = map_unread(input) {
+        return PlanOutcome::full(why, input.listed);
     }
     let mut seen = BTreeSet::new();
     let changed: Vec<Changed> = changes

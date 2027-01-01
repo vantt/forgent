@@ -17,7 +17,8 @@ As in the phase table.
    adapter.
 2. A run takes free seats up to its `parallel`, by default three quarters of the ceiling. With none free it waits and names who
    holds them in the ticket's progress. So that no wait eats a unit's 35 minutes, a run works in batches of about five
-   minutes by recorded test time (20 units where no time is known) and between two batches gives its seats back when
+   minutes at its seats (five minutes of recorded test time for each seat; a unit with no recorded time counts as 15
+   seconds) and between two batches gives its seats back when
    another run waits. A command that can only run everything is one batch, and so is a whole run of
    the Node runner, whose suite guards work only on a whole run. A dead holder frees its seats.
 3. A run inside another takes no seats and uses the number its parent handed down in the environment. The queue switch `off`

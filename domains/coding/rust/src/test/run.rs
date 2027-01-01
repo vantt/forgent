@@ -1253,9 +1253,11 @@ fn keep_map(ports: &RunPorts<'_>, asked: &[Asked], clean: Option<String>) {
                 .any(|a| a.adapter == adapter.name() && a.units.is_none())
         });
         let written = depmap::with_lock(&ports.main, MAP_LOCK_WAIT_MS, || {
-            let map = match path.exists() {
-                true => depmap::read(&path)?,
-                false => depmap::DepMap::default(),
+            // A whole clean run records every file, so it replaces a map that cannot be read.
+            let map = match path.exists().then(|| depmap::read(&path)) {
+                Some(Ok(map)) => map,
+                Some(Err(why)) if whole.is_none() => return Err(why),
+                _ => depmap::DepMap::default(),
             };
             depmap::write_atomic(&path, &depmap::merge(&map, &run, &now(), whole))
         });

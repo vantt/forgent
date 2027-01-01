@@ -200,7 +200,8 @@ pub(super) fn keep(
             if !ran_files.contains(&owner) {
                 continue;
             }
-            let into = match said.failed_files.contains(&owner) {
+            // A file that did not write all of its record touched more than it says.
+            let into = match said.failed_files.contains(&owner) || unfinished.contains(&owner) {
                 true => &mut lists.map.other,
                 false => &mut lists.map.passed,
             };

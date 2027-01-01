@@ -419,6 +419,52 @@ fn a_recorded_run_writes_what_each_passing_file_touched_into_the_dependency_map(
 }
 
 #[test]
+fn a_whole_clean_recorded_run_replaces_a_dependency_map_that_cannot_be_read() {
+    let root = temp("records-broken-map");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/\nreport\n");
+    write(&root, T1, "\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "one"]);
+    write(&root, depmap::DEP_MAP_PATH, "{");
+    let mut plan = full_plan(1);
+    plan.listed.get_mut("node").unwrap().truncate(1);
+    plan.listed.get_mut("node").unwrap()[0].name = T1.to_owned();
+    let records: &'static str = Box::leak(record_line(T1, &["new"], &[]).into_boxed_str());
+    let left = Left {
+        cases: Some(vec![(T1, "a", "passed")]),
+        records,
+        ..Left::default()
+    };
+    let mut node = settings();
+    node.tools.node_files = strings(&[T1]);
+    run_left(&root, &adapters(&["node"]), &plan, recording(&[]), &[left]);
+    let map = depmap::read(&root.join(depmap::DEP_MAP_PATH)).unwrap();
+    assert_eq!(map.tests[T1], ["new", T1]);
+    assert_eq!(map.sha, Some(git(&root, &["rev-parse", "HEAD"])));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_file_that_did_not_write_all_of_its_record_keeps_its_map_entry() {
+    let (root, plan) = two_files("records-unfinished-map");
+    let run = |records: String| {
+        let left = Left {
+            records: Box::leak(records.into_boxed_str()),
+            ..Left::default()
+        };
+        run_left(&root, &adapters(&["node"]), &plan, recording(&[]), &[left]);
+        depmap::read(&root.join(depmap::DEP_MAP_PATH)).unwrap()
+    };
+    run(record_line(T1, &["whole"], &[]));
+    let started = json!({"owner": T1, "pid": 7, "start": true, "deps": []});
+    let map = run(format!("{started}\n{}", record_line(T2, &["data/x"], &[])));
+    assert_eq!(map.tests[T1], [T1, "whole"]);
+    assert_eq!(map.tests[T2], ["data/x", T2]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn records_inputs_a_guarded_run_completes_no_list() {
     let (root, plan) = two_files("records-guard");
     let records: &'static str = Box::leak(
@@ -616,6 +662,9 @@ fn a_file_that_fails_as_a_whole_is_among_the_reds_the_selection_would_have_left_
     for file in [T1, T2] {
         keep_list(&root, "node", file, &[file], false);
     }
+    // A recorded map that names no dependency, so that a selection can be made at all.
+    let empty = depmap::merge(&Default::default(), &Default::default(), "T0", None);
+    depmap::write_atomic(&root.join(depmap::DEP_MAP_PATH), &empty).unwrap();
     write(
         &root,
         RUN_METRICS_PATH,

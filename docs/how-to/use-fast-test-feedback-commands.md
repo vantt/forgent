@@ -68,8 +68,9 @@ red, or when its adapter's own rule reaches it:
   changed module that is newer than the map counts. A list of it still adds
   what it names. A complete list that names less and still holds can leave out
   what the map names. A recording run writes the entries of its passing files,
-  so the nightly full run keeps the map current; without a map, a test with no
-  complete list runs.
+  so the nightly full run keeps the map current. Without a map that can be read
+  (absent, damaged or of another version) everything runs and nothing is
+  deferred; a whole recorded run on a clean tree writes the map anew.
 - A declared adapter: a test with no complete list that still holds runs.
 
 In Rust and in a declared adapter, only a list whose files and tools still match
