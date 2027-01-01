@@ -172,3 +172,16 @@ Verdict and cause: `reports/rehearsal-270101-0943-stage-1-run-3-verdict.md`.
 - Same answers as today for every scope, for an address already claimed in the record or only at origin, and for holds that cannot be read.
 - Proof: extend the owning tests in `apps/fgos/tests/allocator_holds.rs`; one shows that the number of reads does not grow with the
   number of records. Then the lead measures a keeper run under a hold on a copy of real data: no step over 60 s.
+
+# Round 5, 2027-01-01: two rows the owner added
+
+The owner asked in the lead's chat on 2027-01-01 to settle `p-g7wnbewlde` and `p-tq2ceeukbf` in this plan. Criteria 36 and 37.
+
+- **36.** `session start` claims on origin (`claim_head` in `apps/fgos/src/wiring/head_session/start.rs`) and then places the session. When
+  the start ends in an error, it gives back the claims it took itself, on origin and in the record, and the ledger's entry ends. It keeps a
+  claim that stood before, and every claim when a session of that role lives, may still be starting, or cannot be judged. One rule for
+  the keeper's start and a start by hand. A lead's claim is admission's and stays: its plan is `running`.
+- **37.** `portfolio::all_parked` already names such a plan. A running plan it holds for leaves the count behind `PLAN_CAP`: the keeper's planner
+  slot and the allocator's `planners_and_leads`. Every other count keeps it: `supervisor.maxLeads`, admission, the fast-lane reserve. So
+  a plan that goes on after its answer never lacks its lead slot.
+- Both rules go into `docs/platform/supervision/spec.md` where the planner cap and the claim rules stand today.
