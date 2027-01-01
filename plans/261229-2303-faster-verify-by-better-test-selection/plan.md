@@ -3,7 +3,7 @@ contract: plan-v1
 title: "Each verify runs only the tests its change can affect, side by side, with a result per test"
 status: running
 blockedBy: []
-lead: owner-session-d907eb42
+lead: lead:SUPERVISOR
 host: fg-server2-jdp2bv
 footprint:
   - domains/coding/**
@@ -48,7 +48,7 @@ footprint:
   - docs/reading-map.md
   - changelog.d/261229-2303-faster-verify-by-better-test-selection.md
   - plans/261229-2303-faster-verify-by-better-test-selection/**
-base: 914dae3872
+base: 914dae38727755d174686f913be5881110c14699
 source:
   - plans/discussions/ds-manamp7ukt-land-queue/DISCUSSION.md
   - p-ly3lpnt4xk
