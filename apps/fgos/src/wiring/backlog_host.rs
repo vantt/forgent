@@ -903,37 +903,66 @@ fn unsaved_under(
     }
 }
 
-/// Passes when the directory of the discussion on the trunk is the one `question` approved, digest for digest, the
-/// one log line that records the approval apart. Answers the approved and the landed commit.
-fn check_landed_text(
-    main: &Path,
-    address: &str,
-    names: &[String],
-    question: &Question,
-    approved: &str,
-    writer: &str,
-) -> Result<String, String> {
-    let id = &question.asked.id;
-    let commit = &question.asked.origin.commit;
+/// The trunk as one judgement of an approval reads it: the commit, and the discussion directories it holds.
+struct Trunk {
+    driver: fgos_git::GitDriver,
+    repo: fgos_git::RepoHandle,
+    tip: fgos_git::Oid,
+    dirs: BTreeSet<String>,
+}
+
+fn read_trunk(main: &Path, writer: &str) -> Result<Trunk, String> {
     let (tip, _) = super::branch_refresh::trunk_commit(main, writer, Some(FETCH_BUDGET))?;
     let (driver, repo) = opened(main)?;
     let prefix = format!("{DISCUSSIONS}/");
-    let dir = paths_at(&driver, &repo, &tip, &prefix)?
+    let dirs = paths_at(&driver, &repo, &tip, &prefix)?
         .iter()
         .filter_map(|path| {
             let path = String::from_utf8_lossy(path);
             Some(path.strip_prefix(&prefix)?.split_once('/')?.0.to_owned())
         })
+        .collect();
+    Ok(Trunk {
+        driver,
+        repo,
+        tip,
+        dirs,
+    })
+}
+
+/// The refusal of a discussion the trunk does not hold; `what` names it.
+fn not_landed(what: &str, trunk: &Trunk) -> String {
+    format!(
+        "{what} is not on the trunk (read at {}): land it first",
+        trunk.tip.as_str()
+    )
+}
+
+/// Passes when the directory of the discussion on the trunk is the one `question` approved, digest for digest, the
+/// one log line that records the approval apart. Answers the approved and the landed commit.
+fn check_landed_text(
+    trunk: &Trunk,
+    address: &str,
+    names: &[String],
+    question: &Question,
+    approved: &str,
+) -> Result<String, String> {
+    let id = &question.asked.id;
+    let commit = &question.asked.origin.commit;
+    let Trunk {
+        driver,
+        repo,
+        tip,
+        dirs,
+    } = trunk;
+    let prefix = format!("{DISCUSSIONS}/");
+    let dir = dirs
+        .iter()
         .find(|dir| {
-            same_artifact(&format!("discussion:{dir}"), address) || names.iter().any(|n| n == dir)
+            same_artifact(&format!("discussion:{dir}"), address) || names.iter().any(|n| n == *dir)
         })
-        .ok_or_else(|| {
-            format!(
-                "the discussion {id} approved is not on the trunk (read at {}): land it first",
-                tip.as_str()
-            )
-        })?;
-    let mut landed = approvable(discussion_files(&driver, &repo, &tip, &dir)?);
+        .ok_or_else(|| not_landed(&format!("the discussion {id} approved"), trunk))?;
+    let mut landed = approvable(discussion_files(driver, repo, tip, dir)?);
     let note = format!("approved {commit}, landed {}", tip.as_str());
     if text_digest(&landed) == approved {
         return Ok(note);
@@ -948,10 +977,10 @@ fn check_landed_text(
     }
     // The changed files are named from the approved commit, where this machine has it.
     let before = driver
-        .resolve_commit_ref(&repo, commit)
+        .resolve_commit_ref(repo, commit)
         .ok()
         .flatten()
-        .and_then(|at| discussion_files(&driver, &repo, &at, &dir).ok())
+        .and_then(|at| discussion_files(driver, repo, &at, dir).ok())
         .map(approvable)
         .filter(|files| text_digest(files) == approved);
     let changed = match before {
@@ -973,16 +1002,18 @@ fn check_landed_text(
     ))
 }
 
-/// The topic of the discussion `address` names, and every name (directory, short id, topic) a question may refer to
-/// it by. The directories are those of the main checkout and those the record names: a discussion just made on a
-/// branch is on record before main holds it. A topic two directories share names neither.
-fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
+/// The topic of the discussion `address` names, every name (directory, short id, topic) a question may refer to it
+/// by, and whether any directory of it is known. The directories are those `trunk` holds and those the record names: a
+/// discussion just made on a branch is on record before the trunk holds it. The main checkout's working tree, which
+/// may lag the trunk, is read only when those two do not settle it: the trunk cannot be read, or neither knows the
+/// discussion. A topic two directories share names neither.
+fn discussion_names(
+    main: &Path,
+    address: &str,
+    trunk: Option<&BTreeSet<String>>,
+) -> (String, Vec<String>, bool) {
     let name = address.strip_prefix("discussion:").unwrap_or(address);
-    let mut dirs: BTreeSet<String> = std::fs::read_dir(main.join(DISCUSSIONS))
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
-        .collect();
+    let mut dirs: BTreeSet<String> = trunk.cloned().unwrap_or_default();
     // A record that cannot be read adds no name: the approval is then not found, and the write is refused.
     if let Ok(view) = view(main, "approval-names") {
         dirs.extend(
@@ -992,11 +1023,17 @@ fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
                 .filter_map(|key| key.strip_prefix("discussion:").map(str::to_owned)),
         );
     }
-    let Some(dir) = dirs
-        .iter()
-        .find(|dir| same_artifact(&format!("discussion:{dir}"), address))
-    else {
-        return (topic_of(name), vec![name.to_owned()]);
+    let named = |dir: &String| same_artifact(&format!("discussion:{dir}"), address);
+    if trunk.is_none() || !dirs.iter().any(named) {
+        dirs.extend(
+            std::fs::read_dir(main.join(DISCUSSIONS))
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned())),
+        );
+    }
+    let Some(dir) = dirs.iter().find(|dir| named(dir)) else {
+        return (topic_of(name), vec![name.to_owned()], false);
     };
     let topic = topic_of(dir);
     let mut names = vec![name.to_owned(), dir.clone()];
@@ -1004,7 +1041,7 @@ fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
     if dirs.iter().filter(|d| topic_of(d) == topic).count() == 1 {
         names.push(topic.clone());
     }
-    (topic, names)
+    (topic, names, true)
 }
 
 /// The owner questions of the clone `main`, folded from their stream.
@@ -1254,11 +1291,17 @@ fn check_approval(
     writer: &str,
     frame: bool,
 ) -> Result<Option<String>, String> {
-    let (reference, names) = match address.strip_prefix("plan:") {
-        Some(dir) => (address.to_owned(), vec![dir.to_owned()]),
+    // One read of the trunk, and so one fetch, serves the names and the landed text.
+    let trunk = address
+        .starts_with("discussion:")
+        .then(|| read_trunk(main, writer));
+    let (reference, names, placed) = match address.strip_prefix("plan:") {
+        Some(dir) => (address.to_owned(), vec![dir.to_owned()], true),
         None => {
-            let (topic, names) = discussion_names(main, address);
-            (format!("discussion:{topic}#Q<n>"), names)
+            let read = trunk.as_ref().and_then(|read| read.as_ref().ok());
+            let (topic, names, placed) =
+                discussion_names(main, address, read.map(|read| &read.dirs));
+            (format!("discussion:{topic}#Q<n>"), names, placed)
         }
     };
     let ask = format!(
@@ -1273,7 +1316,11 @@ fn check_approval(
         .into_iter()
         .next()
     else {
-        return unapproved("no approval question asks about it");
+        // With no directory known, a question that names the topic cannot be told to be about this one.
+        return match &trunk {
+            Some(Ok(trunk)) if !placed => unapproved(&not_landed("the discussion", trunk)),
+            _ => unapproved("no approval question asks about it"),
+        };
     };
     let id = &question.asked.id;
     if !approves(question) {
@@ -1295,12 +1342,11 @@ fn check_approval(
             frame_shape()
         ));
     }
-    match approved_digest(&question.asked.parts.scope.allows) {
-        Some(approved) if address.starts_with("discussion:") => {
-            check_landed_text(main, address, &names, question, approved, writer)
-                .map(Some)
-                .or_else(|why| unapproved(&why))
-        }
+    match (approved_digest(&question.asked.parts.scope.allows), trunk) {
+        (Some(approved), Some(trunk)) => trunk
+            .and_then(|trunk| check_landed_text(&trunk, address, &names, question, approved))
+            .map(Some)
+            .or_else(|why| unapproved(&why)),
         _ => Ok(None),
     }
 }

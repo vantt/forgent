@@ -1416,30 +1416,32 @@ mod approval {
 
         /// `set discussion:<id> --status settled` by a head on `machine`.
         fn settle(&self, machine: &Machine) -> Output {
+            self.settle_as(machine, "discussion:ds-aaaaaaaaaa")
+        }
+
+        /// The same, naming the discussion by `address`.
+        fn settle_as(&self, machine: &Machine, address: &str) -> Output {
             self.run(
                 machine,
                 &machine.project,
                 "head:shaper-t-topic",
-                &[
-                    "backlog",
-                    "set",
-                    "discussion:ds-aaaaaaaaaa",
-                    "--status",
-                    "settled",
-                    "--json",
-                ],
+                &["backlog", "set", address, "--status", "settled", "--json"],
                 "",
             )
         }
 
         /// The discussion put on record under its directory's name, as a head does when it makes one.
         fn record(&self) {
-            let address = format!("discussion:{DIR}");
+            self.record_as(&format!("discussion:{DIR}"));
+        }
+
+        /// The discussion put on record under `address`.
+        fn record_as(&self, address: &str) {
             let out = self.run(
                 &self.a,
                 &self.tree,
                 "",
-                &["backlog", "set", &address, "--status", "open"],
+                &["backlog", "set", address, "--status", "open"],
                 "",
             );
             assert!(out.status.success(), "open: {}", said(&out));
@@ -1631,6 +1633,48 @@ mod approval {
         let settled = world.settle(&other);
         assert!(settled.status.success(), "{}", said(&settled));
         assert!(!other.project.join("plans/discussions").exists());
+    }
+
+    // Why no existing test proves it: the other cases record the directory's name, which alone names the topic. A head
+    // that makes a discussion records the short id only.
+    #[test]
+    fn approved_commit_on_record_by_short_id_is_found_by_topic_before_the_land() {
+        if gated("approved_commit_on_record_by_short_id_before_the_land") {
+            return;
+        }
+        let world = World::new("short-early");
+        world.record_as("discussion:ds-aaaaaaaaaa");
+        world.approved(&world.tree);
+        // Neither the trunk nor the main checkout holds a directory of it yet.
+        for address in ["discussion:ds-aaaaaaaaaa", &format!("discussion:{DIR}")] {
+            assert_refused(
+                &world.settle_as(&world.a, address),
+                &["end-state-not-approved", "land it first"],
+            );
+        }
+    }
+
+    #[test]
+    fn approved_commit_on_record_by_short_id_is_settled_from_the_other_machine() {
+        if gated("approved_commit_on_record_by_short_id_is_settled") {
+            return;
+        }
+        let long = format!("discussion:{DIR}");
+        for (tag, address) in [
+            ("short", "discussion:ds-aaaaaaaaaa"),
+            ("long", long.as_str()),
+        ] {
+            let world = World::new(&format!("short-record-{tag}"));
+            world.record_as("discussion:ds-aaaaaaaaaa");
+            let other = world.second();
+            world.approved(&world.tree);
+            world.land();
+            world.sync(&world.a);
+            world.sync(&other);
+            let settled = world.settle_as(&other, address);
+            assert!(settled.status.success(), "{address}: {}", said(&settled));
+            assert!(!other.project.join("plans/discussions").exists());
+        }
     }
 
     // Why no existing test proves it: the question structs refuse unknown fields, so a release at the branch point
