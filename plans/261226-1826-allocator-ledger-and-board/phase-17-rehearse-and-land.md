@@ -35,3 +35,5 @@ During stage 3: `release-rehearsal.md`, Switching it off and going back. After t
 - Stage 2, 2027-01-01, commit `ddf35fbcbe`, two virtual machines on fg-server2: the owner approved `q-sdku7jtqgx`. No stop condition, one pass
   condition not met: `reports/rehearsal-270101-1600-stage-2-verdict.md`. Phase 16 round 6 fixes two defects, then one full verify. Stage 2
   is not run again as a whole. Stage 3 stops at any keeper step over 60 s and measures the allocator step against the real origin.
+- Stage 3, run 1, 2027-01-01, commit `a4152cb4ed` on fg-server2: the owner agreed to `q-5sobtwju4g` in the lead's chat. Stopped in part 2 by two keeper steps over
+  60 s and taken back: `reports/rehearsal-270101-1928-stage-3-verdict.md`. Phase 16 round 7 fixes both, then one full verify, then run 2 with a new question.

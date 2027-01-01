@@ -203,3 +203,15 @@ Verdict: `reports/rehearsal-270101-1600-stage-2-verdict.md`, findings 1 and 3.
 - Proof: the board with origin gone and back in `apps/fgos/tests/allocator_board.rs` or `allocator_two_machines.rs`; the gate in
   `packages/supervision/rust/tests/keeper.rs`, beside `a_run_that_woke_nobody_judges_a_waiting_head_again`; one host test where an item listed by another
   machine's seat reaches admission with an empty event queue. The contract `board.v1.json` and the supervision spec say the same.
+
+# Round 7, 2027-01-01: two keeper steps too slow on the real machine
+
+Verdict: `reports/rehearsal-270101-1928-stage-3-verdict.md`.
+
+- **A status read builds no board.** Code that only needs the facts of an item reads the folded record, never the `show` verb, whose answer for a person says
+  where the item is placed. `DoorRecord::item_status` and the fast lane's read of its row (`run_fast_lane`) are the two callers. The step that judges
+  parked phases reads the record once per keeper run, however many phases wait. Same answers as today. `fgos backlog show` stays as it is.
+- **Giving claims back is bounded per run.** `release_ended_claims` starts no further release once 30 s have passed in one run; at least one is given back, and the
+  rest follow in the next runs. A claim that waits for the next run is no failure and raises nothing.
+- Proof: a host test with several parked phases that wait on a listed row, showing that the keeper judges them without composing a placement; the owning test of
+  `release_ended_claims` extended for the bound.
