@@ -79,9 +79,6 @@ footprint:
   - test/setup/instruction-projections.test.mjs
   - test/setup/skill-wrappers.test.mjs
   - docs/reading-map.md
-lead: head:lead-forgent-261210-1810-semant-17c47
-host: fg-server2-jdp2bv
-base: e1da73d680f262974d010c77d5930047d3ac7751
 ---
 
 # Search space: one semantic-search component is the only door to pkm

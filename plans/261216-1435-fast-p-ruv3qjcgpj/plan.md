@@ -5,9 +5,6 @@ lane: fast
 status: withdrawn
 priority: P2
 blockedBy: []
-base: 566074cf59e61c521251e3805bf812a988aa07a7
-host: fg-server2-jdp2bv
-lead: head:lead-forgent-261216-1435-fast-p-c50fb
 source:
   - p-ruv3qjcgpj
 footprint:

@@ -13,9 +13,6 @@ footprint:
   - docs/platform/packaging-distribution/spec.md
   - changelog.d/261217-2007-macos-git-wal.md
   - packages/git/contracts/mutation-census.v1.json
-lead: head:lead-forgent-261217-2007-macos-87d66
-host: fg-server2-jdp2bv
-base: 2a7676904b3ffd178f0870c687cc0ac1222b937b
 source:
   - p-l3hszu75mw
 created: 2026-12-17

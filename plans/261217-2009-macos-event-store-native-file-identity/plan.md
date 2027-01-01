@@ -12,9 +12,6 @@ footprint:
   - .github/workflows/ci.yml
   - docs/platform/event-store/spec.md
   - docs/platform/packaging-distribution/spec.md
-lead: head:lead-forgent-261217-2009-macos-bbab5
-host: fg-server2-jdp2bv
-base: 2a7676904b3ffd178f0870c687cc0ac1222b937b
 source:
   - p-udfc3pk6f2
 created: 2026-12-17
