@@ -67,6 +67,8 @@ source:
   - p-cqzv55d2w6
   - p-pfp2bf5vtp
   - p-7mquufufe4
+  - p-g7wnbewlde
+  - p-tq2ceeukbf
 created: 2026-12-26
 ---
 
@@ -231,6 +233,8 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 33. [core] AC33: which item and which machine are two policies chosen by a config key; a hostile policy cannot pass a claim, pin, hold, approval, limit or condition. Core tests, `allocator_policy.rs`.
 34. [core] AC34: a policy runs on recorded snapshots and in shadow with no effect; each decision names policy, version and snapshot; a policy that fails leaves the default in charge and raises one notice. Core tests, `allocator_policy.rs`; host tests, `allocator_shadow.rs`.
 35. [core] `p-7mquufufe4`: both address forms of a discussion resolve to one item for status reads, the wake view and claims, and the latest status wins. Host tests, `backlog_door.rs`; core tests, `portfolio.rs`.
+36. [core] `p-g7wnbewlde` (owner, 2027-01-01): a claim the keeper takes for a shaper or planner whose start then fails is given back, unless a session of it lives or may still be starting; starts that always fail never leave more claims than the cap. Host tests, `supervision_verbs.rs`.
+37. [core] `p-tq2ceeukbf` (owner, 2027-01-01): a running plan whose unfinished phases are all parked takes no place in the planner cap, for the keeper and the allocator alike; it still counts for `supervisor.maxLeads`. Core tests, `allocator_limits.rs` and `wake.rs`; the rule is in the supervision spec.
 
 ## Non-goals
 
