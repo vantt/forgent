@@ -666,3 +666,9 @@ store:
     # @fgos:doc Seconds between syncs with the remote; 0 turns the timer off. With paceByCopies on, this is the interval while another machine holds a copy. Minimum: 0. Default: 300.
     # @fgos:why [88857] [doctor:fix] copied from the old section, kept for older releases
     intervalSec: 60
+# @fgos:doc What the project's checks take as input, so a verdict holds for every commit with the same inputs.
+checks:
+  # @fgos:doc Project-relative paths that only record work (a trailing slash covers a directory). The inputs of a check are every tracked file outside them; while two commits hold the same inputs, a green `release check` is reused and a release that failed its checks is not started again by itself. Empty, every file is an input. Default: [].
+  # @fgos:why [d907eb42-85ea-48d6-9c17-d29fe9851497] owner 2026-12-31: plan and backlog records are not inputs of the checks, so they do not rerun a red release
+  recordPaths:
+    - plans/

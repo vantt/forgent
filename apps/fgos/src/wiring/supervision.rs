@@ -3857,7 +3857,10 @@ fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
 }
 
 /// The newest sign of use of a linked worktree: the checkout directory, its link file, and the registration's
-/// `HEAD` and `index` (a commit, a checkout or a staging all rewrite one of them).
+/// `HEAD` and `index` (a commit, a checkout or a staging all rewrite one of them). The registration directory
+/// itself is no sign of use: a reflog rewrite of the repository's maintenance, or a status read taking the index
+/// lock, changes it in every worktree. A status read that refreshes a stale index still rewrites `index`, and then
+/// counts.
 fn worktree_last_activity(path: &Path) -> Option<SystemTime> {
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let mut newest = mtime(path)?;
@@ -3872,7 +3875,7 @@ fn worktree_last_activity(path: &Path) -> Option<SystemTime> {
         .map(PathBuf::from);
     let mut probes = vec![link_file];
     if let Some(admin) = admin {
-        probes.extend([admin.join("HEAD"), admin.join("index"), admin]);
+        probes.extend([admin.join("HEAD"), admin.join("index")]);
     }
     for probe in probes {
         if let Some(t) = mtime(&probe) {
@@ -3899,15 +3902,17 @@ fn worktree_is_idle_and_unheld(
     old_enough && !live_clones.iter().any(|clone| clone.starts_with(path))
 }
 
-/// The checkouts of this machine's sessions that are not proven dead.
-fn live_session_clones() -> Vec<PathBuf> {
-    role_holders()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|s| !matches!(s.liveness, fgos_identity::Liveness::Remote))
-        .filter_map(|s| s.clone)
-        .map(PathBuf::from)
-        .collect()
+/// The checkouts of this machine's sessions that are not proven dead; `None` when the sessions cannot be read.
+fn live_session_clones() -> Option<Vec<PathBuf>> {
+    Some(
+        role_holders()
+            .ok()?
+            .into_iter()
+            .filter(|s| !matches!(s.liveness, fgos_identity::Liveness::Remote))
+            .filter_map(|s| s.clone)
+            .map(PathBuf::from)
+            .collect(),
+    )
 }
 
 /// The `session-idle` rows whose session has been silent for `silent_sec`: the definition raises a row for every
@@ -10526,6 +10531,51 @@ mod tests {
         assert!(!worktree_is_idle_and_unheld(old, now, hour, path, &held));
         let other = [PathBuf::from("/w/lead-b")];
         assert!(worktree_is_idle_and_unheld(old, now, hour, path, &other));
+    }
+
+    // No other proof reads the activity clock of a real registration: the removal tests set its times by hand.
+    #[cfg(unix)]
+    #[test]
+    fn repository_maintenance_and_a_status_read_are_not_use_of_a_worktree_but_staging_is() {
+        let scratch = fgos_process::test_support::temp_dir()
+            .join(format!("idle-clock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let (main, linked) = (scratch.join("main"), scratch.join("linked"));
+        let git = |dir: &Path, args: &[&str]| {
+            let done = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .output()
+                .unwrap();
+            assert!(done.status.success(), "git {args:?}: {done:?}");
+        };
+        std::fs::create_dir_all(&main).unwrap();
+        git(&main, &["init", "-q"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "seed"]);
+        let path = linked.to_str().unwrap();
+        git(&main, &["worktree", "add", "-q", "-b", "linked", path]);
+        let admin = main.join(".git/worktrees/linked");
+        let old = SystemTime::now() - std::time::Duration::from_secs(8 * 86_400);
+        for p in [
+            linked.clone(),
+            linked.join(".git"),
+            admin.clone(),
+            admin.join("HEAD"),
+            admin.join("index"),
+        ] {
+            std::fs::File::open(p).unwrap().set_modified(old).unwrap();
+        }
+        // Both write inside the registration directory: the reflog rewrite and the index lock.
+        git(&main, &["gc", "-q"]);
+        git(&linked, &["status", "--porcelain"]);
+        assert_eq!(worktree_last_activity(&linked), Some(old));
+        std::fs::write(linked.join("work.txt"), "work\n").unwrap();
+        git(&linked, &["add", "work.txt"]);
+        assert!(worktree_last_activity(&linked).unwrap() > old);
+        std::fs::remove_dir_all(&scratch).unwrap();
     }
 
     #[cfg(unix)]

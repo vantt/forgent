@@ -159,3 +159,65 @@ way the store cuts them, by a gap-free, causally closed prefix of each writer, n
 
 ## Verify
 As above: `fgos coding verify --base main --worktree <plan-branch worktree>`, `passed`.
+
+# Round 4, 2027-01-01: a keeper run under a hold
+
+Why: rehearsal stage 1, run 3 passed, but a keeper run under a `no-new` hold on everything took 460 and 469 s, against 21 to 31 s without.
+Verdict and cause: `reports/rehearsal-270101-0943-stage-1-run-3-verdict.md`.
+
+- `KeeperPlayers::start_hold` judges every record through `held_by_the_owner`. Its facts (the standing holds, the plans, the work items, the
+  record's view, the claims origin holds) are read once per snapshot, like `budget_plans` beside it.
+- `KeeperPlayers::claim` runs right before a start and keeps reading everything again, origin included: a hold placed after the records were judged
+  stops the start. Admission and a start by hand stay as they are.
+- Same answers as today for every scope, for an address already claimed in the record or only at origin, and for holds that cannot be read.
+- Proof: extend the owning tests in `apps/fgos/tests/allocator_holds.rs`; one shows that the number of reads does not grow with the
+  number of records. Then the lead measures a keeper run under a hold on a copy of real data: no step over 60 s.
+
+# Round 5, 2027-01-01: two rows the owner added
+
+The owner asked in the lead's chat on 2027-01-01 to settle `p-g7wnbewlde` and `p-tq2ceeukbf` in this plan. Criteria 36 and 37.
+
+- **36.** `session start` claims on origin (`claim_head` in `apps/fgos/src/wiring/head_session/start.rs`) and then places the session. When
+  the start ends in an error, it gives back the claims it took itself, on origin and in the record, and the ledger's entry ends. It keeps a
+  claim that stood before, and every claim when a session of that role lives, may still be starting, or cannot be judged. One rule for
+  the keeper's start and a start by hand. A lead's claim is admission's and stays: its plan is `running`.
+- **37.** `portfolio::all_parked` already names such a plan. A running plan it holds for leaves the count behind `PLAN_CAP`: the keeper's planner
+  slot and the allocator's `planners_and_leads`. Every other count keeps it: `supervisor.maxLeads`, admission, the fast-lane reserve. So
+  a plan that goes on after its answer never lacks its lead slot.
+- Both rules go into `docs/platform/supervision/spec.md` where the planner cap and the claim rules stand today.
+
+Correction to 36, kept small (lead, 2027-01-01). Two review rounds found a new race each time in a note of claims still owed, which the
+keeper settled later, so the note goes. The start gives back what it took, at once, and nothing else does. When the give-back itself fails, the
+start reports both errors and the claim stays, as before this round. That cannot pile up: a give-back fails when origin or the record cannot
+be reached, and then no start takes a new claim either. A rotation gives nothing back: it starts no new work, so it adds no claim per run.
+
+# Round 6, 2027-01-01: two defects rehearsal stage 2 found
+
+Verdict: `reports/rehearsal-270101-1600-stage-2-verdict.md`, findings 1 and 3.
+
+- **The board says why there is no seat holder.** When origin does not answer, the board's seat line, in text and in `--json`, carries the
+  word the wake door already uses, `held-origin-unreachable`. A seat nobody holds stays a different answer. The epoch it shows then is the ledger's. Today
+  `survey` in `allocator/board.rs` treats a failed read as no holder, because `OriginSeat::peek` drops the error.
+- **A listed item starts without an event.** The keeper runs admission when an event wakes it or a head waits. It also runs it when this
+  machine's own list holds an item that has not started. One admission per run stays the limit, and an empty list costs none.
+- Proof: the board with origin gone and back in `apps/fgos/tests/allocator_board.rs` or `allocator_two_machines.rs`; the gate in
+  `packages/supervision/rust/tests/keeper.rs`, beside `a_run_that_woke_nobody_judges_a_waiting_head_again`; one host test where an item listed by another
+  machine's seat reaches admission with an empty event queue. The contract `board.v1.json` and the supervision spec say the same.
+
+# Round 7, 2027-01-01: two keeper steps too slow on the real machine
+
+Verdict: `reports/rehearsal-270101-1928-stage-3-verdict.md`.
+
+- **A status read builds no board.** Code that only needs the facts of an item reads the folded record, never the `show` verb, whose answer for a person says
+  where the item is placed. `DoorRecord::item_status` and the fast lane's read of its row (`run_fast_lane`) are the two callers. The step that judges
+  parked phases reads the record once per keeper run, however many phases wait. Same answers as today. `fgos backlog show` stays as it is.
+- **Giving claims back is bounded per run.** `release_ended_claims` starts no further release once 30 s have passed in one run; at least one is given back, and the
+  rest follow in the next runs. A claim that waits for the next run is no failure and raises nothing.
+- Proof: a host test with several parked phases that wait on a listed row, showing that the keeper judges them without composing a placement; the owning test of
+  `release_ended_claims` extended for the bound.
+- Result: `fa64c6ecb2` and `2c1d073764`. The red team found that judging a claim or waiting for its lock could pass the 30 s and the release still started; the unit
+  repaired it, and both readers pass. Full verify c-64719-1798810098557 was red on a
+  disk-time bound of a store test (`p-jjtybtdbvd`; nothing under `packages/store` changed here) with one known flake (`p-6anwe7dr5x`); run
+  again as c-69137-1798812193628 on the quieter machine it passed, 8,834 tests. Loops that grow with the data and were left alone, for the
+  closing report: `row_discussion_statuses` (an origin read per row claim), `still_ended` (a record read per ended claim), `after_claim` (a ledger settle per
+  release), `holds::covering` in the pause step (facts per halted entry).
