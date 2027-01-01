@@ -664,8 +664,8 @@ export function buildTestEnv(env = process.env) {
 const STAGING_FAILURE = Symbol('stagingFailure');
 
 /**
- * The line `fgos coding verify` reads as "this red names no test for part of its failure", so it is never taken for
- * trunk red (`UNNAMED_FAILURE_LINE` of the session host's release check).
+ * The line the active release of another machine reads from a check's log as "this red names no test for part of its
+ * failure", so it is never taken for trunk red there. This tree's verify reads the check's report instead.
  */
 export const UNNAMED_FAILURE_LINE = 'check failure without test names:';
 

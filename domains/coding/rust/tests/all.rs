@@ -62,3 +62,6 @@ mod test_verbs;
 
 #[path = "plan_check.rs"]
 mod plan_check;
+
+#[path = "release_mix.rs"]
+mod release_mix;

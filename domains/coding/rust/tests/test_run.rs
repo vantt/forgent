@@ -48,6 +48,7 @@ fn plan_of(root: &Path, base: &str) -> PlanOutcome {
         listed: &listed,
         named_paths: None,
         only_names: &[],
+        only_ids: &[],
     })
 }
 
@@ -1289,5 +1290,42 @@ fn a_nextest_runner_the_checkout_cannot_use_falls_back_to_cargo_test() {
     );
     assert_eq!(program_of(works.clone()), works);
     assert_eq!(program_of(runner(2)), "cargo", "flags refused");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn evidence_names_the_units_a_plan_deferred_on_its_report_line() {
+    let root = temp("deferred-names");
+    let report = root.join("report");
+    let spawn = |spec: &ChildSpec| {
+        if let Some(file) = env_of(spec, "FGOS_VERIFY_REPORT") {
+            fs::write(file, "{\"testsRun\":1}\n").unwrap();
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        seats: &TestSeats::off(),
+        adapters: &both(),
+    };
+    let mut asked = args(&[]);
+    asked.report = Some(report.clone());
+    let mut plan = light_plan(&["test/t1.test.mjs"]);
+    let node = plan.adapters.iter_mut().find(|a| a.name == "node").unwrap();
+    node.deferred = vec!["test/slow.test.mjs".to_owned()];
+    run(&plan, &asked, &settings(), &ports).unwrap();
+    let line: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(
+        line["deferred"],
+        serde_json::json!([{"adapter": "node", "suite": "test/slow.test.mjs", "classname": "", "name": ""}])
+    );
     let _ = fs::remove_dir_all(&root);
 }

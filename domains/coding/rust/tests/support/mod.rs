@@ -1,5 +1,7 @@
 //! Shared test fixtures for `test_run`, `rust_adapter`, and `node_adapter`.
 
+pub(crate) mod old_release_reader;
+
 use fgos_coding::settings::{test_settings, TestSettings};
 use fgos_coding::test::adapter::{registry, Adapters, Unit};
 use fgos_coding::test::fingerprint::{self, Stand, WorkTree};

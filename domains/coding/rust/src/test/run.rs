@@ -30,7 +30,6 @@ use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{
     drop_run, seats_held, RunAgents, RunPressure, RunRecord,
 };
-use fgos_session_host::release::UNNAMED_FAILURE_LINE;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -772,14 +771,16 @@ fn hold_red(adapter: &str, outcome: &mut RunOutcome, missing: &[TestIdentity]) {
 }
 
 /// The count and names of a run for the verify report. The names are the whole failure when every red adapter named
-/// a failing test and nothing else of it is red; a green run has no red. `by` is `None` when two results share an
-/// identity.
+/// a failing test and nothing else of it is red (`unnamed`: a listed or named test gave no result); a green run has no
+/// red. `by` is `None` when two results share an identity.
 fn check_report(
     count: u64,
     outcomes: &[(String, RunOutcome)],
     by: Option<&BTreeMap<TestIdentity, outcome::Status>>,
     missing: Vec<TestIdentity>,
+    deferred: Vec<TestIdentity>,
     judged: bool,
+    unnamed: bool,
 ) -> CheckReport {
     let mut names = by.map_or_else(TestNames::default, outcome::names);
     let named = |o: &RunOutcome| {
@@ -789,8 +790,12 @@ fn check_report(
                     .iter()
                     .any(|r| r.status == outcome::Status::Failed))
     };
-    let whole = by.is_some() && outcomes.iter().all(|(_, o)| named(o)) && interrupted().is_none();
+    let whole = !unnamed
+        && by.is_some()
+        && outcomes.iter().all(|(_, o)| named(o))
+        && interrupted().is_none();
     names.missing = missing;
+    names.deferred = deferred;
     CheckReport {
         tests_run: count,
         names,
@@ -835,6 +840,8 @@ fn run_body(
     let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
     let mut missing: Vec<TestIdentity> = Vec::new();
     let mut judged = true;
+    // Something is red that no result names: a listed or named test that never answered.
+    let mut unnamed_red = false;
     let seat: RefCell<Option<Hold>> = RefCell::new(None);
     // Whatever a job still does once its tests have ended needs no seat of the queue.
     let release = || {
@@ -890,6 +897,7 @@ fn run_body(
             .filter(|t| !t.name.is_empty() || job.reports_every_unit)
             .cloned()
             .collect();
+        unnamed_red |= !gone_red.is_empty();
         hold_red(&job.adapter, &mut outcome, &gone_red);
         if status == 0 {
             status = outcome.status;
@@ -921,6 +929,7 @@ fn run_body(
             unrun.join(", ")
         );
         report_unnamed_failure("results");
+        unnamed_red = true;
         if status == 0 {
             status = 1;
         }
@@ -977,7 +986,29 @@ fn run_body(
         });
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {
-        let line = check_report(count, &outcomes, by.as_ref(), missing, judged);
+        // What the plan left for a whole run: a unit each, with no test name.
+        let deferred = plan
+            .adapters
+            .iter()
+            .filter(|a| !plan.full && args.only.as_deref().is_none_or(|only| only == a.name))
+            .flat_map(|a| {
+                a.deferred.iter().map(|unit| TestIdentity {
+                    adapter: a.name.clone(),
+                    suite: unit.clone(),
+                    classname: String::new(),
+                    name: String::new(),
+                })
+            })
+            .collect();
+        let line = check_report(
+            count,
+            &outcomes,
+            by.as_ref(),
+            missing,
+            deferred,
+            judged,
+            unnamed_red,
+        );
         if let Err(error) = append_check_report(report, &line) {
             eprintln!(
                 "coding test: test count not reported: {}: {error}",
@@ -1230,6 +1261,10 @@ impl RunOf<'_> {
     }
 }
 
+/// A run prints a line starting with this, followed by the part's name, when a part of it failed and it can name no
+/// failing test for that part. The active release of another machine reads it from a check's log.
+const UNNAMED_FAILURE_LINE: &str = "check failure without test names:";
+
 /// Says that a red side named no failing test or target, so the run's other failing names are not the whole of its
 /// red (see [`UNNAMED_FAILURE_LINE`]).
 pub(crate) fn report_unnamed_failure(side: &str) {
@@ -1275,6 +1310,7 @@ fn selection_since(
         listed: &plan.listed,
         named_paths: None,
         only_names: &[],
+        only_ids: &[],
     })
 }
 
