@@ -3692,7 +3692,7 @@
           "effect": "write"
         },
         "print": {
-          "description": "Print the record to the backlog files on the trunk and land them: every recorded row's file, closed rows moved to the archive, and plans/backlog.md with the plans and discussions not ended. The scheduler's backlog-print job runs it. It takes no path and no text, and never moves the local trunk or the main checkout. A file changed by hand since the last print is left alone and named. Answers {result: printed|nothing-to-print|skipped|text-not-copied, leftAlone, warned}, or a refusal.",
+          "description": "Print the record to the backlog files on the trunk and land them: every recorded row's file, closed rows moved to the archive, and plans/backlog.md with the plans and discussions not ended. The scheduler's backlog-print job runs it. It takes no path and no text, and never moves the local trunk or the main checkout. A file changed by hand since the last print is left alone and named. Answers {result: printed|nothing-to-print|skipped|text-not-copied, leftAlone, warned}, or a refusal: a refusal of the land keeps its land-* code, and one that carries no code of its own is print-refused.",
           "parameters": {
             "type": "object",
             "properties": {},

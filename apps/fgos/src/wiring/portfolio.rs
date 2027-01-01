@@ -2986,12 +2986,14 @@ impl OperationProvider for BacklogProvider {
                             "this host does not serve the backlog door",
                         )
                     })?;
-                    // Only a write names a head: a read declared Read and Safe runs from any shell.
-                    let caller = if READ_SUBCOMMANDS.contains(&call.sub.as_str()) {
-                        reader_caller()
-                    } else {
-                        resolve_caller()?
-                    };
+                    // Only a write names a head: a read declared Read and Safe runs from any shell, and the print
+                    // takes no name from its caller.
+                    let caller =
+                        if call.sub == "print" || READ_SUBCOMMANDS.contains(&call.sub.as_str()) {
+                            reader_caller()
+                        } else {
+                            resolve_caller()?
+                        };
                     return runner(&request.root, call, &caller);
                 }
                 let input = read_request_input(&request)?;
