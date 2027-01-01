@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use fgos_git::{Inspect, PathValue, RefValue};
 use fgos_process::facts::{judge_here, Record, Verdict};
 use fgos_supervision::portfolio::{self, ArtifactRecord, PlannerClaim, PlannerInput};
-use fgos_work_item::model::view::same_artifact;
+use fgos_work_item::model::view::{same_artifact, short_address};
 use fgos_work_item::ClaimHolder;
 use serde_json::{json, Value};
 
@@ -45,6 +45,35 @@ pub(super) fn claimed_at_origin(root: &Path, address: &str) -> bool {
     machine_id()
         .and_then(|me| origin_refs(&main_of(root), &me))
         .is_ok_and(|refs| matches!(refs.read_holder(address), Ok(Some(_))))
+}
+
+/// The addresses origin holds a claim of, read together.
+pub(super) struct OriginClaims(BTreeSet<String>);
+
+impl OriginClaims {
+    /// Whether [`claimed_at_origin`] of `address` would answer yes: a claim under its own name, or for a discussion
+    /// asked by its directory, under the short one.
+    pub(super) fn holds(&self, address: &str) -> bool {
+        self.0.contains(address)
+            || short_address(address).is_some_and(|short| self.0.contains(&short))
+    }
+}
+
+/// Every claim of origin in one listing. An origin that cannot be read holds none that is known.
+pub(super) fn claims_at_origin(root: &Path) -> OriginClaims {
+    let listed = machine_id()
+        .and_then(|me| origin_refs(&main_of(root), &me))
+        .and_then(|refs| {
+            refs.claims_on_origin(|_| true)
+                .map_err(|r| refusal_text(&r))
+        });
+    OriginClaims(
+        listed
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(address, _)| address)
+            .collect(),
+    )
 }
 
 /// The claim origin holds of `address`, `None` when it holds none.
@@ -880,6 +909,18 @@ fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Why no existing test proves it: the claim refs' own tests read one address; this is the lookup in a listing.
+    #[test]
+    fn a_listed_claim_under_the_short_address_answers_for_the_discussions_directory() {
+        let listed = |address: &str| OriginClaims(BTreeSet::from([address.to_owned()]));
+        let short = "discussion:ds-aaaaaaaaaa";
+        let long = "discussion:ds-aaaaaaaaaa-door";
+        assert!(listed(short).holds(short));
+        assert!(listed(short).holds(long));
+        assert!(listed(long).holds(long));
+        assert!(!listed("discussion:p-aaaaaaaaaa").holds(long));
+    }
 
     // Why no existing test proves it: the release tests run with no land; this is what keeps a claim across one.
     #[test]

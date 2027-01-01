@@ -1,9 +1,10 @@
 //! The owner's holds on this machine: the `supervisor hold` and `release-hold` verbs, the check every start makes
 //! immediately before it opens a new entry, and the daily recall of a hold with no end. What a hold covers is the
-//! core's own rule (`allocator::holds` of supervision); here the facts of the one address are read for it.
+//! core's own rule (`allocator::holds` of supervision); here the facts it judges an address from are read.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fgos_supervision::allocator::holds::{on_item, on_machine, recall_instant};
 use fgos_supervision::allocator::ports::{Ledger, PortError};
@@ -78,6 +79,142 @@ pub fn standing(main: &Path) -> Result<Vec<Hold>, PortError> {
     }
 }
 
+/// What the holds are judged from, for the project at one main checkout. Each fact is read when a judgement first
+/// asks for it and kept, so one value judges any number of addresses at the cost of reading once; with no hold
+/// standing nothing but the holds is read. A caller about to start something takes a [`Facts::fresh`] one.
+pub struct Facts {
+    main: PathBuf,
+    origin: Origin,
+    standing: OnceCell<Result<Vec<Hold>, PortError>>,
+    named: OnceCell<Result<entries::Named, PortError>>,
+    view: OnceCell<Result<View, PortError>>,
+}
+
+/// How the claims of origin are asked.
+enum Origin {
+    /// The refs of the one address asked, each time.
+    ByAddress,
+    /// Every claim in one listing, kept for all addresses.
+    Listed(OnceCell<head_claim::OriginClaims>),
+}
+
+impl Facts {
+    /// For a judgement something is started on.
+    pub fn fresh(main: &Path) -> Self {
+        Self::reading(main, Origin::ByAddress)
+    }
+
+    /// For judging many addresses of one moment.
+    pub fn shared(main: &Path) -> Self {
+        Self::reading(main, Origin::Listed(OnceCell::new()))
+    }
+
+    fn reading(main: &Path, origin: Origin) -> Self {
+        Self {
+            main: main.to_path_buf(),
+            origin,
+            standing: OnceCell::new(),
+            named: OnceCell::new(),
+            view: OnceCell::new(),
+        }
+    }
+
+    /// The first of `holds` that covers the phase a claim of `address` by `holder` stands for, on this machine.
+    fn covering(
+        &self,
+        holds: &[Hold],
+        address: &str,
+        holder: &str,
+    ) -> Result<Option<Hold>, PortError> {
+        let machine = supervision::machine_id().map_err(|e| PortError {
+            port: "rooms",
+            detail: e,
+        })?;
+        if let Some(hold) = on_machine(holds, now(), &machine) {
+            return Ok(Some(hold.clone()));
+        }
+        if holds
+            .iter()
+            .all(|h| matches!(h.scope, HoldScope::Machine(_)))
+        {
+            return Ok(None);
+        }
+        let named = self
+            .named
+            .get_or_init(|| {
+                entries::Named::read(&self.main).map_err(|detail| PortError {
+                    port: "items",
+                    detail,
+                })
+            })
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let (phase, rows) = named.phase_of_claim(&self.main, address, holder)?;
+        let mut items = rows.into_iter().map(|(id, domain, goal)| Item {
+            id,
+            domain,
+            goal,
+            value_class: 0,
+            triaged: true,
+            approved: true,
+            blocked_by: Vec::new(),
+            pin: None,
+            pin_on: None,
+            hint: None,
+            claims: Vec::new(),
+        });
+        Ok(items.find_map(|item| on_item(holds, now(), &item, &phase).cloned()))
+    }
+
+    /// The standing hold that bars a new entry on `address`; none when no hold covers it, or when its claim already
+    /// stands: a hold stops new entries only, so what restarts, rotates or wakes a head of a claimed phase goes on.
+    fn bars(&self, address: &str, holder: &str) -> Result<Option<Hold>, PortError> {
+        let holds = self
+            .standing
+            .get_or_init(|| standing(&self.main))
+            .as_ref()
+            .map_err(Clone::clone)?;
+        if holds.is_empty() {
+            return Ok(None);
+        }
+        let Some(hold) = self.covering(holds, address, holder)? else {
+            return Ok(None);
+        };
+        let claimed = self
+            .view
+            .get_or_init(|| {
+                backlog_host::view(&self.main, "hold-check").map_err(|e| PortError {
+                    port: "items",
+                    detail: e.code,
+                })
+            })
+            .as_ref()
+            .map_err(Clone::clone)?
+            .claim_of(address)
+            .is_some()
+            // Origin may hold a claim the record does not: a write was cut off between the two.
+            || self.claimed_at_origin(address);
+        Ok((!claimed).then_some(hold))
+    }
+
+    fn claimed_at_origin(&self, address: &str) -> bool {
+        match &self.origin {
+            Origin::ByAddress => head_claim::claimed_at_origin(&self.main, address),
+            Origin::Listed(claims) => claims
+                .get_or_init(|| head_claim::claims_at_origin(&self.main))
+                .holds(address),
+        }
+    }
+
+    /// Why a machine must not open a new entry on `address`, by these facts.
+    pub fn start_refusal(&self, address: &str, holder: &str) -> Option<String> {
+        match self.bars(address, holder) {
+            Ok(hold) => hold.as_ref().map(refusal),
+            Err(why) => Some(format!("held-holds-unreadable: {why}")),
+        }
+    }
+}
+
 /// The first of `holds` that covers the phase a claim of `address` by `holder` stands for, on this machine.
 pub fn covering(
     main: &Path,
@@ -85,56 +222,7 @@ pub fn covering(
     address: &str,
     holder: &str,
 ) -> Result<Option<Hold>, PortError> {
-    let machine = supervision::machine_id().map_err(|e| PortError {
-        port: "rooms",
-        detail: e,
-    })?;
-    if let Some(hold) = on_machine(holds, now(), &machine) {
-        return Ok(Some(hold.clone()));
-    }
-    if holds
-        .iter()
-        .all(|h| matches!(h.scope, HoldScope::Machine(_)))
-    {
-        return Ok(None);
-    }
-    let (phase, rows) = entries::phase_of_claim(main, address, holder)?;
-    let mut items = rows.into_iter().map(|(id, domain, goal)| Item {
-        id,
-        domain,
-        goal,
-        value_class: 0,
-        triaged: true,
-        approved: true,
-        blocked_by: Vec::new(),
-        pin: None,
-        pin_on: None,
-        hint: None,
-        claims: Vec::new(),
-    });
-    Ok(items.find_map(|item| on_item(holds, now(), &item, &phase).cloned()))
-}
-
-/// The standing hold that bars a new entry on `address`; none when no hold covers it, or when its claim already
-/// stands: a hold stops new entries only, so what restarts, rotates or wakes a head of a claimed phase goes on.
-pub fn bars(main: &Path, address: &str, holder: &str) -> Result<Option<Hold>, PortError> {
-    let holds = standing(main)?;
-    if holds.is_empty() {
-        return Ok(None);
-    }
-    let Some(hold) = covering(main, &holds, address, holder)? else {
-        return Ok(None);
-    };
-    let claimed = backlog_host::view(main, "hold-check")
-        .map_err(|e| PortError {
-            port: "items",
-            detail: e.code,
-        })?
-        .claim_of(address)
-        .is_some()
-        // Origin may hold a claim the record does not: a write was cut off between the two.
-        || head_claim::claimed_at_origin(main, address);
-    Ok((!claimed).then_some(hold))
+    Facts::fresh(main).covering(holds, address, holder)
 }
 
 /// The refusal text of a start the hold `hold` bars.
@@ -160,7 +248,7 @@ pub fn by_hand(
         .ok()
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
-    match bars(&main, address, holder) {
+    match Facts::fresh(&main).bars(address, holder) {
         Ok(None) => Ok(None),
         Ok(Some(hold)) if may_pass(persona, is_agent) => Ok(Some(words::hold(&hold))),
         Ok(Some(hold)) => Err(refusal(&hold)),
@@ -173,10 +261,7 @@ pub fn by_hand(
 
 /// Why a machine must not open a new entry on `address` now: read immediately before it does.
 pub fn machine_start(main: &Path, address: &str, holder: &str) -> Option<String> {
-    match bars(main, address, holder) {
-        Ok(hold) => hold.as_ref().map(refusal),
-        Err(why) => Some(format!("held-holds-unreadable: {why}")),
-    }
+    Facts::fresh(main).start_refusal(address, holder)
 }
 
 // ---- the daily recall -----------------------------------------------------------------------------

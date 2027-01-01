@@ -1492,6 +1492,7 @@ fn due_leads(root: &Path) -> Result<BTreeSet<String>, String> {
         cases: OnceCell::new(),
         budget_plans: OnceCell::new(),
         budget_waiting: OnceCell::new(),
+        hold_facts: OnceCell::new(),
     };
     let watched = portfolio::keeper_plans(&plans, &machine, &|role| {
         sources::Heads::state(&players, role) == keeper::ActorState::NotLive
@@ -4890,6 +4891,7 @@ fn with_scheduled_ports<T>(
             cases: OnceCell::new(),
             budget_plans: OnceCell::new(),
             budget_waiting: OnceCell::new(),
+            hold_facts: OnceCell::new(),
         };
         run(&wake::ScheduledPorts {
             admission: ports,
@@ -5002,6 +5004,8 @@ struct KeeperPlayers<'a> {
     /// counted by the claims above and by `started`.
     budget_plans: OnceCell<Vec<Plan>>,
     budget_waiting: OnceCell<BTreeSet<String>>,
+    /// What the owner's holds are judged from, read once per snapshot for the same reason.
+    hold_facts: OnceCell<super::allocator::holds::Facts>,
 }
 
 impl KeeperPlayers<'_> {
@@ -5087,10 +5091,11 @@ fn head_target(role: &str) -> Option<(&str, &str)> {
 }
 
 impl KeeperPlayers<'_> {
-    /// Why the owner's hold stops the new entry this start would open: an item's discovery, or the shaper or planner
-    /// the seam offers. A lead's entry is opened by admission, which reads the holds itself, and whatever carries a
-    /// claimed phase on (a restart, a rotation, a wake, the secretary and the supervisor) is never stopped.
-    fn held_by_the_owner(&self, item: &str, need: &keeper::Need) -> Option<String> {
+    /// The new entry this start would open, as `(address, holder)`, which the owner's holds are asked about: an
+    /// item's discovery, or the shaper or planner the seam offers. A lead's entry is opened by admission, which reads
+    /// the holds itself, and whatever carries a claimed phase on (a restart, a rotation, a wake, the secretary and the
+    /// supervisor) is never stopped.
+    fn new_entry(&self, item: &str, need: &keeper::Need) -> Option<(String, String)> {
         let holder = match need.kind {
             keeper::NeedKind::Capability if self.seamed.borrow().contains(item) => {
                 portfolio::discovery_holder(item)
@@ -5105,8 +5110,7 @@ impl KeeperPlayers<'_> {
                 format!("head:{persona}-{name}")
             }
         };
-        let main = main_of(&self.root);
-        super::allocator::holds::machine_start(&main, &format!("discussion:{item}"), &holder)
+        Some((format!("discussion:{item}"), holder))
     }
 }
 
@@ -5398,8 +5402,13 @@ impl sources::Resolver for KeeperPlayers<'_> {
     }
     fn start_hold(&self, record: &keeper::Record) -> Result<Option<String>, String> {
         if let Some(need) = record.needs.as_ref() {
-            if let Some(why) = self.held_by_the_owner(&record.item, need) {
-                return Ok(Some(why));
+            if let Some((address, holder)) = self.new_entry(&record.item, need) {
+                let facts = self
+                    .hold_facts
+                    .get_or_init(|| super::allocator::holds::Facts::shared(&main_of(&self.root)));
+                if let Some(why) = facts.start_refusal(&address, &holder) {
+                    return Ok(Some(why));
+                }
             }
         }
         {
@@ -5564,8 +5573,11 @@ impl keeper::Players for KeeperPlayers<'_> {
     // adopts the claim.
     fn claim(&self, decision: &keeper::Decision, need: &keeper::Need) -> Result<(), String> {
         // Read again immediately before the start: a hold placed since the records were judged stops it.
-        if let Some(why) = self.held_by_the_owner(&decision.item, need) {
-            return Err(why);
+        if let Some((address, holder)) = self.new_entry(&decision.item, need) {
+            let main = main_of(&self.root);
+            if let Some(why) = super::allocator::holds::machine_start(&main, &address, &holder) {
+                return Err(why);
+            }
         }
         if need.kind != keeper::NeedKind::Capability
             || !self.seamed.borrow().contains(&decision.item)
@@ -6309,6 +6321,7 @@ impl KeeperSnapshot<'_> {
             cases: OnceCell::new(),
             budget_plans: OnceCell::new(),
             budget_waiting: OnceCell::new(),
+            hold_facts: OnceCell::new(),
         };
         let plans = HostPortfolio {
             root: self.root.clone(),
@@ -11575,6 +11588,7 @@ mod tests {
             cases: OnceCell::new(),
             budget_plans: OnceCell::new(),
             budget_waiting: OnceCell::new(),
+            hold_facts: OnceCell::new(),
         };
         players
             .wake(
@@ -11617,6 +11631,7 @@ mod tests {
             cases: OnceCell::new(),
             budget_plans: OnceCell::new(),
             budget_waiting: OnceCell::new(),
+            hold_facts: OnceCell::new(),
         };
         assert_eq!(
             players.state("head:lead-pending"),
@@ -12390,6 +12405,7 @@ mod tests {
             cases: OnceCell::new(),
             budget_plans: OnceCell::new(),
             budget_waiting: OnceCell::new(),
+            hold_facts: OnceCell::new(),
         };
         assert!(!sources::Resolver::answered(&players, "q-open"));
         assert!(sources::Resolver::answered(&players, "q-defaulted"));
@@ -12490,6 +12506,7 @@ mod tests {
             cases: OnceCell::new(),
             budget_plans: OnceCell::new(),
             budget_waiting: OnceCell::new(),
+            hold_facts: OnceCell::new(),
         };
         let collected = sources::collect_records(
             &[("workflow-cases", Ok(&cases as &dyn sources::Source))],

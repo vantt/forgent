@@ -11,3 +11,4 @@
 - Changed: a head that is paused or waits for other work gets no "go on" mail and is not restarted onto a new release until it may work again.
 - Fixed: a `host` written only in a plan's own `plan.md` pins a plan that is neither claimed nor running, for the allocator and the claim door too, and the placement answer says to remove that line; a `host` beside a `lead` is a claim's and pins nothing.
 - Fixed: checking a signature of an already pinned machine no longer writes to disk, so a step that checks many claims does not wait on a busy disk.
+- Fixed: a keeper run under a hold reads what the hold is judged from once, not once per record, so it takes about as long as a run without one.

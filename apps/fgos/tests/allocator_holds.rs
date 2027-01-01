@@ -140,6 +140,112 @@ fn a_hold_that_arrives_after_an_item_was_listed_stops_its_start_until_it_is_rele
     }
 }
 
+/// A `git` that appends each call's arguments to the log it answers, then runs the real one. Its directory goes
+/// first on the `PATH` of the command whose calls are counted.
+fn logging_git(machine: &Machine) -> (std::ffi::OsString, std::path::PathBuf) {
+    let path = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&path)
+        .map(|dir| dir.join("git"))
+        .find(|git| git.is_file())
+        .unwrap();
+    let dir = machine.home.join("logging-git");
+    fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("calls");
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        real.display()
+    );
+    fgos_process::test_support::install_script(&dir.join("git"), script.as_bytes());
+    let dirs = std::iter::once(dir).chain(std::env::split_paths(&path));
+    (std::env::join_paths(dirs).unwrap(), log)
+}
+
+/// Adds a backlog row on `machine` and answers its id.
+fn add_row(machine: &Machine, title: &str) -> String {
+    let row = machine.home.join("row.json");
+    let fields = json!({ "title": title, "why": "Nobody does it.", "doneWhen": "It is done.",
+        "notes": "fixture", "area": "workflow" });
+    fs::write(&row, fields.to_string()).unwrap();
+    let path = row.to_str().unwrap();
+    let added = data(&machine.run(&["backlog", "add", "--input", path, "--json"]));
+    added["id"].as_str().unwrap().to_owned()
+}
+
+/// Lets the allocator list the row for its discovery.
+fn list(machine: &Machine, item: &str) {
+    let args = ["backlog", "set", item, "--ceiling", "execute", "--json"];
+    data(&machine.run(&args));
+}
+
+#[test]
+fn under_a_hold_a_keeper_run_reads_origin_no_more_often_for_more_listed_records() {
+    let world = World::new("hold-reads");
+    let a = &world.a;
+    install_coding_routes(&a.root);
+    a.watch();
+    list(a, &world.item);
+    hold(a, &["--all"]);
+    let (path, log) = logging_git(a);
+    let origin_reads = || {
+        fs::write(&log, "").unwrap();
+        let mut run = a.command(&["keeper", "run", "--json"]);
+        data(&run.env("PATH", &path).output().unwrap());
+        let calls = fs::read_to_string(&log).unwrap();
+        calls.lines().filter(|l| l.contains("ls-remote")).count()
+    };
+
+    // The first run of a project also does its one-time work.
+    origin_reads();
+    let few = origin_reads();
+    for title in ["Paint the wall", "Sweep the floor", "Fix the roof"] {
+        list(a, &add_row(a, title));
+    }
+    let more = origin_reads();
+    assert!(few > 0, "the logging git saw no origin read");
+    assert_eq!(few, more, "origin is read per record");
+    assert_eq!(a.started(), 0);
+}
+
+#[test]
+fn under_a_hold_the_keeper_still_lets_a_claim_held_only_at_origin_go_on() {
+    let world = World::new("hold-origin");
+    let a = &world.a;
+    install_coding_routes(&a.root);
+    a.watch();
+    // Origin holds another holder's claim of this row, and the record of this clone does not.
+    let claimed = &world.item;
+    list(a, claimed);
+    let address = format!("discussion:{claimed}");
+    let args = [
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "head:shaper-door",
+        "--why",
+        "cut off before the record",
+        "--json",
+    ];
+    data(&a.twin(&world.remote).run(&args));
+    let unclaimed = add_row(a, "Open the window");
+    list(a, &unclaimed);
+    let id = hold(a, &["--all"]);
+
+    data(&a.run(&["supervisor", "wake", "--json"]));
+    let read = data(&a.run(&["supervisor", "records", "--json"]));
+    let decided = |item: &str| {
+        let records = read["records"].as_array().unwrap();
+        let record = records.iter().find(|r| r.to_string().contains(item));
+        let record = record.unwrap_or_else(|| panic!("{item}: {read}"));
+        record["decision"]["reason"].clone()
+    };
+    let held = format!("held-by-hold:{id}");
+    assert_eq!(decided(&unclaimed), held.as_str(), "{read}");
+    // The claim at origin is why it waits, not the hold.
+    assert_ne!(decided(claimed), held.as_str(), "{read}");
+}
+
 #[test]
 fn a_lead_places_no_hold_and_neither_does_a_scope_that_is_missing_or_unknown() {
     let world = World::new("hold-refused");
