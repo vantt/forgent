@@ -1,0 +1,10 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc The backlog on main: a dated copy of the record that fgos backlog print renders and lands.
+backlog:
+  # @fgos:doc The print of the record to the backlog files.
+  print:
+    # @fgos:doc Seconds between two runs of the scheduler's backlog-print job; 0 turns the job off. The doctor row warns when the last print is older than three of them. Minimum: 0. Default: 14400.
+    intervalSec: 14400
+    # @fgos:doc Whether the scheduler runs the print. A print asked by hand runs either way. Default: true.
+    enabled: true

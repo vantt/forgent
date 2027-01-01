@@ -1414,6 +1414,7 @@ pub const BACKLOG_SUBCOMMANDS: &[&str] = &[
     "import",
     "claim",
     "checkpoint",
+    "print",
 ];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
@@ -2604,12 +2605,10 @@ pub fn project_backlog_request(
         }
     };
     let positional: Vec<String> = parsed.positional[1..].to_vec();
-    // `checkpoint` takes nothing: it renders and lands the whole portfolio of the clone.
-    if sub == "checkpoint" {
+    // `checkpoint` and `print` take nothing: each renders and lands the portfolio of the clone.
+    if sub == "checkpoint" || sub == "print" {
         if !positional.is_empty() {
-            return Err(refuse(
-                "bad-args: backlog checkpoint takes no argument".to_owned(),
-            ));
+            return Err(refuse(format!("bad-args: backlog {sub} takes no argument")));
         }
         return Ok(BacklogRequest {
             root,

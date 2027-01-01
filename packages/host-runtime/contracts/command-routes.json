@@ -137,6 +137,11 @@
         "dir",
         "json",
         "help"
+      ],
+      "print": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "open",
@@ -146,7 +151,8 @@
       "link",
       "claim",
       "import",
-      "checkpoint"
+      "checkpoint",
+      "print"
     ]
   },
   "can-i": {

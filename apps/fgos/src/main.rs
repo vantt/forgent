@@ -807,6 +807,10 @@ fn main() {
                 if call.sub == "checkpoint" {
                     return wiring::backlog_checkpoint::run(root, caller);
                 }
+                // The print takes the merge slot in its own land, so it is not a door call either.
+                if call.sub == "print" {
+                    return wiring::backlog_print::run(root);
+                }
                 wiring::backlog_host::run_call(root, active_payload_root, call, caller)
             })),
         ));

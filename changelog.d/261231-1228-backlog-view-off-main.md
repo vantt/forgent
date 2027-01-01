@@ -1,0 +1,1 @@
+- Added: `fgos backlog print` prints the record to the backlog files on main and lands them; the scheduler runs it every four hours (`backlog.print.intervalSec`, `backlog.print.enabled`), and doctor's `backlog-print` row warns when the print is old, a file was left alone or a row's text is not copied.
