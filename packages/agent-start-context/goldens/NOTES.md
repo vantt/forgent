@@ -79,3 +79,7 @@ Any other difference is a regression. A golden regenerated for one of these thre
   `fgos-leading` lead skill. Only the skill list differs.
 - 2026-12-25: the `shaper` and `planner` agent files and openings, because `core/agents/{shaper,planner}.yaml` also
   load the `fgos-leading` lead skill. Only the skill list differs.
+- 2027-01-01: every opening, because the `head-start-ritual` unit reads the work in flight with
+  `fgos backlog query ready` instead of `plans/backlog.md`. Only that line differs.
+- 2027-01-01: the secretary agent file and its four openings (5 goldens), because `core/agents/secretary.yaml` answers a
+  status question from the record, not from printed files. Only the description and two decision-boundary lines differ.

@@ -40,11 +40,12 @@ Read the row first (`fgos backlog show <row>` and the file it names). Its text i
    ```
 
 4. Save it: `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "open <ds-id>"`.
-5. Once it has first landed, record it, in this order. Where `fgos backlog show discussion:<ds-id>` shows no status:
-   `fgos backlog set discussion:<ds-id> --status open` (a landed discussion with no recorded status is not treated as
-   open, so nobody restarts its shaper); never write `open` over another status. Then
-   `fgos backlog link <row> --source discussion:<ds-id>`. When that land is a pause, set `paused` in place of `open`; a
-   settle records `open` here, and `settled` only on the owner's `Approve` ([`exits.md`](exits.md)).
+5. Record it at once, without waiting for a land, so every machine sees it. Where
+   `fgos backlog show discussion:<ds-id>` shows no status: `fgos backlog set discussion:<ds-id> --status open` (a
+   discussion with no recorded status is not treated as open, so nobody restarts its shaper); never write `open` over
+   another status. Then `fgos backlog link <row> --source discussion:<ds-id>` and
+   `fgos backlog claim discussion:<ds-id> --holder head:shaper-<your name>`. The holder is your whole head role: the land
+   compares it exactly and refuses another spelling (`held-claimed`).
 
 The first land of a row's discussion takes its claim and wants exactly one new discussion that names the row under
 `source` (`land-row-discussion-missing`, `land-row-discussion-several`: fix `source:`, save, land again).

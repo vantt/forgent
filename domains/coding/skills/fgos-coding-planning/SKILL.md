@@ -39,7 +39,7 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
 If your start carries a `Where the talk stood` section, your first reply says where it stood and what is open
 (record it first when the section says it was not recorded).
 
-1. **Read** the settled discussion (`plans/discussions/<dir>/`) or the bound backlog row (`plans/backlog/<id>-*.md`),
+1. **Read** the settled discussion (`plans/discussions/<dir>/`) or the bound backlog row (`fgos backlog show <id>`),
    or the shaping report its marker names. When bound to a row, list the row id in the plan's `source:`.
 2. **Approach**: the chosen path, alternatives rejected, a risk map, the files likely touched and their order, and the
    Authority map. Run `fgos coding authority locate "<one sentence>"` for each new thing. Full mechanics, open it now:
@@ -73,10 +73,8 @@ If your start carries a `Where the talk stood` section, your first reply says wh
 9. **When the answer comes** (in this session, or as the successor started for that question):
    - `Approve`: run `fgos questions ack <q-id>`. Where the plan has Beyond-the-rule items, write `<q-id>` beside each
      and under Owner questions, and land the plan again. Set the plan ready through the work-item door,
-     `fgos backlog set plan:<dir> --status ready`, run `fgos backlog checkpoint` once (refused or cut off never blocks
-     finishing), then run `fgos session finish`. `ready` is a fact of the artifact,
-     not a second land of `plan.md`; it wakes the supervisor, so it comes after the files are on `main`. The plan's
-     frontmatter and phase table are renders that the next `fgos backlog checkpoint` writes and lands.
+     `fgos backlog set plan:<dir> --status ready`, then run `fgos session finish`. `ready` is a fact of the
+     record, not a second land of `plan.md`; it wakes the supervisor, so it comes after the files are on `main`.
    - Anything else (another option or free text): ack it, revise the plan, land it, and ask again.
    - No answer (the watcher applied the question's default): the plan stays `draft`. Do not ack, set or finish; end
      the turn. A later answer still reaches the role.
@@ -121,9 +119,8 @@ A settled discussion too large for one plan is split only with the owner's yes: 
 
 A real problem the plan must not absorb (outside its frame, and not such a gap) is a backlog row you open yourself with
 `fgos backlog add --input -`: one JSON object on stdin carrying `title`, `why`, `doneWhen`, `notes`, `area` and
-`priority`; the door mints the id, stamps `created` and `createdBy` from your own Identity and leaves the row's file
-pending until the next `fgos backlog checkpoint` renders and lands it with the index. Never open a row with
-`fgos session write`, which edits a row's prose only, and never edit the index `plans/backlog.md`. Link it to what you
+`priority`; the door mints the id, stamps `created` and `createdBy` from your own Identity and records the row with its
+text (Rule: work-item-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json). Link it to what you
 read: `fgos backlog link <new id> --source discussion:<ds-id>`. Mail the secretary only for a row that needs the
 owner's own wording.
 
@@ -138,7 +135,7 @@ owner's own wording.
 - guessing a product assumption for a material gap, or asking a question that fails the three filters instead of pinning
   it as an assumption
 - consulting a researcher for a resolvable unknown without writing its finding into the plan
-- opening a backlog row with `fgos session write`, or editing `plans/backlog.md` by hand
+- editing a printed backlog file by hand
 - setting a plan `ready` before the owner chose `Approve`
 - flipping the plan's `status` by editing `plan.md` instead of `fgos backlog set plan:<dir> --status ready`
 

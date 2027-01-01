@@ -39,11 +39,11 @@ any UI layer reads them through its own adapter.
 | `priority` | `P0` (optional) | omitted on normal plans; a plan that still has a `P1`..`P3` line passes and the line is ignored (P1-P3 are retired); order comes from the value order, never from this line |
 | `blockedBy` | list of plan dir names | each must exist under `plans/`; `[]` when none |
 | `footprint` | list of repo-relative paths or globs | everything the plan may write: code, tests, docs, changelog.d/<fragment>, the plan dir. Required at every status for a plan whose `created` is on or after 2026-12-01; for an older plan, required when `ready` or `running` |
-| `base` | 40-char commit sha | the commit the plan was written against; required when `ready` or `running` |
-| `host` | Identity machine id (2-63 of `a-z0-9-`) | the pin of the plan, a fact written with `fgos backlog set plan:<dir> --host <machine-id>` (`--no-host` clears it) and rendered into this frontmatter; a plan made from a pinned row inherits it. A pinned plan is claimed and admitted only by that machine (another holds it `held-other-machine:<host>`), and nothing takes it over; with no `host` any machine may claim it. A soft preference (`--prefer-host`) is a record fact only and is never a frontmatter key. The check warns, never errors, when Identity does not know the machine |
-| `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan, a fact of the plan's claim (`fgos backlog claim plan:<dir> --holder <role>`); this line is its render. Required when `status: running` (the check fails a `running` plan whose render lacks it); the supervisor holds a running plan with no `lead` and never restarts it |
+| `base` | 40-char commit sha | the commit the plan was written against; required when `ready` or `running`; once claimed, the claim's `base` in the record is the one read |
+| `host` | Identity machine id (2-63 of `a-z0-9-`) | the pin of the plan, a fact written with `fgos backlog set plan:<dir> --host <machine-id>` (`--no-host` clears it), which beats this line; a plan made from a pinned row inherits it. A pinned plan is claimed and admitted only by that machine (another holds it `held-other-machine:<host>`), and nothing takes it over; with no `host` any machine may claim it. A soft preference (`--prefer-host`) is a record fact only and is never a frontmatter key. The check warns, never errors, when Identity does not know the machine |
+| `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan, a fact of the plan's claim (`fgos backlog claim plan:<dir> --holder <role>`). Nothing prints it here: the check and the supervisor read it from the record, and the supervisor holds a running plan with no holder and never restarts it |
 | `source` | list of strings | the DISCUSSION.md path and/or backlog ids the plan answers. A plan holds a backlog row only by listing its id here: the keeper and the fast lane judge "a plan holds this row" by `source` alone. The check fails a `draft`, `ready` or `running` plan created on or after 2026-12-20 whose `footprint` names a row file (`plans/backlog/<id>-*`) with an id not listed here (an older plan warns) |
-| `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; `fgos backlog checkpoint` leaves them untouched while it closes every other cited row. `keepOpen` must be on main before the plan is set `done`: any checkpoint may render `done` and close the rows, and a closed row cannot be reopened. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
+| `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; setting the plan `done` leaves them untouched while it closes every other cited row. It is read, with `source`, at origin's trunk tip, so it must be on main before the plan is set `done`; a closed row cannot be reopened. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
 | `created` | `YYYY-MM-DD` | |
 
 Status meanings: `draft` being written or blocked on an owner answer; `ready` passed the
@@ -64,9 +64,10 @@ when the lifter is satisfied.
 The `status` of the plan, of each phase row and of a discussion, and the plan's `lead` and `host`, are facts of
 the work-item record: written with `fgos backlog set|claim` and read with `fgos backlog show|query`. `base` is a fact
 of the claim alone, written by `fgos backlog claim --claim-base <sha>` and by `--advance --claim-base` when the claim
-passes to a successor, never by a status write and never by hand. This file's
-frontmatter and phase table are their render, written into the commit of the next land that touches the portfolio (the
-checkpoint), never by hand for a fact.
+passes to a successor, never by a status write and never by hand. A widen of the
+footprint is a fact of the plan too (`fgos supervisor widen`). Nothing prints any of these into this file: `lead`,
+`host`, `base` and a running status are read from the record, by the check too. The author writes only its final status
+line, in its last delivery.
 
 Legacy values map when a plan is migrated (add `contract: plan-v1` and rewrite the status):
 `pending`, `proposed` -> `draft` (or `ready` once it passes the check); `todo`, `approved` -> `ready`;
@@ -224,7 +225,7 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   same file.
 - `lead` and `running` come from the claim: `fgos backlog claim plan:<dir> --holder <role>`, then
   `fgos backlog set plan:<dir> --status running`. The door refuses `running` on a plan no claim holds
-  (`claim-not-held`), and the check fails a `running` plan whose frontmatter render lacks `lead`.
+  (`claim-not-held`), and the check fails a plan the record calls `running` with no claim.
 - The pre-land verification of the plan's domain doctrine runs the check on every plan a branch carries
   (`fgos coding plan check --diff <base>`, listed in `verify.checks` so `fgos coding verify` runs it); a marked
   plan that breaks the contract must not land, a legacy plan warns on the missing marker and fails only a legacy or
