@@ -334,8 +334,8 @@ pub struct ConsentRefusal {
 /// What the composition root supplies to ask for the consent of a land onto the trunk.
 pub type ConsentFn<'a> = dyn Fn(&TrunkChange) -> Result<(), ConsentRefusal> + 'a;
 
-/// The target's merge slot, held by a caller across its own work and a paths land: taken by
-/// [`with_target_slot`], lent to [`land_paths_held`] and [`sync_held`], freed when the closure returns.
+/// The target's merge slot while it is held: taken by [`with_target_slot`], lent to [`sync_held`] (the only use
+/// is [`catch_up`]), freed when the closure returns.
 pub struct HeldSlot {
     target: String,
     slot: MergeSlot,
@@ -417,9 +417,7 @@ pub fn land_with(command: &LandCommand, ports: &LandPorts<'_>, hooks: LandHooks<
 }
 
 /// Take the merge slot of `target` (absent: the trunk), which the main checkout must have checked out, waiting up to
-/// `wait_ms`, and run `work` while it is held. The slot is freed when `work` returns. A paths land given the held
-/// slot (`land_paths_held`) commits and pushes under it without taking it again, so a client can sync, write its own
-/// files and land them as one serialised step.
+/// `wait_ms`, and run `work` while it is held. The slot is freed when `work` returns.
 pub fn with_target_slot<R>(
     ports: &LandPorts<'_>,
     target: Option<&str>,
@@ -431,26 +429,6 @@ pub fn with_target_slot<R>(
         .take_slot(target, wait_ms)
         .map_err(|refusal| lander.say_state(refusal))?;
     Ok(work(&held))
-}
-
-/// A paths land under a slot the caller already holds: sync the target, commit exactly `command.paths` and push.
-/// The slot stays held when this returns; a `command.target` other than the held slot's is `land-request-invalid`.
-pub fn land_paths_held(
-    command: &LandCommand,
-    ports: &LandPorts<'_>,
-    held: &HeldSlot,
-) -> Result<LandOutcome, LandRefusal> {
-    let Some(paths) = command.paths.as_ref().filter(|_| command.branch.is_none()) else {
-        return Err(refuse(
-            "land-request-invalid",
-            "a land under a held slot takes a set of paths, never a branch",
-        ));
-    };
-    set_aside_half_made_registrations(ports);
-    let lander = Lander::new(ports);
-    lander
-        .paths_held(command, paths, held)
-        .map_err(|refusal| lander.say_state(refusal))
 }
 
 /// The first step of a paths land on its own, under a slot the caller holds: fetch the target and fast-forward

@@ -2458,151 +2458,6 @@ fn in_child_process(test: &str, marker: &str) -> bool {
     true
 }
 
-#[test]
-fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing() {
-    const CHILD: &str = "FGOS_TEST_BACKLOG_SHOW_UNRENDERED";
-    if in_child_process(
-        "show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing",
-        CHILD,
-    ) {
-        return;
-    }
-
-    use fgos_work_item::ItemLog;
-
-    let scene = Scene::with_store("show-unrendered");
-
-    let caller = portfolio::AddCaller {
-        persona: "lead".into(),
-        handle: "sam".into(),
-        writer: "m1/sam".into(),
-        machine: "m1".into(),
-        is_agent: false,
-    };
-    let shipped = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-    let new_row = portfolio::NewBacklogRow {
-        id: "p-aaaaaaaaaa".into(),
-        title: "A row".into(),
-        priority: "P2".into(),
-        area: "supervision".into(),
-        path: "plans/backlog/p-aaaaaaaaaa-a-row.md".into(),
-        prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
-        discovered_from: None,
-        value: None,
-        work_type: None,
-    };
-    backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
-
-    // Render as another clone would have landed it, with an empty ledger on this machine.
-    let log = backlog_host::StoreItemLog::open(&scene.project, "reader").unwrap();
-    let view = fgos_work_item::model::view::View::fold_converging(log.read_since(0).unwrap());
-    let rendered =
-        fgos_work_item::render::render_item_over(&view, "p-aaaaaaaaaa", &new_row.prose).unwrap();
-    let item_path = scene.project.join(&new_row.path);
-    fs::create_dir_all(item_path.parent().unwrap()).unwrap();
-    fs::write(&item_path, &rendered.text).unwrap();
-    assert!(!scene.project.join(".fgos/cache/work-render.json").exists());
-
-    let show_call = portfolio::DoorCall {
-        sub: "show".into(),
-        positional: vec!["p-aaaaaaaaaa".into()],
-        status: None,
-        reason: None,
-        lifts: None,
-        layer_c: None,
-        work_type: None,
-        ceiling: None,
-        goal_rank: None,
-        goal: None,
-        strategic_theme: None,
-        reviewed: None,
-        active: None,
-        not_before: None,
-        waiting_on: None,
-        relations: Vec::new(),
-        remove: false,
-        base: None,
-        key: None,
-        ..Default::default()
-    };
-    let clean = backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
-    assert!(clean.get("unrenderedSha").is_none(), "{clean}");
-
-    // A foreign push edits the file on disk; this clone still has an empty ledger.
-    let foreign = rendered.text.replace("title: A row", "title: Foreign push");
-    fs::write(&item_path, &foreign).unwrap();
-    let expected_sha = fgos_work_item::render::blob_sha(&foreign);
-    let shown = backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
-    assert_eq!(shown["unrenderedSha"], expected_sha, "{shown}");
-    assert_eq!(shown["unrenderedPath"], new_row.path, "{shown}");
-    assert_eq!(shown["title"], "A row", "show must import nothing: {shown}");
-    assert_eq!(
-        log.read_since(0).unwrap().len(),
-        1,
-        "no import event recorded by show"
-    );
-}
-
-#[test]
-fn show_reports_corrupt_render_ledger_without_overwriting_it() {
-    let scene = Scene::new("show-corrupt-ledger");
-    let log = MemoryLog::default();
-    let pending = PendingFileStore::under(&scene.project);
-    let caller = who("m1", false);
-    let claims = MemoryClaims::default();
-    let door = Door {
-        log: &log,
-        caller: &caller,
-        registry: &scene.registry,
-        clock: &SystemClock,
-        claims: &claims,
-        pending: &pending,
-    };
-    door.add(
-        &NewRow {
-            id: "p-bbbbbbbbbb".into(),
-            title: "Row".into(),
-            priority: "P2".into(),
-            area: "supervision".into(),
-            domain: "coding".into(),
-            work_type: "task".into(),
-            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
-            prose: "# Why\n\nbecause\n".into(),
-            discovered_from: None,
-            value: None,
-        },
-        &WriteOpts::default(),
-    )
-    .unwrap();
-    let ledger_path = scene.project.join(".fgos/cache/work-render.json");
-    fs::create_dir_all(ledger_path.parent().unwrap()).unwrap();
-    fs::write(&ledger_path, b"{not valid json").unwrap();
-
-    let mut out = door.show("p-bbbbbbbbbb").unwrap();
-    let view = door.view().unwrap();
-    backlog_host::note_unrendered(&scene.project, "p-bbbbbbbbbb", Some(&view), &mut out);
-    assert!(
-        out["renderLedgerWarning"]
-            .as_str()
-            .is_some_and(|w| w.contains("corrupt render ledger")),
-        "corrupt ledger must be reported: {out}"
-    );
-    let err = backlog_host::RenderLedger::record(
-        &scene.project,
-        &[backlog_host::RenderedBlob {
-            target: "p-bbbbbbbbbb".into(),
-            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
-            sha: "0".repeat(40),
-            text: "x".into(),
-            version: "v1".into(),
-            position: 1,
-        }],
-    )
-    .unwrap_err();
-    assert!(err.contains("corrupt render ledger"), "{err}");
-    assert_eq!(fs::read_to_string(&ledger_path).unwrap(), "{not valid json");
-}
-
 /// A row file as the frozen backlog has it on disk: the fields the renderer writes, and the prose under them.
 const FROZEN_ROW: &str = "\
 ---
@@ -2694,6 +2549,211 @@ fn the_import_of_a_row_the_record_does_not_hold_creates_it_and_show_answers_with
     assert_eq!(landed["fields"][0]["field"], "title", "{landed}");
     assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
     assert_eq!(door.show(id).unwrap()["title"], "A hand edit");
+}
+
+// Why no existing test proves it: `model/transitions` owns the rule that only a person resumes a paused row; only the
+// door can show that an import judges it by its own caller, and that the refused field writes nothing.
+#[test]
+fn an_import_resumes_a_paused_row_for_a_person_and_refuses_an_agent() {
+    let scene = Scene::new("import-person-only");
+    let (person, agent, claims, pending) = (
+        who("m1", false),
+        who("m1", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&person, &claims, &cache, &pending);
+    let id = "p-aaaaaaaaaa";
+    door.add(&row(id), &WriteOpts::default()).unwrap();
+    for status in ["todo", "paused"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(id, &set, &WriteOpts::default()).unwrap();
+    }
+    let view = door.view().unwrap();
+    let file = "---\nid: p-aaaaaaaaaa\n---\n\n# Why\n\nbecause\n";
+    let last_render = fgos_work_item::render::render_item_over(&view, id, file)
+        .unwrap()
+        .text;
+    let edited = last_render.replace("status: paused", "status: in-flight");
+    assert_ne!(edited, last_render, "{last_render}");
+
+    let refused = scene
+        .door(&agent, &claims, &cache, &pending)
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        refused["fields"][0]["verdict"], "refused:transition-not-allowed",
+        "{refused}"
+    );
+    assert_eq!(door.show(id).unwrap()["status"], "paused");
+
+    let landed = door
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    // A change of the status alone leaves nothing for an `imported` event, which takes no empty `fields`.
+    assert!(
+        !scene
+            .log
+            .read_since(0)
+            .unwrap()
+            .iter()
+            .any(|(_, event)| matches!(event, Event::Imported(_))),
+        "a status move is written as `set` writes it, and nothing else"
+    );
+    let resumed = door.show(id).unwrap();
+    assert_eq!(resumed["status"], "todo", "{resumed}");
+
+    // The same move made by `set` on a second row is the measure of every derived field.
+    let twin = "p-bbbbbbbbbb";
+    door.add(&row(twin), &WriteOpts::default()).unwrap();
+    for status in ["todo", "paused", "in-flight"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(twin, &set, &WriteOpts::default()).unwrap();
+    }
+    let by_set = door.show(twin).unwrap();
+    for field in [
+        "status",
+        "status_category",
+        "status_b",
+        "status_c",
+        "stage",
+        "step",
+    ] {
+        assert!(by_set.get(field).is_some(), "{field}: {by_set}");
+        assert_eq!(resumed[field], by_set[field], "{field}: {resumed} {by_set}");
+    }
+
+    // Another word of the same status renames the layer-b status alone.
+    let view = door.view().unwrap();
+    let last_render = fgos_work_item::render::render_item_over(&view, id, &edited)
+        .unwrap()
+        .text;
+    let renamed = last_render.replace("status: in-flight", "status: todo");
+    assert_ne!(renamed, last_render, "{last_render}");
+    door.import(id, &last_render, &renamed, &WriteOpts::default())
+        .unwrap();
+    let shown = door.show(id).unwrap();
+    assert_eq!(
+        (&shown["status"], &shown["status_b"]),
+        (&resumed["status"], &resumed["status"]),
+        "{shown}"
+    );
+}
+
+// Why no existing test proves it: `delivered` to `done` asks for the last stage, which only `set`'s derivation
+// knows; the import tests beside it move a status that asks for no stage.
+#[test]
+fn an_import_closes_a_delivered_row_at_its_last_stage_as_set_does() {
+    let scene = two_rows("import-delivered-done");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", false), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let id = ROW_A;
+    let staged = SetItem {
+        domain: Some("staged".into()),
+        ..SetItem::default()
+    };
+    door.set(id, &staged, &WriteOpts::default()).unwrap();
+    for status in ["todo", "awaiting-approval", "delivered"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(id, &set, &WriteOpts::default()).unwrap();
+    }
+    let view = door.view().unwrap();
+    let file = format!("---\nid: {id}\n---\n\n# Why\n\nbecause\n");
+    let last_render = fgos_work_item::render::render_item_over(&view, id, &file)
+        .unwrap()
+        .text;
+    let edited = last_render.replace("status: delivered", "status: done");
+    assert_ne!(edited, last_render, "{last_render}");
+    let landed = door
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    assert_eq!(door.show(id).unwrap()["status"], "done");
+}
+
+// Why no existing test proves it: a layer-a word that a domain's layer b does not map passes the transition table
+// and is refused only by `set`'s derivation, while the file's other fields must still land.
+#[test]
+fn an_import_refuses_a_status_word_the_domain_does_not_map_and_keeps_the_other_fields() {
+    let scene = two_rows("import-unmapped");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", false), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let moved = SetItem {
+        domain: Some("other".into()),
+        ..SetItem::default()
+    };
+    door.set(ROW_A, &moved, &WriteOpts::default()).unwrap();
+    let held = door.view().unwrap().items[ROW_A].status.clone();
+    // `todo` is a layer-a status that the domain `other` names `queued`; the second word is the layer-a status the
+    // row already has, which the domain does not name either.
+    for (word, title_now) in [("todo", "A hand edit"), (held.as_str(), "Another edit")] {
+        let view = door.view().unwrap();
+        let file = format!("---\nid: {ROW_A}\n---\n\n# Why\n\nbecause\n");
+        let last_render = fgos_work_item::render::render_item_over(&view, ROW_A, &file)
+            .unwrap()
+            .text;
+        let (status, title) = (&view.items[ROW_A].status_b, &view.items[ROW_A].title);
+        let edited = last_render
+            .replace(
+                &format!("status: {}", status.as_deref().unwrap()),
+                &format!("status: {word}"),
+            )
+            .replace(&format!("title: {title}"), &format!("title: {title_now}"));
+        assert!(edited.contains(&format!("status: {word}")), "{last_render}");
+        let landed = door
+            .import(ROW_A, &last_render, &edited, &WriteOpts::default())
+            .unwrap();
+        let verdict = |field: &str| {
+            landed["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["field"] == field)
+                .map(|f| f["verdict"].clone())
+        };
+        assert_eq!(
+            verdict("status"),
+            Some("refused:transition-not-allowed".into()),
+            "{word}: {landed}"
+        );
+        assert_eq!(verdict("title"), Some("import".into()), "{landed}");
+        let shown = door.show(ROW_A).unwrap();
+        assert_eq!(shown["title"], title_now, "{shown}");
+        assert_eq!(shown["status"], "backlog", "{shown}");
+    }
 }
 
 #[test]
@@ -6113,12 +6173,14 @@ mod text {
         );
         two.row_file(second, BODY);
         let pending = format!("---\nid: {third}\n---\n{BODY}");
-        PendingFileStore::under(&two.scene.project)
-            .record(&fgos_supervision::pending::PendingFile {
-                path: format!("plans/backlog/{third}-a.md"),
-                bytes: pending.into_bytes(),
-            })
-            .unwrap();
+        // A pending row file as an earlier release left it.
+        let left = two.scene.project.join(".fgos/runtime/pending-files");
+        fs::create_dir_all(&left).unwrap();
+        let entry = serde_json::json!({
+            "path": format!("plans/backlog/{third}-a.md"),
+            "bytes": pending.into_bytes(),
+        });
+        fs::write(left.join("1.json"), entry.to_string()).unwrap();
         fs::write(
             two.scene
                 .project
@@ -6303,6 +6365,13 @@ impl fgos_work_item::Registry for TwoDomains {
         let mut spec = fgos_work_item::Registry::domain(&self.0, "coding")?;
         match domain {
             "coding" => {}
+            // A workflow that declares its stages, so a delivered row reaches its last one.
+            "staged" => {
+                spec.workflows.clear();
+                spec.default_workflow = ["execute", "retrospective"]
+                    .map(|stage| fgos_work_item::model::stage::StageDecl::new(stage, &[]))
+                    .into();
+            }
             "other" => {
                 spec.layer_b = [("queued".to_owned(), "todo".to_owned())].into();
                 spec.layer_c.clear();

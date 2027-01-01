@@ -2614,7 +2614,7 @@
     {
       "name": "supervisor",
       "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records>",
-      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
+      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, held by the work-item record (no file is written and no commit is made); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2781,7 +2781,7 @@
           "effect": "read"
         },
         "widen": {
-          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion, which the next `fgos backlog checkpoint` writes into plan.md. With `--withdraw`, take the named paths back out of the pending widens of the phase instead (a lead for its own plan, the supervisor for any; every path must be pending in that phase, else pending-widen-not-found and nothing changes; no commit, any plan status).",
+          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion; the work-item record holds it and no file is written. With `--withdraw`, take the named paths back out of the pending widens of the phase instead (a lead for its own plan, the supervisor for any; every path must be pending in that phase, else pending-widen-not-found and nothing changes; no commit, any plan status).",
           "parameters": {
             "type": "object",
             "properties": {
@@ -3246,8 +3246,8 @@
     },
     {
       "name": "backlog",
-      "invoke": "fgos backlog <add|set|link|claim|show|query|import|checkpoint|print> ...",
-      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"checkpoint\" renders the work-item files and lands them, \"print\" prints the record to the backlog files and lands them, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; checkpoint also commits and pushes the rendered files, and claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
+      "invoke": "fgos backlog <add|set|link|claim|show|query|import|print> ...",
+      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"print\" prints the record to the backlog files and lands them, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; print also commits and pushes the printed files, and claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3262,7 +3262,6 @@
               "show",
               "query",
               "import",
-              "checkpoint",
               "print"
             ]
           }
@@ -3675,19 +3674,6 @@
           "examples": [
             "fgos backlog import plans/backlog/p-abc123-example.md",
             "fgos backlog import --text --check"
-          ],
-          "effect": "write"
-        },
-        "checkpoint": {
-          "description": "Bring the rendered work-item files on the trunk up to the event record and land them, for the secretary after a batch of backlog writes and the supervisor once per wake that saw a fact written (granted to those two personas only). Under the target's merge slot and then the checkpoint mutex, from one frozen version of the record, it loads the hand edits made in each rendered file (a file whose edit is invalid is skipped and named, the rest go on), renders plan frontmatter, plans/backlog.md, archive moves, pending row files and pending widens, lands exactly those paths in one commit and settles. It judges no plan and closes no row: set plan:<dir> --status done does both. Answers {landed, mainSha?, paths, widens, skipped, warnings}; nothing to render answers landed false.",
-          "parameters": {
-            "type": "object",
-            "properties": {},
-            "required": []
-          },
-          "examples": [
-            "fgos backlog checkpoint",
-            "fgos backlog checkpoint --json"
           ],
           "effect": "write"
         },

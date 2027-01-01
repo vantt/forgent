@@ -556,6 +556,21 @@ fn record_holder_decides_over_the_files_lines_and_a_running_plan_with_no_claim_i
     );
     // A ready plan needs no claim, and its file's base line still counts.
     assert!(errors_with(&recorded(record("ready", None)), &plan(&[])).is_empty());
+    // Nor a base line: the handover to ready ended the claim, and the base is a fact of the next one.
+    let unbased = plan(&[("base", None)]);
+    assert_eq!(
+        errors_with(&recorded(record("ready", None)), &unbased),
+        Vec::<String>::new()
+    );
+    // Judged as ready before the handover, the plan still needs the claim's base.
+    let root = project();
+    let dir = add(&root, "p", &unbased);
+    let stub = recorded(record("draft", Some(None)));
+    let judged = Checker::new(&stub, root.to_path_buf()).check_plan_dir(&dir, Some("ready"));
+    assert_eq!(
+        messages(&judged.errors),
+        vec!["base is required when status is ready".to_owned()]
+    );
 }
 
 #[test]

@@ -118,8 +118,34 @@ fn stub_oid(content: &str) -> String {
     format!("{:040x}", hasher.finish())
 }
 
+// Why no existing test proves it: the socket proofs serve no host refusal, so none sees what reaches the question or
+// that its answer comes before the grant.
+#[test]
+fn the_hosts_refusal_of_a_path_precedes_the_grant_and_is_asked_only_about_a_plain_relative_path() {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let code = |path: &str| {
+        let args = json!({"path": path, "content": "x"});
+        let host = |rel: &str| {
+            asked.borrow_mut().push(rel.to_owned());
+            Some(fgos_run_supervisor::head_request::PathRefusal {
+                code: "host-code",
+                detail: "why".into(),
+            })
+        };
+        fgos_run_supervisor::head_request::granted_write(&[], host, &args)
+            .unwrap_err()
+            .code
+    };
+    for path in ["/etc/passwd", "../up.md", "a//b.md", "a\\b.md", ""] {
+        assert_eq!(code(path), "path-invalid", "{path}");
+    }
+    assert_eq!(code("a/b.md"), "host-code");
+    assert_eq!(*asked.borrow(), ["a/b.md"]);
+}
+
 fn no_publisher() -> WritePublisher {
     WritePublisher {
+        refuses_write: Arc::new(|_, _| unreachable!("no session write in this test")),
         catch_up: Arc::new(|_, _| unreachable!("no session write in this test")),
         path_clean: Arc::new(|_, _| unreachable!("no session write in this test")),
         path_oid: Arc::new(|_, _| unreachable!("no session write in this test")),
@@ -4882,6 +4908,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "write-branch-ahead",
             "write-catch-up-refused",
             "write-failed",
+            "write-file-printed",
             "write-outside-footprint",
             "write-path-dirty",
             "write-path-unreadable"

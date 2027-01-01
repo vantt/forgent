@@ -50,7 +50,7 @@ fgos-fgosd = { path = "../../packages/fgosd/rust" }
 fgos-fleet-coordination = { path = "../../packages/fleet-coordination/rust" }
 # The scheduler core: `fgos scheduler pulse|jobs` give it its ports.
 fgos-scheduler = { path = "../../packages/scheduler/rust" }
-# The land door: the trunk transaction alone, behind `fgos land`, `fgos backlog checkpoint` and a head's `session write`.
+# The land door: the trunk transaction alone, behind `fgos land`, `fgos backlog print` and a head's `session write`.
 fgos-land = { path = "../../packages/land/rust" }
 # The planner door `fgos resource-check`: the path-collision rule, the graph facts and the judge over them.
 fgos-write-scope = { path = "../../packages/write-scope" }
@@ -116,11 +116,7 @@ name = "backlog_add"
 
 # sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
 [[test]]
-name = "backlog_checkpoint"
-
-# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
-[[test]]
-name = "backlog_door"
+name ="backlog_door"
 
 # Compiles the host's modules from their source, so it takes no harness: `cfg(test)` stays off and their unit tests
 # are not run a second time here. Its own `main` runs the tests one by one (process-global env, child processes).

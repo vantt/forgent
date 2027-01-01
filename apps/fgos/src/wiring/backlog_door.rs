@@ -1,8 +1,8 @@
 //! The grown `fgos backlog` door: `add`, `set`, `link`, `show`, `query`, `import` and `claim` over the work-item
 //! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Store stream, Identity,
 //! the clock, the domain registry, the claim ref) and keeps the per-machine view at `.fgos/cache/work-items.json`.
-//! A write appends events and renders nothing: frontmatter and `plans/backlog.md` reach the trunk with the next
-//! `fgos backlog checkpoint` (`backlog_checkpoint.rs`). The text of a row is written to the record only.
+//! A write appends events and renders nothing: row files and `plans/backlog.md` reach the trunk with the next
+//! `fgos backlog print` (`backlog_print.rs`). The text of a row is written to the record only.
 //!
 //! This file compiles standalone (test binaries include it by path), so it names only external crates.
 
@@ -1599,9 +1599,11 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        let (verdicts, part) = self.import_part(&view, &who, id, last_render, file_text)?;
-        if let Some(part) = part {
-            self.append_all(id, opts, vec![part])?;
+        let (verdicts, fields) = self.import_part(&view, &who, id, last_render, file_text)?;
+        if let Some(fields) = fields {
+            let (mut scratch, mut events) = (view.clone(), Vec::new());
+            self.push_fields(&mut scratch, &who, id, opts, fields, &mut events)?;
+            self.append_text(&view, &events)?;
         }
         Ok(json!({ "id": id, "fields": verdicts }))
     }
@@ -1617,18 +1619,18 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
-        let (fields, part) = self.import_part(&view, &who, id, last_render, file_text)?;
+        let (verdicts, fields) = self.import_part(&view, &who, id, last_render, file_text)?;
         let body = split_frontmatter(file_text).map_or("", |(_, body)| body);
         let (text, write) = self.judge_text(&view, &who, id, body)?;
-        if part.is_some() || write.is_some() {
+        if fields.is_some() || write.is_some() {
             if let Some(base) = &opts.base {
                 check_base_version(&view, id, base)?;
             }
         }
         let mut scratch = view.clone();
         let mut events = Vec::new();
-        if let Some(part) = part {
-            self.push_part(&mut scratch, &who, (id, 0), opts, part, &mut events)?;
+        if let Some(fields) = fields {
+            self.push_fields(&mut scratch, &who, id, opts, fields, &mut events)?;
         }
         match write {
             Some(TextImport::Copy(event)) => events.push(*event),
@@ -1644,10 +1646,34 @@ impl Door<'_> {
         if !events.is_empty() {
             self.append_text(&view, &events)?;
         }
-        Ok(json!({ "id": id, "fields": fields, "text": text }))
+        Ok(json!({ "id": id, "fields": verdicts, "text": text }))
     }
 
-    /// The fields of a file judged against `view`: each field's verdict, and the one event of the valid ones.
+    /// Adds the events of a file's valid fields to `events`: the `imported` event of the fields other than a status
+    /// move, when there are any, then the events `set --status` derives from the row as that event leaves it.
+    fn push_fields(
+        &self,
+        scratch: &mut View,
+        who: &CallerInfo,
+        id: &str,
+        opts: &WriteOpts,
+        fields: FieldImport,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Refusal> {
+        let first = usize::from(fields.event.is_some());
+        if let Some(event) = fields.event {
+            self.push_part(scratch, who, (id, 0), opts, event, events)?;
+        }
+        if let Some(what) = &fields.moved {
+            let parts = self.item_parts(scratch, who, id, what)?;
+            for (at, part) in parts.into_iter().enumerate() {
+                self.push_part(scratch, who, (id, first + at), opts, part, events)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The fields of a file judged against `view`: each field's verdict, and what the valid ones write.
     fn import_part(
         &self,
         view: &View,
@@ -1655,7 +1681,7 @@ impl Door<'_> {
         id: &str,
         last_render: &str,
         file_text: &str,
-    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
+    ) -> Result<(Vec<Value>, Option<FieldImport>), Refusal> {
         if !view.items.contains_key(id) {
             return self.import_new(view, id, file_text);
         }
@@ -1667,23 +1693,109 @@ impl Door<'_> {
         };
         let classified = classify(view, self.registry, id, &changes, &[], &ctx)?;
         let mut fields: BTreeMap<String, Value> = BTreeMap::new();
-        let mut verdicts = Vec::new();
+        let mut verdicts: Vec<(&str, String)> = Vec::new();
+        let mut status = None;
         for c in &classified {
-            let (name, word) = match &c.verdict {
-                Verdict::Import => {
-                    fields.insert(
-                        c.change.field.clone(),
-                        c.change.now.as_ref().map_or(Value::Null, event_value),
-                    );
-                    (&c.change.field, "import".to_owned())
+            let name = c.change.field.as_str();
+            let word = match (&c.verdict, c.change.now.as_ref().map(event_value)) {
+                (Verdict::BothSides, _) => "both-sides".to_owned(),
+                // `classify` knows neither the row's stage nor what `set` requires, so its answer on a status word
+                // is not used: `status_move` is the judge.
+                (_, Some(Value::String(wanted))) if name == "status" => {
+                    status = Some(wanted);
+                    "import".to_owned()
                 }
-                Verdict::Refuse(r) => (&c.change.field, format!("refused:{}", r.code)),
-                Verdict::BothSides => (&c.change.field, "both-sides".to_owned()),
+                (Verdict::Import, now) => {
+                    fields.insert(name.to_owned(), now.unwrap_or(Value::Null));
+                    "import".to_owned()
+                }
+                (Verdict::Refuse(r), _) => format!("refused:{}", r.code),
             };
-            verdicts.push(json!({ "field": name, "verdict": word }));
+            verdicts.push((name, word));
         }
-        let part = (!fields.is_empty()).then(|| imported(id, fields, file_text));
-        Ok((verdicts, part))
+        let mut moved = None;
+        if let Some(wanted) = status {
+            match self.status_move(view, who, id, wanted, &mut fields) {
+                Ok(what) => moved = what,
+                Err(refusal) => {
+                    refuse_field(&mut verdicts, "status", &refusal);
+                    // A layer-c name the file changed was judged against the refused status: it is judged again
+                    // against the status the row keeps.
+                    if let Err(refusal) = self.kept_layer_c(&view.items[id], &fields) {
+                        fields.remove("statusC");
+                        refuse_field(&mut verdicts, "statusC", &refusal);
+                    }
+                }
+            }
+        }
+        let event = (!fields.is_empty()).then(|| imported(id, fields, file_text));
+        let import = (event.is_some() || moved.is_some()).then_some(FieldImport { event, moved });
+        let verdicts = verdicts
+            .into_iter()
+            .map(|(field, verdict)| json!({ "field": field, "verdict": verdict }))
+            .collect();
+        Ok((verdicts, import))
+    }
+
+    /// Judges an imported status word of the held row `id`, and takes it into `fields` or out as a move. The file
+    /// shows the layer-b name and the record keeps the layer-a one. A word of the status the row already has
+    /// renames its layer-b status only, for which `set` has no move. A move to another layer-a status is `set`'s,
+    /// with the layer-c name the file changed, and `set`'s own derivation is the one judge of it.
+    fn status_move(
+        &self,
+        view: &View,
+        who: &CallerInfo,
+        id: &str,
+        wanted: String,
+        fields: &mut BTreeMap<String, Value>,
+    ) -> Result<Option<SetItem>, Refusal> {
+        let item = &view.items[id];
+        let text = |name: &str| fields.get(name).and_then(Value::as_str).map(str::to_owned);
+        let domain = text("domain").unwrap_or_else(|| item.domain.clone());
+        let spec = self
+            .registry
+            .domain(&domain)
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain.clone()))?;
+        // A word the domain does not map is never a rename, even when it spells the row's own status.
+        if spec.a_of_b(&wanted).as_ref() == Some(&item.status) {
+            if item.status_b.as_ref().unwrap_or(&item.status) != &wanted {
+                fields.insert("statusB".to_owned(), Value::String(wanted));
+            }
+            return Ok(None);
+        }
+        // Judged on the domain and work type the file's other fields give the row, as it will be written.
+        let judged = SetItem {
+            status: Some(wanted.clone()),
+            status_c: text("statusC"),
+            domain: text("domain"),
+            work_type: text("workType"),
+            ..SetItem::default()
+        };
+        self.item_parts(view, who, id, &judged)?;
+        fields.remove("statusC");
+        Ok(Some(SetItem {
+            status: Some(wanted),
+            status_c: judged.status_c,
+            ..SetItem::default()
+        }))
+    }
+
+    /// Whether the layer-c name among `fields` fits the status `item` has.
+    fn kept_layer_c(
+        &self,
+        item: &fgos_work_item::model::item::Item,
+        fields: &BTreeMap<String, Value>,
+    ) -> Result<(), Refusal> {
+        let text = |name: &str| fields.get(name).and_then(Value::as_str);
+        let Some(c) = text("statusC") else {
+            return Ok(());
+        };
+        let domain = text("domain").unwrap_or(&item.domain);
+        let spec = self
+            .registry
+            .domain(domain)
+            .ok_or_else(|| Refusal::new(code::UNKNOWN_DOMAIN).with("domain", domain))?;
+        spec.check_layer_c(text("workType").unwrap_or(&item.work_type), c, &item.status)
     }
 
     /// The initial load: a row whose item the record does not hold yet creates it. One `imported` event carries
@@ -1696,7 +1808,7 @@ impl Door<'_> {
         view: &View,
         id: &str,
         file_text: &str,
-    ) -> Result<(Vec<Value>, Option<Part<'static>>), Refusal> {
+    ) -> Result<(Vec<Value>, Option<FieldImport>), Refusal> {
         // A row id never carries an address separator: `plan:<dir>` or `plan:<dir>#phase-<id>` names another
         // record, and loading one of those would create an item no backlog row names.
         if id.contains(':') || id.contains('#') {
@@ -1757,7 +1869,11 @@ impl Door<'_> {
             .into_iter()
             .map(|(field, value)| (field.to_owned(), value))
             .collect();
-        Ok((verdicts, Some(imported(id, fields, file_text))))
+        let import = FieldImport {
+            event: Some(imported(id, fields, file_text)),
+            moved: None,
+        };
+        Ok((verdicts, Some(import)))
     }
 
     // ---- reads ----------------------------------------------------------------------------------------------
@@ -2369,11 +2485,27 @@ impl Door<'_> {
     }
 }
 
+/// What the fields of an imported file write.
+struct FieldImport {
+    /// The `imported` event of every valid field but a status move; none when there is no such field, since the
+    /// event contract takes no empty `fields`.
+    event: Option<Part<'static>>,
+    /// The status change, written as `set` writes it.
+    moved: Option<SetItem>,
+}
+
 /// What the text of an imported file writes.
 enum TextImport {
     /// The one-time copy of a row the record holds no text of.
     Copy(Box<Event>),
     Change(Part<'static>),
+}
+
+/// Turns the verdict of `field`, when the file changed it, into `refusal`.
+fn refuse_field(verdicts: &mut [(&str, String)], field: &str, refusal: &Refusal) {
+    if let Some((_, word)) = verdicts.iter_mut().find(|(name, _)| *name == field) {
+        *word = format!("refused:{}", refusal.code);
+    }
 }
 
 /// The one `imported` event of a file's fields.

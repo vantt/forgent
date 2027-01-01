@@ -133,11 +133,6 @@
         "section",
         "history"
       ],
-      "checkpoint": [
-        "dir",
-        "json",
-        "help"
-      ],
       "print": [
         "dir",
         "json",
@@ -151,7 +146,6 @@
       "link",
       "claim",
       "import",
-      "checkpoint",
       "print"
     ]
   },

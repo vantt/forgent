@@ -1,7 +1,7 @@
 //! Portfolio item contract, check and generated index (D-ADR0082, phase 2).
 //!
 //! Provides frontmatter schema validation, citation integrity checks, index generation,
-//! and native item creation/editing for the portfolio data model.
+//! and the rendering of a new item for the portfolio data model.
 
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -154,6 +154,8 @@ pub struct CheckOptions {
     pub strict: bool,
     pub check_index: bool,
     pub new_files: Vec<PathBuf>,
+    /// The ids of the rows the record holds: a citation of one is known even when no file shows the row.
+    pub recorded: std::collections::BTreeSet<String>,
 }
 
 impl Default for CheckOptions {
@@ -162,6 +164,7 @@ impl Default for CheckOptions {
             strict: false,
             check_index: true,
             new_files: Vec::new(),
+            recorded: Default::default(),
         }
     }
 }
@@ -189,7 +192,6 @@ pub struct ItemResult {
     pub id: String,
     pub filename: String,
     pub rel_path: PathBuf,
-    pub full_path: PathBuf,
     pub content: String,
 }
 
@@ -633,22 +635,6 @@ fn render_backlog_item(
         .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))
 }
 
-/// Safely creates a new backlog item file. The verbs record a row without writing it (`render_new_item`); this writer
-/// is for a caller that wants the file itself, and `tests/portfolio_check.rs` proves it.
-#[allow(dead_code)]
-pub fn create_item(
-    repo_root: &Path,
-    req: &CreateItemRequest,
-) -> Result<ItemResult, PortfolioRefusal> {
-    let item = render_new_item(repo_root, req)?;
-    let full_dir = repo_root.join("plans").join("backlog");
-    fs::create_dir_all(&full_dir)?;
-    let tmp_path = full_dir.join(format!(".tmp-{}-{}.tmp", item.id, std::process::id()));
-    fs::write(&tmp_path, &item.content)?;
-    fs::rename(&tmp_path, &item.full_path)?;
-    Ok(item)
-}
-
 /// Mints the id and renders the file of a new backlog item without writing anything; refuses a path that is taken.
 pub fn render_new_item(
     repo_root: &Path,
@@ -671,9 +657,8 @@ pub fn render_new_item(
 
     let filename = format!("{id}-{slug}.md");
     let rel_path = PathBuf::from("plans").join("backlog").join(&filename);
-    let full_path = repo_root.join(&rel_path);
 
-    if full_path.exists() {
+    if repo_root.join(&rel_path).exists() {
         return Err(PortfolioRefusal::IoError(format!(
             "file already exists: {}",
             rel_path.display()
@@ -707,92 +692,7 @@ pub fn render_new_item(
         id,
         filename,
         rel_path,
-        full_path,
         content,
-    })
-}
-
-/// Why a backlog index could not be generated for a commit.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommitIndexError {
-    /// The portfolio could not be read.
-    Unreadable(String),
-    /// The items that count have errors or a duplicate id: the messages joined by `; `, and the items that name
-    /// one with the rule each broke.
-    Invalid {
-        detail: String,
-        items: Vec<fgos_supervision::portfolio::RefusedItem>,
-    },
-}
-
-/// The `plans/backlog.md` text for a commit: the items Git tracks (`tracked`, repo-relative item paths)
-/// plus the ones being committed (`committing`, any repo-relative paths), never a stray file of the
-/// working tree. A report error about an item file the index leaves out is not this commit's to refuse;
-/// any other error, or a duplicate id among the items that count, is `Invalid`.
-pub fn generate_backlog_index_for_commit(
-    root: &Path,
-    tracked: &std::collections::HashSet<String>,
-    committing: &[String],
-    lens: &IndexLens<'_>,
-) -> Result<String, CommitIndexError> {
-    let report = check_portfolio(
-        root,
-        &CheckOptions {
-            check_index: false,
-            ..CheckOptions::default()
-        },
-    )
-    .map_err(|e| CommitIndexError::Unreadable(e.to_string()))?;
-    let counts = |rel: &Path| {
-        let rel = slashed(rel);
-        tracked.contains(rel.as_str()) || committing.iter().any(|c| c.as_str() == rel)
-    };
-    let items: Vec<_> = report
-        .items
-        .iter()
-        .filter(|it| counts(&it.rel_path))
-        .cloned()
-        .collect();
-    let mut errors: Vec<String> = report
-        .errors
-        .iter()
-        .filter(|e| {
-            let ignored = ["plans/backlog/", "plans/backlog-archive/"]
-                .iter()
-                .any(|dir| {
-                    e.strip_prefix(dir)
-                        .and_then(|rest| rest.split_once(": "))
-                        .is_some_and(|(name, _)| !counts(Path::new(dir).join(name).as_path()))
-                });
-            !ignored
-        })
-        .cloned()
-        .collect();
-    let mut refused: Vec<_> = report.refused_items.clone();
-    let mut seen = std::collections::HashSet::new();
-    for it in &items {
-        if !seen.insert(it.id.as_str()) {
-            refused.push(fgos_supervision::portfolio::RefusedItem {
-                item: it.id.clone(),
-                rule: "duplicate-id".to_owned(),
-            });
-            errors.push(format!(
-                "duplicate-id: backlog id '{}' is used twice",
-                it.id
-            ));
-        }
-    }
-    if !errors.is_empty() {
-        return Err(CommitIndexError::Invalid {
-            detail: errors.join("; "),
-            items: refused,
-        });
-    }
-    generate_backlog_index(&items, &report.discussions, &report.plans, lens).map_err(|e| {
-        CommitIndexError::Invalid {
-            detail: e.to_string(),
-            items: Vec::new(),
-        }
     })
 }
 
@@ -819,8 +719,17 @@ pub(super) fn backlog_item_name(path: &str) -> Option<&str> {
         .filter(|name| name.ends_with(".md") && !name.contains('/'))
 }
 
-/// The backlog item paths the index of the checkout `repo` tracks, read through the Git door; the
-/// `tracked` argument of `generate_backlog_index_for_commit`. The error is the Git door's cause.
+/// The row id the file name of the item path `path` starts with, as `holds` knows it: the longest prefix up to a `-`.
+pub(super) fn row_id_of_name(path: &str, holds: impl Fn(&str) -> bool) -> Option<&str> {
+    let name = backlog_item_name(path)?.strip_suffix(".md")?;
+    std::iter::once(name.len())
+        .chain(name.rmatch_indices('-').map(|(at, _)| at))
+        .map(|end| &name[..end])
+        .find(|id| holds(id))
+}
+
+/// The backlog item paths the index of the checkout `repo` tracks, read through the Git door. The error is the Git
+/// door's cause.
 pub(super) fn tracked_item_paths(
     driver: &fgos_git::GitDriver,
     repo: &fgos_git::RepoHandle,
@@ -832,33 +741,6 @@ pub(super) fn tracked_item_paths(
         .filter(|p| backlog_item_name(p).is_some())
         .map(str::to_owned)
         .collect())
-}
-
-/// Prefix of the index builder's detail when a committed row itself is invalid (a duplicate id, a bad field).
-const INDEX_ITEM_INVALID: &str = "item-invalid: ";
-/// Prefix of the index builder's detail when the items could not be read.
-const INDEX_UNREADABLE: &str = "index-unreadable: ";
-
-/// The backlog index a land commits: the one generator every index write uses, over the items Git
-/// tracks plus the paths being committed, refusing on errors.
-pub(super) fn backlog_index(
-    driver: &fgos_git::GitDriver,
-    repo: &fgos_git::RepoHandle,
-    root: &Path,
-    committing: &[String],
-    lens: &IndexLens<'_>,
-) -> Result<String, fgos_supervision::portfolio::IndexError> {
-    use fgos_supervision::portfolio::IndexError;
-    let tracked = tracked_item_paths(driver, repo)
-        .map_err(|cause| IndexError::from(format!("write-status-unreadable: {cause}")))?;
-    generate_backlog_index_for_commit(root, &tracked, committing, lens).map_err(|why| match why {
-        CommitIndexError::Unreadable(why) => IndexError::from(format!("{INDEX_UNREADABLE}{why}")),
-        CommitIndexError::Invalid { detail, items } => IndexError {
-            detail: format!("{INDEX_ITEM_INVALID}{detail}"),
-            row_invalid: true,
-            items,
-        },
-    })
 }
 
 /// What the index reads besides the item files: the row order (the owner lens, from `backlog_host::value_order`) and
@@ -1213,7 +1095,11 @@ pub fn check_portfolio(
     }
 
     // 4. Citation integrity: referenced ids must exist
-    let item_ids: std::collections::HashSet<&str> = items.iter().map(|it| it.id.as_str()).collect();
+    let item_ids: std::collections::HashSet<&str> = items
+        .iter()
+        .map(|it| it.id.as_str())
+        .chain(options.recorded.iter().map(String::as_str))
+        .collect();
     let disc_ids: std::collections::HashSet<&str> =
         discussions.iter().map(|d| d.id.as_str()).collect();
 
@@ -1406,15 +1292,7 @@ pub const READ_OPERATION_ID: &str = "backlog.read";
 
 /// The sub-commands `backlog` serves.
 pub const BACKLOG_SUBCOMMANDS: &[&str] = &[
-    "add",
-    "set",
-    "link",
-    "show",
-    "query",
-    "import",
-    "claim",
-    "checkpoint",
-    "print",
+    "add", "set", "link", "show", "query", "import", "claim", "print",
 ];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
@@ -2605,8 +2483,8 @@ pub fn project_backlog_request(
         }
     };
     let positional: Vec<String> = parsed.positional[1..].to_vec();
-    // `checkpoint` and `print` take nothing: each renders and lands the portfolio of the clone.
-    if sub == "checkpoint" || sub == "print" {
+    // `print` takes nothing: it prints and lands the portfolio of the clone.
+    if sub == "print" {
         if !positional.is_empty() {
             return Err(refuse(format!("bad-args: backlog {sub} takes no argument")));
         }

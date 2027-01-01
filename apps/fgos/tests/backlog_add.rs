@@ -304,7 +304,7 @@ fn one_created_row_is_one_event_with_its_text_and_no_file_and_no_commit() {
     assert_eq!(
         fs::read_to_string(scene.project.join("plans/backlog.md")).unwrap(),
         "old\n",
-        "the index is rendered by the next `fgos backlog checkpoint`"
+        "the index is rendered by the next `fgos backlog print`"
     );
     assert_eq!(
         (scene.head(), scene.commit_count(), scene.remote_tip()),

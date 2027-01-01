@@ -721,12 +721,7 @@ fn row_of(view: &View, path: &str, named: Option<&str>) -> Option<String> {
     if let Some(id) = named {
         return view.items.contains_key(id).then(|| id.to_owned());
     }
-    let name = portfolio::backlog_item_name(path)?.strip_suffix(".md")?;
-    std::iter::once(name.len())
-        .chain(name.rmatch_indices('-').map(|(at, _)| at))
-        .map(|end| &name[..end])
-        .find(|id| view.items.contains_key(*id))
-        .map(str::to_owned)
+    portfolio::row_id_of_name(path, |id| view.items.contains_key(id)).map(str::to_owned)
 }
 
 fn closed(item: &Item) -> bool {

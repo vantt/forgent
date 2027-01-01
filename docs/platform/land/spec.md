@@ -114,8 +114,9 @@ that touched them. The check runs on the tip the attempt read, before the slot, 
 
 **Paths land.** Take the merge slot -> catch the main checkout up to the remote tip -> commit exactly the named paths
 (scoped commit, hook-contract check) -> push -> on a rejected push undo the commit and retry from a fresh sync. A client
-that must hold the slot across its own work (the work-item checkpoint) uses `with_target_slot` and `land_paths_held`;
-a plain paths land is the same two calls, one code path.
+that must hold the slot across its own step uses `with_target_slot`, today only `catch_up`, which fetches and
+fast-forwards under it; no client lands paths under a slot it holds (`land_paths_held` is gone), so a paths land takes
+its own slot and releases it when it returns.
 
 **Nothing to land.** A paths land whose named files the trunk already holds succeeds. A plain paths land first looks,
 without the slot, and answers at once when all of these hold, read in this order so that a land with a real edit never
@@ -127,8 +128,7 @@ this no-op: any failed or disagreeing read goes on to the slot path, and an entr
 because the overlap read does not report untracked files there while the commit takes them. The look does not fetch, so
 it does not catch the main checkout up when origin moved since the last fetch (`fgos land --catch-up` and the keeper do).
 On the slot path, a commit that selects nothing gives the same answer, except that a plain paths land still refuses
-`land-paths-empty` when a named entry matches no tracked file. A client holding the slot (`land_paths_held`) is not
-asked that: its list may name a file it has just removed. Unchanged means unchanged as Git reports it: a file marked
+`land-paths-empty` when a named entry matches no tracked file. Unchanged means unchanged as Git reports it: a file marked
 assume-unchanged or skip-worktree, or an ignored file inside a named directory, is not reported, so the answer can still
 be nothing to land.
 

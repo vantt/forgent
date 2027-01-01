@@ -29,7 +29,7 @@ use fgos_work_item::{
     TextRow,
 };
 use fgos_workflow::definition::guide::RIGOR_ORDER;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -1863,11 +1863,6 @@ impl ClaimRef for YieldingClaims<'_, '_> {
     }
 }
 
-/// Holds the checkpoint mutex of the clone `root` until the returned guard drops: one portfolio publish at a time.
-pub fn hold_checkpoint(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
-    guard(hold(root, "work-item-checkpoint", None))
-}
-
 /// The mutex `backlog add` takes around its near-duplicate search and its record step together, so two adds of one
 /// idea never both pass the search while other writes go on.
 pub fn hold_add(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
@@ -1884,140 +1879,10 @@ fn guard(
         })
 }
 
-/// Holds the write lock of the clone `root` until the returned guard drops.
+/// Holds the write lock of the clone `root` until the returned guard drops, for a proof that a verb waits on it.
+#[allow(dead_code)]
 pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
     guard(serialize_write(root))
-}
-
-/// A rendered file's blob: the store target it renders, its path, its text and git blob sha, the target's version
-/// and the store's position (events read) at render time. Recorded once the checkpoint is published; they are the
-/// last render the next reverse load diffs against, and the position says which events came after it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RenderedBlob {
-    pub target: String,
-    pub path: String,
-    pub sha: String,
-    pub text: String,
-    pub version: String,
-    pub position: u64,
-}
-
-/// The last render of one store target: what the checkpoint wrote, the target's version and the store's position then.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct LastRender {
-    pub sha: String,
-    pub path: String,
-    pub text: String,
-    pub version: String,
-    pub position: u64,
-}
-
-/// The per-machine record of the last checkpoint render of every target, and of the both-sides questions asked.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct RenderLedger {
-    #[serde(default)]
-    pub renders: std::collections::BTreeMap<String, LastRender>,
-    #[serde(default)]
-    pub asked: std::collections::BTreeSet<String>,
-    /// Count of both-sides questions recorded per discussion directory on this machine.
-    #[serde(default)]
-    pub discussion_asked: std::collections::BTreeMap<String, usize>,
-}
-
-const LEDGER_NAME: &str = "work-render.json";
-
-impl RenderLedger {
-    fn dir(main: &Path) -> PathBuf {
-        main.join(".fgos").join("cache")
-    }
-
-    /// The ledger of the main checkout `main`; a missing one is empty, while an unreadable or corrupt
-    /// one returns an error so `asked` and `discussion_asked` are never overwritten.
-    pub fn read(main: &Path) -> Result<Self, String> {
-        let path = Self::dir(main).join(LEDGER_NAME);
-        match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| format!("{}: corrupt render ledger: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(format!("{}: {e}", path.display())),
-        }
-    }
-
-    pub fn save(&self, main: &Path) -> Result<(), String> {
-        let dir = Self::dir(main);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        fgos_durable_file::replace_durably(&dir, LEDGER_NAME, &bytes)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-
-    /// Records what a published land rendered as the last render of each target.
-    pub fn record(main: &Path, rendered: &[RenderedBlob]) -> Result<(), String> {
-        if rendered.is_empty() {
-            return Ok(());
-        }
-        let mut ledger = Self::read(main)?;
-        for blob in rendered {
-            ledger.renders.insert(
-                blob.target.clone(),
-                LastRender {
-                    sha: blob.sha.clone(),
-                    path: blob.path.clone(),
-                    text: blob.text.clone(),
-                    version: blob.version.clone(),
-                    position: blob.position,
-                },
-            );
-        }
-        ledger.save(main)
-    }
-}
-
-/// `show` of an item whose file in the checkout is not the last render this machine recorded (a foreign push, or a
-/// hand edit no land has loaded yet): the file's sha is reported as `unrenderedSha` beside its path. Nothing is
-/// imported here: only a land loads a file's edits into the store.
-pub fn note_unrendered(root: &Path, id: &str, view: Option<&View>, out: &mut Value) {
-    let ledger = match RenderLedger::read(&main_root(root)) {
-        Ok(ledger) => ledger,
-        Err(why) => {
-            out["renderLedgerWarning"] = serde_json::json!(why);
-            return;
-        }
-    };
-    let recorded = ledger.renders.get(id).map(|r| r.sha.as_str());
-    for dir in ["plans/backlog", "plans/backlog-archive"] {
-        let Ok(listing) = std::fs::read_dir(root.join(dir)) else {
-            continue;
-        };
-        for entry in listing.filter_map(|e| e.ok()) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with(&format!("{id}-")) || !name.ends_with(".md") {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(entry.path()) else {
-                continue;
-            };
-            if id_of_file(&text).as_deref() != Some(id) {
-                continue;
-            }
-            let sha = fgos_work_item::render::blob_sha(&text);
-            let unrendered = match recorded {
-                Some(last) => sha != last,
-                // With an empty ledger on this machine, compare against what the store renders over the file.
-                None => view
-                    .filter(|v| v.items.contains_key(id))
-                    .and_then(|v| render_item_over(v, id, &text).ok())
-                    .is_some_and(|rendered| {
-                        sha != fgos_work_item::render::blob_sha(&rendered.text)
-                    }),
-            };
-            if unrendered {
-                out["unrenderedSha"] = serde_json::json!(sha);
-                out["unrenderedPath"] = serde_json::json!(format!("{dir}/{name}"));
-            }
-        }
-    }
 }
 
 /// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
@@ -2746,10 +2611,8 @@ fn serve_call(
                     }
                 }
                 "show" => {
-                    // One fold of the stream serves both the facts and the unrendered-file check.
                     let view = door.view()?;
                     let mut out = door.show_over(&view, first)?;
-                    note_unrendered(root, first, Some(&view), &mut out);
                     if view.items.contains_key(first) {
                         show_text(door, &main_root(root), first, call, &mut out)?;
                     } else if call.section.is_some() || call.history {
