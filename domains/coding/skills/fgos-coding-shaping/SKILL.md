@@ -46,10 +46,8 @@ item path (an id was passed, or the person asks to file one) only adds the calls
 - Any item `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - A real problem the discussion exposes and does not own is a backlog row you open yourself with
   `fgos backlog add --input -` (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the
-  door mints the id, stamps `createdBy` from your own Identity and leaves the row's file pending for the next portfolio
-  land, which also renders the index). Never open
-  a row with `fgos session write`, which edits a row's prose only; mail the secretary only for a row that needs the
-  owner's own wording.
+  door mints the id, stamps `createdBy` from your own Identity and records the row with its text). Mail the secretary
+  only for a row that needs the owner's own wording.
 - Before the discussion or a spec names a component or contract, run
   `fgos coding authority locate "<one sentence>"` and use the owning row's name; when a
   spec creates one, run `fgos coding authority declare` (a new component or decision
@@ -73,7 +71,7 @@ item path (an id was passed, or the person asks to file one) only adds the calls
   confirms, with `fgos backlog link <id> --depends-on <dep>`.
 - An empty argument resuming a prior round, already inside the discussion worktree: go to locating `DISCUSSION.md`.
 
-The head start takes the claim; you take none. If an item already names a discussion as its source
+The head start takes the row's claim; the only one you take is of a discussion you make. If an item already names a discussion as its source
 (`fgos backlog show <id>`), read that `DISCUSSION.md` §1 first; otherwise create the files per `fgos-shaping`.
 
 ## Hand-off to planning (item path, native-first)

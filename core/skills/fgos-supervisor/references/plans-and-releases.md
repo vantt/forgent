@@ -4,13 +4,13 @@ For the supervisor: every running plan of a wake, a lead event, a done plan and 
 
 ## Running plans
 
-You may widen any `ready` or `running` plan with `fgos supervisor widen <plan-dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` for an approved acceptance criterion (supervision spec §4.2); the lead uses the same verb for its own plan only, and overlap is advice, not a hold. A wrong widen still waiting is taken back with `--withdraw` in place of `--criterion` (`fgos supervisor widen <plan-dir> --phase <id> --path <p> --withdraw`), for any plan at any status. A checkpoint warning that names a held widen goes to that plan's lead; when the plan has no live lead, you withdraw it yourself.
+You may widen any `ready` or `running` plan with `fgos supervisor widen <plan-dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` for an approved acceptance criterion (supervision spec §4.2); the lead uses the same verb for its own plan only, and overlap is advice, not a hold. A wrong widen is taken back with `--withdraw` in place of `--criterion` (`fgos supervisor widen <plan-dir> --phase <id> --path <p> --withdraw`), for any plan at any status: by that plan's lead, or by you when the plan has no live lead.
 
 A `running` plan whose row carries `parked` (every remaining phase is `parked`, each with its `reason` and `lifts`) is not
 a gone lead: do not restart it and the keeper starts none. Route each lifter (an owner question, another plan, a backlog row)
 and leave the plan until a phase returns to `ready`. Who sets it: with a live lead (`leadLive: true`) the lead
 does. With no live lead and the lifter an answered or defaulted owner question or a `done` plan, you set each parked phase back to
-`ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`, once, at that checkpoint.
+`ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`, once.
 
 Event `park-lifted` (ref `plan:<dir>#phase-<id>`): everything that phase's `lifts` names is over and no live lead was
 mailed. Read the outcome (the answer may say stay parked): set the phase `ready`, or park it again with the new lifter.
@@ -55,7 +55,7 @@ A live lead that makes no progress is replaced, never left alone. For `plan-no-p
 does, and `fgos session start` only
 fronts the live holder, so a bare start changes nothing): run `fgos session stop lead --name <headName> --reason "idle
 with unfinished phases"`, then `fgos session start lead --name <headName>`. The new lead resumes from the plan's facts
-(`fgos backlog show plan:<dir>`); the phase table it reads is their render.
+(`fgos backlog show plan:<dir>`), not from the phase table.
 A plan whose phases are all `done` is closed instead (Done plans). `already-live`, from a wake or a start, is never the
 whole answer to `plan-no-progress`.
 
@@ -74,13 +74,12 @@ then mark it handled.
 Close a `done` plan with one board line (plan program board rules in AGENTS.md, landed with `fgos land --paths` because
 it is text) and its backlog facts through the door: a row is created with `fgos backlog add --input -` (spec §4.3), one
 JSON object on stdin carrying `title`, `why`, `doneWhen`, `notes` and `area` (no `priority`: P1-P3 are retired); the door mints the id, stamps
-`created` and `createdBy` from your own Identity, records the `created` event and leaves the row's prose file pending for
-the next `fgos backlog checkpoint` — nothing is committed, and `plans/backlog.md` is a render written and landed by
-that checkpoint. A refusal
+`created` and `createdBy` from your own Identity and records the row with its text; no file is made and nothing is
+committed. A refusal
 names its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `priority-owner-only`,
 `near-duplicate` naming the row, `caller-unresolved`); a search that cannot run keeps the row and warns
-`dup-check-skipped`. `fgos session write` on `plans/backlog/*` edits a row's prose only, never a fact; every fact is
-written with `fgos backlog set|link` and read with `show|query`, and never by editing the index `plans/backlog.md`. The wake close step already stops an idle lead of a `done` plan, under either role shape (`head:lead-*` or `lead:<LANE>`); it leaves a busy or unknown lead and a lane session that still leads another plan. Stop by hand only what it left: a lead that was busy at the wake (`fgos session stop lead --name <headName> --reason "plan done"`). A lead started by hand has no run supervisor, so `session stop --role lead:<LANE>` answers `no-supervisor` (the wake records `stop-failed`); close that one by hand.
+`dup-check-skipped`. A row's text and every fact are
+written with `fgos backlog set|link` and read with `show|query`, never by editing a printed file. The wake close step already stops an idle lead of a `done` plan, under either role shape (`head:lead-*` or `lead:<LANE>`); it leaves a busy or unknown lead and a lane session that still leads another plan. Stop by hand only what it left: a lead that was busy at the wake (`fgos session stop lead --name <headName> --reason "plan done"`). A lead started by hand has no run supervisor, so `session stop --role lead:<LANE>` answers `no-supervisor` (the wake records `stop-failed`); close that one by hand.
 
 A cleanup finding (`worktree-delivered`, `branch-merged`, `worktree-abandoned`, `branch-unmerged`, `branch-remote`,
 `timer-leftover`) reaches your queue only while `watcher.notifyTo` is unset: name it in your wake report, then mark it

@@ -54,8 +54,7 @@ successor, continue after a stop. Never open a row or mint an id for a part the 
       `fgos backlog set <new row> --ceiling <ceiling>`. A source row with no ceiling gives none: the new rows then stay
       still, and you tell the owner so. No ceiling is ever raised past the source row's without the owner's word.
 
-No program runs this order for you. Then run `fgos backlog checkpoint` once and tell the owner the new ids, and which
-rows wait.
+No program runs this order for you. Then tell the owner the new ids, and which rows wait.
 
 ## What stays behind
 

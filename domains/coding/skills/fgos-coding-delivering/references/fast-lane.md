@@ -11,7 +11,7 @@ Claim the plan and set it `running` (`fgos-workflow`, "Leading a plan", "Start")
 (`fgos backlog show <id>`) and the generated phase file, then:
 
 1. **Widen once:** `fgos supervisor widen <dir> --phase 1 --path <p> [--path <p> ...] --criterion 1`, naming every path
-   the change needs, and read its ticket. A wrong widen still waiting is taken back with
+   the change needs, and read its ticket. A wrong widen is taken back with
    `fgos supervisor widen <dir> --phase 1 --path <p> --withdraw`.
 2. **Do the work** in your plan-branch worktree (`<plan dir name>-plan` on `<plan slug>/plan`, made before you
    started). Edit only the widened paths and what `verify.regenerate.run` rewrites. Test your change there; a build
@@ -25,10 +25,10 @@ Claim the plan and set it `running` (`fgos-workflow`, "Leading a plan", "Start")
    words: **is this still a fast job?** Read the ticket with `fgos ticket wait <id>`. If the reviewer ran
    on your own model, run it again on another (`--provider`). A blocking finding gets one fix round, then the reviewer
    reads that diff too. You never review your own work.
-4. **Verify** as the domain doctrine's pre-land verification says, then `fgos plan-branch-push` and `fgos land <plan slug>/plan --note <text>` (the note, as the
-   skill's "The land note" says).
-5. After the land set phase 1 `done` and the plan `done` (`fgos backlog set plan:<dir> --status done`). The next
-   checkpoint closes the row, so a `keepOpen` the plan needs must be on main before that `done`.
+4. **Verify.** This land is the last delivery, so first commit on the plan branch the closing report and `status: done`
+   in `plan.md`. Then verify as the domain doctrine's pre-land verification says, `fgos plan-branch-push` and
+   `fgos land <plan slug>/plan --note <text>` (the note, as the skill's "The land note" says).
+5. After the land set phase 1 `done` and the plan `done` as "Leading a plan", "Recording progress", says.
 
 A land refused because the target moved: sync it into the plan branch, verify again, land again:
 

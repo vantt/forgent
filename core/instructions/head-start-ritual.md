@@ -14,5 +14,5 @@ when:
     - head
 ---
 
-2. Read the portfolio: `fgos questions` for the owner questions still open, and plans/backlog.md for the work in flight.
+2. Read the portfolio: `fgos questions` for the owner questions still open, and `fgos backlog query ready` for the work in flight.
 3. Say in one line which pending question you resumed, or that none is pending, then continue; the ritual is not a finished turn.

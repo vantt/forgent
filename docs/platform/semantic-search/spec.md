@@ -109,10 +109,10 @@ index of its own: a score is only comparable inside the corpus that measured it,
 one index. It was added because a labelled sample of 60 open rows had 19 rows with a closed row or a plan of the same
 cause among the top three, 6 of them already done outright, at a noise lower than the advice of `rows`
 (section 12). Its `threshold` is the floor from which the store offers a hit as advice (at most three, best first); it
-refuses nothing. The caller hands the files in under `done/` (closed rows as they read when they were last filed, plan
-files as they read today). The backlog write door reads them from the tree: the archived rows
-(`plans/backlog-archive/`, where a checkpoint leaves a closed row's whole file) and the plans whose front matter says
-`status: done`; the event record keeps only a closed row's title, so it is never the source of text.
+refuses nothing. The caller hands the files in under `done/`. The backlog write door gathers them as follows: every row
+the record closed and holds the text of; each archived row (`plans/backlog-archive/`) the record does not hold, or holds
+closed with no text; and every done plan (`plans/<dir>/plan.md`, whole), done by the status the record holds, or by its
+front matter for a plan the record does not know.
 
 **Space `authority`.** It was added on a positive recall measure (section 13). Three things set it apart:
 
