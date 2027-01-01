@@ -1444,7 +1444,8 @@ fn run_listed(
 /// name its whole failure is `incomplete`. A test that kept results say passed at the branch point makes its check
 /// `introduced`, and a check whose every failing test they say failed there is `inherited`. Otherwise only the red
 /// checks run once more, narrowed to the failing tests nothing is kept of, in a check checkout of the branch point
-/// removed on every path; a red there that does not name its whole failure is `incomplete`. With no branch point, or
+/// removed on every path; a red there that does not name its whole failure, or that ends in another exit status than the
+/// tip's when every failing test was asked for, is `incomplete`. With no branch point, or
 /// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
 /// naming why the branch point was not measured, or a checkout that was not removed.
 pub fn mark_origins(
@@ -1570,6 +1571,11 @@ pub fn mark_origins(
             None => Origin::Incomplete,
             // A base red that does not name its whole failure may have stopped before what the tip reds on.
             Some(_) if !at_base.names_whole_failure() => Origin::Incomplete,
+            // Asked for every test the tip reds on, a check red for those alone ends there as it did on the tip. Another
+            // exit status is a red no test name explains. A narrower question proves nothing about the status.
+            Some(exit) if asked.len() == check.failing().len() && Some(exit) != check.exit => {
+                Origin::Incomplete
+            }
             Some(_) if asked.iter().all(|test| at_base.failing().contains(test)) => {
                 Origin::Inherited
             }

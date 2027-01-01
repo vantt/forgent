@@ -690,6 +690,24 @@ fn a_red_with_a_part_that_names_no_test_is_never_the_trunks_red() {
 }
 
 #[test]
+fn a_red_that_ends_in_another_exit_status_than_the_branch_points_is_never_the_trunks_red() {
+    let (_scratch, repo, _log) = repo();
+    // A composite check: the first runner fails as on the trunk; on the branch the second one fails too, writing no
+    // line at all, and the check ends with its status.
+    let script = format!(
+        "{}; r=1; test -f b.txt && r=3; exit $r",
+        report(&["alpha"])
+    );
+    let ladder = Ladder {
+        groups: vec![vec![check("two-runners", &script)]],
+        ..Ladder::default()
+    };
+    let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+    assert_eq!(verified.evidence["checks"][0]["origin"], "incomplete");
+    assert_eq!(verified.evidence["passed"], false);
+}
+
+#[test]
 fn a_test_run_side_that_fails_without_naming_a_test_says_so() {
     let (_scratch, repo, _log) = repo();
     fs::create_dir_all(repo.join(".fgos")).unwrap();
