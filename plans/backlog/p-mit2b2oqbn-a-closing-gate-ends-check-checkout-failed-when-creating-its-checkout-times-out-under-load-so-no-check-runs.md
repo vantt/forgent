@@ -2,7 +2,7 @@
 id: p-mit2b2oqbn
 title: A closing gate ends check-checkout-failed when creating its checkout times out under load, so no check runs
 status: proposed
-area: release
+area: packaging-distribution
 workType: task
 created: 2026-12-25
 createdBy: supervisor:fgos-t6qc@fg-server
