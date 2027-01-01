@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A catalog the machine builds of Areas, components, pages, changes and views, the write rules around it, and a first full pass on supervision"
-status: draft
+status: ready
 base: 7eda40a5e058f5090bbe59871a70425ce81f9132
 blockedBy: []
 source:
