@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority for committing an accepted change to the trunk: a branch or exact main-checkout paths, merged cleanly onto the current trunk tip, refused when the trunk changed the same paths since the branch's base, and pushed, published and recovered under the merge slot
 Design status: Settled by the owner (brainstorm plans/reports/brainstorm-261215-1137-core-domain-responsibility-land.md, 2026-12-15) and decided inside that frame by plan 261215-1220-land-trunk-transaction-only
-Implementation: crate fgos-land at packages/land/rust, host wiring apps/fgos/src/wiring/land.rs (plan 261215-1220-land-trunk-transaction-only). The legacy door in packages/supervision/rust/src/land.rs, which ran gates and work-item steps, is deleted; its work-item steps are `fgos backlog checkpoint` (apps/fgos/src/wiring/backlog_checkpoint.rs).
+Implementation: crate fgos-land at packages/land/rust, host wiring apps/fgos/src/wiring/land.rs (plan 261215-1220-land-trunk-transaction-only). The legacy door in packages/supervision/rust/src/land.rs, which ran gates and work-item steps, is deleted; its work-item steps are gone from the land path: work-item facts are written to the record, and `fgos backlog print` (apps/fgos/src/wiring/backlog_print.rs) is an ordinary client of this door.
 Canonical: Yes for the scope below
 Owner: Land component
 Source: packages/land/rust (crate fgos-land), apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/
@@ -14,7 +14,7 @@ Provenance: plans/261215-1220-land-trunk-transaction-only/plan.md (2026-12-15); 
 Writer type: Agent draft writer
 Canonical for: The land door (`fgos land`), its transaction, the base-overlap refusal, its refusal contract and the land attempt record
 Use this when: Changing what `fgos land` checks, commits, pushes or refuses
-Do not use this for: When a plan lands and the reaction to a refusal (Supervision), what is verified before a land (the producing domain's doctrine, domains/coding/AGENTS.md for code), work item renders and their landing (Work item, `fgos backlog checkpoint`), Git mutation primitives and the merge-slot lock (Git, Holder-lock), the head land frame (Run supervisor)
+Do not use this for: When a plan lands and the reaction to a refusal (Supervision), what is verified before a land (the producing domain's doctrine, domains/coding/AGENTS.md for code), what the backlog print writes and checks (Work item, `fgos backlog print`), Git mutation primitives and the merge-slot lock (Git, Holder-lock), the head land frame (Run supervisor)
 Last reviewed: 2026-12-16
 Related:
 - docs/platform/supervision/spec.md
@@ -50,8 +50,8 @@ only the trunk can answer: did the trunk move under the same paths.
 - The land attempt record (`fgos.land.attempt`).
 
 ### Must not own
-- Work item records and their renders (owned by Work item: `fgos backlog checkpoint` renders them and lands them through
-  this door as a plain client).
+- Work item records and their printed files (owned by Work item: `fgos backlog print` writes them on its own branch and
+  lands it through this door as a client, with its own consent, below).
 - Plan, backlog and discussion files. The plan-file guards (footprint, host, contract marker, claim lines) are
   supervision's (`fgos_supervision::plan_guard`), asked by the head land frame (`fgos_run_supervisor::head_relay::land`)
   and by this door's consent step for a branch land. Which files are plans is not the door's either: each domain pack
@@ -174,14 +174,13 @@ and at most one friction per code per 30 minutes, written by the host where the 
 `step`; only a refusal raised outside every step (before the land ran, or a code like `land-retries-exhausted`) is
 read from its code, `prepare` when no step claims it. The friction detail names the step, the sub-step, the code, the
 time, the branch and, for a Git deadline, the Git command and its times; never the refusal's own text. The
-`fgos.land.refusal` kind is declared in the land crate's `observe-kinds.json`. `fgos backlog checkpoint` lands through
-the same door and answers the same detail, Git command and times included (2026-12-18).
+`fgos.land.refusal` kind is declared in the land crate's `observe-kinds.json`. The backlog print lands through the
+same door.
 
 Retired with this split: `land-gate-missing`, `land-gate-failed`, `land-regenerate-failed`, `land-test-unknown`,
 `land-test-unrunnable`, `land-target-busy`, `land-target-unavailable` and every `land-backlog-*` and
 `land-checkpoint-*` code. `footprint-change-refused`, `host-change-refused` and `plan-contract-marker-removed` are the
-head land frame's; `land-question-ref-missing` and `pending-widen-unreadable` are per-file findings of
-`fgos backlog checkpoint`. `fgos land --test` is a retired flag: the host refuses it with a hint.
+head land frame's. `fgos land --test` is a retired flag: the host refuses it with a hint.
 
 ## 5. Trust boundary
 
@@ -206,7 +205,18 @@ the Git door and hands its footprint to the human gate door as the merge's appro
 branch that serves no running plan, a claim without a base, or a file that cannot be read or names no footprint gives
 no scope, and the merge is decided on its diff alone. The plan is never named by a flag.
 
+**The backlog print brings its own consent.** `fgos backlog print` (work-state spec) is a squash branch land whose
+consent port runs a fixed check on the branch's real diff instead of the merge consent: the branch is under
+`backlog-print/`; every path written or deleted is `plans/backlog.md`, a row file or an archived row file; and every
+deleted file is an open row that reappears in the archive under its own name with the same id. Anything else is
+refused. The command takes no path and no text, so a caller cannot choose what it lands.
+
 ## 6. Lịch sử quyết định
+
+- 2027-01-01 — The backlog print lands with its own consent, and the checkpoint is removed (plan
+  `261231-1228-backlog-view-off-main`, owner question `q-gjfphpzv3t`; no new D-ADR, no locked law changes). An archive
+  move deletes a tracked file, which the merge consent would put to the owner at every print; the fixed diff check
+  stands in its place. This replaces what earlier entries here say of `fgos backlog checkpoint`.
 
 - 2026-12-26 — A dirty main-checkout file that already holds the incoming content no longer refuses a branch land or a
   catch-up (no new D-ADR, no locked law changes); the file is never written. A paths land still counts every dirty

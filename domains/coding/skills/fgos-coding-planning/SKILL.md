@@ -45,8 +45,10 @@ If your start carries a `Where the talk stood` section, your first reply says wh
    Authority map. Run `fgos coding authority locate "<one sentence>"` for each new thing. Full mechanics, open it now:
    `references/approach-and-shape.md`.
 3. **Write** `plans/<dir>/plan.md` and its phase files per `../_shared/plan-contract.md`, with `<dir>` from
-   `fgos convention path --kind plan`. Write `host` (an Identity machine id) only when the discussion or the owner names
-   the machine that must run the plan; otherwise leave it out, so any machine may claim it. **Unattended run**: per the
+   `fgos convention path --kind plan`. Write no `host` or `base` line: both are facts of the record. Only when the
+   discussion or the owner names the machine that must run the plan, pin it with
+   `fgos backlog set plan:<dir> --host <machine-id>`; otherwise set no pin, so any machine may claim it. `base` comes
+   from your claim (step 7). **Unattended run**: per the
    units `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in .fgos/instructions/effective/rules.json) and
    `coding-footprint-tracing` (`domains/coding/instructions/coding-footprint-tracing.md`): trace the footprint and mark
    every criterion as they say.
@@ -66,7 +68,12 @@ If your start carries a `Where the talk stood` section, your first reply says wh
    A plan with `Mode: high-risk`, or whose footprint crosses three or more rows of the Authority map's model (without a
    model: top-level components), gets a second fresh agent too: a red team that tries to break the plan (what fails
    halfway, what it forgets to move, how it is undone). Its findings and dispositions go in the same section.
-7. Run `fgos coding plan check plans/<dir> --as ready` and fix every error but one: a Beyond-the-rule item has no
+7. Give the plan's claim its base, the full sha of the commit you wrote the plan against:
+   `fgos backlog claim plan:<dir> --holder <your head role> --claim-base <sha>`. When you already hold that claim, a
+   plain `claim` refuses `held-claimed:<your head role>`: use
+   `fgos backlog claim plan:<dir> --advance --holder <your head role> --claim-base <sha>`. A refusal
+   `deviation-why-required` asks for `--why "<reason>"` on the first form. Then run
+   `fgos coding plan check plans/<dir> --as ready` and fix every error but one: a Beyond-the-rule item has no
    answered `q-` id until the owner answers.
 8. **Ask for approval** and end the turn:
    `fgos questions ask --input <file|-> --ref plan:<dir>`, in the shape of [Approval question](#approval-question).

@@ -1,1 +1,6 @@
 - Added: `fgos backlog print` prints the record to the backlog files on main and lands them; the scheduler runs it every four hours (`backlog.print.intervalSec`, `backlog.print.enabled`), and doctor's `backlog-print` row warns when the print is old, a file was left alone or a row's text is not copied.
+- Added: a backlog row's text is written with one command and no draft file (`fgos backlog set <id> --replace <section>`, `--append-note`, `--rewrite <section>`), and `fgos backlog import --text` copies the text of the existing row files into the record.
+- Changed: facts and row text live in the event record and are visible on every machine at once; main's row files and `plans/backlog.md` are a dated copy, not edited by hand, and a widen of a plan's footprint is a fact of the plan that is no longer written into `plan.md`.
+- Changed: `fgos backlog set plan:<dir> --status done` closes the plan and the rows it cites in one write, and refuses all of them when one row cannot close.
+- Changed: a discussion is put to the owner for approval on its branch, before it lands.
+- Removed: `fgos backlog checkpoint`, pending row files and `session write` on the printed backlog files. Upgrade step for every project that uses fgOS: activate this release on all its machines, then run `fgos backlog import --text` once on each.
