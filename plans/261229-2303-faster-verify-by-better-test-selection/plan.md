@@ -356,3 +356,8 @@ selection. Landed 381b7a0dd9 (code) and 0426a768fe (config); release e0cfa37602e
 owner. Full Rust suite on this machine: 837 s with nextest, 2583 s with cargo test in the same day release check. Phases 7-8
 are stopped and kept on the local branches p07 and p08; 9 and 10 are deferred. Next (not yet approved): option B of
 reports/speed-investigation/result.md.
+
+## Owner decisions, 2027-01-01
+
+- Finish the plan in full (all 20 criteria).
+- Phase 8 (answer "A" in chat): input lists are recorded only by the nightly full run, not by every run; a test with no list is selected by the rule in use today. This narrows criterion 14 ("the harness records input lists on every test run") to the nightly full run. Reason: recording with strace made verify slower (full 1,919 s to 3,208 s; documentation only 210 s to 3,174 s).
