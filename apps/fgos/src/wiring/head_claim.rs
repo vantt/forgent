@@ -531,26 +531,40 @@ const RELEASE_WINDOW: Duration = Duration::from_secs(30);
 /// Where a run that stopped at [`RELEASE_WINDOW`] ended, in the main checkout.
 const RELEASE_CURSOR: &str = ".fgos/runtime/keeper/claim-release-after";
 
-/// Hands `claims` to `give` one by one, starting behind the address `after` and going around. `give` judges a claim
-/// and answers whether it tried to release it. After a first try, none is looked at once `spent` says the time is
-/// over. Answers where a run stopped that way, none when every claim had its turn. The next run starts behind that
-/// address, so a claim that fails again and again never keeps the ones behind it waiting.
+/// What one claim's turn came to.
+enum Turn {
+    /// No release was tried.
+    Passed,
+    /// A release was tried, or the lock for it could not be had.
+    Tried,
+    /// The time ran out before the release could start: the run stops, and the next one still has this claim to try.
+    Late,
+}
+
+/// Hands `claims` to `give` one by one, starting behind the address `after` and going around. `give` judges a claim,
+/// which takes time, so right before it starts a release it asks the check it is handed whether the time is over.
+/// After a first try, no claim is looked at and no release starts once `spent` says so. Answers where a run stopped
+/// that way, none when every claim had its turn. The next run starts behind that address, so a claim that fails again
+/// and again never keeps the ones behind it waiting.
 fn give_in_turn<T>(
     claims: BTreeMap<String, T>,
     after: &str,
     spent: impl Fn() -> bool,
-    mut give: impl FnMut(String, T) -> bool,
+    mut give: impl FnMut(String, T, &dyn Fn() -> bool) -> Turn,
 ) -> Option<String> {
     let (behind, ahead): (Vec<_>, Vec<_>) = claims
         .into_iter()
         .partition(|(address, _)| address.as_str() <= after);
     let mut tried: Option<String> = None;
     for (address, claim) in ahead.into_iter().chain(behind) {
-        if tried.is_some() && spent() {
+        let over = || tried.is_some() && spent();
+        if over() {
             return tried;
         }
-        if give(address.clone(), claim) {
-            tried = Some(address);
+        match give(address.clone(), claim, &over) {
+            Turn::Passed => {}
+            Turn::Tried => tried = Some(address),
+            Turn::Late => return tried,
         }
     }
     None
@@ -606,60 +620,69 @@ pub(super) fn release_ended_claims(
     let after = std::fs::read_to_string(&cursor).unwrap_or_default();
     let started = Instant::now();
     let spent = || started.elapsed() >= RELEASE_WINDOW;
-    let stopped = give_in_turn(own, &after, spent, |address, (holder, known, claim)| {
-        let status = portfolio::discussion_status_on_record(&artifacts, &address);
-        let closed = portfolio::work_closed(status.as_deref());
-        let of_a_row = address.strip_prefix("discussion:").is_some_and(is_row_id);
-        let ended = |artifacts: &BTreeMap<String, portfolio::ArtifactFacts>| {
-            let status = portfolio::discussion_status_on_record(artifacts, &address);
-            Ok(if portfolio::work_closed(status.as_deref()) {
-                true
-            } else if let Some(item) = holder.strip_prefix("discover:") {
-                !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
-            } else if of_a_row && holds_rows_for_discussions(&main, &holder) {
-                // A row has no status of its own: its discussions say when it is over.
-                portfolio::row_claim_ended(&row_discussion_statuses(
-                    &main, &me, &address, &holder, artifacts,
-                )?)
-            } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
-                true
-            } else {
-                portfolio::planner_claim_ended(&address, &holder, &plans)
-                    && matches!(super::head_session::identity_holder(&holder), Ok(None))
-            })
-        };
-        match portfolio::still_ended(&record, &artifacts, &ended) {
-            Ok(true) => {}
-            Ok(false) => return false,
-            Err(why) => {
-                failed.push((address, why));
-                return false;
+    let stopped = give_in_turn(
+        own,
+        &after,
+        spent,
+        |address, (holder, known, claim), over| {
+            let status = portfolio::discussion_status_on_record(&artifacts, &address);
+            let closed = portfolio::work_closed(status.as_deref());
+            let of_a_row = address.strip_prefix("discussion:").is_some_and(is_row_id);
+            let ended = |artifacts: &BTreeMap<String, portfolio::ArtifactFacts>| {
+                let status = portfolio::discussion_status_on_record(artifacts, &address);
+                Ok(if portfolio::work_closed(status.as_deref()) {
+                    true
+                } else if let Some(item) = holder.strip_prefix("discover:") {
+                    !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
+                } else if of_a_row && holds_rows_for_discussions(&main, &holder) {
+                    // A row has no status of its own: its discussions say when it is over.
+                    portfolio::row_claim_ended(&row_discussion_statuses(
+                        &main, &me, &address, &holder, artifacts,
+                    )?)
+                } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
+                    true
+                } else {
+                    portfolio::planner_claim_ended(&address, &holder, &plans)
+                        && matches!(super::head_session::identity_holder(&holder), Ok(None))
+                })
+            };
+            match portfolio::still_ended(&record, &artifacts, &ended) {
+                Ok(true) => {}
+                Ok(false) => return Turn::Passed,
+                Err(why) => {
+                    failed.push((address, why));
+                    return Turn::Passed;
+                }
             }
-        }
-        let _lock = match claim_lock(&main, &holder) {
-            Ok(lock) => lock,
-            Err(why) => {
-                failed.push((address, why));
-                return true;
+            let _lock = match claim_lock(&main, &holder) {
+                Ok(lock) => lock,
+                Err(why) => {
+                    failed.push((address, why));
+                    return Turn::Tried;
+                }
+            };
+            // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
+            if publishing(&main, &holder) {
+                return Turn::Passed;
             }
-        };
-        // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
-        if publishing(&main, &holder) {
-            return false;
-        }
-        // A discovery still claimed with no process was cut off.
-        let reason = match !closed && holder.starts_with("discover:") {
-            true => WORK_FAILED,
-            false => WORK_ENDED,
-        };
-        let judged = Judged { claim, status };
-        match release(&record, &address, &holder, known, reason, Some(judged)) {
-            // Changed since it was judged: the next run judges it again.
-            Err(why) if why != JUDGED_CHANGED => failed.push((address, why)),
-            _ => {}
-        }
-        true
-    });
+            // Judging and the wait for the lock take time of their own.
+            if over() {
+                return Turn::Late;
+            }
+            // A discovery still claimed with no process was cut off.
+            let reason = match !closed && holder.starts_with("discover:") {
+                true => WORK_FAILED,
+                false => WORK_ENDED,
+            };
+            let judged = Judged { claim, status };
+            match release(&record, &address, &holder, known, reason, Some(judged)) {
+                // Changed since it was judged: the next run judges it again.
+                Err(why) if why != JUDGED_CHANGED => failed.push((address, why)),
+                _ => {}
+            }
+            Turn::Tried
+        },
+    );
     if let Some(address) = stopped {
         let written = cursor
             .parent()
@@ -1023,15 +1046,15 @@ mod tests {
                 held.clone(),
                 &after,
                 || true,
-                |address, ()| {
+                |address, (), _| {
                     if address == "a" {
-                        return false;
+                        return Turn::Passed;
                     }
                     tried.push(address.clone());
                     if address != "b" {
                         gone.push(address);
                     }
-                    true
+                    Turn::Tried
                 },
             );
             for address in gone {
@@ -1047,13 +1070,37 @@ mod tests {
             claims(),
             "b",
             || false,
-            |address, ()| {
+            |address, (), _| {
                 seen.push(address);
-                true
+                Turn::Tried
             },
         );
         assert_eq!(stopped, None);
         assert_eq!(seen, ["c", "d", "a", "b"]);
+
+        // The time runs out while "b", the last in turn, is judged: its release does not start, and the next run,
+        // which starts with it, releases it.
+        let late = std::cell::Cell::new(false);
+        let mut after = String::new();
+        let mut released = Vec::new();
+        for _ in 0..2 {
+            late.set(false);
+            let stopped = give_in_turn(
+                BTreeMap::from(["a", "b"].map(|a| (a.to_owned(), ()))),
+                &after,
+                || late.get(),
+                |address, (), over| {
+                    late.set(late.get() || address == "b");
+                    if over() {
+                        return Turn::Late;
+                    }
+                    released.push(address);
+                    Turn::Tried
+                },
+            );
+            after = stopped.unwrap_or(after);
+        }
+        assert_eq!(released, ["a", "b"]);
     }
 
     // Why no existing test proves it: the release tests run with no land; this is what keeps a claim across one.
