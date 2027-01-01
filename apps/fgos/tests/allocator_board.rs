@@ -96,7 +96,25 @@ fn an_item_added_by_any_caller_is_on_the_board_and_gets_a_machine_with_no_caller
     }
 
     // What a run has to tell the owner is raised once: here, a pin on a machine nothing hears from.
-    // Pinned to this machine, the answer says the next phase and the room there, listed or not.
+    // Pinned to this machine, the answer says the next phase and the room there, listed or not. The first row's
+    // start is under way by now, so a row no run has listed yet is asked.
+    let next = a.root.join("next.json");
+    fs::write(
+        &next,
+        json!({ "title": "Oil the hinge", "why": "It squeaks.", "doneWhen": "It does not.",
+            "notes": "fixture", "area": "workflow" })
+        .to_string(),
+    )
+    .unwrap();
+    let added = data(&a.run(&[
+        "backlog",
+        "add",
+        "--input",
+        next.to_str().unwrap(),
+        "--json",
+    ]));
+    let item = added["id"].as_str().unwrap().to_owned();
+    data(&a.run(&["backlog", "set", &item, "--ceiling", "execute", "--json"]));
     let here = data(&a.run(&["backlog", "set", &item, "--host", &a.id, "--json"]));
     let words = here["placement"].as_str().unwrap();
     for part in ["Its next phase is coding/", "has room: ", "--no-host"] {
@@ -211,4 +229,45 @@ fn with_700_items_one_answer_stays_small_and_its_pages_reach_every_item() {
         page.after = answer.rows.last().map(|r| r.item.clone());
     }
     assert_eq!(seen, 700);
+}
+
+// The other board tests read a seat origin answers for: none tells an unread seat from one nobody holds.
+#[test]
+fn a_board_whose_origin_is_away_says_the_seat_was_not_read() {
+    let world = World::new("away");
+    let a = &world.a;
+    a.watch();
+    let read = || data(&a.run(&["supervisor", "board", "--json"]));
+    let unheld = read();
+    assert_follows_the_contract(&unheld);
+    assert_eq!(unheld["seat"].get("unread"), None, "{unheld}");
+    a.keep();
+    let held = read();
+    assert_eq!(held["seat"]["holder"], a.id.as_str(), "{held}");
+
+    let away = world.remote.with_extension("away");
+    fs::rename(&world.remote, &away).unwrap();
+    let board = read();
+    assert_follows_the_contract(&board);
+    assert_eq!(
+        board["seat"]["unread"], "held-origin-unreachable",
+        "{board}"
+    );
+    assert_eq!(board["seat"].get("holder"), None, "{board}");
+    assert!(
+        board["rows"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()),
+        "{board}"
+    );
+    let text = a.run(&["supervisor", "board"]);
+    assert!(
+        String::from_utf8_lossy(&text.stdout)
+            .contains("not read from origin: held-origin-unreachable"),
+        "{}",
+        two_machines::said(&text)
+    );
+
+    fs::rename(&away, &world.remote).unwrap();
+    assert_eq!(read()["seat"], held["seat"]);
 }

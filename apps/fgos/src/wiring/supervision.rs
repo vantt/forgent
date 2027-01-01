@@ -4825,11 +4825,18 @@ impl keep::Wake for WakeInProcess {
         }
     }
 
-    fn head_waits(&self) -> bool {
+    fn awaits_admission(&self) -> bool {
         let project = seat_project(&self.root);
-        lanes::read_waiters(&fgos_holder_lock::state_root::lock_root())
+        let head_waits = lanes::read_waiters(&fgos_holder_lock::state_root::lock_root())
             .iter()
-            .any(|(_, w)| w.project == project && w.kind != lanes::WORKER_KIND)
+            .any(|(_, w)| w.project == project && w.kind != lanes::WORKER_KIND);
+        head_waits || {
+            let main = fgos_git::main_checkout_root(&self.root)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| self.root.clone());
+            super::allocator::run::list(&main).unstarted
+        }
     }
 
     fn admit_waiting(&self) {

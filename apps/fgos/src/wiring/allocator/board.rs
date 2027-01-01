@@ -72,13 +72,17 @@ pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
         None => State::default(),
     };
     let now = u64::try_from(supervision::now_secs()).unwrap_or(0);
-    let seat = OriginSeat::new(main, &state, &machine, &writer, now)
-        .peek()
-        .unwrap_or(SeatState {
-            holder: None,
-            epoch: recorded.highest_seat_epoch(),
-            succeeded_at: None,
-        });
+    // A clone with no origin has no seat; one whose origin cannot be read does not know who holds it.
+    let (seat, seat_unread) = match OriginSeat::new(main, &state, &machine, &writer, now).peek() {
+        Ok(found) => (found, None),
+        Err(why) if run::has_origin(main) => (None, Some(run::of_failure(&why).to_owned())),
+        Err(_) => (None, None),
+    };
+    let seat = seat.unwrap_or(SeatState {
+        holder: None,
+        epoch: recorded.highest_seat_epoch(),
+        succeeded_at: None,
+    });
     let phases_of = recorded.started().into_iter().map(|e| e.phase).collect();
     let adapters = Adapters::viewing(main, phases_of, neighbours)?;
     let snapshot = run::take(main, &adapters, &recorded, seat, now)?.snapshot;
@@ -171,6 +175,7 @@ pub fn survey(main: &Path, neighbours: bool) -> Result<Survey, PortError> {
             plan_holds,
             would,
             fell_back,
+            seat_unread,
         },
         project,
     })
@@ -187,7 +192,11 @@ fn word(value: &impl serde::Serialize) -> String {
 pub fn text(board: &Board) -> String {
     let mut out = String::new();
     let holder = board.seat.holder.as_deref().unwrap_or("-");
-    let _ = writeln!(out, "seat {holder} epoch {}", board.seat.epoch);
+    let _ = write!(out, "seat {holder} epoch {}", board.seat.epoch);
+    if let Some(why) = &board.seat.unread {
+        let _ = write!(out, ", not read from origin: {why}");
+    }
+    out.push('\n');
     for row in &board.rows {
         let _ = write!(
             out,

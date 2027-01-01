@@ -200,7 +200,56 @@ fn a_ready_plan_pinned_only_in_its_file_is_listed_on_its_machine_alone_and_refus
         "{}",
         said(&out)
     );
-    assert!(git(&world.remote, &["for-each-ref", "refs/fgos/claims/plan"]).is_empty());
+    // Listed for the seat's own machine, the run that listed it admitted it; listed for the other, nothing took it.
+    let claims = git(&world.remote, &["for-each-ref", "refs/fgos/claims/plan"]);
+    assert_eq!(!claims.is_empty(), far.id == a.id, "{claims}");
+}
+
+// The test above stops at the list; this one proves the listed machine acts on it with no event to wake it.
+#[test]
+fn a_plan_the_seat_listed_for_the_other_machine_is_admitted_there_with_no_event() {
+    let world = World::new("listed");
+    let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+    for machine in [a, b] {
+        machine.watch();
+        machine.map_events();
+    }
+    a.knows(b, &b.id);
+    b.knows(a, &a.id);
+    // `a` takes the seat before there is anything to list.
+    a.keep();
+    assert_eq!(world.seat_holder(), Some(a.id.clone()));
+    data(&b.run(&["presence", "heartbeat", "--json"]));
+    data(&a.run(&["backlog", "set", item, "--ceiling", "execute", "--json"]));
+
+    let plan = "261227-0000-door";
+    let address = format!("plan:{plan}");
+    fs::create_dir_all(a.root.join("plans").join(plan)).unwrap();
+    fs::write(
+        a.root.join("plans").join(plan).join("plan.md"),
+        format!(
+            "---\ncontract: plan-v1\ntitle: door\nstatus: ready\npriority: P2\nhost: {}\nsource:\n  - {item}\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n\n## Phases\n\n| id | title | depends-on | footprint | status |\n| --- | --- | --- | --- | --- |\n| 1 | Door | - | src/** | draft |\n",
+            b.id
+        ),
+    )
+    .unwrap();
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    git(&a.root, &["add", "plans/261227-0000-door"]);
+    git(&a.root, &["commit", "-q", "-m", "plan"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+    data(&a.run(&["backlog", "set", &address, "--status", "ready", "--json"]));
+    a.keep();
+    exchange(&world);
+    git(&b.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    let claimed = || {
+        let reference = format!("refs/fgos/claims/plan/{plan}");
+        !git(&world.remote, &["for-each-ref", &reference]).is_empty()
+    };
+    assert!(!claimed(), "the seat's machine starts nothing of it");
+    let queued = data(&b.run(&["supervisor", "queue", "--json"]));
+
+    let report = b.keep();
+    assert!(claimed(), "queue before: {queued}\n{report}");
 }
 
 #[test]
@@ -979,7 +1028,18 @@ fn an_item_goes_through_every_phase_across_two_machines() {
     b.knows(a, &a.id);
     a.map_events();
     b.map_events();
-    let row = data(&a.run(&["backlog", "set", item, "--ceiling", "execute", "--json"]));
+    // Discovery, pinned before the first keeper run, which would otherwise start it where it lists it.
+    data(&b.run(&["presence", "heartbeat", "--json"]));
+    let row = data(&a.run(&[
+        "backlog",
+        "set",
+        item,
+        "--ceiling",
+        "execute",
+        "--host",
+        &b.id,
+        "--json",
+    ]));
     assert!(row.is_object(), "{row}");
     a.keep();
     assert_eq!(world.seat_holder(), Some(a.id.clone()));
@@ -990,8 +1050,7 @@ fn an_item_goes_through_every_phase_across_two_machines() {
         board_row(a, item)
     );
 
-    // Discovery, pinned: the other machine is refused and the pinned one runs it.
-    data(&a.run(&["backlog", "set", item, "--host", &b.id, "--json"]));
+    // The other machine is refused and the pinned one runs it.
     exchange(&world);
     let refused = a.discover(item);
     assert!(
@@ -1050,7 +1109,9 @@ exit 0"##,
     fs::write(
         a.root.join("plans").join(plan).join("plan.md"),
         format!(
-            "---\ncontract: plan-v1\ntitle: door\nstatus: ready\npriority: P2\nsource:\n  - {item}\n  - plans/discussions/{dir}/DISCUSSION.md\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n\n## Phases\n\n| id | title | depends-on | footprint | status |\n| --- | --- | --- | --- | --- |\n| 1 | Door | - | src/** | draft |\n"
+            "---\ncontract: plan-v1\ntitle: door\nstatus: ready\npriority: P2\nhost: {host}\nsource:\n  - {item}\n  - plans/discussions/{dir}/DISCUSSION.md\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n\n## Phases\n\n| id | title | depends-on | footprint | status |\n| --- | --- | --- | --- | --- |\n| 1 | Door | - | src/** | draft |\n",
+            // The second machine leads it, so the first one's keeper run must not admit it.
+            host = b.id
         ),
     )
     .unwrap();

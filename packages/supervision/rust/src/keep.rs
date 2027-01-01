@@ -41,8 +41,9 @@ pub trait Wake {
     fn wake(&self, kind: &str, subject: &str) -> WakeOutcome;
     /// Stop the project's supervisor only when it is live and idle.
     fn stop_stuck(&self, subject: &str) -> StopOutcome;
-    /// Whether this project has a head waiting marker, fresh or expired.
-    fn head_waits(&self) -> bool {
+    /// Whether a run that woke nobody still has something for admission: a head waiting marker, fresh or expired,
+    /// or an entry on this machine's list that has not started.
+    fn awaits_admission(&self) -> bool {
         false
     }
     /// Admission and the keeper without the supervisor decision: it starts and replaces no supervisor.
@@ -426,8 +427,9 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             }
         }
     }
-    // A seat freed by another project, or a reboot, raises no event here: a waiting head is judged every run.
-    if !admitted && ports.wake.head_waits() {
+    // A seat freed by another project, a reboot, or an item another machine listed for this one raises no event
+    // here: what awaits admission is judged every run.
+    if !admitted && ports.wake.awaits_admission() {
         ports.wake.admit_waiting();
     }
     laps.done("wake");

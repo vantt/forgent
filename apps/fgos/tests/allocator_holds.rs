@@ -99,38 +99,63 @@ fn install_coding_routes(root: &Path) {
 #[test]
 fn a_hold_that_arrives_after_an_item_was_listed_stops_its_start_until_it_is_released() {
     let world = World::new("hold-listed");
-    let a = &world.a;
-    install_coding_routes(&a.root);
-    a.watch();
+    let (a, b) = (&world.a, &world.b);
+    for machine in [a, b] {
+        install_coding_routes(&machine.root);
+        machine.watch();
+        machine.map_events();
+    }
+    a.knows(b, &b.id);
+    b.knows(a, &a.id);
+    // A keeper run starts what it lists for its own machine, so the row is listed for the other one: `a` takes the
+    // seat and lists it for `b`, which has run nothing yet.
+    a.keep();
+    data(&b.run(&["presence", "heartbeat", "--json"]));
     data(&a.run(&[
         "backlog",
         "set",
         &world.item,
         "--ceiling",
         "execute",
+        "--host",
+        &b.id,
         "--json",
     ]));
-    let row = || data(&a.run(&["supervisor", "board", "--json"]))["rows"][0].clone();
     a.keep();
+    let exchange = || {
+        for machine in [a, b, a, b] {
+            data(&machine.run(&["store", "sync", "--json"]));
+        }
+    };
+    exchange();
+    let row = || data(&b.run(&["supervisor", "board", "--json"]))["rows"][0].clone();
     assert_eq!(row()["status"], "next", "{}", row());
+    assert_eq!(row()["machine"], b.id.as_str(), "{}", row());
 
-    let id = hold(a, &["--item", &world.item]);
-    a.run(&["supervisor", "wake", "--json"]);
-    // A discovery's claim is taken before its start is recorded, in the wake itself.
+    let id = hold(b, &["--item", &world.item]);
+    b.keep();
+    // A discovery's claim is taken before its start is recorded, in the run itself.
     assert_eq!(world.claim_ref(&world.item), None, "{}", row());
-    assert_eq!(a.started(), 0, "{}", row());
-    assert_eq!(row()["heldBy"], id.as_str(), "{}", row());
-    let placed = holds(a)[0].clone();
+    assert_eq!(b.started(), 0, "{}", row());
+    // The seat's next run takes the listed entry back and says what keeps the row.
+    exchange();
+    a.keep();
+    let decided = data(&a.run(&["supervisor", "board", "--json"]))["rows"][0].clone();
+    assert_eq!(decided["heldBy"], id.as_str(), "{decided}");
+    let placed = holds(b)[0].clone();
     assert_eq!(placed["reason"], "quiet night", "{placed}");
     let by_whom = placed["by"].as_str().unwrap();
     assert!(by_whom.starts_with("secretary "), "{placed}");
     assert!(placed["since"].is_string(), "{placed}");
 
     let release = ["supervisor", "release-hold", &id, "--json"];
-    data(&by(a, "secretary", &release));
-    a.run(&["supervisor", "wake", "--json"]);
+    data(&by(b, "secretary", &release));
+    exchange();
+    a.keep();
+    exchange();
+    b.keep();
     let until = Instant::now() + Duration::from_secs(120);
-    while a.started() == 0 {
+    while b.started() == 0 {
         assert!(
             Instant::now() < until,
             "nothing started after the release: {}",

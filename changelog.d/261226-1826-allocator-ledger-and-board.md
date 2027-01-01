@@ -14,3 +14,5 @@
 - Fixed: a keeper run under a hold reads what the hold is judged from once, not once per record, so it takes about as long as a run without one.
 - Fixed: a shaper or planner start that fails gives back what it claimed, so a machine whose terminal host is broken no longer keeps discussions from other machines. A second start of a head while one is still running is refused `start-in-progress`.
 - Changed: a running plan whose unfinished phases are all parked no longer takes one of the two planner places; it still counts for `supervisor.maxLeads`.
+- Fixed: when origin cannot be read, `fgos supervisor board` says `held-origin-unreachable` on its seat line instead of showing a seat nobody holds.
+- Fixed: a keeper run starts what is listed for its machine even when no event woke it, so work listed by another machine no longer waits for an unrelated event.

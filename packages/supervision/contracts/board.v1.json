@@ -390,6 +390,11 @@
         "succeededAt": {
           "type": "integer",
           "minimum": 0
+        },
+        "unread": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The reason word when the seat could not be read from origin: the holder is then unknown, not absent, and the epoch is the ledger's. Absent when the seat was read."
         }
       }
     }

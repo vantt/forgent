@@ -34,7 +34,7 @@ fn failed(port: &'static str, detail: impl ToString) -> PortError {
 }
 
 /// Whether the clone at `main` has an origin: without one there is no seat, and no allocator.
-fn has_origin(main: &Path) -> bool {
+pub(super) fn has_origin(main: &Path) -> bool {
     use fgos_git::Inspect;
     fgos_git::GitDriver::open_at(main)
         .ok()
@@ -68,6 +68,8 @@ pub struct List {
     pub plans: Vec<String>,
     pub records: Vec<String>,
     pub unlisted: &'static str,
+    /// Whether an entry listed for this machine, plan or not, has not started.
+    pub unstarted: bool,
 }
 
 impl Default for List {
@@ -76,6 +78,7 @@ impl Default for List {
             plans: Vec::new(),
             records: Vec::new(),
             unlisted: NOT_LISTED,
+            unstarted: false,
         }
     }
 }
@@ -89,7 +92,7 @@ fn word(text: &str) -> &'static str {
 }
 
 /// The word a failed run leaves.
-fn of_failure(why: &PortError) -> &'static str {
+pub(super) fn of_failure(why: &PortError) -> &'static str {
     let has = |codes: &[&str]| codes.iter().any(|code| why.detail.contains(code));
     if has(&["claim-git-unavailable", "claim-fetch-rejected"]) {
         ORIGIN_UNREACHABLE
@@ -128,6 +131,7 @@ pub fn list(main: &Path) -> List {
     };
     let listed = recorded.list_of(&machine);
     let started = recorded.started();
+    list.unstarted = !listed.is_empty();
     list.plans = listed
         .iter()
         .filter_map(|phase| phase.artifact.strip_prefix("plan:").map(str::to_owned))

@@ -163,10 +163,11 @@ impl OriginSeat {
         Ok(false)
     }
 
-    /// The seat as origin has it, changing nothing; none when there is none or origin does not answer.
-    pub fn peek(&self) -> Option<SeatState> {
-        let (origin, reference) = self.open().ok()?;
-        Some(self.read(&origin, &reference).ok()??.seat)
+    /// The seat as origin has it, changing nothing; none when origin holds none. A seat that cannot be read is an
+    /// error, never "none".
+    pub fn peek(&self) -> Result<Option<SeatState>, PortError> {
+        let (origin, reference) = self.open()?;
+        Ok(self.read(&origin, &reference)?.map(|found| found.seat))
     }
 
     /// The holder's own word that it cannot run: the seat is written with no holder, for any machine to take.

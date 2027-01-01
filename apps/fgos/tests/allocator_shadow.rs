@@ -265,8 +265,18 @@ fn a_configured_shadow_is_recorded_beside_the_decision_and_adds_nothing_to_the_l
     let answer = replay(a, &[])[0].clone();
     assert_eq!(answer["shadow"]["item"], VALUE_ORDER, "{answer}");
     assert_eq!(answer["shadow"]["differences"], json!([]), "{answer}");
-    let entries = allocation_ledger::events(&a.root, &a.state);
-    assert_eq!(entries.len(), 1, "{entries:?}");
+    // Besides the one assignment the run's own start reports on it; the shadow adds none.
+    let events = allocation_ledger::events(&a.root, &a.state);
+    let assigned = events
+        .iter()
+        .filter(|e| matches!(e.body, fgos_supervision::ledger::Body::Assigned(_)))
+        .count();
+    assert_eq!(assigned, 1, "{events:?}");
+    assert_eq!(
+        allocation_ledger::entries(&a.root, &a.state).len(),
+        1,
+        "{events:?}"
+    );
 }
 
 #[test]
@@ -318,7 +328,10 @@ fn an_unknown_policy_name_leaves_the_default_in_charge_and_is_said_until_it_is_f
 
 #[test]
 fn a_clone_without_the_seat_shows_where_the_board_would_send_an_item() {
-    let world = decided("shadow-would");
+    // `a` holds the seat and has no start under way: its claim would keep the row off every other machine's board.
+    let world = World::new("shadow-would");
+    world.a.watch();
+    world.a.keep();
     let b = &world.b;
     install_coding_routes(&b.root);
     b.watch();

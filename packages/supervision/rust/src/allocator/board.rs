@@ -31,6 +31,8 @@ pub struct Facts {
     pub would: BTreeMap<PhaseKey, Would>,
     /// What the last run or this look says of a policy that did not decide.
     pub fell_back: Vec<String>,
+    /// The reason word when the seat could not be read.
+    pub seat_unread: Option<String>,
 }
 
 /// A placement this machine would write if it held the seat.
@@ -181,6 +183,10 @@ pub struct SeatLine {
     pub holder: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub succeeded_at: Option<u64>,
+    /// The reason word when the seat could not be read: `holder` is then unknown, not empty, and `epoch` is the
+    /// ledger's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -536,6 +542,7 @@ pub fn board(
             epoch: snapshot.seat.epoch,
             holder: snapshot.seat.holder.clone(),
             succeeded_at: snapshot.seat.succeeded_at,
+            unread: facts.seat_unread.clone(),
         },
         rows: Vec::new(),
         phases,

@@ -1329,8 +1329,10 @@ mod event_rules {
         mailed: RefCell<Vec<(String, String)>>,
         /// The personas with no head to mail.
         headless: RefCell<Vec<String>>,
-        /// This project has a head waiting marker; `admissions` counts the runs of admission without a wake.
+        /// This project has a head waiting marker, and this machine's list holds an entry not started;
+        /// `admissions` counts the runs of admission without a wake.
         head_waits: RefCell<bool>,
+        listed: RefCell<bool>,
         admissions: RefCell<u32>,
     }
 
@@ -1421,8 +1423,8 @@ mod event_rules {
         }
     }
     impl Wake for World {
-        fn head_waits(&self) -> bool {
-            *self.head_waits.borrow()
+        fn awaits_admission(&self) -> bool {
+            *self.head_waits.borrow() || *self.listed.borrow()
         }
         fn admit_waiting(&self) {
             *self.admissions.borrow_mut() += 1;
@@ -1866,6 +1868,23 @@ mod event_rules {
         open(&w, "plan-ready", "p2", "t0");
         run(&w, &settings(Action::WakeSupervisor));
         assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (0, 1));
+    }
+
+    // The waiting head's test proves no start for an entry of the list, which raises no event and has no marker.
+    #[test]
+    fn a_run_that_woke_nobody_runs_admission_once_for_a_listed_entry_not_started() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        *w.listed.borrow_mut() = true;
+        *w.head_waits.borrow_mut() = true;
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 1, "one for both reasons");
+        *w.head_waits.borrow_mut() = false;
+        run(&w, &s);
+        assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (2, 0));
+        *w.listed.borrow_mut() = false;
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 2, "an empty list costs none");
     }
 
     #[test]
