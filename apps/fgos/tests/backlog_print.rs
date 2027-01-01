@@ -43,7 +43,7 @@ fn main() {
 #[cfg(target_os = "linux")]
 mod linux {
     use crate::wiring::backlog_host;
-    use crate::wiring::backlog_print::{land_print, print, Printed, Step};
+    use crate::wiring::backlog_print::{land_print, print, Print, Printed, Skip, Step};
     use crate::wiring::identity_log;
     use crate::wiring::land::{run_land, Consent, Reached};
     use crate::wiring::portfolio::{AddCaller, DoorCall, NewBacklogRow};
@@ -87,6 +87,12 @@ mod linux {
                 "a_second_print_is_busy_then_has_nothing",
                 a_second_print_is_busy_then_has_nothing,
             ),
+            ("broken_row", broken_row),
+            ("plain_clone", plain_clone),
+            ("unmatched_text", unmatched_text),
+            ("hand_edited", hand_edited),
+            ("a_project_with_old_files", a_project_with_old_files),
+            ("size_proof", size_proof),
         ];
         let args: Vec<String> = std::env::args().skip(1).collect();
         let exact = args.iter().any(|a| a == "--exact");
@@ -94,7 +100,8 @@ mod linux {
         let picked: Vec<_> = tests
             .iter()
             .filter(|(name, _)| {
-                names.is_empty()
+                // The size proof takes minutes, so it runs only when named.
+                (names.is_empty() && *name != "size_proof")
                     || names.iter().any(|want| {
                         if exact {
                             name == want
@@ -159,7 +166,8 @@ mod linux {
             if stop.as_deref() == Some(&format!("{step:?}")) {
                 unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
             }
-        });
+        })
+        .map(|print| print.outcome);
         println!("{printed:?}");
         assert!(matches!(printed, Ok(Printed::Landed(_))), "{printed:?}");
     }
@@ -517,6 +525,10 @@ mod linux {
         }
 
         fn print(&self) -> Printed {
+            self.full_print().outcome
+        }
+
+        fn full_print(&self) -> Print {
             print(&self.project, &|_| {}).unwrap()
         }
 
@@ -530,6 +542,308 @@ mod linux {
             self.assert_no_print_worktree();
             let branches = git(&self.project, &["branch", "--list", "backlog-print/*"]);
             assert_eq!(branches, "");
+        }
+    }
+
+    // ---- the full print -------------------------------------------------------------------------------------------
+
+    const THIRD_ROW: &str = "p-cccccccccc";
+    const FOURTH_ROW: &str = "p-dddddddddd";
+    const INDEX: &str = "plans/backlog.md";
+
+    impl Scene {
+        /// A row in the record only, with no file on the trunk; `prose` empty records no text.
+        fn record(&self, id: &str, title: &str, prose: &str) {
+            let row = NewBacklogRow {
+                id: id.into(),
+                title: title.into(),
+                priority: "P2".into(),
+                area: "supervision".into(),
+                path: open_path(id),
+                prose: prose.into(),
+                discovered_from: None,
+                value: None,
+                work_type: None,
+            };
+            backlog_host::record_row(&self.project, Self::shipped, &row, &Self::caller()).unwrap();
+        }
+
+        /// What the ordinary catch-up does after a print: the main checkout takes what origin holds.
+        fn catch_up(&self) {
+            git(&self.project, &["pull", "-q", "--ff-only"]);
+        }
+
+        /// A commit of `files` made on the trunk by hand, not by a print.
+        fn by_hand(&self, files: &[(&str, &str)]) {
+            self.catch_up();
+            for (path, text) in files {
+                self.write(&self.project, path, text);
+                git(&self.project, &["add", path]);
+            }
+            git(&self.project, &["commit", "-qm", "by hand"]);
+            git(&self.project, &["push", "-q", "origin", "trunk"]);
+        }
+
+        /// The path the index on origin links for `id`.
+        fn linked(&self, id: &str) -> String {
+            let index = self.origin_file(INDEX).unwrap();
+            let open = format!("| [{id}](");
+            let line = index
+                .lines()
+                .find(|line| line.starts_with(&open))
+                .unwrap_or_else(|| panic!("{id} is not in the index:\n{index}"));
+            let link = line[open.len()..].split(')').next().unwrap();
+            format!("plans/{link}")
+        }
+    }
+
+    fn landed(print: &Print) {
+        assert!(
+            matches!(print.outcome, Printed::Landed(_)),
+            "{:?}",
+            print.outcome
+        );
+    }
+
+    fn left(print: &Print) -> Vec<&str> {
+        print.left_alone.iter().map(|n| n.path.as_str()).collect()
+    }
+
+    /// A row whose file cannot be rendered, a row the copy refuses and a row file added by hand after the first
+    /// print are each named; every other row prints.
+    fn broken_row() {
+        let scene = Scene::new("broken");
+        // A title over the largest scalar a frontmatter block takes: no new file of this row can be rendered.
+        scene.record(THIRD_ROW, &"t".repeat(1_100_000), "# Why\n\nkept text\n");
+        // A file with no text at all: the copy answers `broken` for it.
+        let empty = format!("---\nid: {ROW}\ntitle: a row\nstatus: proposed\n---\n");
+        scene.by_hand(&[(&open_path(ROW), &empty)]);
+        scene.close(OTHER_ROW);
+
+        let first = scene.full_print();
+        landed(&first);
+        assert_eq!(left(&first), [open_path(ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(ROW)).unwrap(),
+            empty.trim_end()
+        );
+        assert!(scene.origin_file(&archive_path(OTHER_ROW)).is_some());
+        let broken = scene.linked(THIRD_ROW);
+        assert_eq!(first.warned.len(), 1, "{:?}", first.warned);
+        assert_eq!(first.warned[0].path, broken);
+        let text = scene.origin_file(&broken).unwrap();
+        assert!(
+            text.contains("> fgos print: ") && text.contains("kept text"),
+            "{text}"
+        );
+
+        let added = "plans/backlog/p-eeeeeeeeee-by-hand.md";
+        scene.by_hand(&[(added, &item_text("p-eeeeeeeeee"))]);
+        scene.close(ROW);
+        let second = scene.full_print();
+        landed(&second);
+        assert_eq!(left(&second), [open_path(ROW), added.to_owned()]);
+        let index = scene.origin_file(INDEX).unwrap();
+        assert!(
+            index.contains(&format!("| [{added}](")) && index.contains("holds no such row"),
+            "{index}"
+        );
+        // The broken row printed the same bytes again.
+        assert_eq!(scene.origin_file(&broken).unwrap(), text);
+    }
+
+    /// A clone read with git and a text reader shows the index, every row's text, what is running and when it was
+    /// printed.
+    fn plain_clone() {
+        let scene = Scene::new("plain");
+        scene.record(
+            THIRD_ROW,
+            "A row with no file yet",
+            "# Why\n\nonly in the record\n\n# Done when\n\nseen\n",
+        );
+        scene.record(FOURTH_ROW, "Closed before it had a file", "# Why\n\nold\n");
+        scene.close(FOURTH_ROW);
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+
+        let clone = scene.root.join("plain");
+        git(
+            &scene.root,
+            &["clone", "-q", scene.remote.to_str().unwrap(), "plain"],
+        );
+        let read = |path: &str| fs::read_to_string(clone.join(path)).unwrap();
+        let index = read(INDEX);
+        assert!(index.starts_with("<!-- fgos-print: 2"), "{index}");
+        for (id, text) in [
+            (ROW, "because"),
+            (OTHER_ROW, "because"),
+            (THIRD_ROW, "only in the record"),
+            (FOURTH_ROW, "old"),
+        ] {
+            let row = read(&scene.linked(id));
+            assert!(
+                row.contains(&format!("id: {id}")) && row.contains(text),
+                "{row}"
+            );
+        }
+        assert_eq!(
+            scene.linked(THIRD_ROW),
+            format!("plans/backlog/{THIRD_ROW}-a-row-with-no-file-yet.md")
+        );
+        assert_eq!(
+            scene.linked(FOURTH_ROW),
+            format!("plans/backlog-archive/{FOURTH_ROW}-closed-before-it-had-a-file.md")
+        );
+        for line in [
+            "| [x](x/plan.md) | draft | - | - |",
+            "| [ds-aaaaaaaaaa](discussions/ds-aaaaaaaaaa-x/DISCUSSION.md) | open | - | - |",
+        ] {
+            assert!(index.contains(line), "{line}\n{index}");
+        }
+    }
+
+    /// The first print waits while a file holds text the record does not; a file whose text differs from the
+    /// record's is then never printed over.
+    fn unmatched_text() {
+        let scene = Scene::new("unmatched");
+        scene.record(THIRD_ROW, "not copied", "");
+        let waiting = item_text(THIRD_ROW);
+        let differs = item_text(ROW).replace("because", "another reason");
+        scene.by_hand(&[
+            (&open_path(THIRD_ROW), &waiting),
+            (&open_path(ROW), &differs),
+        ]);
+        let tip = scene.origin_tip();
+
+        let first = scene.full_print();
+        assert_eq!(first.outcome, Printed::TextNotCopied(1));
+        assert_eq!(first.answer()["result"], "text-not-copied");
+        assert_eq!(first.answer()["command"], "fgos backlog import --text");
+        assert_eq!(scene.origin_tip(), tip);
+        scene.assert_no_leftovers();
+
+        // The copy refuses a file that names a row the record has text of and reads otherwise; it stops no print.
+        let readable = item_text(THIRD_ROW).replace(
+            "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n",
+            "",
+        );
+        scene.by_hand(&[(&open_path(THIRD_ROW), &readable)]);
+        let printed = scene.full_print();
+        landed(&printed);
+        assert_eq!(left(&printed), [open_path(ROW), open_path(THIRD_ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(ROW)).unwrap(),
+            differs.trim_end()
+        );
+
+        // Still left alone by the print after, which has its file as it was left in the last print's tree.
+        scene.catch_up();
+        scene.close(OTHER_ROW);
+        let again = scene.full_print();
+        landed(&again);
+        assert_eq!(left(&again), [open_path(ROW), open_path(THIRD_ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(ROW)).unwrap(),
+            differs.trim_end()
+        );
+    }
+
+    /// A file changed by hand after a print is left alone, by that print and every later one, until it says what the
+    /// record says.
+    fn hand_edited() {
+        let scene = Scene::new("hand");
+        assert!(matches!(scene.print(), Printed::Landed(_)));
+        let printed = scene.origin_file(&open_path(ROW)).unwrap() + "\n";
+        let edited = printed.replace("because", "a better reason");
+        scene.by_hand(&[(&open_path(ROW), &edited)]);
+        scene.close(ROW);
+
+        let first = scene.full_print();
+        landed(&first);
+        assert_eq!(left(&first), [open_path(ROW)]);
+        assert!(first.left_alone[0]
+            .reason
+            .contains(&format!("fgos backlog import {}", open_path(ROW))));
+
+        scene.catch_up();
+        scene.close(OTHER_ROW);
+        let second = scene.full_print();
+        landed(&second);
+        assert_eq!(left(&second), [open_path(ROW)]);
+        assert_eq!(
+            scene.origin_file(&open_path(ROW)).unwrap(),
+            edited.trim_end()
+        );
+        assert!(scene.origin_file(&archive_path(OTHER_ROW)).is_some());
+
+        // The file now says exactly what the record says, as after its import: the print takes it over again.
+        // Taken from the print of the other row, closed the same way.
+        let record = scene
+            .origin_file(&archive_path(OTHER_ROW))
+            .unwrap()
+            .replace(OTHER_ROW, ROW)
+            + "\n";
+        scene.by_hand(&[(&open_path(ROW), &record)]);
+        let third = scene.full_print();
+        landed(&third);
+        assert!(third.left_alone.is_empty(), "{:?}", third.left_alone);
+        assert!(scene.origin_file(&open_path(ROW)).is_none());
+        assert!(scene.origin_file(&archive_path(ROW)).is_some());
+    }
+
+    /// A project whose files predate the print: stale frontmatter, a retired priority line, a line no render knows
+    /// and a second `# ` heading are all kept through the first print.
+    fn a_project_with_old_files() {
+        let scene = Scene::new("old");
+        let old = format!(
+            "---\nid: {ROW}\ntitle: stale title\nstatus: proposed\npriority: P3\nplanner: kim\n---\n\n# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n"
+        );
+        scene.by_hand(&[(&open_path(ROW), &old)]);
+
+        let first = scene.full_print();
+        landed(&first);
+        assert!(first.left_alone.is_empty(), "{:?}", first.left_alone);
+        let row = scene.origin_file(&open_path(ROW)).unwrap();
+        for line in [
+            "title: row p-aaaaaaaaaa",
+            "priority: P3",
+            "planner: kim",
+            "because",
+        ] {
+            assert!(row.contains(line), "{line}\n{row}");
+        }
+        scene.catch_up();
+        assert_eq!(scene.print(), Printed::NothingToPrint);
+    }
+
+    /// Not run by default: the whole print over 2,100 recorded rows of a few kilobytes each, and what the next print
+    /// costs. Name it to run it.
+    fn size_proof() {
+        let scene = Scene::new("size");
+        let started = Instant::now();
+        let paragraph = "A sentence of the row's text, long enough to count. ".repeat(20);
+        for n in 0..2100 {
+            scene.record(
+                &format!("p-{n:010}"),
+                &format!("generated row number {n}"),
+                &format!("# Why\n\n{paragraph}\n\n# Done when\n\n{paragraph}\n\n# Notes\n\n{paragraph}\n"),
+            );
+        }
+        eprintln!("size: recorded 2100 rows in {:?}", started.elapsed());
+        for round in ["first", "one row closed"] {
+            let started = Instant::now();
+            let print = scene.full_print();
+            let total = started.elapsed();
+            let Printed::Landed(answer) = &print.outcome else {
+                panic!("{:?}", print.outcome)
+            };
+            eprintln!(
+                "size: {round} print took {total:?}, slot held {} ms, {} left alone, {} warned",
+                answer["slotHeldMs"],
+                print.left_alone.len(),
+                print.warned.len()
+            );
+            scene.catch_up();
+            scene.close(ROW);
         }
     }
 
@@ -669,7 +983,7 @@ mod linux {
         scene.close(OTHER_ROW);
         let dropped = scene.print();
         assert!(
-            matches!(&dropped, Printed::Dropped(why) if why.contains("land-target-behind")),
+            matches!(&dropped, Printed::Skipped(Skip::Behind(why)) if why.contains("land-target-behind")),
             "{dropped:?}"
         );
         assert_eq!(scene.origin_tip(), printed);
@@ -700,13 +1014,13 @@ mod linux {
         assert!(index.starts_with("<!-- fgos-print: "), "{index}");
         let tip = scene.origin_tip();
 
-        let behind = print(&scene.other, &|_| {}).unwrap();
-        assert_eq!(behind, Printed::OlderRecord);
+        let behind = print(&scene.other, &|_| {}).unwrap().outcome;
+        assert_eq!(behind, Printed::Skipped(Skip::OlderRecord));
         assert_eq!(scene.origin_tip(), tip);
 
         scene.sync(&scene.project);
         scene.sync(&scene.other);
-        let synced = print(&scene.other, &|_| {}).unwrap();
+        let synced = print(&scene.other, &|_| {}).unwrap().outcome;
         assert_eq!(synced, Printed::NothingToPrint);
         assert_eq!(scene.origin_tip(), tip);
     }
@@ -828,11 +1142,12 @@ mod linux {
         let second = std::cell::RefCell::new(None);
         let first = print(&scene.project, &|step| {
             if step == Step::Worktree {
-                *second.borrow_mut() = Some(print(&scene.project, &|_| {}).unwrap());
+                *second.borrow_mut() = Some(print(&scene.project, &|_| {}).unwrap().outcome);
             }
         })
-        .unwrap();
-        assert_eq!(second.into_inner(), Some(Printed::Busy));
+        .unwrap()
+        .outcome;
+        assert_eq!(second.into_inner(), Some(Printed::Skipped(Skip::Busy)));
         assert!(matches!(first, Printed::Landed(_)), "{first:?}");
         let tip = scene.origin_tip();
         assert_eq!(scene.print(), Printed::NothingToPrint);

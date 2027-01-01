@@ -1548,18 +1548,72 @@ fn row_sources(main: &Path, only: Option<&str>) -> Result<Vec<RowSource>, Refusa
     }
     Ok(files
         .into_iter()
-        .map(|(path, text)| {
-            let id = text.as_deref().ok().and_then(id_of_file);
-            let body = text.and_then(|text| {
-                split_frontmatter(&text)
-                    .map(|(_, body)| body.to_owned())
-                    .ok_or_else(|| "the file has no frontmatter".to_owned())
-            });
-            RowSource { id, path, body }
-        })
+        .filter_map(|(path, text)| row_source(path, text))
         // A legacy id with dashes also prefixes longer ids' files: the id the file names decides.
         .filter(|row| only.is_none_or(|id| row.id.as_deref().is_none_or(|held| held == id)))
         .collect())
+}
+
+/// What opens the line a print writes into a row file it could not write whole. The line is the print's own, no part
+/// of the row's text.
+pub(super) const PRINT_WARNING: &str = "> fgos print: ";
+
+/// `body` without the warning line a print put above it, and whether it had one.
+pub(super) fn without_print_warning(body: &str) -> (&str, bool) {
+    body.strip_prefix('\n')
+        .and_then(|rest| rest.strip_prefix(PRINT_WARNING))
+        .and_then(|rest| rest.split_once('\n'))
+        .map_or((body, false), |(_, rest)| (rest, true))
+}
+
+/// One row file as the copy reads it; `None` for a file that holds only a print's warning, which is no row text.
+pub(super) fn row_source(path: String, text: Result<String, String>) -> Option<RowSource> {
+    let id = text.as_deref().ok().and_then(id_of_file);
+    let body = text.and_then(|text| {
+        split_frontmatter(&text)
+            .map(|(_, body)| body.to_owned())
+            .ok_or_else(|| "the file has no frontmatter".to_owned())
+    });
+    let body = match body {
+        Ok(body) => {
+            let (rest, warned) = without_print_warning(&body);
+            if warned && rest.trim().is_empty() {
+                return None;
+            }
+            Ok(rest.to_owned())
+        }
+        why => why,
+    };
+    Some(RowSource { id, path, body })
+}
+
+/// The view and the row texts a print renders from. Unlike the land-time index, a record that cannot be read refuses:
+/// a print of an empty view would leave every file behind.
+pub(super) fn print_record(
+    main: &Path,
+    writer: &str,
+) -> Result<(View, BTreeMap<String, TextRow>), String> {
+    let read = |why: Refusal| refusal_text(&why);
+    let log = StoreItemLog::open_if_present(main, writer)
+        .map_err(read)?
+        .ok_or_else(|| "not in a repository".to_owned())?;
+    Ok((log.view().map_err(read)?, log.text_rows().map_err(read)?))
+}
+
+/// What the one-time copy would answer for `files` (`import --text --check`), writing nothing.
+pub(super) fn check_copy(
+    main: &Path,
+    caller: &AddCaller,
+    files: &[RowSource],
+) -> Result<Value, String> {
+    // The copy judges text only: no domain of the shipped registry is asked for.
+    fn no_payload() -> Result<PathBuf, String> {
+        Err("a check of the copy reads no release".to_owned())
+    }
+    with_door(main, no_payload, caller, false, None, |door, _| {
+        door.copy_rows(files, true)
+    })
+    .map_err(|why| why.detail)
 }
 
 /// The body of the one row file of `id`; `None` when it has no file, `row-file-broken` when the file cannot be read
