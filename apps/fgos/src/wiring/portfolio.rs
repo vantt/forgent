@@ -1,7 +1,7 @@
 //! Portfolio item contract, check and generated index (D-ADR0082, phase 2).
 //!
 //! Provides frontmatter schema validation, citation integrity checks, index generation,
-//! and native item creation/editing for the portfolio data model.
+//! and the rendering of a new item for the portfolio data model.
 
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -192,7 +192,6 @@ pub struct ItemResult {
     pub id: String,
     pub filename: String,
     pub rel_path: PathBuf,
-    pub full_path: PathBuf,
     pub content: String,
 }
 
@@ -636,22 +635,6 @@ fn render_backlog_item(
         .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))
 }
 
-/// Safely creates a new backlog item file. The verbs record a row without writing it (`render_new_item`); this writer
-/// is for a caller that wants the file itself, and `tests/portfolio_check.rs` proves it.
-#[allow(dead_code)]
-pub fn create_item(
-    repo_root: &Path,
-    req: &CreateItemRequest,
-) -> Result<ItemResult, PortfolioRefusal> {
-    let item = render_new_item(repo_root, req)?;
-    let full_dir = repo_root.join("plans").join("backlog");
-    fs::create_dir_all(&full_dir)?;
-    let tmp_path = full_dir.join(format!(".tmp-{}-{}.tmp", item.id, std::process::id()));
-    fs::write(&tmp_path, &item.content)?;
-    fs::rename(&tmp_path, &item.full_path)?;
-    Ok(item)
-}
-
 /// Mints the id and renders the file of a new backlog item without writing anything; refuses a path that is taken.
 pub fn render_new_item(
     repo_root: &Path,
@@ -674,9 +657,8 @@ pub fn render_new_item(
 
     let filename = format!("{id}-{slug}.md");
     let rel_path = PathBuf::from("plans").join("backlog").join(&filename);
-    let full_path = repo_root.join(&rel_path);
 
-    if full_path.exists() {
+    if repo_root.join(&rel_path).exists() {
         return Err(PortfolioRefusal::IoError(format!(
             "file already exists: {}",
             rel_path.display()
@@ -710,7 +692,6 @@ pub fn render_new_item(
         id,
         filename,
         rel_path,
-        full_path,
         content,
     })
 }

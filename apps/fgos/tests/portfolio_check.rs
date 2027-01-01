@@ -6,9 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use portfolio::{
-    check_portfolio, create_item, format_backlog_item, generate_backlog_index, parse_discussion,
-    read_backlog_item, BacklogItem, BacklogItemFields, CheckOptions, CreateItemRequest, Discussion,
-    PlanRef, PortfolioRefusal,
+    check_portfolio, format_backlog_item, generate_backlog_index, parse_discussion,
+    read_backlog_item, render_new_item, BacklogItem, BacklogItemFields, CheckOptions,
+    CreateItemRequest, Discussion, PlanRef, PortfolioRefusal,
 };
 
 /// A temporary directory removed when it goes out of scope, passed or failed, so a test leaves no tree behind.
@@ -246,8 +246,8 @@ created: 2026-11-20
 }
 
 #[test]
-fn test_create_item() {
-    let dir = temp_dir("portfolio-create-edit");
+fn a_new_item_renders_its_id_file_name_date_and_author() {
+    let dir = temp_dir("portfolio-render-new");
     let req = CreateItemRequest {
         id: Some("p-234567abcd".to_string()),
         slug: Some("test-item".to_string()),
@@ -262,12 +262,11 @@ fn test_create_item() {
         notes: Some("Initial notes".to_string()),
     };
 
-    let created = create_item(&dir, &req).unwrap();
+    let created = render_new_item(&dir, &req).unwrap();
     assert_eq!(created.id, "p-234567abcd");
     assert_eq!(created.filename, "p-234567abcd-test-item.md");
-    assert!(created.full_path.exists());
-    let created_text = fs::read_to_string(&created.full_path).unwrap();
-    let created_item = read_backlog_item(&created.rel_path, &created_text).unwrap();
+    let created_text = &created.content;
+    let created_item = read_backlog_item(&created.rel_path, created_text).unwrap();
     assert_eq!(created_item.title, "Test Create Item");
     assert_eq!(created_item.status, "proposed");
     // The caller names the creation date and the author; the row records both as given.
@@ -646,7 +645,10 @@ fn a_new_item_takes_a_minted_id_and_a_malformed_plan_source_is_unknown() {
             notes: None,
         };
         assert!(
-            matches!(create_item(&dir, &req), Err(PortfolioRefusal::InvalidId(_))),
+            matches!(
+                render_new_item(&dir, &req),
+                Err(PortfolioRefusal::InvalidId(_))
+            ),
             "{id} must not be accepted for a new item"
         );
     }
