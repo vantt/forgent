@@ -143,6 +143,8 @@ fn map_lists(text: &str, artifacts: &BTreeMap<String, String>) -> BTreeMap<Strin
     for value in text
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        // A start says only that a process began: with nothing else of a file, its entry stays as it was.
+        .filter(|value| value["start"] != true)
     {
         let Some(owner) = value["owner"].as_str() else {
             continue;
@@ -200,8 +202,7 @@ pub(super) fn keep(
             if !ran_files.contains(&owner) {
                 continue;
             }
-            // A file that did not write all of its record touched more than it says.
-            let into = match said.failed_files.contains(&owner) || unfinished.contains(&owner) {
+            let into = match said.failed_files.contains(&owner) {
                 true => &mut lists.map.other,
                 false => &mut lists.map.passed,
             };

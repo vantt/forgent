@@ -457,8 +457,7 @@ fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_conten
 
 #[cfg(unix)]
 #[test]
-fn select_inputs_a_crate_or_node_test_with_no_list_is_chosen_as_the_crate_graph_and_no_record_say()
-{
+fn select_inputs_a_crate_with_no_list_is_chosen_as_the_crate_graph_says() {
     let root = workspace();
     // No list recorded yet: a change that is no Rust source leaves every crate out.
     write(&root, "notes.txt", "2\n");
@@ -817,7 +816,7 @@ fn ran(root: &Path, adapter: &str, unit: &str, status: UnitStatus) {
 
 #[cfg(unix)]
 #[test]
-fn a_heavy_unit_waits_only_when_it_has_a_complete_list_and_was_last_green() {
+fn a_heavy_unit_waits_only_while_it_was_last_green() {
     let root = workspace();
     kept_workspace(&root);
     write(&root, "crates/a/src/lib.rs", "pub fn f() {}\n");
@@ -834,26 +833,6 @@ fn a_heavy_unit_waits_only_when_it_has_a_complete_list_and_was_last_green() {
     assert_eq!(chosen(&weighted(&root, 20.0), "node"), [heavy]);
     keep_list(&root, "node", heavy, &["rust:a"], false);
     assert!(chosen(&weighted(&root, 20.0), "node").is_empty());
-    let _ = fs::remove_dir_all(&root);
-
-    // Named by a list that was never complete: it has not proven itself, so it runs.
-    let root = workspace();
-    let run = RunRow {
-        units: vec![UnitRow {
-            adapter: "node".to_owned(),
-            unit: heavy.to_owned(),
-            list: Some(strings(&["rust:a"])),
-            ..UnitRow::default()
-        }],
-        ..RunRow::default()
-    };
-    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
-    store::record(&root, &run, 30, now).unwrap();
-    // The map has not seen the heavy test either.
-    map_of(&root, &[("test/reads.test.mjs", &[])]);
-    write(&root, "crates/a/src/lib.rs", "pub fn f() {}\n");
-    let plan = weighted(&root, 20.0);
-    assert!(chosen(&plan, "node").iter().any(|u| u == heavy), "{plan:?}");
     let _ = fs::remove_dir_all(&root);
 }
 

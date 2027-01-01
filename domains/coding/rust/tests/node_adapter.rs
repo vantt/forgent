@@ -464,6 +464,22 @@ fn a_file_that_did_not_write_all_of_its_record_keeps_its_map_entry() {
     let _ = fs::remove_dir_all(&root);
 }
 
+// A record marked incomplete, as a file that starts a shell or a built binary writes, is still all the map can know
+// of it: without an entry the file would run on every change.
+#[test]
+fn a_passing_file_with_an_incomplete_record_gets_a_dependency_map_entry() {
+    let (root, plan) = two_files("records-incomplete-map");
+    let marked = json!({"owner": T1, "pid": 7, "deps": ["lib/"], "incomplete": true});
+    let left = Left {
+        records: Box::leak(format!("{marked}\n").into_boxed_str()),
+        ..Left::default()
+    };
+    run_left(&root, &adapters(&["node"]), &plan, recording(&[]), &[left]);
+    let map = depmap::read(&root.join(depmap::DEP_MAP_PATH)).unwrap();
+    assert_eq!(map.tests[T1], ["lib/", T1]);
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn records_inputs_a_guarded_run_completes_no_list() {
     let (root, plan) = two_files("records-guard");
