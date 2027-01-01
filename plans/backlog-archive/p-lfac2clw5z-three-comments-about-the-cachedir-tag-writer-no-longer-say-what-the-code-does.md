@@ -1,10 +1,12 @@
 ---
 id: p-lfac2clw5z
 title: Three comments about the CACHEDIR.TAG writer no longer say what the code does
-status: proposed
+status: done
+statusC: done
 area: git
 workType: task
 discoveredFrom: p-vt3mvsap3e
+ceiling: execute
 created: 2026-12-22
 createdBy: lead:fgos-m764@fg-server2
 ---

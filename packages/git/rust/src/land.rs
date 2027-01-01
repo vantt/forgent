@@ -21,7 +21,8 @@ pub const CACHEDIR_TAG_SIGNATURE: &str = "Signature: 8a477f597d28d172789f0688680
 /// (empty included) is a marker fgOS wrote incompletely: the signature is written over it from the start, without
 /// truncating or recreating it, so concurrent callers write the same bytes and the marker never vanishes. Every
 /// other existing name (a complete marker, other content, a symlink even if dangling, a non-regular file, one that
-/// cannot be read) is left alone and is not an error. No symlink is followed.
+/// cannot be read) is left alone and is not an error. No symlink is followed. A failed create or first write, and a
+/// failed reopen or write of the repair, is returned as an error; the next call completes what a failed write left.
 pub fn write_cachedir_tag(dir: &std::path::Path) -> std::io::Result<()> {
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Seek, Write};

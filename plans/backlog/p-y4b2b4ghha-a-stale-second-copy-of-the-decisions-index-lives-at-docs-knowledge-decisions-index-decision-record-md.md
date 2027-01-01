@@ -4,6 +4,7 @@ title: A stale second copy of the decisions index lives at docs/knowledge/decisi
 status: proposed
 area: documentation
 workType: task
+ceiling: execute
 created: 2026-12-27
 createdBy: shaper:fgos-flk6@fg-server
 ---
