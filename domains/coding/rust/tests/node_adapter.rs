@@ -192,6 +192,11 @@ struct Left {
 fn junit(cases: &[(&str, &str, &str)]) -> String {
     let mut out = String::from("<testsuites>\n<testsuite name=\"s\">\n");
     for (file, name, state) in cases {
+        // A suite hook that failed: an error outside every case.
+        if *state == "hook" {
+            out.push_str("<error message=\"after all\"/>\n");
+            continue;
+        }
         let body = match *state {
             "failed" => "><failure/></testcase>",
             "skipped" => "><skipped/></testcase>",
@@ -328,6 +333,8 @@ fn outcomes_that_name_only_part_of_the_red_are_never_rerun_nor_called_whole() {
         (1, green.to_vec(), false),
         // A green exit over a failing case contradicts the file.
         (0, vec![(T1, "a", "failed")], false),
+        // A failure outside every case, behind a green exit over cases that all passed.
+        (0, [green, &[("", "", "hook")]].concat(), false),
     ];
     for (code, cases, cut) in cases {
         let left = Left {
@@ -602,4 +609,69 @@ fn select_inputs_a_whole_checkout_listing_is_reached_by_new_names_and_its_conten
     depmap::write_atomic(&root.join(DEP_MAP_PATH), &unstamped).unwrap();
     assert_eq!(selected(), [names, content, listed, other]);
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn outcomes_of_node_are_kept_with_the_installed_modules_in_their_context() {
+    let above = temp("installed-modules");
+    let root = above.join("project");
+    fs::create_dir_all(&root).unwrap();
+    let rewrites = std::cell::Cell::new(false);
+    let write = |path: &str, text: &str| {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write(".gitignore", "node_modules/\n.fgos/\nreport\n");
+    write(T1, "");
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-q", "-m", "base"],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let spawn = |spec: &ChildSpec| {
+        if rewrites.get() {
+            fs::write(root.join("node_modules/dep/i.js"), "export const v = 333\n").unwrap();
+        }
+        let case = [(T1, "a", "passed")];
+        fs::write(env_of(spec, JUNIT_ENV).unwrap(), junit(&case)).unwrap();
+        let record = record_line(T1, &[T1], &[]);
+        fs::write(env_of(spec, DEP_RECORD_ENV).unwrap(), record).unwrap();
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let context = || {
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            adapters: &adapters(&["node"]),
+        };
+        let settings = TestSettings {
+            node_run: Some(strings(&["node", "run.mjs"])),
+            ..TestSettings::default()
+        };
+        let plan = light_plan(&[T1]);
+        assert_eq!(run(&plan, &args(false, &[]), &settings, &ports), Ok(0));
+        let kept = fgos_coding::test::store::kept(&root, Some("node")).unwrap();
+        kept.last().unwrap().context.clone()
+    };
+    write("node_modules/dep/i.js", "export const v = 1\n");
+    let first = context();
+    assert_eq!(context(), first);
+    write("node_modules/dep/i.js", "export const v = 22\n");
+    assert_ne!(context(), first);
 }

@@ -19,12 +19,13 @@ use crate::settings::TestSettings;
 pub use crate::test::adapter::AffectedUnits as Affected;
 pub use crate::test::adapter::CompileCache;
 use crate::test::adapter::{
-    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit,
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunOutcome, RunRequest, Unit, UnitRecord,
 };
 use crate::test::changes::text_at_revision;
+use crate::test::outcome::TestResult;
 use crate::test::run::{ChildSpec, Refusal};
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -365,15 +366,35 @@ pub(crate) fn cargo_tests_ran(stdout: &str) -> Option<u64> {
 pub(crate) struct RustAdapter {
     /// The crate graph reader, `cargo metadata` outside tests.
     graph: fn(&Path) -> Result<Vec<Crate>, String>,
+    /// What it answered, asked once.
+    crates: OnceCell<Result<Vec<Crate>, String>>,
     /// What this adapter's runs recorded, by test binary.
     recorded: RefCell<BTreeMap<String, inputs::Recorded>>,
+    /// The lists of binaries whose run proves none: they may add tests only.
+    partial: RefCell<BTreeMap<String, Vec<String>>>,
 }
 
 impl Default for RustAdapter {
     fn default() -> Self {
+        RustAdapter::reading(workspace_crates)
+    }
+}
+
+impl RustAdapter {
+    fn reading(graph: fn(&Path) -> Result<Vec<Crate>, String>) -> Self {
         RustAdapter {
-            graph: workspace_crates,
+            graph,
+            crates: OnceCell::new(),
             recorded: RefCell::default(),
+            partial: RefCell::default(),
+        }
+    }
+
+    /// The crate graph of the one checkout this process runs in.
+    fn crates(&self, root: &Path) -> Result<&[Crate], String> {
+        match self.crates.get_or_init(|| (self.graph)(root)) {
+            Ok(crates) => Ok(crates),
+            Err(why) => Err(why.clone()),
         }
     }
 }
@@ -441,17 +462,18 @@ impl Adapter for RustAdapter {
 
     fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
         let crates = match has_workspace(request.root) {
-            true => (self.graph)(request.root).unwrap_or_default(),
+            true => self.crates(request.root).unwrap_or_default().to_vec(),
             false => Vec::new(),
         };
         let args = cargo_args(request.units, request.only_tests);
-        let (outcome, recorded) = run::run_cargo(request, &args, &crates);
+        let (outcome, recorded, partial) = run::run_cargo(request, &args, &crates);
         self.recorded.borrow_mut().extend(recorded);
+        self.partial.borrow_mut().extend(partial);
         Ok(outcome)
     }
 
-    /// The recorded list of the binary `unit` and the globs declared for it, its crate or `*`; declared globs alone
-    /// make a binary known.
+    /// The recorded list of the binary `unit` and the globs declared for it, its crate or `*`. Declared globs add to
+    /// a recorded list and never stand for one.
     fn inputs(&self, _root: &Path, unit: &str, settings: &TestSettings) -> Inputs {
         let package = unit.split("::").next().unwrap_or(unit);
         let keys = BTreeSet::from([unit, package, "*"]);
@@ -467,14 +489,92 @@ impl Adapter for RustAdapter {
             .collect();
         match self.recorded.borrow().get(unit) {
             Some(Ok(list)) => known.extend(list.iter().cloned()),
-            _ if known.is_empty() => return Inputs::Unknown,
-            _ => {}
+            _ => return Inputs::Unknown,
         }
         Inputs::Known(known.into_iter().collect())
     }
 
+    /// Each binary's recorded list with the declared globs, and what each crate was compiled from.
+    fn records(
+        &self,
+        root: &Path,
+        settings: &TestSettings,
+        results: &[TestResult],
+    ) -> Vec<UnitRecord> {
+        let recorded: Vec<String> = self.recorded.borrow().keys().cloned().collect();
+        let units: BTreeSet<&str> = results
+            .iter()
+            .map(|r| r.test.suite.as_str())
+            .chain(recorded.iter().map(String::as_str))
+            .collect();
+        units
+            .into_iter()
+            .filter_map(|unit| {
+                let partial = self.partial.borrow().get(unit).cloned();
+                let known = match self.inputs(root, unit, settings) {
+                    Inputs::Known(list) => Some(list),
+                    Inputs::Unknown => None,
+                };
+                if known.is_none() && partial.is_none() {
+                    return None;
+                }
+                let complete = partial.is_none() && known.is_some();
+                let entries: BTreeSet<String> =
+                    known.into_iter().chain(partial.clone()).flatten().collect();
+                Some(UnitRecord {
+                    unit: unit.to_owned(),
+                    entries: entries.into_iter().collect(),
+                    complete,
+                    compile: unit.starts_with("rust:"),
+                })
+            })
+            .collect()
+    }
+
+    /// The sources, manifest and build script of the crate `name` and of every crate it links, with what each was
+    /// compiled from; `workspace` is all of them.
+    fn expand(
+        &self,
+        root: &Path,
+        name: &str,
+        compiled: &BTreeMap<String, Vec<String>>,
+    ) -> Option<Vec<String>> {
+        let crates = self.crates(root).ok()?;
+        let mut names: BTreeSet<&str> = match name {
+            "workspace" => crates.iter().map(|c| c.name.as_str()).collect(),
+            name => BTreeSet::from([name]),
+        };
+        let mut waiting: Vec<&str> = names.iter().copied().collect();
+        let mut out: BTreeSet<String> = RUST_SOURCE_FILES
+            .into_iter()
+            // The build reads these too, and no run records it.
+            .chain([
+                ".cargo/config.toml",
+                ".cargo/config",
+                ".config/nextest.toml",
+            ])
+            .map(str::to_owned)
+            .collect();
+        while let Some(name) = waiting.pop() {
+            let found = crates.iter().find(|c| c.name == name)?;
+            let below = |file: &str| match found.dir.as_str() {
+                "" => file.to_owned(),
+                dir => format!("{dir}/{file}"),
+            };
+            out.extend(["Cargo.toml", "build.rs", "src/"].map(below));
+            out.extend(compiled.get(&format!("rust:{name}"))?.iter().cloned());
+            for dep in &found.deps {
+                if names.insert(dep) {
+                    waiting.push(dep);
+                }
+            }
+        }
+        Some(out.into_iter().collect())
+    }
+
     fn reach(&self, request: &ReachRequest<'_>) -> Reach {
-        let reach = rust_reach_from(request.paths, request.root, &self.graph, request.base);
+        let graph = |root: &Path| self.crates(root).map(<[Crate]>::to_vec);
+        let reach = rust_reach_from(request.paths, request.root, &graph, request.base);
         Reach::Units {
             units: reach.crates,
             why: reach.why,
@@ -497,7 +597,7 @@ impl Adapter for RustAdapter {
             return None;
         }
         // An unreadable graph already reads as the whole workspace.
-        let prefixes = source_prefixes(&(self.graph)(root).ok()?);
+        let prefixes = source_prefixes(self.crates(root).ok()?);
         let has_manifest = |path: &str| {
             let package: Vec<&str> = path.split('/').take(2).collect();
             let package = format!("{}/", package.join("/"));
@@ -517,6 +617,10 @@ impl Adapter for RustAdapter {
 
     fn cache_env(&self) -> &'static [&'static str] {
         &[fgos_convention::CARGO_TARGET_DIR_ENV]
+    }
+
+    fn build_output(&self) -> &'static [&'static str] {
+        &["target"]
     }
 
     /// Advisory only: a root with no clippy config and no `[lints]`/`[workspace.lints]` table has no lint baseline.
@@ -548,6 +652,20 @@ fn libtest_name(printed: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crate_graph_is_read_once_however_many_lists_name_a_crate() {
+        static READ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let adapter = RustAdapter::reading(|_| {
+            READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(graph())
+        });
+        let compiled = BTreeMap::from([("rust:git".to_owned(), Vec::new())]);
+        for _ in 0..3 {
+            assert!(adapter.expand(Path::new("."), "git", &compiled).is_some());
+        }
+        assert_eq!(READ.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
 
     fn krate(name: &str, dir: &str, deps: &[&str], dev: &[&str]) -> Crate {
         Crate {

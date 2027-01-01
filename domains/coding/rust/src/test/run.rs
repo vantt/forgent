@@ -18,6 +18,8 @@ use super::adapters::node::{
 use super::adapters::rust::{require_artifacts, ID as CARGO_SIDE};
 use super::changes::commit_and_tree;
 use super::depmap::{self, DepMap, DEP_MAP_PATH};
+use super::fingerprint::{Files, Stand};
+use super::keep::{self, Asked};
 use super::outcome;
 use super::plan::{audit, render_audit, render_text, Checkout, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
@@ -721,25 +723,70 @@ pub fn run(
     Ok(interrupted().unwrap_or(status))
 }
 
+/// Whether `name` asks for the test a result calls `ran`; a printed mark after it is no part of it.
+fn named_by(name: &str, ran: &str) -> bool {
+    name.strip_prefix(ran).is_some_and(|mark| {
+        ["", " - should panic", " - compile fail", " - compile"].contains(&mark)
+    })
+}
+
 /// The listed tests of one job that its outcome does not answer, and whether that was compared with a full list. A
 /// run that cannot name everything it ran calls nothing missing.
 fn unanswered(job: &Job, outcome: &RunOutcome, args: &RunArgs) -> (Vec<TestIdentity>, bool) {
     // The caller's runner arguments may leave tests out.
-    if outcome.partial || !args.rest.is_empty() {
+    if !args.rest.is_empty() {
         return (Vec::new(), false);
     }
     let Ok(results) = outcome::by_identity(&outcome.results) else {
         return (Vec::new(), false);
     };
+    let asked_names = |missing: &mut Vec<TestIdentity>| {
+        if !args.only_tests.is_empty() {
+            missing.retain(|t| args.only_tests.contains(&t.name));
+        }
+    };
+    // What the adapter could list only once it had built: not all there is to run, so nothing is judged whole by it.
+    if let Some(built) = &outcome.listed {
+        let mut missing = outcome::missing(&job.adapter, built, &results);
+        asked_names(&mut missing);
+        return (missing, false);
+    }
+    if outcome.partial {
+        return (Vec::new(), false);
+    }
     let asked = job.asked();
     // A unit without test names is judged by its results, and a narrowing by name may leave it none.
     let by_unit = job.reports_every_unit && args.only_tests.is_empty();
     let judged = job.known && asked.iter().all(|u| u.tests.is_some() || by_unit);
     let mut missing = outcome::missing(&job.adapter, &asked, &results);
-    if !args.only_tests.is_empty() {
-        missing.retain(|t| args.only_tests.contains(&t.name));
-    }
+    asked_names(&mut missing);
     (missing, judged)
+}
+
+/// No outcome is green over a listed test without a result, a failing result or a failure without a name, whatever
+/// its exit code said. A missing test is named by the report's `missing` list; a reader of the log has no name for
+/// it, so the log says the red is not all named.
+fn hold_red(adapter: &str, outcome: &mut RunOutcome, missing: &[TestIdentity]) {
+    let why = if !missing.is_empty() {
+        format!("{} listed test(s) have no result", missing.len())
+    } else if outcome.status != 0 {
+        return;
+    } else if !outcome.unnamed.is_empty() {
+        "a failure without a name behind a green exit".to_owned()
+    } else if outcome
+        .results
+        .iter()
+        .any(|r| r.status == outcome::Status::Failed)
+    {
+        "a failing test behind a green exit".to_owned()
+    } else {
+        return;
+    };
+    eprintln!("coding test: {adapter}: {why} -- the run is red.");
+    report_unnamed_failure(adapter);
+    if outcome.status == 0 {
+        outcome.status = 1;
+    }
 }
 
 /// The count and names of a run for the verify report. The names are the whole failure when every red adapter named
@@ -785,6 +832,13 @@ fn run_body(
     let agents_start = (ports.agents)();
     let pressure_start = (ports.pressure)();
     let ran_from = Instant::now();
+    let before = Stand::read(&ports.root);
+    let build_output: Vec<&str> = ports
+        .adapters
+        .iter()
+        .flat_map(|a| a.build_output().iter().copied())
+        .collect();
+    let files = Files::read(&ports.root, &build_output);
     // What needs no build runs first, so no build seat is held over it.
     jobs.sort_by_key(|job| job.builds);
     let mut outcomes: Vec<(String, RunOutcome)> = Vec::new();
@@ -792,6 +846,7 @@ fn run_body(
     let mut judged = true;
     let mut seat: Option<Hold> = None;
     let mut build_wait = None;
+    let mut asked: Vec<Asked> = Vec::new();
     for job in &jobs {
         if job.builds && interrupted().is_some() {
             continue;
@@ -814,7 +869,12 @@ fn run_body(
             }
         }
         let names: Vec<String> = job.listed.iter().map(|u| u.name.clone()).collect();
-        let outcome = adapter::named(ports.adapters, &job.adapter)
+        asked.push(Asked {
+            adapter: job.adapter.clone(),
+            units: job.units.clone(),
+            listed: names.clone(),
+        });
+        let mut outcome = adapter::named(ports.adapters, &job.adapter)
             .expect("a job is made from an adapter")
             .run(&RunRequest {
                 root: &ports.root,
@@ -831,15 +891,48 @@ fn run_body(
                 pressure: ports.pressure,
                 compile_cache: ports.compile_cache,
             })?;
+        let (gone, could) = unanswered(job, &outcome, args);
+        // A listed test must answer. A unit listed without names must only where the adapter reports every unit.
+        let gone_red: Vec<TestIdentity> = gone
+            .iter()
+            .filter(|t| !t.name.is_empty() || job.reports_every_unit)
+            .cloned()
+            .collect();
+        hold_red(&job.adapter, &mut outcome, &gone_red);
         if status == 0 {
             status = outcome.status;
         }
-        let (gone, could) = unanswered(job, &outcome, args);
         missing.extend(gone);
         judged &= could;
         outcomes.push((job.adapter.clone(), outcome));
     }
     drop(seat);
+    let unrun: Vec<&str> = args
+        .only_tests
+        .iter()
+        .filter(|name| {
+            !outcomes.iter().flat_map(|(_, o)| &o.results).any(|r| {
+                r.status != crate::test::outcome::Status::Skipped && named_by(name, &r.test.name)
+            })
+        })
+        .map(String::as_str)
+        .collect();
+    // Judged where the run says what ran: an adapter that could not count its tests answers for them itself.
+    let counted: Vec<Option<u64>> = outcomes
+        .iter()
+        .flat_map(|(_, o)| o.counts.iter().copied())
+        .collect();
+    if !unrun.is_empty() && total_tests(&counted).is_some() && interrupted().is_none() {
+        eprintln!(
+            "coding test: {} named test(s) never ran: {}",
+            unrun.len(),
+            unrun.join(", ")
+        );
+        report_unnamed_failure("results");
+        if status == 0 {
+            status = 1;
+        }
+    }
     // Two results with one identity are an error of the run: it ends red, whether or not anybody reads a report.
     let results: Vec<_> = outcomes
         .iter()
@@ -865,6 +958,23 @@ fn run_body(
         Some(0) => println!("coding test: no test ran -- this proves nothing"),
         Some(count) => println!("coding test: {count} test(s) ran"),
         None => println!("coding test: the number of tests that ran is not known"),
+    }
+    // Kept once, after the last child. Two results of one name cannot be told apart, and an interrupted run may
+    // have left anything out: neither is kept.
+    if by.is_some() && !outcomes.is_empty() && interrupted().is_none() {
+        keep::keep(&keep::Ran {
+            root: &ports.root,
+            main: &ports.main,
+            settings,
+            adapters: ports.adapters,
+            outcomes: &outcomes,
+            asked: &asked,
+            missing: &missing,
+            interrupted: interrupted().is_some(),
+            filtered: !args.only_tests.is_empty() || !args.rest.is_empty(),
+            before,
+            files,
+        });
     }
     if let (Some(report), Some(count)) = (&args.report, tests_run) {
         let line = check_report(count, &outcomes, by.as_ref(), missing, judged);

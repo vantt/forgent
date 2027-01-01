@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 /// One binary's inputs, or why they are not known.
 pub(super) type Recorded = Result<Vec<String>, String>;
@@ -49,6 +50,11 @@ pub(super) struct Build {
     /// Each program of the workspace: its crate, executable and sources.
     programs: Vec<(String, PathBuf, Sources)>,
     target: PathBuf,
+    /// What the path packages outside the workspace were compiled from. Which binary links one is not known, so it
+    /// is an input of every one.
+    vendored: Sources,
+    /// When the traced binaries began: a file older than this, read outside the project, was not made by a test.
+    pub since: Option<SystemTime>,
 }
 
 /// The paths of one `.d` file's rules.
@@ -154,6 +160,119 @@ fn installed() -> Vec<PathBuf> {
     }))
     .map(|dir| resolved(&dir))
     .collect()
+}
+
+/// What every program of this system reads for itself, and the programs it starts for it.
+const SYSTEM: [&str; 29] = [
+    "/proc",
+    "/sys",
+    "/dev",
+    "/etc/ld.so.cache",
+    "/etc/ld.so.conf",
+    "/etc/ld.so.conf.d",
+    "/etc/ld.so.preload",
+    "/etc/localtime",
+    "/etc/timezone",
+    "/etc/nsswitch.conf",
+    "/etc/passwd",
+    "/etc/group",
+    "/etc/gai.conf",
+    "/etc/hosts",
+    "/etc/host.conf",
+    "/etc/resolv.conf",
+    "/etc/services",
+    "/etc/protocols",
+    "/etc/locale.alias",
+    "/etc/ssl",
+    "/etc/ca-certificates",
+    "/etc/alternatives",
+    "/etc/gitconfig",
+    "/etc/gitattributes",
+    "/etc/os-release",
+    "/etc/terminfo",
+    "/run/nscd",
+    "/var/run/nscd",
+    "/run/systemd",
+];
+
+/// What the tools of a build look for in every directory above a checkout.
+const SOUGHT_UPWARD: [&str; 10] = [
+    ".git",
+    ".cargo/config",
+    ".cargo/config.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "clippy.toml",
+    ".clippy.toml",
+    ".gitignore",
+];
+
+/// Whether `path` belongs to the system, a toolchain, the history or a run: no input of a test.
+fn of_the_system(path: &Path) -> bool {
+    path.components().any(|c| {
+        [".git", ".gitconfig", ".terminfo"]
+            .iter()
+            .any(|name| c.as_os_str() == *name)
+    }) || path.to_string_lossy().contains("/.fgos/runtime/")
+        || path.to_string_lossy().contains("/.config/git/")
+        || !path.starts_with("/dev/shm") && SYSTEM.iter().any(|dir| path.starts_with(dir))
+        || installed().iter().any(|dir| path.starts_with(dir))
+}
+
+/// The directories where tests make their scratch.
+fn is_scratch_root(dir: &Path) -> bool {
+    [
+        std::env::temp_dir(),
+        "/tmp".into(),
+        "/var/tmp".into(),
+        "/dev/shm".into(),
+    ]
+    .iter()
+    .any(|root| resolved(root) == dir)
+}
+
+/// Whether what was there at `path` was there before `since`.
+fn born_before(path: &Path, since: SystemTime) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| {
+        meta.created()
+            .ok()
+            .or_else(|| crate::test::fingerprint::changed_at(&meta))
+            .is_some_and(|at| at < since)
+    })
+}
+
+/// Whether a read of `path`, outside the project, can answer otherwise another time: a file that stood there before
+/// the run, or a path that is not there, in a directory the run did not make.
+fn asks_the_machine(path: &Path, root: &Path, since: SystemTime) -> bool {
+    if of_the_system(path) {
+        return false;
+    }
+    match std::fs::metadata(path) {
+        Ok(meta) => meta.is_file() && born_before(path, since),
+        Err(_) => {
+            let sought = SOUGHT_UPWARD.iter().any(|name| {
+                path.ends_with(name)
+                    && path
+                        .ancestors()
+                        .nth(Path::new(name).components().count())
+                        .is_some_and(|dir| root.starts_with(dir))
+            });
+            let Some(there) = path.ancestors().skip(1).find(|dir| dir.exists()) else {
+                return false;
+            };
+            !sought && !is_scratch_root(there) && born_before(there, since)
+        }
+    }
+}
+
+/// Whether the names of `dir`, outside the project, are this machine's and not the run's own.
+fn lists_the_machine(dir: &Path, root: &Path, since: SystemTime) -> bool {
+    !of_the_system(dir)
+        && !is_scratch_root(dir)
+        && !root.starts_with(dir)
+        && born_before(dir, since)
 }
 
 /// A script says what it does in the trace of its interpreter.
@@ -281,6 +400,28 @@ impl Build {
                 .iter()
                 .find(|c| joined(root, Path::new(&c.dir)) == dir)
             else {
+                // A package of this disk that is no member: registry and git ones are pinned by the lock file.
+                if id.starts_with("path+") {
+                    let source = message["target"]["src_path"].as_str().unwrap_or_default();
+                    let outputs: Vec<PathBuf> = message["filenames"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|f| f.as_str().map(PathBuf::from))
+                        .collect();
+                    let build_script = message["target"]["kind"][0] == "custom-build";
+                    match (tree.entry(&dir), tree.entry(Path::new(source))) {
+                        (Some(dir), Some(_)) => {
+                            let read = tree.sources(&outputs, build_script, Path::new(source));
+                            build.vendored.add(&read);
+                            build.vendored.files.insert(format!("{dir}/Cargo.toml"));
+                        }
+                        _ => {
+                            build.vendored.broken =
+                                Some("it may link a package outside the project".to_owned());
+                        }
+                    }
+                }
                 continue;
             };
             owners.insert(id.to_owned(), (owner, dir));
@@ -426,6 +567,7 @@ impl Build {
         }
         close(crates, &mut linked);
         let mut sources = binary.sources.clone();
+        sources.add(&self.vendored);
         for name in &linked {
             if let Some(library) = self.library.get(name) {
                 sources.add(library);
@@ -456,7 +598,14 @@ impl Build {
                     root,
                     target: &target,
                 };
-                let paths: BTreeSet<PathBuf> = seen.paths.iter().map(|p| resolved(p)).collect();
+                // The process table is the reader's own: followed from here it would name this program.
+                let kept = |p: &&PathBuf| !p.starts_with("/proc");
+                let paths: BTreeSet<PathBuf> = seen
+                    .paths
+                    .iter()
+                    .filter(kept)
+                    .map(|p| resolved(p))
+                    .collect();
                 let ran: Vec<PathBuf> = seen.started.iter().map(|p| resolved(p)).collect();
                 // Also a copy of a program in another directory of the checkout or the build.
                 let is = |p: &Path, built: &Path| {
@@ -512,6 +661,41 @@ impl Build {
                     }
                 }
                 linked.extend(started);
+                let beyond_root = |p: &&PathBuf| !p.starts_with(root) && !p.starts_with(&target);
+                let listed: Vec<PathBuf> = seen
+                    .listed
+                    .iter()
+                    .filter(kept)
+                    .map(|p| resolved(p))
+                    .collect();
+                if let Some(outside) = self.since.and_then(|since| {
+                    let read = paths.iter().filter(beyond_root);
+                    // What it started is judged above, as a program. What was not there on the program or library
+                    // search path was looked for by the loader, which the run's environment answers.
+                    let searched: Vec<PathBuf> = ["PATH", "LD_LIBRARY_PATH"]
+                        .iter()
+                        .filter_map(std::env::var_os)
+                        .flat_map(|path| {
+                            std::env::split_paths(&path)
+                                .map(|d| resolved(&d))
+                                .collect::<Vec<_>>()
+                        })
+                        .filter(|dir| !dir.as_os_str().is_empty())
+                        .collect();
+                    let program = |p: &Path| {
+                        ran.iter().any(|r| r == p)
+                            || !p.exists() && searched.iter().any(|dir| p.starts_with(dir))
+                    };
+                    let read = read.filter(|p| !program(p) && asks_the_machine(p, root, since));
+                    let listed = listed.iter().filter(beyond_root);
+                    let listed = listed.filter(|p| lists_the_machine(p, root, since));
+                    read.chain(listed).next()
+                }) {
+                    return Err(format!(
+                        "it reads {}, outside the project",
+                        outside.display()
+                    ));
+                }
                 entries.extend(seen.paths.iter().flat_map(|p| tree.named(p)));
                 for dir in &seen.listed {
                     let dir = resolved(dir);
@@ -617,6 +801,15 @@ mod tests {
 
         /// The record of one binary that did what `seen` says, its build spelled through the linked target.
         fn record(root: &Path, dir: &Path, seen: Observed) -> Recorded {
+            record_since(root, dir, seen, None)
+        }
+
+        fn record_since(
+            root: &Path,
+            dir: &Path,
+            seen: Observed,
+            since: Option<SystemTime>,
+        ) -> Recorded {
             let target = dir.join("target-link");
             let build = Build {
                 tests: vec![TestBinary {
@@ -632,6 +825,8 @@ mod tests {
                     Sources::default(),
                 )],
                 target,
+                vendored: Sources::default(),
+                since,
             };
             let observed = BTreeMap::from([(dir.join("built/debug/deps/all-1"), seen)]);
             build
@@ -686,6 +881,17 @@ mod tests {
                 let got = record(&root, &dir, started(known.clone()));
                 assert!(got.is_ok(), "{}: {got:?}", known.display());
             }
+        }
+
+        #[test]
+        fn a_read_of_the_process_table_is_no_read_outside_the_project() {
+            let (root, dir) = checkout("proc");
+            let seen = Observed {
+                paths: BTreeSet::from([PathBuf::from("/proc/self/exe")]),
+                ..Observed::default()
+            };
+            let got = record_since(&root, &dir, seen, Some(SystemTime::now()));
+            assert!(got.is_ok(), "{got:?}");
         }
 
         #[test]

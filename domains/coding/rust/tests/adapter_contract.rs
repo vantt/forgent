@@ -300,7 +300,9 @@ fn the_report_line_names_the_listed_tests_that_gave_no_result_and_the_skipped_on
         ..Fake::default()
     };
     let of = |suite: &str, name: &str| json!({"adapter": "x", "suite": suite, "classname": "", "name": name});
-    let line = line_of(fake(false), 0);
+    // A listed test with no result makes the run red, whatever the exit of its runner said.
+    let line = line_of(fake(false), 1);
+    assert_eq!(line["namesAreWholeFailure"], false, "{line}");
     assert_eq!(
         line["missing"],
         json!([of("named", "gone"), of("silent", "")])
@@ -312,7 +314,7 @@ fn the_report_line_names_the_listed_tests_that_gave_no_result_and_the_skipped_on
         every_unit: true,
         ..fake(false)
     };
-    assert_eq!(line_of(every, 0)["missingJudged"], true);
+    assert_eq!(line_of(every, 1)["missingJudged"], true);
     // A runner that cannot name everything it ran calls nothing missing and does not know what is; its green run
     // still has no red without a name.
     let line = line_of(fake(true), 0);

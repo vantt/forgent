@@ -2,15 +2,19 @@
 //! libtest result reading, and reruns of failed tests or targets.
 
 use super::inputs::{Build, Recorded};
-use super::trace::Tracer;
 use super::{cargo_tests_ran, child_spec, libtest, Crate, ID as CARGO_SIDE};
+use super::{libtest_name, trace::Tracer};
 use crate::settings::{compile_cache_named, TestSettings};
-use crate::test::adapter::{CompileCache, RunOutcome, RunRequest, UnnamedFailure};
+use crate::test::adapter::{
+    said_by, CompileCache, ListedTest, RunIdentity, RunOutcome, RunRequest, Unit, UnnamedFailure,
+};
+use crate::test::fingerprint;
 use crate::test::junit;
 use crate::test::outcome::{Status, TestResult};
 use crate::test::run::{
     cargo_build_jobs, interrupted, mean_pressure, report_unnamed_failure, Refusal,
 };
+use crate::test::store;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -662,7 +666,11 @@ pub(super) fn run_cargo(
     request: &RunRequest<'_>,
     cargo_args: &[String],
     crates: &[Crate],
-) -> (RunOutcome, BTreeMap<String, Recorded>) {
+) -> (
+    RunOutcome,
+    BTreeMap<String, Recorded>,
+    BTreeMap<String, Vec<String>>,
+) {
     let settings = request.settings;
     let scratch = request.main.join(".fgos/runtime/tmp");
     let pid = std::process::id();
@@ -678,8 +686,17 @@ pub(super) fn run_cargo(
     let cpu_before = fgos_process::facts::children_cpu_seconds();
     let load_before = fgos_process::facts::load_average_1m();
     let pressure_before = (request.pressure)();
+    // With a store that cannot be read, every binary is traced.
+    let untraced_builds = store::or_said(request.main, store::untraced(request.main));
     let tracer = (!crates.is_empty())
-        .then(|| Tracer::prepare(request.root, &scratch, &settings.rust_untraced))
+        .then(|| {
+            Tracer::prepare(
+                request.root,
+                &scratch,
+                &settings.rust_untraced,
+                &untraced_builds,
+            )
+        })
         .and_then(|prepared| {
             prepared
                 .map_err(|why| eprintln!("coding test: runtime reads are not traced ({why})."))
@@ -712,7 +729,17 @@ pub(super) fn run_cargo(
         }
         why.is_none()
     });
-    let chosen = if junit.is_some() { settings } else { &plain };
+    // A runner that stops at the first red leaves tests unrun, and the second run of the named one would pass.
+    let mut everything = settings.clone();
+    let mut all_args = cargo_args.to_vec();
+    if let Some(runner) = everything.rust_junit.as_mut() {
+        if may_be_nextest(&runner.run) {
+            runner.run = never_stopping(&runner.run);
+            all_args = without(cargo_args, &STOPPING, &["--max-fail"]);
+        }
+    }
+    let cargo_args = all_args.as_slice();
+    let chosen = if junit.is_some() { &everything } else { &plain };
     let run_env: Vec<(String, String)> = env
         .iter()
         .chain(tracer.iter().flat_map(Tracer::variables))
@@ -770,7 +797,20 @@ pub(super) fn run_cargo(
         let red = status != 0 && !said.contains("no library targets");
         (if red { status } else { 0 }, said, printed)
     };
+    // Asked before the first child: what the run is made of.
+    let identity = identity(
+        request.root,
+        chosen,
+        cargo_args,
+        request.rest,
+        tracer.is_some(),
+        cache.as_ref().map(|c| c.version.as_str()),
+    );
     let mut build: Option<Build> = None;
+    let mut listed = None;
+    // The binaries a filter of the runner left tests out of; `None`: of any, for all that is known.
+    let mut left_out: Option<BTreeSet<String>> = Some(BTreeSet::new());
+    let mut built_nothing = false;
     let mut written = report.clone();
     if let Some(path) = &report {
         let _ = std::fs::remove_file(path);
@@ -790,6 +830,8 @@ pub(super) fn run_cargo(
     let mut without_name: Vec<UnnamedFailure> = Vec::new();
     // The reds without a name that no green rerun clears: a killed child, an exit no named failure explains.
     let mut stays: Vec<UnnamedFailure> = Vec::new();
+    // The units red under the trace and green on the plain second run.
+    let mut broken_by_trace: BTreeSet<String> = BTreeSet::new();
     let failed = if let Some(path) = &report {
         let cut = cut_short(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
         let _ = std::fs::remove_file(&cargo_stderr);
@@ -804,24 +846,60 @@ pub(super) fn run_cargo(
         let read = read_junit(path);
         if read.is_some() {
             build = build_of_run();
+        } else if code != 0 && !crates.is_empty() && interrupted().is_none() {
+            built_nothing = build_of_run().is_none();
+        }
+        if let Some(runner) =
+            junit.filter(|r| build.is_some() && request.rest.is_empty() && may_be_nextest(&r.run))
+        {
+            match nextest_list(request.root, &runner.run, &unit_args, &env) {
+                Some((units, filtered)) => {
+                    listed = Some(units);
+                    left_out = Some(filtered);
+                }
+                None => left_out = None,
+            }
         }
         print_junit(read.as_ref());
         let mut failed = read.as_ref().map(|r| r.failed.clone()).unwrap_or_default();
         counts.push(read.as_ref().map(|r| r.ran));
         results.extend(read.iter().flat_map(|r| &r.cases).map(|case| {
-            let status = match (case.skipped, case.failed) {
-                (true, _) => Status::Skipped,
-                (false, true) => Status::Failed,
-                (false, false) => Status::Passed,
-            };
-            result(&case.suite, &case.name, status)
+            let mut out = result(&case.suite, &case.name, case.status());
+            out.millis = case.millis;
+            out
         }));
+        let stray = read.as_ref().is_some_and(|r| r.stray);
+        if stray {
+            stays.push(unnamed(None, "a failure outside every test case"));
+        }
         if read.is_none() && code == 0 {
             eprintln!(
                 "coding test: the runner wrote no report at {} -- this proves nothing.",
                 path.display()
             );
             code = 1;
+        }
+        // The run is known to have run everything only when the build's own list was taken and each test of it
+        // answered: a runner that stops early leaves tests unrun, and a green second run of the named ones says
+        // nothing of them. A run narrowed by name answers for the tests of those names.
+        let asked: BTreeSet<String> = request.only_tests.iter().map(|n| libtest_name(n)).collect();
+        let whole = listed.as_ref().is_some_and(|units| {
+            units.iter().all(|unit| {
+                let tests = unit.tests.iter().flatten().filter(|test| {
+                    !test.ignored && (asked.is_empty() || asked.contains(&test.name))
+                });
+                tests.into_iter().all(|test| {
+                    results
+                        .iter()
+                        .any(|r| r.test.suite == unit.name && r.test.name == test.name)
+                })
+            })
+        });
+        if code != 0 && !failed.is_empty() && !whole {
+            stays.push(unnamed(
+                None,
+                "not every test of the build is known to have run",
+            ));
         }
         if code != 0 && failed.is_empty() {
             without_name.push(unnamed(
@@ -843,10 +921,17 @@ pub(super) fn run_cargo(
                 let status = (request.spawn)(&again_spec(args));
                 let again = read_junit(path);
                 print_junit(again.as_ref());
+                // Green clears a red only when each test that failed is seen to pass.
+                if status == 0 && !passed_again(&results, again.as_ref()) {
+                    eprintln!(
+                        "coding test: the second run does not show each failed test passing."
+                    );
+                    return (1, again);
+                }
                 (status, again)
             });
             if let Some(again) = &rerun {
-                if again["status"] == 0 && stays.is_empty() {
+                if again["status"] == 0 && whole && stays.is_empty() {
                     code = 0;
                 }
                 let passed = again["flaky"].as_array().cloned().unwrap_or_default();
@@ -855,6 +940,7 @@ pub(super) fn run_cargo(
                         && passed.iter().any(|name| *name == result.test.name)
                     {
                         result.status = Status::Flaky;
+                        broken_by_trace.insert(result.test.suite.clone());
                     }
                 }
             }
@@ -904,6 +990,8 @@ pub(super) fn run_cargo(
         let _ = std::fs::remove_file(&cargo_stdout);
         if !libtest::announced(&said, &|_| None).is_empty() {
             build = build_of_run();
+        } else if code != 0 && !crates.is_empty() && interrupted().is_none() {
+            built_nothing = build_of_run().is_none();
         }
         let suites = match (&build, interrupted()) {
             (Some(build), None) => libtest_suites(request.root, crates, build, &said, &printed),
@@ -937,6 +1025,14 @@ pub(super) fn run_cargo(
                 )),
             }
         }
+        if code == 0
+            && suites
+                .iter()
+                .any(|s| s.cases.iter().any(|(_, status)| *status == Status::Failed))
+        {
+            stays.push(unnamed(None, "a failing test line behind a green exit"));
+            code = 1;
+        }
         // What passed or was ignored, by name; the failed ones are above.
         for suite in &suites {
             if let Some(why) = suite.broken {
@@ -963,6 +1059,9 @@ pub(super) fn run_cargo(
                     .flatten()
                     .filter_map(|t| t.as_str().map(|t| binary_id(t, sole)))
                     .collect();
+                if first == CARGO_TEST_RED {
+                    broken_by_trace.extend(passed.iter().cloned());
+                }
                 for result in &mut results {
                     if result.status == Status::Failed && passed.contains(&result.test.suite) {
                         result.status = Status::Flaky;
@@ -1022,6 +1121,21 @@ pub(super) fn run_cargo(
         }
     }
     let observed = tracer.as_ref().map(Tracer::collect);
+    let run_untraced: Vec<(String, String)> = build
+        .iter()
+        .filter(|_| tracer.is_some() && interrupted().is_none())
+        .flat_map(|build| &build.tests)
+        .filter(|binary| broken_by_trace.contains(&binary.id))
+        .filter_map(|binary| {
+            Some((
+                binary.id.clone(),
+                fingerprint::file_sha(&binary.executable)?,
+            ))
+        })
+        .collect();
+    if let (Some(build), Some(tracer)) = (&mut build, &tracer) {
+        build.since = Some(tracer.since);
+    }
     let mut recorded = build
         .as_ref()
         .map(|build| build.record(request.root, crates, observed.as_ref()))
@@ -1036,11 +1150,19 @@ pub(super) fn run_cargo(
         .collect();
     let nameless = code != 0 && without_name.iter().any(|u| u.unit.is_none());
     let filtered = !request.only_tests.is_empty() || !request.rest.is_empty();
+    let mut partial = BTreeMap::new();
     for (id, record) in &mut recorded {
-        if filtered {
-            *record = Err("the run was filtered".to_owned());
+        let why = if filtered {
+            "the run was filtered"
         } else if nameless || red.contains(id) {
-            *record = Err("its run was not green".to_owned());
+            "its run was not green"
+        } else if left_out.as_ref().is_none_or(|out| out.contains(id)) {
+            "a filter of the runner may have left tests out"
+        } else {
+            continue;
+        };
+        if let Ok(list) = std::mem::replace(record, Err(why.to_owned())) {
+            partial.insert(id.clone(), list);
         }
     }
     if !recorded.is_empty() {
@@ -1067,8 +1189,231 @@ pub(super) fn run_cargo(
         cache,
         failed_targets: failed,
         rerun,
+        identity,
+        listed,
+        built_nothing,
+        run_untraced,
     };
-    (outcome, recorded)
+    (outcome, recorded, partial)
+}
+
+/// The options of a `nextest run` that make it stop early, with a value of their own or without.
+const STOPPING: [&str; 4] = ["--fail-fast", "--ff", "--no-fail-fast", "--max-fail"];
+
+/// The words of a `nextest run`, told to run everything whatever the project or the machine say.
+fn never_stopping(args: &[String]) -> Vec<String> {
+    let mut out = without(args, &STOPPING, &["--max-fail"]);
+    let run = out.iter().position(|w| w == "nextest").and_then(|at| {
+        let run = out[at..].iter().position(|w| w == "run")?;
+        Some(at + run + 1)
+    });
+    if let Some(at) = run {
+        out.insert(at, "--no-fail-fast".to_owned());
+    }
+    out
+}
+
+/// `args` up to `--` without the `options`; those in `valued` take the next word unless it is joined by `=`.
+fn without(args: &[String], options: &[&str], valued: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            out.push(word.clone());
+            out.extend(words.cloned());
+            break;
+        }
+        let name = word.split('=').next().unwrap_or(word);
+        if options.contains(&name) {
+            if valued.contains(&name) && !word.contains('=') {
+                words.next();
+            }
+            continue;
+        }
+        out.push(word.clone());
+    }
+    out
+}
+
+/// What only `nextest run` takes; `nextest list` refuses it.
+const RUN_ONLY: [&str; 14] = [
+    "--fail-fast",
+    "--ff",
+    "--no-fail-fast",
+    "--max-fail",
+    "--test-threads",
+    "-j",
+    "--retries",
+    "--no-capture",
+    "--success-output",
+    "--failure-output",
+    "--status-level",
+    "--final-status-level",
+    "--no-tests",
+    "--flaky-result",
+];
+const RUN_ONLY_VALUED: [&str; 10] = [
+    "--max-fail",
+    "--test-threads",
+    "-j",
+    "--retries",
+    "--success-output",
+    "--failure-output",
+    "--status-level",
+    "--final-status-level",
+    "--no-tests",
+    "--flaky-result",
+];
+
+/// The tests of the built binaries as `cargo nextest` lists them, with the words that ran them, and the binaries a
+/// filter of the runner leaves tests out of (such a test counts as ignored). `None`, said out loud, when it cannot
+/// list them.
+fn nextest_list(
+    root: &Path,
+    run: &[String],
+    unit_args: &[String],
+    env: &[(String, String)],
+) -> Option<(Vec<Unit>, BTreeSet<String>)> {
+    let nextest = run.iter().position(|word| word == "nextest")?;
+    let subcommand = nextest + run[nextest..].iter().position(|word| word == "run")?;
+    let mut args = run.to_vec();
+    args[subcommand] = "list".to_owned();
+    let mut args = without(&args, &RUN_ONLY, &RUN_ONLY_VALUED);
+    args.remove(0);
+    // The run's own words carry the same options.
+    let unit_args = without(unit_args, &RUN_ONLY, &RUN_ONLY_VALUED);
+    let unit_args = unit_args
+        .iter()
+        .skip_while(|word| *word != "--workspace" && *word != "-p");
+    let output = std::process::Command::new("cargo")
+        .args(&args)
+        .args(unit_args)
+        .args(["--message-format", "json"])
+        .current_dir(root)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success());
+    let listed = output
+        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
+        .and_then(|list| {
+            let suites = list["rust-suites"].as_object()?;
+            let mut filtered = BTreeSet::new();
+            let mut units = Vec::new();
+            for (id, suite) in suites {
+                let mut tests = Vec::new();
+                for (name, case) in suite["testcases"].as_object()? {
+                    // What is not to be run is the list's answer: an ignored test may be asked for.
+                    let unrun = case["filter-match"]["status"] != "matches";
+                    if unrun && case["ignored"] != true {
+                        filtered.insert(id.clone());
+                    }
+                    tests.push(ListedTest {
+                        classname: String::new(),
+                        name: name.clone(),
+                        ignored: unrun,
+                    });
+                }
+                units.push(Unit {
+                    name: id.clone(),
+                    tests: Some(tests),
+                });
+            }
+            Some((units, filtered))
+        });
+    if listed.is_none() {
+        eprintln!(
+            "coding test: the built tests could not be listed -- a missing one is not judged and no list is complete."
+        );
+    }
+    listed
+}
+
+/// Whether each failed test of `results` has a passing case in the report of the second run.
+fn passed_again(results: &[TestResult], again: Option<&junit::Report>) -> bool {
+    again.is_some_and(|again| {
+        !again.stray
+            && results
+                .iter()
+                .filter(|r| r.status == Status::Failed)
+                .all(|r| {
+                    again.cases.iter().any(|case| {
+                        case.suite == r.test.suite
+                            && case.name == r.test.name
+                            && !case.failed
+                            && !case.skipped
+                    })
+                })
+    })
+}
+
+/// What a cargo run is made of: the runner's words, how the crates were chosen, the toolchain and the flags that shape
+/// a build. `None` when the toolchain or the runner does not say its version.
+fn identity(
+    root: &Path,
+    settings: &TestSettings,
+    cargo_args: &[String],
+    rest: &[String],
+    traced: bool,
+    cache: Option<&str>,
+) -> Option<RunIdentity> {
+    let command = child_spec(settings, Vec::new(), Vec::new(), root, None);
+    let mut tools = vec![
+        said_by(root, "rustc", &["-vV"])?,
+        said_by(root, "cargo", &["-V"])?,
+        format!("traced: {traced}"),
+        format!("compile cache: {}", cache.unwrap_or("none")),
+    ];
+    if let Some(runner) = &settings.rust_junit {
+        let program = runner.run.first()?;
+        tools.push(fingerprint::program_stamp(root, program)?);
+        // A cargo subcommand is a program of its own and says its own version.
+        if let Some(subcommand) = runner.run.get(1).filter(|_| program.ends_with("cargo")) {
+            tools.push(said_by(root, "cargo", &[subcommand, "--version"])?);
+        }
+    }
+    // What the build and the runner are told through the environment: a profile, a linker, a wrapper.
+    let mut told: Vec<String> = std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .filter(|name| {
+            ["CARGO_PROFILE_", "CARGO_BUILD_", "NEXTEST_"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || name.starts_with("CARGO_TARGET_")
+                    && (name.ends_with("_RUSTFLAGS") || name.ends_with("_LINKER"))
+                || name == "RUSTC"
+                || name == "RUSTC_WORKSPACE_WRAPPER"
+        })
+        // How many build at once and where to changes no result.
+        .filter(|name| name != "CARGO_BUILD_JOBS" && !name.ends_with("_DIR"))
+        .collect();
+    told.sort();
+    let env = [
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "RUSTDOCFLAGS",
+        "CARGO_BUILD_TARGET",
+        "RUST_TEST_THREADS",
+    ];
+    Some(RunIdentity {
+        command: std::iter::once(command.program)
+            .chain(command.args)
+            .chain(rest.iter().cloned())
+            .collect(),
+        group: cargo_args.to_vec(),
+        tools,
+        env: env
+            .into_iter()
+            .map(str::to_owned)
+            .chain(told)
+            .map(|name| {
+                let value = std::env::var(&name).unwrap_or_default();
+                (name, value)
+            })
+            .collect(),
+    })
 }
 
 #[cfg(test)]

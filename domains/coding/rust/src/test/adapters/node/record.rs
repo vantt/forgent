@@ -115,6 +115,15 @@ fn unfinished(text: &str) -> BTreeSet<String> {
     out
 }
 
+/// The input lists of one run by test file.
+#[derive(Debug, Default)]
+pub(super) struct Lists {
+    /// The files that ran whole, passed and recorded all of it.
+    pub(super) complete: BTreeMap<String, Vec<String>>,
+    /// Every other file that recorded something: its list may add tests and is not complete.
+    pub(super) partial: BTreeMap<String, Vec<String>>,
+}
+
 /// Keeps what the run recorded. A file that ran whole, passed and recorded all of it replaces its entry of the map and
 /// answers its input list; any other (a narrowed run, one a guard ended, a record that is not whole) only adds to the
 /// entries that exist. A project without a map gets one from the first run that has a whole list.
@@ -123,7 +132,7 @@ pub(super) fn keep(
     said: &Said,
     ran_files: &[String],
     request: &RunRequest<'_>,
-) -> BTreeMap<String, Vec<String>> {
+) -> Lists {
     let text = std::fs::read_to_string(record_file).unwrap_or_default();
     let records = depmap::parse_records(&text);
     let narrowed = !request.only_tests.is_empty() || !request.rest.is_empty();
@@ -136,17 +145,20 @@ pub(super) fn keep(
         .filter(|f| !said.failed_files.contains(f))
         .cloned()
         .partition(|f| unfinished.contains(f));
-    let complete: BTreeMap<String, Vec<String>> = if whole {
-        input_lists(&text, &request.settings.rust_artifacts)
-            .into_iter()
-            .filter(|(owner, _)| passed.contains(owner))
-            .map(|(owner, list)| (owner, list.into_iter().collect()))
-            .collect()
-    } else {
-        BTreeMap::new()
-    };
+    let mut lists = Lists::default();
+    for (owner, list) in input_lists(&text, &request.settings.rust_artifacts) {
+        if !ran_files.contains(&owner) {
+            continue;
+        }
+        let into = if whole && passed.contains(&owner) {
+            &mut lists.complete
+        } else {
+            &mut lists.partial
+        };
+        into.insert(owner, list.into_iter().collect());
+    }
     if records.is_empty() {
-        return complete;
+        return lists;
     }
     if unattributed && !narrowed {
         eprintln!("coding test: the run failed without naming a file, so the map only grows");
@@ -160,7 +172,7 @@ pub(super) fn keep(
     if let Err(error) = write(&records, replaced, &grown, request) {
         eprintln!("coding test: the map was not updated: {error}");
     }
-    complete
+    lists
 }
 
 /// Writes `records` into the main checkout's map: replacing the entries of `replaced`, adding to the existing entries

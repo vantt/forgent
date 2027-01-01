@@ -4,12 +4,13 @@
 use super::report::{self, Said};
 use super::{name_filters, record, ID as NODE_SIDE};
 use crate::settings::TestSettings;
-use crate::test::adapter::{RunOutcome, RunRequest, UnnamedFailure};
+use crate::test::adapter::{said_by, RunIdentity, RunOutcome, RunRequest, UnnamedFailure};
+use crate::test::fingerprint;
 use crate::test::outcome::Status;
 use crate::test::run::{interrupted, report_unnamed_failure, ChildSpec, Refusal, QUEUE_HELD_ENV};
 use fgos_host_runtime::verify_contract::{read_report, Report, REPORT_ENV};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -81,6 +82,86 @@ impl Drop for Scratch {
     }
 }
 
+/// What a Node run is made of: the runner's words, the runner itself and `node`. `None` when `node` does not say its
+/// version or the runner is nowhere to be found.
+fn identity(request: &RunRequest<'_>, modules: Option<String>) -> Option<RunIdentity> {
+    let command: Vec<String> = request
+        .settings
+        .node_run
+        .iter()
+        .flatten()
+        .chain(request.rest)
+        .cloned()
+        .collect();
+    let runner = fingerprint::program_stamp(request.root, command.first()?)?;
+    Some(RunIdentity {
+        tools: vec![
+            runner,
+            said_by(request.root, "node", &["--version"])?,
+            modules?,
+        ],
+        env: ["NODE_OPTIONS", "NODE_ENV"]
+            .map(|name| (name.to_owned(), std::env::var(name).unwrap_or_default()))
+            .to_vec(),
+        command,
+        group: Vec::new(),
+    })
+}
+
+/// The digest of the installed modules below `root`: the path, size and times of every file of every node_modules
+/// directory, links followed. Caches the tools write while they run are left out. `None` when one cannot be read.
+fn installed(root: &Path) -> Option<String> {
+    const SKIP: [&str; 4] = [".git", ".fgos", "target", ".cache"];
+    const CACHES: [&str; 3] = [".vite", ".vite-temp", ".vitest"];
+    let mut out = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut waiting = vec![(root.to_path_buf(), false)];
+    // A module is looked for in every directory above too.
+    let above = std::fs::canonicalize(root).ok()?;
+    let above = above
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("node_modules"));
+    waiting.extend(above.filter(|dir| dir.is_dir()).map(|dir| (dir, true)));
+    while let Some((dir, inside)) = waiting.pop() {
+        if !seen.insert(std::fs::canonicalize(&dir).ok()?) {
+            continue;
+        }
+        for entry in std::fs::read_dir(&dir).ok()? {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if SKIP.contains(&name.as_ref()) || inside && CACHES.contains(&name.as_ref()) {
+                continue;
+            }
+            let path = entry.path();
+            let below = inside || name == "node_modules";
+            // A link that leads nowhere is nothing installed.
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if meta.is_dir() {
+                waiting.push((path, below));
+            } else if below {
+                let changed = fingerprint::changed_at(&meta)?
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()?;
+                out.insert(format!(
+                    "{}:{}:{}",
+                    path.strip_prefix(root).unwrap_or(&path).display(),
+                    meta.len(),
+                    changed.as_nanos()
+                ));
+            }
+        }
+    }
+    let all: String = out.into_iter().map(|line| line + "\n").collect();
+    Some(format!(
+        "installed:{}",
+        fingerprint::digest_of(all.as_bytes())
+    ))
+}
+
 /// The variables naming where a run of the runner writes what it says of its tests.
 fn report_env(request: &RunRequest<'_>, failed: &Path, junit: &Path) -> Vec<(String, String)> {
     let mut env = vec![
@@ -137,10 +218,7 @@ fn rerun_failed(said: &mut Said, request: &RunRequest<'_>, scratch: &Scratch) ->
 /// What the Node side of a test run produced: the runner child, the dependencies it recorded, up to the limit of
 /// failing files once more on status 1, and what was red without a name. Also the complete input list of each file
 /// that ran whole and passed.
-pub(super) fn run_node(
-    request: &RunRequest<'_>,
-    args: Vec<String>,
-) -> (RunOutcome, BTreeMap<String, Vec<String>>) {
+pub(super) fn run_node(request: &RunRequest<'_>, args: Vec<String>) -> (RunOutcome, record::Lists) {
     let ran_files = request.units.unwrap_or(request.listed);
     let scratch = match Scratch::new() {
         Ok(scratch) => scratch,
@@ -155,7 +233,7 @@ pub(super) fn run_node(
                     partial: true,
                     ..RunOutcome::default()
                 },
-                BTreeMap::new(),
+                record::Lists::default(),
             );
         }
     };
@@ -166,6 +244,7 @@ pub(super) fn run_node(
     let mut env = report_env(request, &failed_log, &junit);
     env.push((DEP_RECORD_ENV.to_owned(), record_file.display().to_string()));
     env.push((REPORT_ENV.to_owned(), node_report.display().to_string()));
+    let modules = installed(request.root);
     let started = Instant::now();
     let code = (request.spawn)(&runner_spec(request.settings, args, env, request.root));
     let count = match read_report(&node_report) {
@@ -174,7 +253,7 @@ pub(super) fn run_node(
     };
     let seconds = started.elapsed().as_secs_f64();
     let mut said = report::read(&junit, &failed_log, code, request.root, ran_files);
-    let mut recorded = BTreeMap::new();
+    let mut recorded = record::Lists::default();
     if interrupted().is_none() {
         recorded = record::keep(&record_file, &said, ran_files, request);
     }
@@ -199,6 +278,9 @@ pub(super) fn run_node(
             partial: said.partial,
             seconds,
             rerun,
+            // The same modules before and after, or what the tests loaded is not known.
+            identity: identity(request, modules.clone())
+                .filter(|_| installed(request.root) == modules),
             ..RunOutcome::default()
         },
         recorded,

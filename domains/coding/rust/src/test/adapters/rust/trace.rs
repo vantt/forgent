@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::SystemTime;
 
 const SCRIPT: &str = include_str!("strace-runner.sh");
 const SCRIPT_NAME: &str = "fgos-strace-runner";
@@ -56,6 +57,8 @@ pub(super) struct Tracer {
     script: PathBuf,
     logs: PathBuf,
     variables: Vec<(String, String)>,
+    /// When it was made ready: before every binary it runs.
+    pub since: SystemTime,
 }
 
 /// The variable naming Cargo's runner for the host target of the toolchain at `root`.
@@ -85,11 +88,13 @@ fn has_own_runner(root: &Path, variable: &str) -> bool {
 }
 
 impl Tracer {
-    /// A tracer writing under `scratch`, the binaries of `untraced` left plain; the reason when there is none.
+    /// A tracer writing under `scratch`, the binaries of `untraced` (by id) and of `untraced_builds` (by the sha256
+    /// of the executable) left plain; the reason when there is none.
     pub(super) fn prepare(
         root: &Path,
         scratch: &Path,
         untraced: &[String],
+        untraced_builds: &BTreeSet<String>,
     ) -> Result<Tracer, String> {
         strace_usable()?;
         let variable = runner_variable(root).ok_or("the host target is not known")?;
@@ -107,6 +112,10 @@ impl Tracer {
         let _ = std::fs::remove_dir_all(&logs);
         std::fs::create_dir_all(&logs).map_err(|e| format!("{}: {e}", logs.display()))?;
         std::fs::write(&script, SCRIPT).map_err(|e| format!("{}: {e}", script.display()))?;
+        // A file: thousands of sums are more than one variable may hold.
+        let builds = logs.join("untraced-builds");
+        let sums: String = untraced_builds.iter().map(|s| format!("{s}\n")).collect();
+        std::fs::write(&builds, sums).map_err(|e| format!("{}: {e}", builds.display()))?;
         let variables = vec![
             (variable, format!("bash {runner}")),
             (
@@ -114,12 +123,17 @@ impl Tracer {
                 logs.to_string_lossy().into_owned(),
             ),
             ("FGOS_STRACE_UNTRACED".to_owned(), untraced.join("\n")),
+            (
+                "FGOS_STRACE_UNTRACED_BUILDS".to_owned(),
+                builds.to_string_lossy().into_owned(),
+            ),
             (PLAIN_ENV.to_owned(), "0".to_owned()),
         ];
         Ok(Tracer {
             script,
             logs,
             variables,
+            since: SystemTime::now(),
         })
     }
 
@@ -349,6 +363,14 @@ pub(super) fn joined(base: &Path, path: &Path) -> PathBuf {
     out
 }
 
+/// A path through the process's own working directory, as the path it stands for.
+fn from_own_cwd(path: PathBuf, cwd: &Path) -> PathBuf {
+    ["/proc/self/cwd", "/proc/thread-self/cwd"]
+        .iter()
+        .find_map(|own| path.strip_prefix(own).ok().map(|rest| cwd.join(rest)))
+        .unwrap_or(path)
+}
+
 fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
     let Some((call, args)) = line.split_once('(') else {
         return;
@@ -380,7 +402,8 @@ fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
                 && flags.contains("O_CREAT")
                 && (flags.contains("O_TRUNC") || flags.contains("O_EXCL"));
             if !path.as_os_str().is_empty() && !made {
-                observed.paths.insert(joined(&dir, &path));
+                let asked = from_own_cwd(joined(&dir, &path), cwd);
+                observed.paths.insert(asked);
                 // The file an opened path led to, links followed.
                 if call.starts_with("open") {
                     observed.paths.extend(opened(line));
@@ -396,7 +419,7 @@ fn read_line(line: &str, cwd: &mut PathBuf, observed: &mut Observed) {
             let Some((path, rest)) = quoted(args) else {
                 return;
             };
-            let path = joined(cwd, &path);
+            let path = from_own_cwd(joined(cwd, &path), cwd);
             if call == "chdir" && line.ends_with("= 0") {
                 cwd.clone_from(&path);
             }
@@ -528,6 +551,19 @@ mod tests {
         );
         assert_eq!(got.listed, paths(&["/w/pkg/fixtures", "/w/sub/deeper/"]));
         assert_eq!(got.started, paths(&["/usr/bin/git"]));
+    }
+
+    #[test]
+    fn a_path_through_a_process_own_working_directory_is_read_from_that_directory() {
+        let got = read(&[
+            r#"statx(AT_FDCWD</w/pkg>, "/proc/self/cwd/d.txt", 0, STATX_ALL, 0x7) = 0"#,
+            r#"statx(3</w/other>, "/proc/thread-self/cwd/e.txt", 0, STATX_ALL, 0x7) = 0"#,
+            r#"access("/proc/self/cwd/f.txt", F_OK) = 0"#,
+        ]);
+        assert_eq!(
+            got.paths,
+            paths(&["/w/pkg/d.txt", "/w/pkg/e.txt", "/w/pkg/f.txt"])
+        );
     }
 
     #[test]

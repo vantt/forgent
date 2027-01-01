@@ -103,13 +103,7 @@ pub(super) fn read(xml: &Path, log: &Path, code: i32, root: &Path, ran_files: &[
         junit: false,
     };
     let text = std::fs::read_to_string(xml).ok();
-    let report = text.as_deref().and_then(|text| {
-        // A file cut between two tags would still read as a shorter report.
-        text.trim_end()
-            .ends_with("</testsuites>")
-            .then(|| junit::read(text))
-            .flatten()
-    });
+    let report = text.as_deref().and_then(junit::read);
     let Some(report) = report else {
         // A runner that writes no file is an older one; a file that does not read is a red.
         if text.is_some() {
@@ -130,12 +124,10 @@ pub(super) fn read(xml: &Path, log: &Path, code: i32, root: &Path, ran_files: &[
     };
     said.junit = true;
     let mut failed = Vec::new();
+    if report.stray {
+        said.unnamed_of(None, "a failure outside every test case");
+    }
     for case in report.cases {
-        let status = match (case.failed, case.skipped) {
-            (true, _) => Status::Failed,
-            (_, true) => Status::Skipped,
-            _ => Status::Passed,
-        };
         if case.failed {
             failed.push(case.suite.clone());
             // A case named as its file is the file itself: a load error, an exit, a kill, a hook of the file.
@@ -147,13 +139,9 @@ pub(super) fn read(xml: &Path, log: &Path, code: i32, root: &Path, ran_files: &[
                 said.unnamed_of(None, "a failing test of a file that was not run");
             }
         }
-        said.results.push(TestResult::new(
-            NODE_SIDE,
-            &case.suite,
-            "",
-            &case.name,
-            status,
-        ));
+        let mut result = TestResult::new(NODE_SIDE, &case.suite, "", &case.name, case.status());
+        result.millis = case.millis;
+        said.results.push(result);
     }
     failed.retain(|file| ran_files.contains(file));
     failed.append(&mut said.failed_files);
@@ -161,7 +149,7 @@ pub(super) fn read(xml: &Path, log: &Path, code: i32, root: &Path, ran_files: &[
     failed.dedup();
     said.failed_files = failed;
     let red = report_is_red(&said);
-    if code == 0 && red {
+    if code == 0 && (red || report.stray) {
         said.status = 1;
         said.unnamed_of(None, "the runner exited 0 over a report with failures");
     } else if code != 0 && code != 1 {
