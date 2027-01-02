@@ -21,7 +21,8 @@ test('the daily full run certifies each trunk tip once, in a tree carrying .fgos
   const git = sandboxGit(base);
   const commit = (config) => {
     writeRawProjectConfig(root, config);
-    git(['-C', root, 'add', '.fgos/config.yaml']);
+    fs.writeFileSync(path.join(root, 'generated.json'), config);
+    git(['-C', root, 'add', '.fgos/config.yaml', 'generated.json']);
     git(['-C', root, 'commit', '-q', '-m', 'config']);
     return commitAt(root, 'HEAD');
   };
@@ -40,9 +41,18 @@ test('the daily full run certifies each trunk tip once, in a tree carrying .fgos
       fs.rmSync(path.join(tree, '.fgos'), { recursive: true });
       created += 1;
     }
-    if (args[1] === 'remove') git(['-C', root, 'worktree', 'remove', '--force', args[2]]);
+    // As the door refuses it: a tracked file the checkout rewrote, a hidden `.fgos` one included, is never removed.
+    if (args[1] === 'remove') {
+      const tree = args[2];
+      const rewritten = ['generated.json', '.fgos/config.yaml'].filter((file) => fs.existsSync(path.join(tree, file))
+        && fs.readFileSync(path.join(tree, file), 'utf8').trim() !== git(['-C', tree, 'show', `HEAD:${file}`]));
+      if (rewritten.length) return { status: 1, stdout: '', stderr: 'worktree-worker-state-preserved' };
+      git(['-C', root, 'worktree', 'remove', '--force', tree]);
+    }
     if (args[0] !== 'coding') return { status: 0, stdout: '', stderr: '' };
     seen.push(projectConfigExists(options.cwd) ? readRawProjectConfig(options.cwd) : null);
+    // The suite regenerates tracked files in the tree it runs in.
+    for (const file of ['generated.json', '.fgos/config.yaml']) fs.writeFileSync(path.join(options.cwd, file), 'rewritten by the run\n');
     return { status: suite, stdout: '', stderr: '' };
   };
   const once = () => {
@@ -69,5 +79,11 @@ test('the daily full run certifies each trunk tip once, in a tree carrying .fgos
   assert.ok(calls.includes('fgos coding test run --base HEAD --record'), 'a tip that did not run is tried again');
   assert.equal(seen.at(-1), 'second: 2\n');
   assert.ok(!calls.some((c) => c.startsWith('fgos supervisor')));
-  assert.equal(created, 6);
+  const previous = tip;
+  tip = commit('third: 3\n');
+  assert.equal(once(), 0);
+  assert.equal(created, 7);
+  // What a run rewrote is kept before the committed bytes go back and the tree is replaced.
+  const kept = path.join(root, '.fgos', 'runtime', 'nightly-full-suite-rewritten', previous.slice(0, 10));
+  for (const file of ['generated.json', '.fgos/config.yaml']) assert.equal(fs.readFileSync(path.join(kept, file), 'utf8'), 'rewritten by the run\n');
 });
