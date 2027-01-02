@@ -14,7 +14,7 @@
 // exact same invocation works unchanged on every OS's default shell.
 
 import fs from 'node:fs';
-import { REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
+import { buildDirectoryPath, REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnAsync, spawnSync, execFileSync } from 'node:child_process';
@@ -22,11 +22,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
 import { CPU_LOG_ENV, readTestFileCpu, waitedCpuSeconds } from './lib/test-file-cpu.mjs';
-import { acquireFullSuiteQueue, isHeavyRun, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV } from './lib/full-suite-queue.mjs';
+import { acquireFullSuiteQueue, acquireTestSeats, isHeavyRun, HEAVY_NODE_FILES, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, SEATS_ENV, inheritedSeats } from './lib/full-suite-queue.mjs';
 import { configEntries, repositoryDirs, worktreeRegistrationsUnder } from './lib/git-dir-layout.mjs';
 import { pruneGoneCheckouts } from './lib/git-ports.mjs';
 import { lexSource } from './lib/js-source-lexer.mjs';
 import { spec as specReporter, tap as tapReporter } from 'node:test/reporters';
+import { Readable } from 'node:stream';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
 import { uniqueTmpTag } from './lib/fs-safe.mjs';
@@ -37,7 +38,7 @@ import { readStagedManifest } from './lib/dev-host-manifest.mjs';
 export { REPO_ROOT };
 export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
 /**
- * Builds the release-profile artifacts the release-tree tests stage from (`fgos`, `fgctl`, `fgosd` and the
+ * Builds the release-profile artifacts the release-tree tests stage from (`fgos`, `fgctl`, `fgosd`, `fgos-message-bus` and the
  * native addon under `releaseOutputDir()`), as CI does before `npm test`. Incremental: a no-op when
  * they are current. Runs inside the full-suite queue, so worktrees sharing a cargo target never
  * rebuild under one another's run.
@@ -45,7 +46,7 @@ export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
 export function ensureReleaseArtifacts(env = process.env, cwd = REPO_ROOT, exec = execFileSync) {
   const targetDir = path.resolve(cwd, env.CARGO_TARGET_DIR || 'target');
   // The compiler's scratch files (`cc*.o`) go to the TMPDIR the caller gives: the per-run root of `withRunRoot`.
-  exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-fgosd', '-p', 'fgos-coding', '-p', 'fgos-node-addon'], {
+  exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-fgosd', '-p', 'fgos-message-bus-program', '-p', 'fgos-coding', '-p', 'fgos-node-addon'], {
     cwd,
     env: { ...cargoToolchainEnv(env), ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
     stdio: 'inherit',
@@ -128,6 +129,13 @@ export const TEST_DEP_RECORDER_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'te
 // Set FGOS_TEST_FAILED_FILES_TO=<file> to have the reporter append the absolute path of every test file with a failing
 // test (one line each, possibly repeated) to it: `fgos coding test` reads which files failed from this, not from text.
 export const FAILED_FILES_ENV = 'FGOS_TEST_FAILED_FILES_TO';
+// Set FGOS_TEST_JUNIT_TO=<file> to have the reporter write the run's results there as JUnit XML, the test file as the
+// suite and as each case's `classname`, a case named by its ancestors and itself joined with spaces (what
+// `--test-name-pattern` matches). A case named as its file is that file failing or stopping as a whole.
+export const JUNIT_ENV = 'FGOS_TEST_JUNIT_TO';
+// How the runner hands the path to its own reporter. It is not a `FGOS_TEST_` name, so a run started by a test never
+// inherits it and writes over the report of the run around it.
+export const RUNNER_JUNIT_ENV = 'FGOS_RUNNER_JUNIT';
 const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
 
 /**
@@ -135,25 +143,179 @@ const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
  * event on to the reporter Node would have chosen, and counts each file's reported cases (test:pass / test:fail
  * events that are not suites) into the log CASE_COUNT_LOG_ENV names, written when the run's events end.
  */
+// The cases of the log above that were skipped; no test file is named this.
+const SKIPPED_KEY = '#skipped';
+export const VERIFY_REPORT_ENV = 'FGOS_VERIFY_REPORT';
+
+/**
+ * The verify report of a run (`fgos coding test` and the verify harness name the file): how many cases ran. A log
+ * that cannot be read (a forwarded reporter replaced ours) reports nothing rather than zero.
+ */
+export function reportTestsRun(countsLog, reportFile) {
+  if (!reportFile) return;
+  let counts;
+  try { counts = JSON.parse(fs.readFileSync(countsLog, 'utf8')); } catch { return; }
+  const { [SKIPPED_KEY]: skipped = 0, ...files } = counts;
+  const testsRun = Object.values(files).reduce((sum, n) => sum + n, 0) - skipped;
+  try { fs.appendFileSync(reportFile, `${JSON.stringify({ testsRun })}\n`); } catch { /* unreported: the exit code stands */ }
+}
+
 export default async function* caseCountReporter(source) {
   const counts = {};
+  const junit = process.env[RUNNER_JUNIT_ENV] ? junitCollector() : null;
+  const stops = stopWatch();
+  let stopped = [];
   const counted = (async function* tee() {
     for await (const event of source) {
       if ((event.type === 'test:pass' || event.type === 'test:fail') && event.data.details?.type !== 'suite' && event.data.file) {
         counts[event.data.file] = (counts[event.data.file] ?? 0) + 1;
+        if (event.data.skip !== undefined && event.data.skip !== false) counts[SKIPPED_KEY] = (counts[SKIPPED_KEY] ?? 0) + 1;
       }
-      if (event.type === 'test:fail' && event.data.file && process.env[FAILED_FILES_ENV]) {
-        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
+      // A failing `todo` case fails nothing, so it names no file.
+      if (event.type === 'test:fail' && event.data.file && !isMarked(event.data.todo) && process.env[FAILED_FILES_ENV]) {
+        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${event.data.entryFile ?? event.data.file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
       }
+      junit?.add(event);
+      stops.add(event);
       yield event;
     }
+    // A file that stopped halfway is red as a whole, whatever its own exit code says.
+    stopped = stops.stopped();
+    for (const file of stopped) {
+      process.exitCode = 1;
+      junit?.fail(file);
+      if (process.env[FAILED_FILES_ENV]) {
+        try { fs.appendFileSync(process.env[FAILED_FILES_ENV], `${file}\n`); } catch { /* no record: the caller treats the run as unattributed */ }
+      }
+    }
+    // Reached only when the events ended: a run cut short leaves no report. A failed write leaves none either, which
+    // the runner judges.
+    if (junit) { try { writeWhole(process.env[RUNNER_JUNIT_ENV], junit.xml()); } catch { /* no report */ } }
   })();
   try {
-    yield* (process.stdout.isTTY ? specReporter : tapReporter)(counted);
+    if (process.stdout.isTTY) {
+      // `spec` makes a stream; the events are piped through it, never handed to it as an argument.
+      const spec = new specReporter();
+      const events = Readable.from(counted);
+      events.on('error', (err) => spec.destroy(err));
+      yield* events.pipe(spec);
+    } else {
+      yield* tapReporter(counted);
+    }
+    // In the log too: a reader of it must not take this red for one of the failing tests it names.
+    if (stopped.length) {
+      const names = stopped.map((file) => path.relative(process.cwd(), file)).sort().join(', ');
+      yield `\nrun-tests: ERROR: test file(s) stopped before finishing: ${names}. A file whose tests are all behind a false condition reads so too: declare them with \`skip\` instead.\n${UNNAMED_FAILURE_LINE} stopped test file\n`;
+    }
   } finally {
     const log = process.env[CASE_COUNT_LOG_ENV];
     if (log) { try { fs.writeFileSync(log, JSON.stringify(counts)); } catch { /* no record: the check skips */ } }
   }
+}
+
+const isMarked = (mark) => mark !== undefined && mark !== false;
+
+const XML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+// Control characters XML cannot hold, and line breaks, are written as their escapes so a name stays one line.
+const xmlText = (text) => String(text)
+  // eslint-disable-next-line no-control-regex
+  .replace(/[\u0000-\u001f\ufffe\uffff]/g, (c) => JSON.stringify(c).slice(1, -1))
+  .replace(/[&<>"]/g, (c) => XML_ESCAPES[c]);
+
+/** Whether the file can declare a case: it binds something from node:test and calls a test with it. */
+function declaresCases(file) {
+  let source;
+  try { source = fs.readFileSync(file, 'utf8'); } catch { return false; }
+  if (!/from\s*['"]node:test['"]|require\(\s*['"]node:test['"]\s*\)/.test(lexSource(source).code)) return false;
+  const { declared, dynamic } = declaredTestCases(source);
+  return declared > 0 || dynamic;
+}
+
+// What says a case exists, result or not. What a file only prints says nothing of one.
+const CASE_EVENTS = new Set(['test:enqueue', 'test:dequeue', 'test:start', 'test:pass', 'test:fail', 'test:complete']);
+
+/**
+ * The test files of a run that stopped halfway. Node sends a file that finished its own `test:summary`; one that
+ * did not is stopped when it had announced a case or declares one (its events can be lost with the process), and so is
+ * one that a signal or an exit code other than 0 and 1 ended. Only a file Node ran in a process of its own is judged.
+ */
+function stopWatch(cwd = process.cwd()) {
+  const run = new Set();
+  const finished = new Set();
+  const reported = new Set();
+  const ended = new Set();
+  return {
+    add({ type, data }) {
+      if (!data?.file) return;
+      const entry = path.resolve(cwd, data.entryFile ?? data.file);
+      const wholeFile = data.nesting === 0 && typeof data.name === 'string' && path.resolve(cwd, data.name) === entry;
+      if (type === 'test:summary') finished.add(entry);
+      else if (wholeFile && type === 'test:enqueue') run.add(entry);
+      else if (wholeFile && type === 'test:complete') {
+        const { signal, exitCode } = data.details?.error ?? {};
+        if (signal || (typeof exitCode === 'number' && exitCode !== 0 && exitCode !== 1)) ended.add(entry);
+      } else if (!wholeFile && CASE_EVENTS.has(type)) reported.add(entry);
+    },
+    stopped: () => [...run].filter((file) => ended.has(file) || (!finished.has(file) && (reported.has(file) || declaresCases(file)))),
+  };
+}
+
+/**
+ * The JUnit report of a run's events. A case is a test, or a suite that failed for a reason of its own (a hook, its
+ * body) or was skipped. A file that failed as a whole is a case named as the file; a file with no case at all is that
+ * case, skipped, so it is never silently absent.
+ */
+function junitCollector(cwd = process.cwd()) {
+  const files = new Map();
+  const names = new Map();
+  const casesOf = (file) => {
+    if (!files.has(file)) files.set(file, []);
+    return files.get(file);
+  };
+  const relative = (file) => path.relative(cwd, file).split(path.sep).join('/');
+  return {
+    fail(entry) {
+      const file = relative(entry);
+      const cases = casesOf(file);
+      if (!cases.some((c) => c.name === file && c.state === 'failed')) cases.push({ name: file, state: 'failed' });
+    },
+    add({ type, data }) {
+      if (!['test:start', 'test:pass', 'test:fail'].includes(type) || !data.file) return;
+      const entry = data.entryFile ?? data.file;
+      const file = relative(entry);
+      const stack = names.get(entry) ?? names.set(entry, []).get(entry);
+      if (type === 'test:start') {
+        casesOf(file);
+        stack[data.nesting] = data.name;
+        return;
+      }
+      const failed = type === 'test:fail';
+      if (data.nesting === 0 && path.resolve(cwd, data.name) === path.resolve(entry)) {
+        if (failed) casesOf(file).push({ name: file, state: 'failed' });
+        return;
+      }
+      const skipped = isMarked(data.skip) || isMarked(data.todo);
+      if (data.details?.type === 'suite' && !skipped && !(failed && data.details.error?.failureType !== 'subtestsFailed')) return;
+      const name = [...stack.slice(0, data.nesting), data.name].join(' ');
+      casesOf(file).push({ name, state: skipped ? 'skipped' : failed ? 'failed' : 'passed' });
+    },
+    xml() {
+      const body = { passed: '/>', failed: '><failure/></testcase>', skipped: '><skipped/></testcase>' };
+      const suites = [...files].map(([file, cases]) => {
+        const rows = (cases.length ? cases : [{ name: file, state: 'skipped' }])
+          .map(({ name, state }) => `<testcase classname="${xmlText(file)}" name="${xmlText(name)}"${body[state]}\n`);
+        return `<testsuite name="${xmlText(file)}">\n${rows.join('')}</testsuite>\n`;
+      });
+      return `<?xml version="1.0" encoding="utf-8"?>\n<testsuites>\n${suites.join('')}</testsuites>\n`;
+    },
+  };
+}
+
+/** Writes `text` to `file` whole or not at all. */
+function writeWhole(file, text) {
+  const temp = `${file}.${uniqueTmpTag()}.tmp`;
+  fs.writeFileSync(temp, text);
+  fs.renameSync(temp, file);
 }
 
 const CASE_CALL = /^(\s*\.\s*(?:skip|only|todo))?\s*\(/;
@@ -235,6 +397,41 @@ export function configuredMemoryPercent(read = () => invokeHost(['config', 'show
   }
 }
 
+/**
+ * The limits of a Node run as configured: `verify.machine.testsAtOnce` (global-only; else the cores) and the Node
+ * adapter's `parallel` (else three quarters of that) and `suiteSizedFrom`. A value that cannot be read is the default;
+ * a `parallel` above the machine's limit is lowered, and said.
+ */
+export function configuredTestLimits({
+  read = (key) => invokeHost(['config', 'show', '--path', key, '--json'], { dir: REPO_ROOT }).value,
+  cores = os.availableParallelism(),
+  log = (msg) => console.error(msg),
+} = {}) {
+  const value = (key) => {
+    try {
+      return read(key);
+    } catch {
+      return undefined;
+    }
+  };
+  const count = (n) => (Number.isInteger(n) && n >= 1 ? n : null);
+  const ceiling = count(value('verify.machine.testsAtOnce')) ?? cores;
+  let wanted = count(value('verify.tests.adapters.node.parallel')) ?? Math.max(1, Math.floor((ceiling * 3) / 4));
+  if (wanted > ceiling) {
+    log(`run-tests: verify.tests.adapters.node.parallel is ${wanted}, above this machine's limit of ${ceiling} tests at once: lowered to ${ceiling}.`);
+    wanted = ceiling;
+  }
+  const from = value('verify.tests.adapters.node.suiteSizedFrom');
+  return { ceiling, wanted, suiteSizedFrom: from === null ? null : count(from) ?? HEAVY_NODE_FILES };
+}
+
+/** The test seats of a run on this machine, by its configured limits. */
+export function takeTestSeats(env, { readLimits = configuredTestLimits, acquire = acquireTestSeats } = {}) {
+  // A run inside another takes no seat, so it reads no limit.
+  const limits = inheritedSeats(env) ? {} : readLimits();
+  return acquire({ ...limits, env });
+}
+
 let testScopeCounter = 0;
 
 let userScopeProbe;
@@ -312,6 +509,11 @@ export function forwardedConcurrency(forwardedArgs) {
 }
 
 const mib = (bytes) => Math.round(bytes / (1024 * 1024));
+
+/** `args` without the caller's `--test-concurrency`, in either spelling. */
+function withoutConcurrency(args) {
+  return args.filter((arg, i) => !arg.startsWith('--test-concurrency') && args[i - 1] !== '--test-concurrency');
+}
 
 /**
  * How many test files run at once when the caller named no `--test-concurrency`: as many slots as the memory budget
@@ -460,6 +662,29 @@ export function buildTestEnv(env = process.env) {
 
 /** Non-enumerable mark on an env `buildTestEnv` could not stage; never reaches a child process. */
 const STAGING_FAILURE = Symbol('stagingFailure');
+
+/**
+ * The line the active release of another machine reads from a check's log as "this red names no test for part of its
+ * failure", so it is never taken for trunk red there. This tree's verify reads the check's report instead.
+ */
+export const UNNAMED_FAILURE_LINE = 'check failure without test names:';
+
+/**
+ * The process exit of a run that something other than a failing test made red. 1 says "tests failed", and only that is
+ * rerun by `fgos coding test`: a rerun of the named files cannot clear a guard.
+ */
+export const GUARD_FAILURE_EXIT = 2;
+
+/** The exit of a run `result`, with the suite report's status after it. */
+export function exitStatus({ status, guardFailed }, reportStatus = 0) {
+  return guardFailed || reportStatus ? GUARD_FAILURE_EXIT : status;
+}
+
+/** A guard of this runner failed the run: no test file stands for that failure. */
+function failByGuard(result) {
+  result.status = result.status !== 0 ? result.status : 1;
+  result.guardFailed = true;
+}
 
 /**
  * The nearest `.fgos` directory at or above the temp root the runner gives tests, or null. Test fixtures
@@ -705,10 +930,11 @@ export function describeLeftoverTemps(root) {
 }
 
 /** The dev door's own run directories: runtime state it creates and prunes itself (scripts/run-rust-dev-host.mjs). */
-const DEV_HOST_DIR = 'runtime/dev-host';
 export function isDevHostRunPath(relPath) {
+  // `relPath` is relative to `.fgos`.
+  const devHost = buildDirectoryPath('dev-host').replace(/^\.fgos\//, '');
   const norm = relPath.split(path.sep).join('/');
-  return norm === DEV_HOST_DIR || norm.startsWith(`${DEV_HOST_DIR}/`);
+  return norm === devHost || norm.startsWith(`${devHost}/`);
 }
 
 export const SENSITIVE_FGOS_FILES = new Set(['secrets.local.env', 'secrets.env']);
@@ -889,6 +1115,9 @@ export function runSelectedTests(files, {
   // Total and available memory; a seam.
   readMemory = readMeminfo,
   cores = os.availableParallelism(),
+  // The most test files at once this run may have: its test seats, else the number its parent handed down. The memory
+  // sizing and a caller's `--test-concurrency` may only lower it. Null: no limit of this kind.
+  seats = inheritedSeats(env) || null,
 } = {}) {
   const relFiles = files.map((file) => path.relative(cwd, file));
   const stray = strayFgosAbove(env.TMPDIR || os.tmpdir());
@@ -900,6 +1129,13 @@ export function runSelectedTests(files, {
     };
   }
   const childEnv = buildTestEnv(env);
+  const junitTo = env[JUNIT_ENV] ? path.resolve(cwd, env[JUNIT_ENV]) : null;
+  delete childEnv[JUNIT_ENV];
+  if (junitTo) {
+    // A report left by an earlier run is never this run's.
+    fs.rmSync(junitTo, { force: true });
+    childEnv[RUNNER_JUNIT_ENV] = junitTo;
+  }
   // No staged addon and host means no test can run its door: refuse by name, never a green "ran nothing".
   if (childEnv[STAGING_FAILURE]) {
     return { status: 1, files: relFiles, message: `run-tests: ERROR: no test was run: the native addon and host binary could not be staged: ${childEnv[STAGING_FAILURE]}` };
@@ -912,7 +1148,12 @@ export function runSelectedTests(files, {
     ? { concurrency: explicitConcurrency, line: `run-tests: test concurrency ${explicitConcurrency} (--test-concurrency given)` }
     : memoryRecordPath ? sizeConcurrency({ record: readRunMemory(memoryRecordPath), percent, memory: readMemory(), cores }) : { concurrency: null, line: null };
   if (sizing.line) log(sizing.line);
-  const runArgs = explicitConcurrency === null && sizing.concurrency !== null ? [`--test-concurrency=${sizing.concurrency}`, ...forwardedArgs] : forwardedArgs;
+  const named = explicitConcurrency ?? sizing.concurrency;
+  const concurrency = seats === null ? named : Math.min(seats, named ?? seats);
+  if (concurrency !== named) log(`run-tests: test concurrency ${concurrency} (${seats} test seats)`);
+  const runArgs = concurrency === null || concurrency === explicitConcurrency
+    ? forwardedArgs
+    : [`--test-concurrency=${concurrency}`, ...withoutConcurrency(forwardedArgs)];
   const scopeUnit = `fgos-test-${process.pid}-${testScopeCounter++}`;
   let runTemp = null;
   try {
@@ -974,6 +1215,9 @@ export function runSelectedTests(files, {
   let witness = null;
   let spawned = false;
   let spawnFailed = false;
+  let killedBy = null;
+  let noCaseCounts = false;
+  let noJunit = false;
   let gitSpawns = [];
   try {
     if (supervisor?.failure()) {
@@ -992,6 +1236,7 @@ export function runSelectedTests(files, {
       const cpuAfter = waitedCpuSeconds();
       spawned = true;
       spawnFailed = Boolean(spawnResult.error);
+      killedBy = spawnResult.signal ?? null;
       result = {
         status: spawnResult.status ?? 1, files: relFiles, runTemp, wallSeconds: (Date.now() - started) / 1000,
         cpuSeconds: cpuBefore === null || cpuAfter === null ? null : cpuAfter - cpuBefore,
@@ -1005,9 +1250,9 @@ export function runSelectedTests(files, {
       const peakBytes = supervisor.memoryPeak?.() ?? null;
       if (peakBytes !== null && memoryRecordPath) {
         // Node's default runs one fewer file at once than there are cores.
-        const concurrency = sizing.concurrency ?? Math.max(1, cores - 1);
-        log(`run-tests: memory peak ${mib(peakBytes)} MiB at test concurrency ${concurrency} over ${relFiles.length} files`);
-        try { recordRunMemory(memoryRecordPath, { peakBytes, concurrency, files: relFiles.length }); } catch (err) { log(`run-tests: warning: memory peak not recorded: ${err.message}`); }
+        const ran = concurrency ?? Math.max(1, cores - 1);
+        log(`run-tests: memory peak ${mib(peakBytes)} MiB at test concurrency ${ran} over ${relFiles.length} files`);
+        try { recordRunMemory(memoryRecordPath, { peakBytes, concurrency: ran, files: relFiles.length }); } catch (err) { log(`run-tests: warning: memory peak not recorded: ${err.message}`); }
       }
     }
     for (const root of [runTemp, fixtureRoot]) {
@@ -1021,6 +1266,10 @@ export function runSelectedTests(files, {
     // Read after the strays are stopped (a late write by a witnessed stray counts) and before the log's dir goes.
     if (spawned) witness = readFgosWriteWitness(witnessLog);
     if (spawned && !spawnFailed) vanished = vanishedCases(relFiles, cwd, caseCountLog, forwardedArgs);
+    // A forwarded reporter replaces the one that writes the counts.
+    noCaseCounts = spawned && !forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) && !fs.existsSync(caseCountLog);
+    if (spawned && !spawnFailed) reportTestsRun(caseCountLog, env[VERIFY_REPORT_ENV]);
+    noJunit = Boolean(junitTo) && spawned && !spawnFailed && !forwardedArgs.some((arg) => arg.startsWith('--test-reporter')) && !fs.existsSync(junitTo);
     if (fixtureRoot) {
       try {
         fs.rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3 });
@@ -1052,14 +1301,19 @@ export function runSelectedTests(files, {
       log(`  ${file}: timed out after ${Math.round(elapsedMs / 1000)}s (limit ${Math.round(limitMs / 1000)}s)`);
       for (const line of refused) log(`    the kill was refused, ${line}`);
     }
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
+  }
+
+  if (killedBy || noCaseCounts || noJunit) {
+    log(`run-tests: ERROR: the test runner ${killedBy ? `was killed by ${killedBy}` : noCaseCounts ? 'left no case counts' : `wrote no JUnit file at ${junitTo}`}, so it did not finish its report`);
+    failByGuard(result);
   }
 
   result.vanishedCases = vanished;
   if (vanished.length) {
     log('run-tests: ERROR: test file(s) reported fewer cases than they declare (the file stopped before its cases ran):');
     for (const { file, declared, reported } of vanished) log(`  ${file}: declared ${declared}, reported ${reported}`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   result.tempLeftovers = tempLeftovers;
@@ -1070,7 +1324,7 @@ export function runSelectedTests(files, {
       log(`  ${name}: owner ${owner ?? '(no .owner)'}; entries ${entries.length ? entries.join(', ') : '(none)'}`);
     }
     log('  A test file must import test/helpers/process-tmp-root.mjs first; a killed file leaves its own tree.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   result.strayProcesses = strayProcesses;
@@ -1078,19 +1332,19 @@ export function runSelectedTests(files, {
     log('run-tests: ERROR: test suite left processes running in its temp dir (killed now):');
     for (const { pid, args } of strayProcesses) log(`  ${pid}: ${args.slice(0, 200)}`);
     log('  A test that starts a process must stop it, and wait for it, before it removes the fixture the process runs in.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
   result.strayRefusals = strayRefusals;
   if (strayRefusals.length) {
     log('run-tests: ERROR: a process that ran for this suite could not be stopped, and may still be running:');
     for (const line of strayRefusals) log(`  ${line}`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
   const limitFailure = supervisor?.failure() ?? null;
   result.limitFailure = limitFailure;
   if (limitFailure) {
     log(`run-tests: ERROR: no test was run: the per-file time limit could not start: ${limitFailure}`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   result.strayWorktrees = strayWorktrees;
@@ -1099,7 +1353,7 @@ export function runSelectedTests(files, {
     for (const { name, checkout, removed, reason } of strayWorktrees) log(`  ${name}: ${checkout} (${removed ? 'removed now' : `still registered: ${reason}`})`);
     if (strayWorktrees.some((w) => !w.removed)) log('  Every later worktree add here refuses until the ones still registered go: run `git worktree prune` in this checkout.');
     log('  A test that registers a checkout in the real repository must remove it.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   // A standalone skill's own spawns are a named class (Git spec §12): counted, not a failure.
@@ -1112,17 +1366,21 @@ export function runSelectedTests(files, {
     log('run-tests: ERROR: product code started git or a hook outside the fgos-git driver (Git spec §12, one door):');
     for (const s of gitSpawns) log(`  ${s.frame}: ${s.target} ${s.file} ${(s.args ?? []).join(' ')} (${s.count}x)`);
     log('  Route the call through the typed Git ports of fgos-git; a sandbox repository goes through scripts/lib/sandbox-git.mjs.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   // A run refused before any test started has no witness record to read; it has nothing to attribute.
-  const fgosDiff = witness ? diffFgosWrites(witness.touched, fgosDir, allowedFgosMutations) : { added: [], modified: [], deleted: [], leaked: false };
+  // The dependency record the caller asked for is this run's own output, also when it sits in this checkout's .fgos.
+  const allowed = env[DEP_RECORD_ENV]
+    ? new Set([...allowedFgosMutations, path.relative(fgosDir, path.resolve(env[DEP_RECORD_ENV]))])
+    : allowedFgosMutations;
+  const fgosDiff = witness ? diffFgosWrites(witness.touched, fgosDir, allowed) : { added: [], modified: [], deleted: [], leaked: false };
   result.fgosDiff = fgosDiff;
   if (witness && relFiles.length && witness.loads === 0 && !spawnFailed) {
     fgosDiff.leaked = true;
     log('run-tests: ERROR: the .fgos write witness did not load in the test processes, so no .fgos write could be attributed to this run:');
     log(`  scripts/lib/fgos-write-witness.mjs is preloaded with --import; check that it loads and that its log path (${FGOS_WRITE_WITNESS_LOG_ENV}) is writable.`);
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   if (fgosDiff.added.length || fgosDiff.modified.length || fgosDiff.deleted.length) {
@@ -1139,7 +1397,7 @@ export function runSelectedTests(files, {
       log(`  Deleted (${fgosDiff.deleted.length}):`);
       for (const f of fgosDiff.deleted) log(`    - .fgos/${f}`);
     }
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
   const identityDiff = diffGitIdentity(identityBefore, snapshotGitIdentity(cwd));
@@ -1150,9 +1408,10 @@ export function runSelectedTests(files, {
     for (const line of identityDiff.removed) log(`  - ${line}`);
     for (const line of identityDiff.changed) log(`  * ${line}`);
     log('  A fixture ran `git config user.*` outside its own temporary repository; restore the keys above with `git config --local`.');
-    result.status = result.status !== 0 ? result.status : 1;
+    failByGuard(result);
   }
 
+  if (result.guardFailed) log(`${UNNAMED_FAILURE_LINE} run-tests guard`);
   return result;
 }
 
@@ -1185,6 +1444,8 @@ export function runTests({
   cwd = REPO_ROOT,
   stdio = 'inherit',
   queue = null,
+  // Takes the run's test seats after the queue; the CLI door passes `takeTestSeats`.
+  takeSeats = null,
   allowedFgosMutations = new Set(),
   // `{ index, total }`: run only that shard of the discovered files, split by `weights` (repo-relative path -> seconds).
   shard = null,
@@ -1212,10 +1473,21 @@ export function runTests({
   // `queue` (the CLI door passes acquireFullSuiteQueue): taken only once
   // there is real work to run, and marked on the child's env so a test that
   // spawns this door itself never waits on its own parent's lock.
-  if (!queue) return run(files, { cwd, forwardedArgs, execPath, spawn, env, stdio, allowedFgosMutations, ...limitOptions });
-  const release = queue({ env });
+  const release = queue?.({ env });
   try {
-    return run(files, { cwd, forwardedArgs, execPath, spawn, env: { ...env, [QUEUE_HELD_ENV]: '1' }, stdio, allowedFgosMutations, ...limitOptions });
+    return withSeats(takeSeats, queue ? { ...env, [QUEUE_HELD_ENV]: '1' } : env, (held) =>
+      run(files, { cwd, forwardedArgs, execPath, spawn, env: held.env, seats: held.seats, stdio, allowedFgosMutations, ...limitOptions }));
+  } finally {
+    release?.();
+  }
+}
+
+/** Runs `run` holding the test seats `takeSeats` gives, if any, with their number handed to its children. */
+function withSeats(takeSeats, env, run) {
+  if (!takeSeats) return run({ env });
+  const { count, handDown, release } = takeSeats(env);
+  try {
+    return run({ env: handDown ? { ...env, [SEATS_ENV]: String(count) } : env, seats: count });
   } finally {
     release();
   }
@@ -1238,6 +1510,9 @@ function stagedQueue(options, { stage, queue }) {
 
 /** Stages this checkout's addon and host into `env`, the one thing the queue needs before it can be asked for. */
 export const stageLockDriver = (env = process.env) => ensureGitAddon(env, REPO_ROOT);
+
+// A light run only needs a driver for its seats, so a staged one that still matches the checkout serves: no build.
+const stageSeatDriver = (env) => ensureStagedOrBuiltGitAddon(env, REPO_ROOT);
 
 /**
  * The full run's gate: the release artifacts and the suite itself are the heavy work and both stay inside the queue.
@@ -1268,8 +1543,12 @@ export function runChosenTests(paths, {
   cwd = REPO_ROOT,
   artifacts = () => ensureReleaseArtifacts(process.env, REPO_ROOT),
   queue = acquireFullSuiteQueue,
-  stage = stageLockDriver,
+  stage: givenStage,
+  stageSeats = givenStage ?? stageSeatDriver,
   env = process.env,
+  takeSeats = null,
+  // Read only once the named files are known to exist.
+  suiteSizedFrom = () => HEAVY_NODE_FILES,
   ...options
 } = {}) {
   const files = paths.map((file) => path.resolve(cwd, file));
@@ -1277,14 +1556,19 @@ export function runChosenTests(paths, {
   if (missing.length > 0) {
     return { status: 1, files: [], message: `run-tests: no such test file: ${missing.join(', ')}` };
   }
-  const run = (runEnv) => {
+  const run = (runEnv) => withSeats(takeSeats, runEnv, (held) => {
     // A release-tree test stages from the release artifacts, so a chosen run that names one builds them first
     // (the full run does it in `queueAfterStaging`); a run naming only other tests builds nothing.
     if (files.some((file) => usesReleaseArtifacts(file))) artifacts();
-    return runSelectedTests(files, { cwd, env: runEnv, ...options });
-  };
-  if (!isHeavyRun({ nodeFiles: files.length })) return run(env);
-  const release = stagedQueue({ env }, { stage, queue });
+    return runSelectedTests(files, { cwd, env: held.env, seats: held.seats, ...options });
+  });
+  if (!isHeavyRun({ nodeFiles: files.length, suiteSizedFrom: suiteSizedFrom() })) {
+    // The seats are locks too, taken through the staged driver.
+    // A run inside another takes no seat, so it stages nothing.
+    if (takeSeats && !inheritedSeats(env)) stageSeats(env);
+    return run(env);
+  }
+  const release = stagedQueue({ env }, { stage: givenStage ?? stageLockDriver, queue });
   try {
     return run({ ...env, [QUEUE_HELD_ENV]: '1' });
   } finally {
@@ -1327,7 +1611,8 @@ export function refusedByName(run) {
   try {
     return run();
   } catch (err) {
-    return { status: 1, files: [], message: `run-tests: ERROR: no test was run: ${err.message}` };
+    // The throw may follow recorded failures, so it is a guard: no rerun of named files may clear it.
+    return { status: 1, guardFailed: true, files: [], message: `run-tests: ERROR: no test was run: ${err.message}\n${UNNAMED_FAILURE_LINE} run-tests threw` };
   }
 }
 
@@ -1362,20 +1647,22 @@ if (isMainModule(import.meta.url)) {
     process.exit(1);
   }
   if (chosen.length > 0) {
-    const { status, message } = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) }));
-    if (message) console.error(message);
-    process.exit(status);
+    const suiteSizedFrom = () => configuredTestLimits({ log: () => {} }).suiteSizedFrom;
+    const result = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)), takeSeats: takeTestSeats, suiteSizedFrom }), { log: (msg) => console.error(msg) }));
+    if (result.message) console.error(result.message);
+    process.exit(exitStatus(result));
   }
   let weights = {};
   if (shard) {
     const { readSuiteBaseline } = await import('./test-proof-inventory.mjs');
     weights = readSuiteBaseline().fileCpu;
   }
-  const { status, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = refusedByName(() => withRunRoot(() => runTests({
+  const { status, guardFailed, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = refusedByName(() => withRunRoot(() => runTests({
     forwardedArgs: argv,
     shard,
     weights,
     queue: (options) => queueAfterStaging(options),
+    takeSeats: takeTestSeats,
   }), { log: (msg) => console.error(msg) }));
   if (message) console.error(message);
   let reportStatus = 0;
@@ -1388,6 +1675,8 @@ if (isMainModule(import.meta.url)) {
     const report = suiteReport({ files, wallSeconds, cpuSeconds, fileCpu, cloneFiles: allFiles, shard: shardRun });
     for (const line of report.lines) console.error(line);
     reportStatus = report.status;
+    // The report fails a run on its own: without this line its red would pass for the named tests alone.
+    if (reportStatus) console.error(`${UNNAMED_FAILURE_LINE} run-tests suite report`);
   }
-  process.exitCode = status || reportStatus;
+  process.exitCode = exitStatus({ status, guardFailed }, reportStatus);
 }

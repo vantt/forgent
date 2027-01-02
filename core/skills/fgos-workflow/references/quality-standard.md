@@ -1,6 +1,7 @@
 # Quality standard of a workflow file
 
-Open for [`fgos-workflow`](../SKILL.md) when writing, changing or judging a workflow file. The loader proves the shape
+Open for [`fgos-workflow`](../SKILL.md) when writing, changing or judging a workflow file; authoring one starts
+from [`fgos-authoring`](../../fgos-authoring/SKILL.md). The loader proves the shape
 ([`definition-syntax.md`](definition-syntax.md)); this is what it cannot prove.
 
 ## What a good file does
@@ -17,18 +18,45 @@ Open for [`fgos-workflow`](../SKILL.md) when writing, changing or judging a work
 - It states what is allowed, not one fixed order: no step list disguised as milestones.
 - It is small: an activity, role or milestone nothing uses is removed.
 
-## Where each sentence of the file belongs
+## Where each sentence belongs
 
-Ask from the top and stop at the first yes. A sentence in the wrong place is deleted and replaced by a pointer.
+Holds for every instruction, not only for a workflow file. Each kind answers one question and has one place.
 
-| The sentence is about | Its place | In a workflow file |
-|---|---|---|
-| a boundary that must never be wrong: permission, an irreversible act, deterministic correctness, data safety | code | only a `must` row naming the check |
-| something true for many kinds of work | general rule | remove it; do not restate it |
-| the flow: order, steps, loops, branches | workflow | keep |
-| what one task must produce and the standard it meets | task-spec | name the task-spec |
-| how to do it well: method, experience, knowledge, judgment | skill | name the skill |
-| voice and attitude | persona | name the runner or role |
+| Kind | Answers | Read by | Reaches the reader | Lives in |
+|---|---|---|---|---|
+| general rule (instruction unit) | what everyone must follow | every session | rendered into `AGENTS.md` | `core/instructions`, `domains/<d>/instructions` |
+| worker conduct (instruction unit) | how one behaves as a worker: what to decide, what to send back | workers | the start-context composer places the units whose `when:` match into the brief | the same instruction units |
+| workflow | which paths exist, which fences | the lead, the engine | the lead loads it; the engine enforces it | `workflows/` |
+| task-spec | what this kind of task takes, produces and the standard it meets | the worker who does and the one who judges | the engine points to it | `task-specs/` |
+| persona | where one stands, what one may decide | workers | the start-context composer places it in the brief | `agents/` |
+| craft skill | how to do the work well | workers | the workflow names it; the engine points to it | `skills/` |
+| lead skill | how to lead the work well | whoever leads | the leader loads it at the start | `skills/` |
+| objective | what is particular to this once, and what may be written | the worker | part of the unit | the unit |
+| project knowledge | facts of one project | whoever needs them | read when the work touches them; never shipped in a domain pack | the project |
+
+For the engine: a name that does not resolve is refused. It renders the data of an assignment and points to long or
+on-demand text; the start-context composer builds the brief from that block, the rules and the persona
+(`docs/platform/agent-start-context/spec.md`, section 3.3). The engine adds no sentence of conduct.
+
+To place a new sentence, ask from the top and stop at the first yes. A sentence in the wrong place is deleted and
+replaced by a pointer.
+
+1. A boundary that must never be wrong (permission, an irreversible act, deterministic correctness, data safety)?
+   Code or a test; a workflow file carries only a `must` row naming the check. That a machine could check or drive a
+   step is no reason to put the step in code. Before a process step goes into code, ask who will want to change it, and
+   how:
+   - changing it changes the product (a payment flow): code;
+   - the organisation tunes its values, order or moment (which checks a verify runs, and when): a deterministic tool in
+     code that reads the choice from configuration;
+   - what comes next depends on the situation (marketing work, coordination, closing a piece of work): prose, in the
+     places below, and the agent decides; code gives the tool and the facts in time.
+2. True only of this project? Project knowledge.
+3. True only this once? The objective.
+4. An input or an output? The task-spec.
+5. A stance or a right to decide? The persona.
+6. Judgment about doing or leading well? A craft skill or a lead skill.
+7. Required conduct of a worker? A worker conduct unit; of everyone, a general rule.
+8. The flow (order, steps, loops, branches)? The workflow.
 
 There is no ranking between files. Of two sentences in the same place, the later decision wins.
 

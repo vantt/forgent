@@ -202,7 +202,7 @@ Last reviewed:
 Related:
 ```
 
-`scripts/doc-health.mjs` enforces the baseline: every platform doc that
+`fgos doc check` enforces the baseline: every platform doc that
 `fgos convention classify` does not mark `metadataExempt` carries all fields in
 this block, as a fenced `txt` block directly under the H1.
 
@@ -429,7 +429,7 @@ Use links to preserve the reading graph.
 - Decision links to affected docs, evidence, and supersession.
 - Verification links to the claim it proves and any known limitations.
 - A backticked repo-root path in a current-state doc names a file that exists.
-  When the file is gone, say so and pin the commit that removed it; doc-health
+  When the file is gone, say so and pin the commit that removed it; `fgos doc check`
   fails on any other dead path (history, decision and verification docs record
   past state and are exempt).
 
@@ -563,16 +563,17 @@ strings do not get renamed in historical decisions. The generated
 | config<br>configuration-system<br>effective-config | `docs/platform/config/spec.md` | `docs/platform/config/spec.md` |
 | containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
 | convention<br>path-convention<br>artifact-convention | `docs/platform/convention/spec.md` | `docs/platform/convention/spec.md` |
+| doc-writer-door<br>write-door<br>documentation-write-door-skill<br>doc-write-procedure | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` | `docs/platform/documentation/subcomponents/doc-writer-door/spec.md` |
 | document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>locate port<br>locate crate<br>learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry<br>agent memory system | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation<br>platform-documentation-tree<br>maintained-docs-corpus | `docs/platform/documentation/spec.md` | `docs/platform/documentation/spec.md` |
 | domain-components<br>Domain Components And Extension Layer | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | domain-registry-loader<br>Domain Registry And Definition Loader | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | durable-file<br>atomic file write<br>durable-atomic-file<br>atomic-write-door | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
-| event-store<br>event-store-core<br>git-event-streams | `docs/platform/event-store/spec.md` | `docs/platform/event-store/spec.md` |
 | execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine<br>agent execution engine<br>dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | executor-model<br>executor-registry-model<br>executor-derived-facts<br>agent tool registry | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
 | fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
 | fgosd<br>machine daemon | `docs/platform/fgosd/spec.md` | `docs/platform/fgosd/spec.md` |
+| fleet-coordination<br>remote queries and commands | `docs/platform/fleet-coordination/spec.md` | `docs/platform/fleet-coordination/spec.md` |
 | git<br>git-foundation<br>typed-git-operations | `docs/platform/git/spec.md` | `docs/platform/git/spec.md` |
 | graph<br>directed-graph-facts<br>dependency-graph-cycles | `docs/platform/graph/spec.md` | `docs/platform/graph/spec.md` |
 | group-thinking<br>Group-Thinking pack and skill<br>Group-Thinking Protocol Pack<br>fgos-group-thinking | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
@@ -584,6 +585,8 @@ strings do not get renamed in historical decisions. The generated
 | identity<br>writer-identity<br>machine-identity-mint | `docs/platform/identity/spec.md` | `docs/platform/identity/spec.md` |
 | land<br>land door<br>fgos land<br>trunk transaction | `docs/platform/land/spec.md` | `docs/platform/land/spec.md` |
 | launch-gate<br>agent-launch-gate<br>gate-process-root | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
+| machine-link<br>machine link<br>machine bridge | `docs/platform/machine-link/spec.md` | `docs/platform/machine-link/spec.md` |
+| message-bus | `docs/platform/message-bus/spec.md` | `docs/platform/message-bus/spec.md` |
 | observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics<br>agent feedback loop | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
 | packaging-distribution<br>decision-kind:packaging-distribution<br>distribution<br>setup-doctor-distribution<br>release-distribution<br>Setup, Doctor, And Distribution Health | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |
 | platform-foundations<br>platform-foundations-laws<br>core-platform-laws | `docs/platform/platform-foundations.md` | `docs/platform/platform-foundations.md` |
@@ -600,11 +603,15 @@ strings do not get renamed in historical decisions. The generated
 | semantic-search<br>search space<br>search-space<br>search spaces<br>pkm<br>pkm link<br>semantic index | `docs/platform/semantic-search/spec.md` | `docs/platform/semantic-search/spec.md` |
 | session-host<br>session-placement-host<br>session-front-start | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
+| store<br>git-event-streams | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-core<br>store kernel | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-git<br>store git adapter | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-open<br>store opening | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
+| store-sqlite<br>store SQLite adapter | `docs/platform/store/spec.md` | `docs/platform/store/spec.md` |
 | supervision<br>project-supervision<br>plan-lane-pool<br>agent orchestration layer | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |
 | terminal-control<br>pane-allocation-control<br>multiplexer-driver | `docs/platform/terminal-control/spec.md` | `docs/platform/terminal-control/spec.md` |
 | work-item<br>work-state<br>work item record<br>decision-kind:work-state | `docs/platform/work-state/spec.md` | `docs/platform/work-state/decisions/` |
 | workflow<br>workflow-guide-ledger<br>admission-ledger-case<br>agent-coordination | `docs/platform/workflow/spec.md` | `docs/platform/workflow/spec.md` |
-| write-door<br>documentation-write-door-skill<br>doc-write-procedure | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/spec.md` |
 | write-scope<br>path-write-scope<br>scope-overlap-checker | `docs/platform/write-scope/spec.md` | `docs/platform/write-scope/spec.md` |
 | yaml-document<br>lossless-yaml-doc<br>yaml-document-parser | `docs/platform/yaml-document/spec.md` | `docs/platform/yaml-document/spec.md` |
 <!-- /generated:component-authority:governance-holder-table -->

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nativeAddonLibraryName } from './lib/release-artifact.mjs';
 import { DEV_ADDON_FILE, devHostEnv, writeDevHostRelease } from './lib/dev-host-manifest.mjs';
-import { gitAddonDirectory, publishGitAddon } from './lib/git-addon-stage.mjs';
+import { buildDirectoryPath, gitAddonDirectory, publishGitAddon } from './lib/git-addon-stage.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
 import { processesInside, scan } from './lib/native-door.mjs';
 import { refuseSymlink } from './lib/fs-safe.mjs';
@@ -142,7 +142,7 @@ function main() {
   const targetDir = path.resolve(checkoutRoot, process.env.CARGO_TARGET_DIR ?? 'target');
   const binaryName = process.platform === 'win32' ? 'fgos.exe' : 'fgos';
   const selectedBinary = path.join(targetDir, 'debug', binaryName);
-  const runtimeBaseRelative = '.fgos/runtime/dev-host';
+  const runtimeBaseRelative = buildDirectoryPath('dev-host');
   assertLocalPath(runtimeBaseRelative);
   const runtimeBase = path.join(checkoutRoot, runtimeBaseRelative);
   fs.mkdirSync(runtimeBase, { recursive: true });

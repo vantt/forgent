@@ -577,3 +577,60 @@ fn an_attached_pane_joins_the_group_it_names_and_the_next_pane_opens_beside_it()
     assert_eq!(driver.tab_count(), 1);
     assert_eq!(driver.calls("pane.split").len(), 1);
 }
+
+/// The proof a pane nobody allocated needs before `send`, `read` or `inspect` take its pane id.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pane_with_no_record_is_reached_only_by_the_process_proven_to_run_in_it() {
+    use fgos_process::facts::self_identity;
+    use fgos_terminal_control::core::Want;
+    use fgos_terminal_control::driver::{ForegroundProcess, Rect};
+
+    let driver = MemDriver::new(352, 69);
+    let pane = "wK:pPT";
+    let (me, shell) = (std::process::id(), std::os::unix::process::parent_id());
+    let start = self_identity().unwrap().start_time;
+    let head = ForegroundProcess {
+        pid: me,
+        argv: vec!["claude".into()],
+    };
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 80,
+        height: 24,
+    };
+    driver.panes.borrow_mut().insert(
+        pane.into(),
+        MemPane::new(pane, "t1".into(), area, bare(shell), vec![]),
+    );
+    driver.set_foreground(pane, shell, vec![head.clone()], me);
+    let root = state_dir("owned-pane");
+    let reach = |start: &str| {
+        let owned = core(&driver, &MeasuredSplit, root.clone()).with_owned_pane(pane, me, start);
+        let sent = owned.send(pane, Some("hi"), None, false);
+        let live = owned.inspect_parts(pane, Want::default()).pane;
+        (sent, live)
+    };
+
+    assert_eq!(reach(&start), (Ok(SendOutcome::Sent), PaneState::Live));
+    let refused = |start: &str| {
+        let (sent, live) = reach(start);
+        assert!(
+            matches!(&sent, Err(Refusal::Unknown { reason }) if reason.starts_with("pane-not-owned")),
+            "{sent:?}"
+        );
+        assert_eq!(live, PaneState::Unknown);
+    };
+    // Another start time: the pid was reused.
+    refused("1");
+    // Under the shell, but not in the foreground.
+    driver.set_foreground(pane, shell, vec![], shell);
+    refused(&start);
+    // In the list, under another pane's shell.
+    driver.set_foreground(pane, u32::MAX - 1, vec![head], me);
+    refused(&start);
+    // No proof asked for, no way in.
+    let plain = core(&driver, &MeasuredSplit, root);
+    assert!(plain.send(pane, Some("hi"), None, false).is_err());
+}

@@ -12,13 +12,15 @@ autotests = false
 testing = []
 
 [dependencies]
-# The kinds file is YAML read through the one parser; the Event Store adapter of the log is its own crate.
+# The kinds file is YAML read through the one parser; the Store adapter of the log is its own crate.
 fgos-yaml-doc = { path = "../../yaml-doc/rust" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
 fgos-choice = { path = ".", features = ["testing"] }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it).

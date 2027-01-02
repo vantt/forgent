@@ -1,6 +1,6 @@
 //! `fgos choose` and `fgos choose settle`: the composition root of the Choice component. It asks the bind door for the
 //! adapter of capability `choice-model` (the function `fgos dispatch decide --for choice-model` calls), builds the
-//! Event Store adapter of the decision log, loads the kinds of the active release's payload and calls the use case.
+//! Store adapter of the decision log, loads the kinds of the active release's payload and calls the use case.
 //! The use case, the ports and the Clef adapter are `fgos-choice`, `fgos-choice-event-log` and `fgos-choice-clef`.
 //!
 //! The verb takes its question as flags, never a file: a path a confined head names is the head's own, and the host
@@ -19,6 +19,7 @@ use fgos_host_runtime::{
     OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
     ProviderLifecycle, ProviderOutcome,
 };
+use fgos_store_core::split::Split;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -191,6 +192,14 @@ fn writer() -> String {
     fgos_identity::resolve::resolve_current().id.to_string()
 }
 
+/// The decision log of the clone `root` is in: `project:choice`, read as one with `project`.
+fn decision_log(root: &Path) -> Result<EventLog<Split>, String> {
+    let ledger = super::store_host::split_ledger(root, "project:choice", &writer())
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "store-no-repository".to_owned())?;
+    Ok(EventLog::new(ledger))
+}
+
 /// One call of the use case over the project's log with `model`.
 pub fn choose_with(
     root: &Path,
@@ -198,7 +207,7 @@ pub fn choose_with(
     model: Option<&dyn ChoiceModel>,
 ) -> Result<Answered, String> {
     let kinds = kinds()?;
-    let log = EventLog::open(root, &writer()).map_err(|e| e.to_string())?;
+    let log = decision_log(root).map_err(|e| e.to_string())?;
     fgos_choice::choose(request, &kinds, model, &log).map_err(|e| e.to_string())
 }
 
@@ -255,7 +264,7 @@ fn answer(request: &ChooseRequest) -> Result<Value, CategorisedRefusal> {
             pick,
             by,
         } => {
-            let log = EventLog::open(&root, &writer()).map_err(|e| failed(e.to_string()))?;
+            let log = decision_log(&root).map_err(failed)?;
             log.settled(&decision, &question, &pick, &by)
                 .map_err(|e| failed(e.to_string()))?;
             Ok(json!({"decisionId": decision, "questionId": question, "pick": pick, "by": by}))

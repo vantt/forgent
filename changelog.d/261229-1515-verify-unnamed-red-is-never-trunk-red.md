@@ -1,0 +1,2 @@
+- Fixed: a red check in which some part names no failing test (a compile error or an aborted test binary beside a failure the trunk also has) is no longer answered as trunk red.
+- Changed: a red check that names no failing test, wholly or in part, is `incomplete` and is not run again at the branch point; the verify evidence records `branchPoint.seconds` and the checks skipped. A runner prints a line starting `check failure without test names:` for a part it cannot name.

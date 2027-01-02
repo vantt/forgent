@@ -1617,5 +1617,88 @@ sources:
           reason: example data; read by the first pass for its domains
         - path: tests/ other than test_skills.py
           reason: tests of the reference agent internals; not workflow mechanisms
+  - name: archon-software-factory
+    type: git-repo
+    url: https://github.com/dynamous-community/archon-software-factory
+    cursor: 97958297ad02
+    analyzed: '2026-12-25'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    coverage:
+      at: 97958297ad02
+      read:
+        - landgate/
+        - landed/
+        - land/
+        - drain/
+        - split/
+        - cut-review/
+        - complexity/
+        - discoveries/
+        - order/
+        - order-done/
+        - link/
+        - remaining/
+        - close/
+        - catchup/
+        - inspect/
+        - plan/
+        - triage/
+        - judge/
+        - verdict/
+        - review/
+        - tests/
+        - simplify/
+        - say-why/
+        - report/
+        - eval-review/
+        - eval-review-case/
+        - eval-round/
+        - stage-build/
+        - stage-check/
+        - stage-host/
+        - host/
+        - policy/
+        - skill/
+        - evals/README.md and the README.md of each eval set
+        - .shared/
+        - .pack/
+      not_read:
+        - path: assets/
+          reason: images and static files
+          outside the goal: null
+        - path: build/
+          reason: a local read hook blocks the path pattern build; not bypassed
+        - path: product/
+          reason: product check prompt; only its quoted rules were read through the inventory
+        - path: evals/ case data and results
+          reason: key.json
+          items: null
+          builds and results files are case data for the factory's own stages: null
+        - path: evals/overrules/log.md
+          reason: the log of overrule entries
+          only its README was read: null
+        - path: .pack/ other model files
+          reason: only recommended.yaml and claude-only.yaml were read
+        - path: README.md and how-it-works.md
+          reason: read in the earlier research report
+          not re-read for pinned lines: null
 
 intake: []

@@ -22,9 +22,6 @@ footprint:
 source:
   - p-ruv3qjcgpj
 created: 2026-12-16
-lead: head:lead-forgent-261216-1503-rows-d-12cfa
-host: fg-server2-jdp2bv
-base: a90041c11349226ea4eb492cde4061162a7ad895
 ---
 
 # Opening a backlog row refuses only a near copy and names the rows it resembles

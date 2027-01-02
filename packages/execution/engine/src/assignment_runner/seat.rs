@@ -381,6 +381,17 @@ pub fn prepare_attempt_seat(
                 && !name.starts_with("HERDR_")
         });
     }
+    // The agent learns where its outbox is, so a call that cannot write the project's stores can leave its records there.
+    launch_env.insert(
+        crate::settlement::ATTEMPT_OUTBOX_ENV.to_owned(),
+        json!(pane.as_ref().map_or_else(
+            || attempt_paths(&attempt_run_dir, &attempt.attempt_id)
+                .outbox_dir
+                .to_string_lossy()
+                .into_owned(),
+            |pane| pane.outbox_dir.clone(),
+        )),
+    );
     let attempt_launch = AttemptLaunch {
         command: launched
             .get("command")

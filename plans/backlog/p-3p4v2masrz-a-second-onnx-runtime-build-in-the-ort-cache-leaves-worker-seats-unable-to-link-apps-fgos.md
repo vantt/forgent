@@ -19,3 +19,5 @@ With builds for several target triples in the cache, a seat on a Linux host is g
 # Notes
 
 The function's comment says several builds cannot be told apart, but the path carries the triple. Moving the Windows copy aside by hand (owner question filed on 2026-12-22 against plan 261222-1321) unblocks one machine only. Who fetched the Windows build is not known.
+
+2026-12-29, fg-server2, the same fault: `~/.cache/ort.pyke.io/dfbin` holds three targets (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-apple-darwin), so a seat gets no library directory. The producer seat of phase 4 of plan 261228-2356 (unit-run-1798478127250-36669f18, 00:15) could not link `cargo test -p fgos`, spent part of about 22 build minutes on rustflags workarounds and a cold target in /tmp, and was cut at `runner.timeoutMs` (35 min); the retry took 14 minutes. The host side uses a different cache (`ORT_LIB_LOCATION`, `scripts/ort-static.mjs`, ~/.cache/fgos/ort-static) that the seat does not receive (p-xmmthyoyff).

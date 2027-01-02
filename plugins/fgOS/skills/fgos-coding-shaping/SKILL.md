@@ -17,6 +17,8 @@ description: >-
 
 # fgos-coding-shaping
 
+Before you start, load `fgos-leading` and `fgos-coding-leading`: how to lead this work.
+
 Coding overlay of `fgos-shaping`. Load the `fgos-shaping` skill and follow it for everything shared: the conversational rules,
 the seven-section `DISCUSSION.md` shape, owner questions through `fgos questions ask` (each with options carries `parts.default`: what you do, and when, if no answer comes), the `discussion:`
 marker, resumable rounds, distill mode and the settled/paused exits. Read
@@ -40,14 +42,13 @@ item path (an id was passed, or the person asks to file one) only adds the calls
 
 - Never invent an index file across a parent's future child
   tasks. Reuse the `parent` relation (`fgos backlog link <child> --parent <id>`),
-  `fgos backlog query goal <id>` and `fgos-coding-planning` step 4's split-list section.
+  `fgos backlog query goal <id>`. A discussion too large for one is split as
+  [`fgos-shaping` says](../fgos-shaping/references/split.md).
 - Any item `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - A real problem the discussion exposes and does not own is a backlog row you open yourself with
   `fgos backlog add --input -` (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the
-  door mints the id, stamps `createdBy` from your own Identity and leaves the row's file pending for the next portfolio
-  land, which also renders the index). Never open
-  a row with `fgos session write`, which edits a row's prose only; mail the secretary only for a row that needs the
-  owner's own wording.
+  door mints the id, stamps `createdBy` from your own Identity and records the row with its text). Mail the secretary
+  only for a row that needs the owner's own wording.
 - Before the discussion or a spec names a component or contract, run
   `fgos coding authority locate "<one sentence>"` and use the owning row's name; when a
   spec creates one, run `fgos coding authority declare` (a new component or decision
@@ -56,7 +57,7 @@ item path (an id was passed, or the person asks to file one) only adds the calls
   `authority: inactive` and go on.
 - Save the discussion files at the end of every round that changed them, by the
   round-save rule of `fgos-shaping` (`fgos session save`, then
-  `fgos land --branch discussion/<dir>` at the exit); never
+  `fgos land --branch <your branch>` at the exit); never
   commit by hand: the shaper's git dir is read-only.
 - Each §4 entry is written the moment it stabilizes (a superseding entry names the
   D-ID it supersedes), never deferred to the terminal handoff; `DISCUSSION.md` §4 is
@@ -71,9 +72,8 @@ item path (an id was passed, or the person asks to file one) only adds the calls
   confirms, with `fgos backlog link <id> --depends-on <dep>`.
 - An empty argument resuming a prior round, already inside the discussion worktree: go to locating `DISCUSSION.md`.
 
-The claim is the discussion's, not the item's (`fgos backlog claim discussion:<ds-id> --holder shaper`, taken by
-the head start). If an item already names a discussion as its source (`fgos backlog show <id>`), read that
-`DISCUSSION.md` §1 first; otherwise create the files per `fgos-shaping`.
+The head start takes the row's claim; the only one you take is of a discussion you make. If an item already names a discussion as its source
+(`fgos backlog show <id>`), read that `DISCUSSION.md` §1 first; otherwise create the files per `fgos-shaping`.
 
 ## Hand-off to planning (item path, native-first)
 

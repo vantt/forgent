@@ -19,10 +19,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fgos_host_runtime::verify_contract::TestIdentity;
 use fgos_identity::cli_dirs::{claude_config_dir, read_claude_session};
 use fgos_identity::directory::{CliSessionIds, Ids, MailboxIds};
 use fgos_identity::proc_tree::os_process_tree;
@@ -37,11 +38,23 @@ use fgos_durable_file::{open_dir_beneath, BeneathError, BeneathRefusal, Dir};
 use crate::go_channel::{peer_pid, peer_uid, write_frame, MAX_FRAME_BYTES};
 pub use crate::head_request_names::{
     restart_required, HEAD_CWD_ENV, HEAD_ROLE_ENV, HEAD_TICKET_ENV, MAX_ID_LEN,
-    RELEASE_CARGO_TARGET,
 };
+
+mod unattended;
+pub use unattended::{release_on_request, Served, Unattended};
 
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
+
+/// How many times the verb timeout a forwarded `fgos` argv may run. `workflow propose` reads the guides, the plan and
+/// the checkouts and is cut at one verb timeout on a loaded host; every other verb keeps the one.
+pub fn verb_timeout_factor<S: AsRef<str>>(argv: &[S]) -> u32 {
+    let mut words = argv.iter().map(AsRef::as_ref);
+    match (words.next(), words.next()) {
+        (Some("workflow"), Some("propose")) => 3,
+        _ => 1,
+    }
+}
 /// Largest request frame: a `session write` carries the whole new content of a granted file in one. Only a `session write`
 /// may exceed the GO channel's limit ([`MAX_FRAME_BYTES`]), and only one such large request is read or run at a time;
 /// replies stay within the GO limit.
@@ -74,12 +87,12 @@ pub const BIND_VERB: &str = "session bind session";
 /// `<dir>/*` entry, which may create it) and be a regular file reached without a symlink, and the new content is installed atomically through the durable-file door ([`install_granted`]), then published through [`WritePublisher`].
 pub const WRITE_VERB: &str = "session write";
 
-/// The owner-answer verb. Its route reports a held event-store lock as `event-store-lock-timeout` before anything is
+/// The owner-answer verb. Its route reports a held store lock as `store-lock-timeout` before anything is
 /// appended, so a head's answer waits on a ticket the way [`WRITE_VERB`] does.
 const ANSWER_VERB: &str = "questions answer";
 
-/// The code the questions route passes through when the event store's lock was not obtained in time.
-const STORE_LOCK_TIMEOUT: &str = "event-store-lock-timeout";
+/// The code the questions route passes through when the store's lock was not obtained in time.
+const STORE_LOCK_TIMEOUT: &str = "store-lock-timeout";
 /// The verb of a head committing paths of its own linked worktree: `{paths, message}`, every path inside
 /// `envelope.session.writes`; answered by the supervisor, one commit on the checked-out branch, nothing fetched or pushed.
 pub const SAVE_VERB: &str = "session save";
@@ -93,7 +106,7 @@ pub const FGOS_VERB: &str = "fgos";
 /// answer `{decision, reason}`. Answered by the supervisor itself, from the same function that decides a real call.
 pub const CAN_I_VERB: &str = "can-i";
 /// The policy verb that runs the project's release recipe (`fgos_session_host::release`), answered by the supervisor
-/// itself: it answers at once with a ticket and runs the steps detached; `request result` reads the outcome.
+/// itself: it answers at once with a ticket and runs the steps detached; `ticket` reads the outcome.
 pub const RELEASE_VERB: &str = "release run";
 /// The policy verb that runs only the project's `release.checks` in one linked worktree of the project
 /// (`fgos_session_host::release::run_checks_in`), unconfined and with no release step: `args` is `{worktree: path}`.
@@ -188,10 +201,12 @@ type CatchesUp = Box<dyn Fn(&Path) -> Result<(), CatchUpRefusal> + Send + Sync>;
 type PathOid = Box<dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync>;
 type PathClean = Box<dyn Fn(&Path, &str) -> Result<bool, PublishRefusal> + Send + Sync>;
 type PublishesWrite = Box<dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync>;
+/// `(checkout, paths, message)`, answering the reply data.
 type SavesCommit =
-    Box<dyn Fn(&Path, &[String], &str) -> Result<String, PublishRefusal> + Send + Sync>;
+    Box<dyn Fn(&Path, &[String], &str) -> Result<Value, PublishRefusal> + Send + Sync>;
 
-pub use crate::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
+use crate::route::RefusesWriteFn;
+pub use crate::route::{CatchUpRefusal, PathRefusal, PublishRefusal, SaveBy, WritePublisher};
 
 /// How a busy head verb waits on its ticket: the one ceiling, the backoff between attempts and the clock both read.
 /// A parameter of [`Config`] so a test drives expiry and the schedule without waiting; production uses
@@ -226,6 +241,8 @@ pub struct Config {
     /// The records of green `release check` runs, filled by the composition root.
     pub check_records: Arc<dyn crate::route::CheckRecords>,
     pub cwd: PathBuf,
+    /// `envelope.session.worktree`: the linked worktree the head writes wholly; [`SAVE_VERB`] commits there.
+    pub worktree: Option<PathBuf>,
     /// State authority recorded in `session.projectRoot`, or the working cwd for older envelopes.
     pub project_root: PathBuf,
     /// The step environment: the route child starts with exactly this.
@@ -297,6 +314,8 @@ pub struct HeadRequests {
     /// The reasons of the refusals already raised as incidents for this attempt, so a head that repeats a refused
     /// act raises it once.
     raised: Arc<Mutex<BTreeSet<String>>>,
+    /// [`WRITE_VERB`], before the grant check: why the host lets no head write a plain relative path of `cwd`.
+    refuses_write: Arc<RefusesWriteFn>,
 }
 
 impl HeadRequests {
@@ -312,6 +331,13 @@ impl HeadRequests {
         self
     }
 
+    /// Install the host's question about paths no head may write before polling begins. Without it the host refuses
+    /// none.
+    pub fn with_write_refusal(mut self, port: Arc<RefusesWriteFn>) -> Self {
+        self.refuses_write = port;
+        self
+    }
+
     fn with_gate(cfg: Config, gate: Arc<Mutex<Option<HeadRef>>>) -> HeadRequests {
         HeadRequests {
             cfg: Arc::new(cfg),
@@ -320,6 +346,7 @@ impl HeadRequests {
             connections: Arc::new(AtomicUsize::new(0)),
             gate,
             raised: Arc::new(Mutex::new(BTreeSet::new())),
+            refuses_write: Arc::new(|_, _| None),
         }
     }
 
@@ -414,13 +441,17 @@ impl HeadRequests {
             request_host_bin: None,
             check_records: publisher.check_records.clone(),
             cwd: cwd.clone(),
+            worktree: session["worktree"]
+                .as_str()
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute()),
             project_root,
             env: step_env,
             lock_root: fgos_holder_lock::lock_root(),
             persona,
             role: role.clone(),
             machine_name,
-            writes,
+            writes: writes.clone(),
             verb_timeout: VERB_TIMEOUT,
             busy_wait: BusyWait::real(),
             holds_role: Box::new({
@@ -479,8 +510,19 @@ impl HeadRequests {
                 move |root, path| publish(root, path, &role, &writer_id)
             }),
             save_commit: Box::new({
-                let (save, writer_id) = (publisher.save.clone(), writer_id.clone());
-                move |checkout, paths, message| save(checkout, paths, message, &writer_id)
+                let (save, role, writer_id) =
+                    (publisher.save.clone(), role.clone(), writer_id.clone());
+                // Only a head that runs in its session's own worktree has its branch kept current; a written worktree
+                // (a lead's plan branch) is left to its owner.
+                let session_writes = session["worktree"].is_null().then(|| writes.clone());
+                move |checkout, paths, message| {
+                    let by = SaveBy {
+                        writer: &writer_id,
+                        role: &role,
+                        session_writes: session_writes.as_deref(),
+                    };
+                    save(checkout, paths, message, &by)
+                }
             }),
             take_role: Box::new({
                 let gate = gate.clone();
@@ -493,7 +535,7 @@ impl HeadRequests {
         };
         Ok(Some((
             PathBuf::from(path),
-            HeadRequests::with_gate(cfg, gate),
+            HeadRequests::with_gate(cfg, gate).with_write_refusal(publisher.refuses_write.clone()),
         )))
     }
 
@@ -504,15 +546,16 @@ impl HeadRequests {
                 self.connections.fetch_sub(1, Ordering::SeqCst);
                 continue;
             }
-            let (cfg, busy, large, connections, raised) = (
+            let (cfg, busy, large, connections, raised, refuses_write) = (
                 self.cfg.clone(),
                 self.busy.clone(),
                 self.large.clone(),
                 self.connections.clone(),
                 self.raised.clone(),
+                self.refuses_write.clone(),
             );
             std::thread::spawn(move || {
-                serve(&cfg, &busy, &large, &raised, stream);
+                serve(&cfg, &busy, &large, &raised, &refuses_write, stream);
                 connections.fetch_sub(1, Ordering::SeqCst);
             });
         }
@@ -854,10 +897,13 @@ impl Change<'_> {
 
 /// [`WRITE_VERB`], the checks: `args` is `{path, content}` or `{path, line, at}` (`at` is `top` or `bottom`, `line` one
 /// non-empty line) and optionally `base`, all strings and `base` a blob id (`bad-args`), the path
-/// is plain and relative (`path-invalid`) and named exactly by an entry of `writes` (`path-not-granted`). Returns the
-/// path, the change and the base (the git blob id of the content the writer read) when given.
+/// is plain and relative (`path-invalid`), the host lets a head write it (`host_refuses`, asked only about a plain
+/// relative path and before the grant, refused with the host's own code) and it is named exactly by an entry of
+/// `writes` (`path-not-granted`). Returns the path, the change and the base (the git blob id of the content the writer
+/// read) when given.
 pub fn granted_write<'a>(
     writes: &[String],
+    host_refuses: impl FnOnce(&str) -> Option<PathRefusal>,
     args: &'a Value,
 ) -> Result<(&'a str, Change<'a>, Option<&'a str>), WriteRefusal> {
     let bad = || {
@@ -910,6 +956,9 @@ pub fn granted_write<'a>(
     };
     if !plain_relative(rel) {
         return Err(write_refused("path-invalid", None));
+    }
+    if let Some(why) = host_refuses(rel) {
+        return Err(write_refused(why.code, why.detail));
     }
     if !writes.iter().any(|granted| names_grant(granted, rel)) {
         return Err(write_refused("path-not-granted", None));
@@ -1011,6 +1060,7 @@ fn open_granted(
 /// publish refusal is a reply that names it beside the bytes written, not a refusal of the request.
 fn write_and_publish(
     cfg: &Config,
+    refuses_write: &RefusesWriteFn,
     args: &Value,
     expected_base: &mut Option<Option<String>>,
 ) -> Outcome {
@@ -1018,7 +1068,8 @@ fn write_and_publish(
         code: why.code,
         detail: why.detail,
     };
-    let (rel, change, base) = match granted_write(&cfg.writes, args) {
+    let host_refuses = |rel: &str| refuses_write(&cfg.cwd, rel);
+    let (rel, change, base) = match granted_write(&cfg.writes, host_refuses, args) {
         Ok(granted) => granted,
         Err(why) => return refuse_with(why),
     };
@@ -1180,7 +1231,8 @@ fn write_and_publish(
 /// [`SAVE_VERB`] in full, in contract order: the arguments (`bad-args`, `path-invalid`), the working checkout is a
 /// linked worktree (`save-needs-linked-worktree`: its `.git` is a file, the main checkout's a directory), every path
 /// lies inside `writes` (`path-outside-grant`), then one commit of exactly those paths (`save-nothing-to-commit` when
-/// it changes nothing). Every refusal leaves nothing committed.
+/// it changes nothing). Every refusal leaves nothing committed, except `save-paths-not-committed`: the merge the role
+/// had left open was committed and the named paths were not.
 fn save_paths(cfg: &Config, args: &Value) -> Outcome {
     let refuse = |code: &'static str, detail: Option<String>| Outcome::Refused { code, detail };
     let bad = || {
@@ -1215,20 +1267,30 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
     if let Some(path) = paths.iter().find(|path| !plain_relative(path)) {
         return refuse("path-invalid", Some(path.clone()));
     }
-    let linked = std::fs::symlink_metadata(cfg.cwd.join(".git")).is_ok_and(|m| m.is_file());
+    // A head granted a whole worktree commits there, anything but its `.fgos`; any other head commits in its own
+    // checkout, the paths its writes name.
+    let checkout = cfg.worktree.as_ref().unwrap_or(&cfg.cwd);
+    let linked = std::fs::symlink_metadata(checkout.join(".git")).is_ok_and(|m| m.is_file());
     if !linked {
         return refuse("save-needs-linked-worktree", None);
     }
-    if let Some(path) = paths
-        .iter()
-        .find(|path| !cfg.writes.iter().any(|granted| within_grant(granted, path)))
-    {
+    let granted = |path: &str| match &cfg.worktree {
+        Some(_) => !within_grant(".fgos", path),
+        None => cfg.writes.iter().any(|entry| within_grant(entry, path)),
+    };
+    if let Some(path) = paths.iter().find(|path| !granted(path)) {
         return refuse("path-outside-grant", Some(path.clone()));
     }
-    match (cfg.save_commit)(&cfg.cwd, &paths, message) {
-        Ok(commit) => Outcome::Done(json!({"commit": commit, "paths": paths})),
+    match (cfg.save_commit)(checkout, &paths, message) {
+        Ok(data) => Outcome::Done(data),
         Err(why) if why.code == "save-nothing-to-commit" => {
             refuse("save-nothing-to-commit", Some(why.detail))
+        }
+        Err(why) if why.code == "save-conflict-open" => {
+            refuse("save-conflict-open", Some(why.detail))
+        }
+        Err(why) if why.code == "save-paths-not-committed" => {
+            refuse("save-paths-not-committed", Some(why.detail))
         }
         Err(why) => refuse("save-failed", Some(format!("{}: {}", why.code, why.detail))),
     }
@@ -1504,6 +1566,7 @@ fn serve(
     busy: &Arc<AtomicBool>,
     large: &AtomicBool,
     raised: &Mutex<BTreeSet<String>>,
+    refuses_write: &Arc<RefusesWriteFn>,
     mut stream: UnixStream,
 ) {
     let _ = stream.set_nonblocking(false);
@@ -1521,7 +1584,7 @@ fn serve(
         match read_request(&mut reader, large) {
             // The large slot, when this request holds it, is kept until the verb is done.
             Ok((request, _large)) => {
-                let outcome = decide(cfg, busy, &request, peer_pid);
+                let outcome = decide(cfg, busy, refuses_write, &request, peer_pid);
                 (Ok(request), outcome)
             }
             Err(Unread::Busy) => (Err(None), refused("busy")),
@@ -1614,11 +1677,37 @@ const INCIDENT_REASON_CHARS: usize = 300;
 /// The longest original question a fallback mail carries, in characters (a mail body is at most 16 KiB).
 const FALLBACK_INPUT_CHARS: usize = 6000;
 
+/// The fail-open recording doors: a refused recording is not an incident (the friction rule says so).
+const SIDE_CHANNEL_DOORS: [[&str; 2]; 2] = [["friction", "record"], ["metrics", "record"]];
+
+/// A refused read lost nothing (the head has the reply) and a refused recording stops no work: neither is worth
+/// waking the supervisor.
+fn needs_no_judgement(request: &Request) -> bool {
+    let words: Vec<String> = if request.verb == FGOS_VERB {
+        argv_args(&request.args)
+            .and_then(Value::as_array)
+            .map(|argv| {
+                argv.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        request.verb.split(' ').map(str::to_owned).collect()
+    };
+    fgos_session_host::permissions::is_declared_read(&words)
+        || SIDE_CHANNEL_DOORS
+            .iter()
+            .any(|door| words.iter().take(2).eq(door.iter()))
+}
+
 /// A shaper has no queue read and does not wait, so a door that refused it must not stay a private reply: the
 /// refusal is raised once as a `coordination-help` event whose subject is the shaper and whose reason is
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
 /// form. Both run as the host, after the reply was written. A refusal the shaper is expected to retry (`busy`,
 /// `lock-busy`, `role-pending-rotation`), a question already filed (`asked`) and a ticket read are not incidents.
+/// `save-conflict-open` is the head's own merge to finish, so it is not one either.
 /// A repeat of the same door and refusal is claimed before the raise runs, so it is raised and mailed once; a failed
 /// raise gives the claim back so a later attempt may raise it. A failure of either step is logged;
 /// the reply was already sent.
@@ -1628,7 +1717,10 @@ fn report_refusal(
     request: &Request,
     outcome: &Outcome,
 ) {
-    if cfg.persona != "shaper" || request.verb == "request result" || busy_detail(outcome).is_some()
+    if cfg.persona != "shaper"
+        || request.verb == "ticket"
+        || busy_detail(outcome).is_some()
+        || needs_no_judgement(request)
     {
         return;
     }
@@ -1637,7 +1729,7 @@ fn report_refusal(
         Outcome::Refused { code, .. }
             if matches!(
                 *code,
-                "busy" | "lock-busy" | "asked" | "role-pending-rotation"
+                "busy" | "lock-busy" | "asked" | "role-pending-rotation" | "save-conflict-open"
             ) =>
         {
             return
@@ -1925,6 +2017,7 @@ impl<'de> serde::de::Visitor<'de> for Bounded<'_> {
 fn decide(
     cfg: &Arc<Config>,
     busy: &Arc<AtomicBool>,
+    refuses_write: &Arc<RefusesWriteFn>,
     request: &Request,
     peer: Option<u32>,
 ) -> Outcome {
@@ -1991,7 +2084,7 @@ fn decide(
         }
     }
     // Ticket reads must stay available while a detached retry is running.
-    if request.verb == "request result" {
+    if request.verb == "ticket" {
         settle_dead_tickets(cfg, request);
         return route_request(cfg, request);
     }
@@ -2019,11 +2112,12 @@ fn decide(
     }
     if request.verb == WRITE_VERB {
         let mut expected_base = None;
-        let outcome = write_and_publish(cfg, &request.args, &mut expected_base);
+        let refuses_write = refuses_write.clone();
+        let outcome = write_and_publish(cfg, &*refuses_write, &request.args, &mut expected_base);
         // The retry thread never contends with its own caller's slot.
         drop(_busy);
         return wait_busy(cfg, busy, request, outcome, move |cfg, request| {
-            write_and_publish(cfg, &request.args, &mut expected_base)
+            write_and_publish(cfg, &*refuses_write, &request.args, &mut expected_base)
         });
     }
     if request.verb == SAVE_VERB {
@@ -2039,7 +2133,9 @@ fn decide(
         return release_check(cfg, request);
     }
     let outcome = route_request(cfg, request);
-    if request.verb == ANSWER_VERB && busy_detail(&outcome).is_some() {
+    if (request.verb == ANSWER_VERB || request.verb == crate::head_request_names::CLICK_VERB)
+        && busy_detail(&outcome).is_some()
+    {
         drop(_busy);
         return wait_busy(cfg, busy, request, outcome, route_request);
     }
@@ -2206,10 +2302,10 @@ fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
         None => (argv.clone(), None),
     };
     let argv = &claim_argv;
-    // A `config patch` runs on a private copy of the bytes the window checked, under the run directory; the name is
-    // unique per request and the copy is removed once the host has answered.
+    // A `config patch` or a knowledge verb runs on private copies of the files the window checked, under the run
+    // directory; the name is unique per request and the copies are removed once the host has answered.
     let stage = cfg.run_dir.join(format!(
-        "config-patch-{}-{}.yaml",
+        "window-file-{}-{}.stage",
         std::process::id(),
         request
             .id
@@ -2223,7 +2319,16 @@ fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
             code: refused.code(),
             detail: Some(refused.0),
         },
-        Ok(Planned::Run(words)) => {
+        Ok(Planned::Run(words)) => forward_exec(
+            cfg,
+            request,
+            &words,
+            stdin.as_deref(),
+            checkpoint.as_deref(),
+        ),
+        // `plan` created every copy it lists (create_new succeeded); they go once the host has answered, also on
+        // failure. A path this request did not create is never removed.
+        Ok(Planned::Staged { words, staged }) => {
             let outcome = forward_exec(
                 cfg,
                 request,
@@ -2231,14 +2336,7 @@ fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
                 stdin.as_deref(),
                 checkpoint.as_deref(),
             );
-            // `plan` created the copy (create_new succeeded) exactly for the config patch frame it returns with
-            // the stage path as its file; a path this request did not create is never removed.
-            let staged_patch = words.first().map(String::as_str) == Some("config")
-                && words.get(1).map(String::as_str) == Some("patch")
-                && words.get(2).map(std::path::Path::new) == Some(stage.as_path());
-            if staged_patch {
-                let _ = std::fs::remove_file(&stage);
-            }
+            fgos_session_host::forwarder::remove_staged(&staged);
             outcome
         }
         Ok(Planned::Ask(words)) => ask_owner(cfg, request, &words),
@@ -2555,6 +2653,10 @@ struct HostRelease {
     request: Request,
     /// Where the recipe argvs write their output.
     log_file: PathBuf,
+    /// The trunk tip the run read last: the commit a failed unattended run remembers.
+    tried: Mutex<Option<String>>,
+    /// The number of the gate seat this run holds (0 until it takes one); its steps build in that seat's directories.
+    seat: AtomicU64,
 }
 
 /// Login-home variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`) read from
@@ -2666,8 +2768,13 @@ impl HostRelease {
 
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
+        self.host_json_within(words, self.cfg.verb_timeout)
+    }
+
+    /// [`Self::host_json`] under a bound of the caller's own, for a call made off the request loop.
+    fn host_json_within(&self, words: &[&str], bound: Duration) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
-        match run_verb(&self.cfg, &self.request, &words, None, None, None) {
+        match run_verb_within(bound, &self.cfg, &self.request, &words, None, None, None) {
             Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
                 fgos_session_host::release::envelope_data(&String::from_utf8_lossy(&output.stdout))
             }
@@ -2678,7 +2785,11 @@ impl HostRelease {
                     .code()
                     .map_or("by a signal".into(), |c| format!("with exit {c}"))
             )),
-            Ok(BoundedOutcome::TimedOut { .. }) => Err("the host timed out".to_string()),
+            Ok(BoundedOutcome::TimedOut { .. }) => Err(format!(
+                "the host gave no answer within {} s and was stopped, which a loaded machine does; \
+                 run the request again under a new ticket when the load is lower",
+                bound.as_secs()
+            )),
             Err(e) => Err(format!("the host did not run: {e}")),
         }
     }
@@ -2691,11 +2802,14 @@ impl HostRelease {
     /// With `dir` (a check's checkout) the argv runs there, with no inherited `FGOS_*` variable (a check that needs
     /// one sets it itself, so it never reads this machine's live state or reaches the supervisor), with `TMPDIR`
     /// at `<dir>/.fgos/runtime/tmp` (an ignored disk directory made here, so no check fills the shared `/tmp`), and
-    /// with `CARGO_TARGET_DIR` at `<main checkout>/.fgos/runtime/release/cargo-target`, one fixed target that only
-    /// release checks use (never the land door's shared target, whose builds would rewrite the rlibs a check's
-    /// doc-tests read). Without `dir` the argv runs from the project root with the inherited environment.
-    /// That target directory is made here and returned open as the third element: the caller keeps it until the
-    /// child exits, because the shared-target trim reads an open handle on the directory as "in use", and cargo
+    /// with each variable of `release.buildDirEnv` at the directory `build` names for it, else at the gate seat's
+    /// own directory under the main checkout (seat 0 keeps cargo's build in the `release` one), which one gate uses
+    /// at a time (never the land door's shared target, whose builds would rewrite the rlibs a check's doc-tests
+    /// read; safe because each release check builds a checkout newer than every artifact there). An inherited cargo
+    /// build directory is never passed on. Without `dir` the argv runs from the project root with the inherited
+    /// environment.
+    /// Those directories are made here and returned open as the third element: the caller keeps them until the
+    /// child exits, because the shared-target trim reads an open handle on a directory as "in use", and cargo
     /// holds no `.cargo-lock` while the test binaries run, so without it the trim deletes the binaries a waiting
     /// step is about to execute.
     /// `extra_env` is set last, over every variable above (the stage directory, the apply's source). A `TMPDIR` in it
@@ -2706,9 +2820,10 @@ impl HostRelease {
         program: &str,
         args: &[String],
         dir: Option<&Path>,
+        build: Option<&[(String, PathBuf)]>,
         extra_env: &[(String, String)],
         keep_stdout: bool,
-    ) -> io::Result<(Command, std::fs::File, Option<std::fs::File>)> {
+    ) -> io::Result<(Command, std::fs::File, Vec<std::fs::File>)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
             Some(dir) if !extra_env.iter().any(|(key, _)| key == "TMPDIR") => {
@@ -2745,31 +2860,38 @@ impl HostRelease {
         };
         let mut argv = vec![program];
         argv.extend(args.iter().cloned());
+        let release = self.release_config();
         let argv = gate_step_argv(
             scope.as_ref().map(|(systemd_run, _)| systemd_run.as_path()),
-            self.gate_memory_percent(),
+            gate_memory_percent(&release["gate"]),
             &self.request.id,
             GATE_STEP_COUNTER.fetch_add(1, Ordering::Relaxed),
             argv,
         );
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).env_clear();
-        let mut target_handle = None;
+        let mut target_handles = Vec::new();
         if dir.is_some() {
-            let main = fgos_git::main_checkout_root(&self.cfg.cwd)
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| self.cfg.cwd.clone());
-            let cargo_target = main.join(RELEASE_CARGO_TARGET);
-            std::fs::create_dir_all(&cargo_target)?;
-            target_handle = Some(std::fs::File::open(&cargo_target)?);
+            let builds = match build {
+                Some(build) => build.to_vec(),
+                None => seat_build_dirs(
+                    &self.cfg.cwd,
+                    self.seat.load(Ordering::Relaxed),
+                    &fgos_convention::build_dir_env_names(&release["buildDirEnv"]),
+                )?,
+            };
             cmd.envs(
                 self.cfg
                     .env
                     .iter()
                     .filter(|(key, _)| !key.starts_with("FGOS_")),
             )
-            .env("CARGO_TARGET_DIR", cargo_target);
+            .env_remove(fgos_convention::CARGO_TARGET_DIR_ENV);
+            for (name, directory) in builds {
+                std::fs::create_dir_all(&directory)?;
+                target_handles.push(std::fs::File::open(&directory)?);
+                cmd.env(name, directory);
+            }
             if let Some(tmp) = &tmp {
                 cmd.env("TMPDIR", tmp);
             }
@@ -2818,7 +2940,7 @@ impl HostRelease {
                 Ok(())
             });
         }
-        Ok((cmd, log, target_handle))
+        Ok((cmd, log, target_handles))
     }
 
     fn question(
@@ -2843,6 +2965,41 @@ impl HostRelease {
             Outcome::Done(_) => String::new(),
         })
     }
+}
+
+/// `release.gate.memoryPercent` (1 to 100); `None` (the gate step runs without `MemoryMax`) when it is absent or out
+/// of range.
+fn gate_memory_percent(gate: &Value) -> Option<u64> {
+    gate["memoryPercent"]
+        .as_u64()
+        .filter(|percent| (1..=100).contains(percent))
+}
+
+/// The directory of gate seat `seat` for each variable of `names`, below the main checkout of `project`.
+fn seat_build_dirs(
+    project: &Path,
+    seat: u64,
+    names: &[String],
+) -> io::Result<Vec<(String, PathBuf)>> {
+    let main = fgos_git::main_checkout_root(project)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project.to_path_buf());
+    names
+        .iter()
+        .map(|name| {
+            fgos_convention::gate_seat_directory(seat, name)
+                .map(|below| (name.clone(), main.join(below)))
+                .ok_or_else(|| not_a_variable(name))
+        })
+        .collect()
+}
+
+fn not_a_variable(name: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("release.buildDirEnv: `{name}` is not a variable name"),
+    )
 }
 
 /// The release gate pool: how many gates the machine runs at once. How long one waits for a seat is
@@ -2912,14 +3069,16 @@ const WAITING_FRESH_MS: i64 = 60_000;
 const WAITING_REFRESH: Duration = Duration::from_secs(10);
 
 /// How often a waiting gate rewrites its running ticket with the holder(s) and the seconds it has waited, so
-/// `fgos request result` shows a live queue position instead of a silent wait.
+/// `fgos ticket list` shows a live queue position instead of a silent wait.
 const WAITING_TICKET_REFRESH: Duration = Duration::from_secs(60);
 
-/// The fresh waiting markers as `(ticket, "role, ticket X, since T")`. A marker is fresh when `since` is at most a
+/// The line for a seat: the fresh waiting markers as `(ticket, "role, ticket X, since T")`, the longest waiting
+/// first (`arrived`, which a refresh keeps). A marker whose recorded `runner` is dead is out of the line at once.
+/// A marker is fresh when `since` is at most a
 /// few seconds ahead of now and at most `WAITING_FRESH_MS` behind it; an older marker is a crashed waiter's and a
 /// marker dated in the future never expires, so both are ignored. Freshness never depends on how long a gate waits
 /// for a seat: a waiter that keeps its marker current stays fresh however long the queue is.
-fn read_fresh_waiting(lock_root: &Path) -> Vec<(String, String)> {
+fn read_fresh_waiting(lock_root: &Path) -> Vec<FreshWaiting> {
     let Ok(entries) = std::fs::read_dir(lock_root.join(crate::lanes::GATE_POOL)) else {
         return Vec::new();
     };
@@ -2953,22 +3112,91 @@ fn read_fresh_waiting(lock_root: &Path) -> Vec<(String, String)> {
             continue;
         };
         let age_ms = now_ms.saturating_sub(since_ms);
-        if (-WAITING_CLOCK_SKEW_MS..=WAITING_FRESH_MS).contains(&age_ms) {
+        if (-WAITING_CLOCK_SKEW_MS..=WAITING_FRESH_MS).contains(&age_ms)
+            && ticket_runner_verdict(&doc) != fgos_process::facts::Verdict::Dead
+        {
+            let arrived_ms = doc["arrived"]
+                .as_str()
+                .and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+                .unwrap_or(since_ms);
             waiting.push((
-                ticket.to_string(),
-                format!("{role}, ticket {ticket}, since {since}"),
+                arrived_ms,
+                FreshWaiting {
+                    ticket: ticket.to_string(),
+                    role: role.to_string(),
+                    line: format!("{role}, ticket {ticket}, since {since}"),
+                },
             ));
         }
     }
-    waiting
+    waiting.sort_by(|a, b| (a.0, &a.1.ticket).cmp(&(b.0, &b.1.ticket)));
+    waiting.into_iter().map(|(_, w)| w).collect()
+}
+
+/// One fresh waiting marker.
+struct FreshWaiting {
+    ticket: String,
+    role: String,
+    /// `"role, ticket X, since T"`.
+    line: String,
+}
+
+/// Who is at the release gate of this machine, in the gate's own order: the roles holding a seat, then the waiting
+/// ones, the longest waiting first. A holder record whose seat lock nobody holds is a crashed run's and is left out.
+/// Read-only.
+pub fn gate_queue(lock_root: &Path) -> Vec<String> {
+    let pool = lock_root.join(crate::lanes::GATE_POOL);
+    let mut seats: Vec<u64> = std::fs::read_dir(&pool)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            name.to_str()?.strip_suffix(".holder.json")?.parse().ok()
+        })
+        .collect();
+    seats.sort_unstable();
+    let holding = seats.into_iter().filter_map(|k| {
+        let lock = fgos_holder_lock::Resource::new(
+            crate::lanes::GATE_POOL,
+            pool.join(format!("{k}.lock")),
+        );
+        if !matches!(
+            fgos_holder_lock::probe(&lock),
+            Ok(fgos_holder_lock::Probe::Held)
+        ) {
+            return None;
+        }
+        let text = std::fs::read_to_string(gate_holder_file(lock_root, k)).ok()?;
+        let doc: Value = serde_json::from_str(&text).ok()?;
+        doc["role"].as_str().map(str::to_owned)
+    });
+    let waiting = read_fresh_waiting(lock_root).into_iter().map(|w| w.role);
+    let mut queue: Vec<String> = Vec::new();
+    for role in holding.chain(waiting) {
+        if !role.is_empty() && !queue.contains(&role) {
+            queue.push(role);
+        }
+    }
+    queue
+}
+
+/// A queued check's waiting marker: the gate record plus its place in line (`arrived`) and the process that waits.
+fn waiting_record(role: &str, ticket: &str, arrived: &str) -> Value {
+    let mut record = gate_record(role, ticket);
+    record["arrived"] = json!(arrived);
+    if let Some(me) = fgos_process::facts::self_identity() {
+        record["runner"] = me.to_record().to_json();
+    }
+    record
 }
 
 fn write_gate_holder(lock_root: &Path, k: u64, role: &str, ticket: &str) -> Option<PathBuf> {
-    write_gate_record(gate_holder_file(lock_root, k), role, ticket)
+    write_gate_record(gate_holder_file(lock_root, k), &gate_record(role, ticket))
 }
 
-/// The one shape of a gate sidecar record (`role`, `ticket`, `since`): the holder file, the waiting marker a
-/// queued check writes, and the periodic refresh of that marker.
+/// The shape of a gate sidecar record (`role`, `ticket`, `since`): the holder file, and the base of a queued
+/// check's waiting marker.
 fn gate_record(role: &str, ticket: &str) -> Value {
     json!({
         "role": role,
@@ -2979,20 +3207,14 @@ fn gate_record(role: &str, ticket: &str) -> Value {
 
 /// Writes a gate sidecar record where nothing may be inherited: a crashed holder left its record behind, the new
 /// holder replaces it, and a failed write leaves none.
-fn write_gate_record(file: PathBuf, role: &str, ticket: &str) -> Option<PathBuf> {
+fn write_gate_record(file: PathBuf, record: &Value) -> Option<PathBuf> {
     let _ = std::fs::remove_file(&file);
-    if write_ticket(&file, &gate_record(role, ticket), false).is_ok() {
+    if write_ticket(&file, record, false).is_ok() {
         Some(file)
     } else {
         let _ = std::fs::remove_file(&file);
         None
     }
-}
-
-/// Rewrites a record already in place — a queued check's waiting marker — through the same atomic durable write
-/// without removing it first, so the waiter is never briefly missing from the queue.
-fn refresh_gate_record(file: &Path, role: &str, ticket: &str) {
-    let _ = write_ticket(file, &gate_record(role, ticket), false);
 }
 
 fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
@@ -3017,7 +3239,7 @@ fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
 }
 
 /// Puts a gate wait on the running ticket (code `gate-lane-busy`, the message, the ticket's other fields as they
-/// were), so `fgos request result` shows the queue position a waiting head is in.
+/// were), so `fgos ticket list` shows the queue position a waiting head is in.
 fn write_queue_ticket(ticket_file: &Path, running_ticket: &Value, message: &str) {
     let mut waiting = running_ticket.clone();
     waiting["code"] = json!("gate-lane-busy");
@@ -3037,16 +3259,16 @@ fn gate_busy_message(
     own_ticket: &str,
 ) -> String {
     let mut holders = read_gate_holders(lock_root, ceiling);
-    let checks: Vec<(String, String)> = read_fresh_waiting(lock_root)
+    let checks: Vec<FreshWaiting> = read_fresh_waiting(lock_root)
         .into_iter()
-        .filter(|(ticket, _)| ticket != own_ticket)
+        .filter(|w| w.ticket != own_ticket)
         .collect();
     let yielding = caller == GateCaller::Run && !checks.is_empty();
-    let yield_target = checks.first().map(|(t, _)| t.clone()).unwrap_or_default();
+    let yield_target = checks.first().map(|w| w.ticket.clone()).unwrap_or_default();
     holders.extend(
         checks
             .into_iter()
-            .map(|(_, w)| format!("waiting check: {w}")),
+            .map(|w| format!("waiting check: {}", w.line)),
     );
     // An unset wait has no bound to name: the seat is yielded or refused without a number of seconds.
     let bounded = wait_sec.map(|secs| format!(" for {secs}s"));
@@ -3076,15 +3298,18 @@ fn gate_busy_message(
 }
 
 impl HostRelease {
-    /// `release.gate.ceiling` and `release.gate.waitSec` out of `fgos config show --path release`, the standard's
-    /// defaults when the answer carries none (a ceiling below 1 reads as 1). An unset `waitSec` is `None`: the
-    /// gate waits in line however long the pool stays full, and an unreadable or invalid `waitSec` (a string, a
-    /// negative number, a config path that cannot be read) reads as unset too.
+    /// `release` out of `fgos config show --path release`, which carries the standard's defaults; null when the
+    /// config cannot be read.
+    fn release_config(&self) -> Value {
+        self.host_json(&["config", "show", "--path", "release", "--json"])
+            .map_or(Value::Null, |mut answer| answer["value"].take())
+    }
+
+    /// `release.gate.ceiling` and `release.gate.waitSec` (a ceiling below 1 reads as 1). An unset `waitSec` is
+    /// `None`: the gate waits in line however long the pool stays full, and an unreadable or invalid `waitSec` (a
+    /// string, a negative number, a config path that cannot be read) reads as unset too.
     fn gate_settings(&self) -> (u64, Option<u64>) {
-        let answer = self
-            .host_json(&["config", "show", "--path", "release", "--json"])
-            .unwrap_or(Value::Null);
-        let gate = &answer["value"]["gate"];
+        let gate = self.release_config()["gate"].take();
         (
             gate["ceiling"]
                 .as_u64()
@@ -3092,17 +3317,6 @@ impl HostRelease {
                 .max(1),
             gate["waitSec"].as_u64(),
         )
-    }
-
-    /// `release.gate.memoryPercent` (1 to 100) out of config show, which carries the standard's default; `None`
-    /// (the gate step runs without `MemoryMax`) when the config cannot be read or the value is out of range.
-    fn gate_memory_percent(&self) -> Option<u64> {
-        let answer = self
-            .host_json(&["config", "show", "--path", "release", "--json"])
-            .unwrap_or(Value::Null);
-        answer["value"]["gate"]["memoryPercent"]
-            .as_u64()
-            .filter(|percent| (1..=100).contains(percent))
     }
 
     /// One seat of the machine's gate pool, held by the returned guard until it drops. With
@@ -3129,15 +3343,20 @@ impl HostRelease {
         // Unset: no deadline, the gate waits in line. Set: the wait ends in `gate-lane-busy` (at once for 0).
         let deadline = wait_sec.map(|secs| Instant::now() + Duration::from_secs(secs));
         let started = Instant::now();
+        let arrived = utc_now_iso();
         let mut announced = false;
         let mut marker_written = Instant::now();
         let mut ticket_written = Instant::now();
         // A queued check's marker; dropping it (leaving this function with a seat or an error) removes the file.
         let mut marker: Option<WaitingMarker> = None;
         let lane = loop {
-            // A release run yields while a fresh lead check waits; a check never does (a rollback takes no seat).
-            let yields =
-                caller == GateCaller::Run && !read_fresh_waiting(&self.cfg.lock_root).is_empty();
+            // A freed seat goes to the check that has waited longest; a release run yields to any waiting check
+            // (a rollback takes no seat).
+            let line = read_fresh_waiting(&self.cfg.lock_root);
+            let yields = match caller {
+                GateCaller::Run => !line.is_empty(),
+                GateCaller::Check => line.first().is_some_and(|w| w.ticket != self.request.id),
+            };
             if !yields {
                 match crate::lanes::take(
                     &self.cfg.lock_root,
@@ -3185,8 +3404,7 @@ impl HostRelease {
                 if caller == GateCaller::Check {
                     marker = write_gate_record(
                         gate_waiting_file(&self.cfg.lock_root, &self.request.id),
-                        &self.cfg.role,
-                        &self.request.id,
+                        &waiting_record(&self.cfg.role, &self.request.id, &arrived),
                     )
                     .map(WaitingMarker);
                 }
@@ -3198,7 +3416,9 @@ impl HostRelease {
                 if let Some(WaitingMarker(path)) = &marker {
                     if marker_written.elapsed() >= WAITING_REFRESH {
                         marker_written = Instant::now();
-                        refresh_gate_record(path, &self.cfg.role, &self.request.id);
+                        // Rewritten in place, so the waiter is never briefly missing from the line.
+                        let record = waiting_record(&self.cfg.role, &self.request.id, &arrived);
+                        let _ = write_ticket(path, &record, false);
                     }
                 }
                 if ticket_written.elapsed() >= WAITING_TICKET_REFRESH {
@@ -3222,6 +3442,7 @@ impl HostRelease {
         };
         let holder_file = match &lane {
             crate::lanes::Lane::Held { k, .. } => {
+                self.seat.store(*k, Ordering::Relaxed);
                 write_gate_holder(&self.cfg.lock_root, *k, &self.cfg.role, &self.request.id)
             }
             crate::lanes::Lane::None => None,
@@ -3232,8 +3453,9 @@ impl HostRelease {
         })
     }
 
-    /// The one step of a ticketed pack verb: `<host> <words>` in `worktree` as a check runs (same environment and
-    /// shared build directory), with `tmp` as its `TMPDIR` and its stdout kept as the answer. Exit 0 or 1 with one
+    /// The one step of a ticketed pack verb: `<host> <words>` in `worktree` as a check runs (same environment), but
+    /// building in the worktree's own `gate-` directory: the worktree is older than what another tree left in the
+    /// seat's one, so cargo would take that for its own. With `tmp` as its `TMPDIR` and its stdout kept as the answer. Exit 0 or 1 with one
     /// JSON envelope is an answer, whatever it says; anything else is the refusal the host printed, read from the
     /// step's stdout and its own part of the log.
     fn run_answering_step(&self, words: &[String], worktree: &Path, tmp: &Path) -> Settlement {
@@ -3246,8 +3468,18 @@ impl HostRelease {
             .into_owned();
         let env = [("TMPDIR".to_string(), tmp.to_string_lossy().into_owned())];
         let from = std::fs::metadata(&self.log_file).map_or(0, |meta| meta.len());
+        let names = fgos_convention::build_dir_env_names(&self.release_config()["buildDirEnv"]);
+        let build = match gate_build_dirs(&self.cfg.cwd, worktree, &names) {
+            Ok(build) => build,
+            Err(e) => {
+                return failed(
+                    "verb-failed",
+                    format!("build-directory-unusable: the verify was not run: {e}"),
+                )
+            }
+        };
         let (command, _log, _target) =
-            match self.recipe_command(&host, words, Some(worktree), &env, true) {
+            match self.recipe_command(&host, words, Some(worktree), Some(&build), &env, true) {
                 Ok(built) => built,
                 Err(e) => {
                     return failed("verb-failed", format!("the run log is not writable: {e}"))
@@ -3326,7 +3558,7 @@ const KEPT_CHECKOUT_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReapReport {
-    /// Leftover `release-check-*` checkouts removed through [`remove_check_checkout`].
+    /// Leftover `release-check-*` checkouts removed through [`fgos_session_host::check_checkout::remove_check_checkout`].
     pub removed_checkouts: Vec<PathBuf>,
     /// Running release tickets whose runner was judged dead and that were written `failed` (`runner-gone`).
     pub settled_tickets: Vec<PathBuf>,
@@ -3358,9 +3590,7 @@ struct ReleaseTicketEntry {
 }
 
 fn check_worktrees_dir(project_root: &Path) -> Option<PathBuf> {
-    let name = project_root.file_name()?.to_string_lossy();
-    let parent = project_root.parent()?;
-    Some(parent.join(format!("{name}-worktrees")))
+    fgos_git::root_dir("worktrees", project_root)
 }
 
 fn checkout_head_tip(worktree: &Path) -> Result<String, String> {
@@ -3544,7 +3774,7 @@ fn read_release_ticket(file: &Path) -> Option<ReleaseTicketEntry> {
 /// `head_cwd` that is still running: its state is `running`, its runner is not proven dead, and the release lock
 /// the run holds for its whole life is held. A free lock means no run, whatever the ticket says (a failed final
 /// write leaves a `running` ticket behind), and a dead runner's ticket is the reaper's to settle; neither is a
-/// reason to wait. `None` when there is none. Reads only that head's own ticket folder, the one `request result`
+/// reason to wait. `None` when there is none. Reads only that head's own ticket folder, the one `ticket`
 /// reads.
 pub fn running_release_ticket(head_cwd: &Path, head: &str) -> Option<String> {
     let folder = head_cwd.join(".fgos/runtime/head-tickets").join(head);
@@ -3702,7 +3932,7 @@ fn still_running_with(file: &Path, runner: Option<&Value>) -> Option<Value> {
         .then_some(fresh)
 }
 
-/// What a dead runner's ticket becomes, written once for the reap and for `request result`. `seen` is the ticket the
+/// What a dead runner's ticket becomes, written once for the reap and for `ticket`. `seen` is the ticket the
 /// caller judged `Dead`. The stored ticket is read again after that verdict and settled only while it is still
 /// `running` with the same runner record, so a runner that stored its own result between the caller's read and its
 /// verdict is never overwritten. A release or gate ticket's step processes are stopped first (so the ticket never
@@ -3991,7 +4221,7 @@ fn stop_runner_session(runner: &Value) -> Result<(), String> {
     }
 }
 
-/// `request result`: settles what the read would otherwise only compute. A `running` ticket of the caller's role,
+/// `ticket`: settles what the read would otherwise only compute. A `running` ticket of the caller's role,
 /// of any verb, whose runner is judged dead is stored `failed`/`runner-gone`; a live runner or an unjudgeable one
 /// is never touched. `args.id` limits the read to that ticket. A dead release ticket goes through the release reap
 /// (the one settle, plus its checkout's removal); every other verb is settled in place.
@@ -4058,6 +4288,8 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
                 args: json!({}),
             },
             log_file: cfg.run_dir.join("request-result-reap.log"),
+            tried: Mutex::new(None),
+            seat: AtomicU64::new(0),
         };
         let mut linked = linked_worktree_roots(&cfg.cwd);
         for root in roots.into_iter().filter(|r| *r != cfg.cwd) {
@@ -4080,7 +4312,7 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
 /// another reaper holds are skipped and named in [`ReapReport::skipped_tickets`]. Under the guard the checkout's
 /// tickets are read again, so a ticket another reaper already settled is not settled twice. A dead ticket is settled
 /// even when two tickets match one checkout. The checkout is removed through `remove` (the
-/// [`remove_check_checkout`] door) when every ticket matching it has a dead runner or is settled (a kept checkout
+/// [`fgos_session_host::check_checkout::remove_check_checkout`] door) when every ticket matching it has a dead runner or is settled (a kept checkout
 /// also waits 24 hours after `endedAt`). A checkout with no matching ticket is named in
 /// [`ReapReport::unreadable_tickets`]; a checkout matched by several tickets of which one is not removable is named
 /// in [`ReapReport::ambiguous_tickets`]; both are left alone, as is a checkout whose runner is alive. A running
@@ -4289,24 +4521,24 @@ fn reap_root(
     }
 }
 
-/// Removes one release check checkout through the `fgos worktree remove --delivered-to <tip> --discard-ignored --json`
-/// door, invoked via `run_host`. Defined once for both the release gate and `fgos git recover`.
-pub fn remove_check_checkout(
-    run_host: &dyn Fn(&[&str]) -> Result<(), String>,
-    path: &Path,
-    tip: &str,
-) -> Result<(), String> {
-    let text = path.to_string_lossy().into_owned();
-    run_host(&[
-        "worktree",
-        "remove",
-        &text,
-        "--delivered-to",
-        tip,
-        "--discard-ignored",
-        "--json",
-    ])
-    .map_err(|why| format!("fgos worktree remove: {why}"))
+impl fgos_session_host::release::InputPorts for HostRelease {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        let answer =
+            self.host_json(&["config", "show", "--path", "checks.recordPaths", "--json"])?;
+        Ok(fgos_session_host::release::string_list(&answer))
+    }
+
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String> {
+        let failed = |e: fgos_git::OperationError| format!("git did not list the tree: {e:?}");
+        let (driver, repo) = fgos_git::GitDriver::open_at(&self.cfg.cwd)
+            .map_err(failed)?
+            .ok_or_else(|| "the project root is not a git repository".to_string())?;
+        let commit = driver
+            .resolve_commit_ref(&repo, commit)
+            .map_err(failed)?
+            .ok_or_else(|| format!("commit {commit} is not there"))?;
+        driver.tree_lines(&repo, &commit).map_err(failed)
+    }
 }
 
 /// The one check checkout both doors use.
@@ -4331,53 +4563,42 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
         let dir_name = checkout_dir_name(&self.request.verb, &self.request.id)
             .ok_or_else(|| format!("unsupported release verb: {}", self.request.verb))?;
         let path = parent.join(format!("{name}-worktrees")).join(dir_name);
-        let text = path.to_string_lossy().into_owned();
-        self.host_json(&[
-            "worktree", "create", &text, "--detach", "--base", tip, "--json",
-        ])
-        .map_err(|why| format!("fgos worktree create: {why}"))?;
-        let materialized = (|| {
-            let (driver, repo) = fgos_git::GitDriver::open_at(&path)
-                .map_err(|e| format!("git did not run: {e:?}"))?
-                .ok_or_else(|| "the check checkout is not a git repository".to_string())?;
-            driver
-                .materialize_committed_state(&repo, vec![], tip)
-                .map_err(|e| format!("the committed .fgos was not written: {e:?}"))
-        })();
-        if let Err(why) = materialized {
-            if let Err(removed) = self.remove_check_checkout(&path, tip) {
-                fgos_session_host::release::ReleasePorts::log(
-                    self,
-                    &format!(
-                        "the release check checkout at {} was not removed: {removed}",
-                        path.display()
-                    ),
-                );
-            }
-            return Err(why);
-        }
+        // Every caller runs on its own thread or job, never the request loop, so the creation (lock wait, checkout,
+        // install, setup) gets a release step's bound; `git worktree add` inside it keeps the Git port's own limit.
+        // Any other call made here keeps the verb timeout.
+        fgos_session_host::check_checkout::make_check_checkout(
+            &|words| {
+                let bound = match words {
+                    ["worktree", "create", ..] => RELEASE_STEP_TIMEOUT,
+                    _ => self.cfg.verb_timeout,
+                };
+                self.host_json_within(words, bound).map(|_| ())
+            },
+            &path,
+            tip,
+        )?;
         Ok(path)
     }
 
     fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
         self.restore_regenerated(path);
-        remove_check_checkout(&|words| self.host_json(words).map(|_| ()), path, tip)
+        fgos_session_host::check_checkout::remove_check_checkout(
+            &|words| self.host_json(words).map(|_| ()),
+            path,
+            tip,
+        )
     }
 
     fn log_path(&self) -> Option<PathBuf> {
         Some(self.log_file.clone())
     }
+}
 
-    fn log_len(&self) -> u64 {
-        std::fs::metadata(&self.log_file).map_or(0, |m| m.len())
-    }
-
-    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
-        use std::io::{Seek, SeekFrom};
-        let mut file = std::fs::File::open(&self.log_file).ok()?;
-        file.seek(SeekFrom::Start(from)).ok()?;
-        Some(Box::new(std::io::BufReader::new(file)))
-    }
+/// What one check of the checks-only door is handed: its report file and, when narrowed, the tests to run.
+fn check_env(only: &[TestIdentity], report: &Path) -> Vec<(String, String)> {
+    let mut env = vec![fgos_session_host::release::report_env(report)];
+    env.extend(fgos_session_host::release::only_tests_env(only));
+    env
 }
 
 /// The checks-only door resolves the worktree's committed tip, then reads the recipe and runs an argv in the check
@@ -4391,12 +4612,33 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         fgos_session_host::release::ReleasePorts::recipe(self)
     }
 
-    fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
-        fgos_session_host::release::ReleasePorts::run(self, argv, Some(dir))
+    fn run(
+        &self,
+        argv: &[String],
+        dir: &Path,
+        only: &[TestIdentity],
+        report: &Path,
+    ) -> Result<i32, String> {
+        fgos_session_host::release::ReleasePorts::run_with_env(
+            self,
+            argv,
+            Some(dir),
+            &check_env(only, report),
+        )
     }
 
-    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
-        fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &[])
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        only: &[TestIdentity],
+        reports: &[PathBuf],
+    ) -> Vec<Result<i32, String>> {
+        let envs: Vec<_> = reports
+            .iter()
+            .map(|report| check_env(only, report))
+            .collect();
+        fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &envs)
     }
 
     fn environment(&self) -> Option<String> {
@@ -4429,14 +4671,14 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
     ) -> Option<fgos_session_host::release::Reused> {
         self.cfg
             .check_records
-            .find(&self.cfg.cwd, &key.tip, &key.checks, &key.env)
+            .find(&self.cfg.cwd, &key.inputs, &key.checks, &key.env)
             .map(|(machine, at)| fgos_session_host::release::Reused { machine, at })
     }
 
     fn record_green(&self, key: &fgos_session_host::release::CheckKey) {
         self.cfg
             .check_records
-            .record(&self.cfg.cwd, &key.tip, &key.checks, &key.env);
+            .record(&self.cfg.cwd, &key.inputs, &key.checks, &key.env);
     }
 }
 
@@ -4452,7 +4694,12 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
             .map_err(|e| format!("git did not run: {e:?}"))?
             .ok_or_else(|| "the project root is not a git repository".to_string())?;
         match driver.resolve_commit_ref(&repo, "HEAD") {
-            Ok(Some(oid)) => Ok(oid.as_str().to_string()),
+            Ok(Some(oid)) => {
+                if let Ok(mut tried) = self.tried.lock() {
+                    *tried = Some(oid.as_str().to_string());
+                }
+                Ok(oid.as_str().to_string())
+            }
             Ok(None) => Err("git HEAD did not answer".to_string()),
             Err(e) => Err(format!("git did not run: {e:?}")),
         }
@@ -4465,6 +4712,9 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
     fn record_released(&self, commit: &str) -> Result<(), String> {
         let mut state = self.state()?;
         state["released"] = json!(commit);
+        if let Some(state) = state.as_object_mut() {
+            state.remove("failed");
+        }
         self.write_state(&state)
     }
 
@@ -4504,12 +4754,13 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        env: &[(String, String)],
+        envs: &[Vec<(String, String)>],
     ) -> Vec<Result<i32, String>> {
         std::thread::scope(|scope| {
             let running: Vec<_> = checks
                 .iter()
-                .map(|argv| {
+                .zip(envs)
+                .map(|(argv, env)| {
                     scope.spawn(move || {
                         fgos_session_host::release::ReleasePorts::run_with_env(
                             self,
@@ -4572,7 +4823,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
             return Err("an empty argv".to_string());
         };
         let (command, _log, _target) = self
-            .recipe_command(program, args, dir, env, false)
+            .recipe_command(program, args, dir, None, env, false)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(output)) => Ok(output.status.code().unwrap_or(-1)),
@@ -4610,6 +4861,9 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
     }
 
     fn report(&self, line: &str) {
+        if self.cfg.role == unattended::ROLE {
+            return fgos_session_host::release::ReleasePorts::log(self, line);
+        }
         let tail = format!("{}-report", self.request.id);
         if let Err(why) = self.question(
             &tail,
@@ -4673,7 +4927,7 @@ const FINAL_WRITE_PAUSE: Duration = Duration::from_millis(100);
 
 /// Stores the settled `ticket` of a run that has ended. A failed write is tried again a few times (a full disk
 /// often frees within moments); a ticket that still cannot be stored is parked in memory and written by the next
-/// `request result` read ([`flush_unstored_final_tickets`]), so the run's answer reaches the head instead of the
+/// `ticket` read ([`flush_unstored_final_tickets`]), so the run's answer reaches the head instead of the
 /// ticket staying `running`. Answers whether the ticket reached the store.
 pub fn store_final_ticket(file: &Path, ticket: &Value, log: &dyn Fn(&str)) -> bool {
     for attempt in 1..=FINAL_WRITE_TRIES {
@@ -4795,7 +5049,7 @@ fn settle_panicked_release_ticket(
     ticket["endedAt"] = json!(utc_now_iso());
 }
 
-/// [`RELEASE_VERB`]: writes the ticket where `request result` reads it (`.fgos/runtime/head-tickets/<role>/<id>.json`,
+/// [`RELEASE_VERB`]: writes the ticket where `ticket` reads it (`.fgos/runtime/head-tickets/<role>/<id>.json`,
 /// the id the request's) and answers at once; a detached thread runs the release rule (`{rollback: true}` runs only
 /// the recipe's rollback) and rewrites the ticket `done` or `failed` with the outcome as its result.
 fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
@@ -4880,6 +5134,8 @@ fn release_run(cfg: &Arc<Config>, request: &Request) -> Outcome {
             args: json!({}),
         },
         log_file: dir.join(format!("{}.log", request.id)),
+        tried: Mutex::new(None),
+        seat: AtomicU64::new(0),
     };
     let log = cfg.clone();
     let id = request.id.clone();
@@ -4979,7 +5235,9 @@ fn busy_detail(outcome: &Outcome) -> Option<&str> {
             code: "lock-busy",
             detail,
         } => detail.as_deref(),
-        Outcome::RouteRefused { code, message } if code == STORE_LOCK_TIMEOUT => {
+        // The route runs the activated release, which may spell the component name in front of the ending
+        // differently from this head.
+        Outcome::RouteRefused { code, message } if code.ends_with(STORE_LOCK_TIMEOUT) => {
             Some(message.as_deref().unwrap_or(STORE_LOCK_TIMEOUT))
         }
         _ => None,
@@ -4987,7 +5245,7 @@ fn busy_detail(outcome: &Outcome) -> Option<&str> {
 }
 
 /// Reuse the release ticket layout. Two refusals are retried here, both raised before any effect: the pre-write
-/// catch-up of `session write` and the held event-store lock of `questions answer`. Land and widen own a route
+/// catch-up of `session write` and the held store lock of `questions answer`. Land and widen own a route
 /// ticket runner. `retry` runs the verb again once the slot is taken.
 fn wait_busy(
     cfg: &Arc<Config>,
@@ -5272,6 +5530,138 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     )
 }
 
+/// The directory of each variable of `names` for the pre-land verify of `worktree`: cargo's is the worktree's
+/// `gate-` one (see [`gate_build_dir`]), every other variable has its own directory inside that one.
+fn gate_build_dirs(
+    project: &Path,
+    worktree: &Path,
+    names: &[String],
+) -> io::Result<Vec<(String, PathBuf)>> {
+    if let Some(bad) = names
+        .iter()
+        .find(|name| fgos_convention::gate_seat_directory(0, name).is_none())
+    {
+        return Err(not_a_variable(bad));
+    }
+    let gate = gate_build_dir(project, worktree)?;
+    Ok(names
+        .iter()
+        .map(|name| match name.as_str() {
+            fgos_convention::CARGO_TARGET_DIR_ENV => (name.clone(), gate.clone()),
+            _ => (name.clone(), gate.join(name)),
+        })
+        .collect())
+}
+
+/// The one ticketed verb that may run for a worktree at a time, held by the running ticket until it ends: two would
+/// share the worktree's `gate-` directories.
+struct VerifyLock {
+    holder: Option<PathBuf>,
+    _handle: fgos_holder_lock::Handle,
+}
+
+impl Drop for VerifyLock {
+    fn drop(&mut self) {
+        if let Some(holder) = self.holder.take() {
+            let _ = std::fs::remove_file(holder);
+        }
+    }
+}
+
+impl VerifyLock {
+    /// The lock of `worktree`, or who holds it. It lies beside the release lock and not in the build directory,
+    /// which a clean removes.
+    fn take(
+        project: &Path,
+        worktree: &Path,
+        role: &str,
+        ticket: &str,
+    ) -> io::Result<Result<VerifyLock, String>> {
+        use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
+        let main = fgos_git::main_checkout_root(project)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| project.to_path_buf());
+        let main = std::fs::canonicalize(main)?;
+        let tree = std::fs::canonicalize(worktree)?;
+        let name = fgos_git::root_dir("worktrees", &main)
+            .and_then(|worktrees| fgos_convention::worktree_build_directories(&worktrees, &tree))
+            .and_then(|directories| {
+                directories
+                    .gate
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .ok_or_else(|| io::Error::other("the worktree has no build directory"))?;
+        let dir = main.join(".fgos/runtime/release/verify");
+        std::fs::create_dir_all(&dir)?;
+        let resource = Resource::new("worktree-verify", dir.join(format!("{name}.lock")));
+        let holder = dir.join(format!("{name}.holder.json"));
+        match acquire(&resource, Mode::Ex, Wait::Try, DEFAULT_KILL_WAIT_MS) {
+            Acquire::Acquired(handle) => Ok(Ok(VerifyLock {
+                holder: write_gate_record(holder, &gate_record(role, ticket)),
+                _handle: handle,
+            })),
+            Acquire::Held { .. } | Acquire::Timeout { .. } => {
+                let record: Value = std::fs::read_to_string(holder)
+                    .ok()
+                    .and_then(|text| serde_json::from_str(&text).ok())
+                    .unwrap_or(Value::Null);
+                let said = |key: &str| record[key].as_str().unwrap_or("unknown").to_string();
+                Ok(Err(format!(
+                    "{} is already being verified: ticket {} of {}, since {}",
+                    tree.display(),
+                    said("ticket"),
+                    said("role"),
+                    said("since")
+                )))
+            }
+            Acquire::Unavailable { detail, .. } => Err(io::Error::other(detail)),
+        }
+    }
+}
+
+/// The directory the pre-land verify of `worktree` builds cargo's output in: the worktree's `gate-` one, below the
+/// project's worktrees directory, made through no link and marked as a cargo directory. No confined agent is given
+/// it. A directory that holds `.git` is a checkout, never a build directory.
+fn gate_build_dir(project: &Path, worktree: &Path) -> io::Result<PathBuf> {
+    let unusable = |what: String| io::Error::new(io::ErrorKind::InvalidInput, what);
+    let main = fgos_git::main_checkout_root(project)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project.to_path_buf());
+    let main = std::fs::canonicalize(main)?;
+    let tree = std::fs::canonicalize(worktree)?;
+    let dir = fgos_git::root_dir("worktrees", &main)
+        .and_then(|worktrees| fgos_convention::worktree_build_directories(&worktrees, &tree))
+        .map(|directories| directories.gate)
+        .ok_or_else(|| unusable(format!("{} has no build directory", tree.display())))?;
+    let parent = main.parent().unwrap_or(&main);
+    let mut at = parent.to_path_buf();
+    for part in dir
+        .strip_prefix(parent)
+        .map_err(|e| unusable(e.to_string()))?
+    {
+        at.push(part);
+        match std::fs::create_dir(&at) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        if !std::fs::symlink_metadata(&at)?.is_dir() {
+            return Err(unusable(format!(
+                "{} is not a real directory",
+                at.display()
+            )));
+        }
+    }
+    if std::fs::symlink_metadata(at.join(".git")).is_ok() {
+        return Err(unusable(format!("{} holds a checkout", at.display())));
+    }
+    fgos_git::write_cachedir_tag(&at)?;
+    let _ = std::fs::File::open(&at).and_then(|d| d.set_modified(std::time::SystemTime::now()));
+    Ok(at)
+}
+
 /// A domain pack's ticket row (`Planned::Ticket`): `<host> <words>` in the named linked worktree, unconfined, holding
 /// a seat of the gate pool as a check does. Answers at once with a ticket whose verb is `verb`, the row's prefix; the
 /// detached thread settles it with the verb's own answer. The ticket names the step's `TMPDIR`, so that whoever
@@ -5283,6 +5673,25 @@ fn ticketed_run(
     words: Vec<String>,
     worktree: &str,
 ) -> Outcome {
+    // A path that is no linked worktree takes no lock: `worktree_ticket` refuses it.
+    let lock = match registered_linked_worktree(&cfg.cwd, worktree)
+        .map(|tree| VerifyLock::take(&cfg.cwd, &tree, &cfg.role, &request.id))
+    {
+        Some(Ok(Ok(lock))) => Some(lock),
+        Some(Ok(Err(holder))) => {
+            return Outcome::Refused {
+                code: "verify-worktree-busy",
+                detail: Some(holder),
+            }
+        }
+        Some(Err(e)) => {
+            return Outcome::Refused {
+                code: "verb-failed",
+                detail: Some(format!("the worktree's verify lock is not writable: {e}")),
+            }
+        }
+        None => None,
+    };
     let tmp = match StepTmp::make() {
         Ok(tmp) => tmp,
         Err(e) => {
@@ -5300,6 +5709,8 @@ fn ticketed_run(
         verb,
         fields,
         move |ports, worktree, ticket_file, running_ticket| {
+            // Both are released before the ticket settles, so a reader of a settled ticket may ask again.
+            let _lock = lock;
             let tmp = tmp;
             let gate = ports.take_gate(GateCaller::Check, ticket_file, running_ticket)?;
             ports.reap_leftovers();
@@ -5383,6 +5794,8 @@ fn worktree_ticket(
             args: json!({}),
         },
         log_file: dir.join(format!("{}.log", request.id)),
+        tried: Mutex::new(None),
+        seat: AtomicU64::new(0),
     };
     let log = cfg.clone();
     let id = request.id.clone();
@@ -5420,7 +5833,9 @@ fn worktree_ticket(
                     settle_panicked_release_ticket(&mut ticket, &*log.log, &id, &kind, panicked);
                 }
             }
-            store_final_ticket(&file, &ticket, &*log.log);
+            if store_final_ticket(&file, &ticket, &*log.log) {
+                wake_ticket_owner(&log, &file, &mut ticket);
+            }
         });
     if let Err(e) = spawned {
         return Outcome::Refused {
@@ -5429,6 +5844,31 @@ fn worktree_ticket(
         };
     }
     Outcome::Done(json!({"ticket": request.id, "state": "running"}))
+}
+
+/// Mails the head whose ticket just settled, so a head that ended its turn to wait is woken, as the runner of a run or
+/// land ticket does. The send is not the head's own session, which the mailbox refuses. A send that fails is recorded
+/// in the ticket as `wake` and changes nothing else.
+fn wake_ticket_owner(cfg: &Config, file: &Path, ticket: &mut Value) {
+    let line = crate::head_ticket::wake_line(ticket);
+    let mut wake = Command::new(&cfg.host_bin);
+    wake.args(["mailbox", "send", "--wake", "--to", &cfg.role, "--", &line])
+        .env_clear()
+        .envs(cfg.env.iter())
+        .current_dir(shared_project_root(cfg.project_root.clone()));
+    scrub_agent_env(&mut wake);
+    scrub_session_ids(&mut wake, false);
+    let refused = match run_bounded_command(wake, None, cfg.verb_timeout, |_| ()) {
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => return,
+        Ok(BoundedOutcome::Exited(out)) => format!(
+            "refused:{}",
+            out.status.code().map_or("signal".into(), |c| c.to_string())
+        ),
+        Ok(BoundedOutcome::TimedOut { .. }) => "refused:timeout".into(),
+        Err(e) => format!("refused:{}", e.kind()),
+    };
+    ticket["wake"] = json!(refused);
+    store_final_ticket(file, ticket, &*cfg.log);
 }
 
 /// The most of a step's log that is read back for its refusal: the refusal is the last thing the step prints.
@@ -5478,6 +5918,37 @@ fn run_verb(
     bound_caller: Option<&str>,
     claim_at: Option<&str>,
 ) -> io::Result<BoundedOutcome> {
+    let routed_policy = words.first().is_some_and(|w| w == "internal")
+        && words
+            .get(1)
+            .is_some_and(|w| w == "head-relay" || w == "head-questions");
+    let factor = if routed_policy {
+        1
+    } else {
+        let words: Vec<_> = words.iter().map(|w| w.to_string_lossy()).collect();
+        verb_timeout_factor(&words)
+    };
+    run_verb_within(
+        cfg.verb_timeout * factor,
+        cfg,
+        request,
+        words,
+        body,
+        bound_caller,
+        claim_at,
+    )
+}
+
+/// [`run_verb`] with the child killed after `bound`.
+fn run_verb_within(
+    bound: Duration,
+    cfg: &Config,
+    request: &Request,
+    words: &[OsString],
+    body: Option<&[u8]>,
+    bound_caller: Option<&str>,
+    claim_at: Option<&str>,
+) -> io::Result<BoundedOutcome> {
     let host = request_host(cfg, request);
     // Use the envelope's project authority, not Git's top level:
     // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
@@ -5504,9 +5975,11 @@ fn run_verb(
     cmd.args(words)
         .env_clear()
         .envs(cfg.env.iter())
-        .env(HEAD_CWD_ENV, &cfg.cwd)
-        .env(HEAD_ROLE_ENV, &cfg.role)
         .current_dir(&root);
+    if cfg.role != unattended::ROLE {
+        cmd.env(HEAD_CWD_ENV, &cfg.cwd)
+            .env(HEAD_ROLE_ENV, &cfg.role);
+    }
     scrub_agent_env(&mut cmd);
     if let Some(caller) = bound_caller {
         scrub_session_ids(&mut cmd, false);
@@ -5522,7 +5995,7 @@ fn run_verb(
     unsafe {
         cmd.pre_exec(fgos_process::control::arm_parent_death_signal);
     }
-    run_bounded_command(cmd, body, cfg.verb_timeout, |_| ())
+    run_bounded_command(cmd, body, bound, |_| ())
 }
 
 /// The host route that answers a policy verb: `head-questions` for `questions *`, `head-relay` for every other one
@@ -5770,6 +6243,23 @@ pub fn session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The questions route runs the activated release, which may spell the component either way.
+    #[test]
+    fn a_busy_lock_reported_by_either_spelling_of_the_code_waits_on_a_ticket() {
+        for code in ["store-lock-timeout", "event-store-lock-timeout"] {
+            let outcome = Outcome::RouteRefused {
+                code: code.into(),
+                message: Some("held".into()),
+            };
+            assert_eq!(busy_detail(&outcome), Some("held"), "{code}");
+        }
+        let other = Outcome::RouteRefused {
+            code: "store-io".into(),
+            message: None,
+        };
+        assert_eq!(busy_detail(&other), None);
+    }
 
     #[test]
     fn a_gate_step_gets_its_own_memory_capped_scope_only_when_a_user_manager_is_reachable() {

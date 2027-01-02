@@ -5,6 +5,7 @@
 //!
 //! A port is named for the Node function it stands for, so the caller can find the door that answers it.
 
+use crate::assignment::builder::InstructionKind;
 use std::path::{Path, PathBuf};
 
 use fgos_execution::admission::CaseAdmission;
@@ -93,6 +94,13 @@ pub struct SeatDispatch<'a> {
 
 /// The machine around one unit run.
 pub trait UnitRunHost {
+    /// The shipped file of an instruction a workflow names, `None` when nothing ships it.
+    fn instruction_file(
+        &self,
+        kind: InstructionKind,
+        domain: &str,
+        name: &str,
+    ) -> Option<std::path::PathBuf>;
     /// The case admission port this run was given (`options.caseAdmission`), when any.
     type Admission: CaseAdmission;
     fn admission(&self) -> Option<&Self::Admission>;

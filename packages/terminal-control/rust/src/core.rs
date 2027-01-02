@@ -60,6 +60,7 @@ pub struct Core<'a> {
     /// The process that asked, as the OS names it: this process, unless the route says its own
     /// parent. `attach` takes only a pane that process runs in.
     caller: Option<u32>,
+    owned: Option<OwnedPane>,
 }
 
 /// Probes typed to one pane before the handshake gives up.
@@ -121,6 +122,13 @@ struct LivePane {
     record: AllocationRecord,
 }
 
+/// A pane this core allocated no record for, and the process whose place in it proves whose it is.
+struct OwnedPane {
+    pane: String,
+    pid: u32,
+    start_time: String,
+}
+
 impl<'a> Core<'a> {
     pub fn new(
         driver: &'a dyn TerminalDriver,
@@ -133,7 +141,20 @@ impl<'a> Core<'a> {
             config,
             now_ms: Box::new(wall_clock_ms),
             caller: Some(std::process::id()),
+            owned: None,
         }
+    }
+
+    /// Let `send`, `read` and `inspect` take the pane id `pane` as a key, for a pane a person opened:
+    /// no record is stored. Each call proves from the OS that the process (`pid`, `start_time`) still
+    /// runs in that pane's foreground under the pane's shell, and refuses `pane-not-owned` otherwise.
+    pub fn with_owned_pane(mut self, pane: &str, pid: u32, start_time: &str) -> Self {
+        self.owned = Some(OwnedPane {
+            pane: pane.to_string(),
+            pid,
+            start_time: start_time.to_string(),
+        });
+        self
     }
 
     /// The process that asked, when it is not this one (the route is a child of its caller);
@@ -213,8 +234,44 @@ impl<'a> Core<'a> {
         }
     }
 
+    /// The record `send`, `read` and `inspect` work on: the stored one, or the unstored one of a
+    /// pane whose ownership the OS proves now.
+    fn pane_record(&self, store: &Store, key: &str) -> Result<AllocationRecord, Refusal> {
+        let Some(owned) = self.owned.as_ref().filter(|owned| owned.pane == key) else {
+            return self.record_of(store, key);
+        };
+        self.need("process.info")?;
+        let info = self.driver.process_info(&owned.pane)?;
+        let chain = identity::ancestry(owned.pid);
+        let proven = chain
+            .first()
+            .is_some_and(|own| own.start_time == owned.start_time)
+            && chain.iter().any(|t| t.pid.0 == info.shell_pid)
+            && info.foreground.iter().any(|p| p.pid == owned.pid);
+        if !proven {
+            return Err(unknown(format!(
+                "pane-not-owned: process {} is not in the foreground of pane {} under its shell ({})",
+                owned.pid,
+                owned.pane,
+                identity::answer_of(&info)
+            )));
+        }
+        Ok(AllocationRecord {
+            v: VERSION,
+            key: key.to_string(),
+            group_key: key.to_string(),
+            driver: self.driver.name().to_string(),
+            server_incarnation: self.driver.server_incarnation()?,
+            tab_id: String::new(),
+            pane_id: owned.pane.clone(),
+            allocated_at: self.now(),
+            display: Display::default(),
+            origin: Origin::Attached,
+        })
+    }
+
     fn live_record(&self, store: &Store, key: &str) -> Result<AllocationRecord, Refusal> {
-        let record = self.record_of(store, key)?;
+        let record = self.pane_record(store, key)?;
         if store.has_marker(key, MarkerKind::Released) {
             return Err(unknown(format!("slot `{key}` was released")));
         }
@@ -933,7 +990,7 @@ impl<'a> Core<'a> {
         let Ok((store, _)) = self.open() else {
             return unknown_pane();
         };
-        let Ok(record) = self.record_of(&store, key) else {
+        let Ok(record) = self.pane_record(&store, key) else {
             return unknown_pane();
         };
         let pane = match self.driver.pane_liveness(&record.pane_id) {

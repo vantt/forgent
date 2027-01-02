@@ -9,6 +9,7 @@ use crate::attempt::is_attempt_writer_id;
 use crate::current::{current_session, machine_info, os_pid_facts, session_info, set_alias};
 pub use crate::current::{MachineInfo, SessionInfo};
 use crate::directory;
+use crate::live;
 use crate::mint;
 use crate::pins;
 use crate::presence::{self, PresenceDoor, PresenceRecord};
@@ -370,7 +371,7 @@ fn working_directory() -> Result<PathBuf, Refusal> {
 /// Publishes what a write changed in the shared directory of the clone the
 /// verb runs in. The local write already happened and is this machine's
 /// truth, so a fault here is one stderr line, never a failed verb. A clone
-/// without a project id or a migrated Event Store publishes nothing.
+/// without a project id or a migrated Store publishes nothing.
 fn publish(
     request: &IdentityRequest,
     door: Option<&dyn LogDoor>,
@@ -503,7 +504,7 @@ fn answer(
         Verb::Presence => {
             let door = presence_door(presence_port)?;
             let lines = presence::survey(&root, door, now_secs(), door.stale_after_secs()?)?;
-            Ok(serde_json::json!({ "presence": lines }))
+            Ok(serde_json::json!({ "presence": live::shown_with(&root, &lines) }))
         }
         Verb::Retire { machine_id, reason } => {
             retire_answer(&root, presence_door(presence_port)?, machine_id, reason)

@@ -22,7 +22,7 @@ Use this when: Reading or changing the stated scope and its contracts
 Do not use this for: Standalone implemented-behavior proof or claims outside the stated scope
 Last reviewed: No current review date recorded; retained source dates are historical
 Related:
-- docs/platform/event-store/spec.md
+- docs/platform/store/spec.md
 Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```
@@ -49,7 +49,7 @@ decision history.
   platform deletes (e12649b6f1) `src/state/porting.mjs`, `src/state/porting-store.mjs` (last at `340c209289`), the
   `forgent/state/porting-store` package export, the `porting` event-store
   consumer and its contract `porting-event-streams.v1.json`. Events already in
-  the `project:porting` stream stay readable through `fgos events export` and
+  the `project:porting` stream stay readable through `events export` and
   are taken over once by the skill's migrate-porting-events.mjs (deleted 2026-12-25). Why: the
   platform has no append door a skill script could use, and a porting-specific
   door would make fgOS carry one skill's domain (mission boundary). Outside

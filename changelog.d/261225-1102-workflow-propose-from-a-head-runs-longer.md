@@ -1,0 +1,1 @@
+- Fixed: `fgos workflow propose` from a confined head may run for three minutes instead of being cut with `verb-timeout` at one.

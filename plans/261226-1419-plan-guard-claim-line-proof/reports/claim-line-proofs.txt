@@ -1,0 +1,8 @@
+commit: 28177ce33f7d7c2f36a53584bfa1be7928c8f5a6
+test plan_guard::a_branch_that_writes_a_plan_claim_line_refuses_and_other_plan_edits_pass ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 354 filtered out; finished in 0.01s
+test wiring::head_relay::tests::the_plan_file_port_judges_the_plan_files_a_land_would_change_against_the_trunk_tip ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 846 filtered out; finished in 4.54s
+test a_branch_land_that_writes_a_plan_claim_line_is_refused_before_the_trunk_moves ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 89 filtered out; finished in 4.21s
+RESULT: proven

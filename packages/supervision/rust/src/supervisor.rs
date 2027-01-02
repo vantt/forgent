@@ -1,12 +1,12 @@
 //! The supervisor's read and drain verbs as library functions the host calls: `plans`,
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
+    allocator::PLAN_CAP,
     portfolio::{
-        admission_verdict, all_parked, head_name, lead_head_name, placement, plan_overlaps,
+        admission_verdict, all_parked, head_name, lead_head_name, placement, plan_overlaps, Halt,
         Placement, Plan,
     },
-    pull_order::admissible,
-    queue::{QueueError, RaisedEvent},
+    queue::{for_supervisor, QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };
 
@@ -17,6 +17,8 @@ pub struct PlanRow {
     pub status: String,
     pub priority: String,
     pub admissible: bool,
+    /// Why a ready plan is not admissible, when something names it.
+    pub held: Option<String>,
     /// Advice for ready plans: running plan directories and the ready plan's shared entries.
     pub overlaps: Vec<(String, Vec<String>)>,
     pub head_name: String,
@@ -32,8 +34,10 @@ pub struct PlanRow {
     /// A `running` plan with no `host` whose named lead is not live here: held, never restarted.
     pub host_unnamed: bool,
     /// A `running` plan whose remaining phases are all `parked`: each phase with its reason and
-    /// lifter (empty strings when the phase file carries no park line). Never restarted.
+    /// lifter (empty strings when the record holds no park). Never restarted.
     pub parked: Option<Vec<ParkedPhase>>,
+    /// The parked phases of a running plan that still has other work, so no park is invisible.
+    pub parked_some: Vec<ParkedPhase>,
 }
 
 /// One parked phase of an all-parked plan.
@@ -54,8 +58,15 @@ pub struct PlansView {
     pub max_leads: usize,
 }
 
+/// Whether a running plan takes a lead slot: not one paused, nor one queued behind another at a heavy step.
+fn holds_slot(plan: &Plan) -> bool {
+    !matches!(plan.halt, Some(Halt::Paused | Halt::Queued))
+}
+
 /// The one count `supervisor.maxLeads` caps, for admission, the keeper's lead-slot check and the plans view: each
-/// `running` plan on this machine counts once, with or without a live lead and whether or not it waits on the owner.
+/// `running` plan on this machine counts once, with or without a live lead and whether or not it waits on the owner,
+/// unless it gave its slot up ([`Halt::Paused`], [`Halt::Queued`]). The live lead of a queued plan counts nowhere; a
+/// paused plan has none, so a live one there is a resume under way and counts.
 /// A live (or unknown: never free) lead of this project adds one more only when no running plan accounts for it:
 /// a role is accounted for when a running plan names it as its `lead`, or when it is the lead role of that plan's own
 /// head name. A lead whose plan is done or absent therefore counts once as unknown, never twice for one plan.
@@ -67,15 +78,42 @@ pub fn lead_load(
     holder: &dyn Fn(&str) -> Holder,
     machine: &str,
 ) -> usize {
+    let every = |_: &Plan| true;
+    lead_load_of(
+        plans,
+        roles,
+        project_handle,
+        project_id,
+        holder,
+        machine,
+        &every,
+    )
+}
+
+/// [`lead_load`] over the running plans `counts` takes. A plan it leaves out still accounts for its lead, so that
+/// lead is not counted as one nothing accounts for.
+fn lead_load_of(
+    plans: &[Plan],
+    roles: &[String],
+    project_handle: &str,
+    project_id: &str,
+    holder: &dyn Fn(&str) -> Holder,
+    machine: &str,
+    counts: &dyn Fn(&Plan) -> bool,
+) -> usize {
     let running: Vec<&Plan> = plans.iter().filter(|p| p.status == "running").collect();
     let accounted = |role: &str| {
-        running.iter().any(|p| {
-            p.lead.as_deref() == Some(role)
-                || role == format!("head:lead-{}", head_name(project_handle, &p.dir))
-        })
+        running
+            .iter()
+            .filter(|p| p.halt != Some(Halt::Paused))
+            .any(|p| {
+                p.lead.as_deref() == Some(role)
+                    || role == format!("head:lead-{}", head_name(project_handle, &p.dir))
+            })
     };
     let here = running
         .iter()
+        .filter(|p| counts(p) && holds_slot(p))
         .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
         .count();
     let mut unaccounted: Vec<&String> = roles.iter().filter(|r| !accounted(r)).collect();
@@ -94,9 +132,14 @@ pub fn lead_load(
 /// The running `lane: fast` plans on this machine: the part of [`lead_load`] the `supervisor.fastLaneLeads` reserve
 /// may hold outside `supervisor.maxLeads`.
 pub fn fast_lead_load(plans: &[Plan], machine: &str) -> usize {
+    fast_lead_load_of(plans, machine, &|_| true)
+}
+
+fn fast_lead_load_of(plans: &[Plan], machine: &str, counts: &dyn Fn(&Plan) -> bool) -> usize {
     plans
         .iter()
-        .filter(|p| p.status == "running" && p.is_fast())
+        .filter(|p| counts(p))
+        .filter(|p| p.status == "running" && p.is_fast() && holds_slot(p))
         .filter(|p| !matches!(placement(p, machine), Placement::Elsewhere(_)))
         .count()
 }
@@ -106,6 +149,39 @@ pub fn fast_lead_load(plans: &[Plan], machine: &str) -> usize {
 /// beyond the reserve stays in the load, as any plan does.
 pub fn capped_lead_load(load: usize, fast_load: usize, fast_lane_leads: usize) -> usize {
     load.saturating_sub(fast_load.min(fast_lane_leads))
+}
+
+/// The leads the planner cap ([`PLAN_CAP`]) counts: [`capped_lead_load`] as if no running plan whose unfinished
+/// phases are all parked ([`all_parked`]) held a place, its live lead included. Every other count keeps such a plan.
+/// The keeper's planner slot and the allocator's `planners_and_leads` both add their planners to this.
+pub fn planner_cap_lead_load(
+    plans: &[Plan],
+    roles: &[String],
+    project_handle: &str,
+    project_id: &str,
+    holder: &dyn Fn(&str) -> Holder,
+    machine: &str,
+    fast_lane_leads: usize,
+) -> usize {
+    let counts = |p: &Plan| !all_parked(p);
+    let load = lead_load_of(
+        plans,
+        roles,
+        project_handle,
+        project_id,
+        holder,
+        machine,
+        &counts,
+    );
+    let fast = fast_lead_load_of(plans, machine, &counts);
+    capped_lead_load(load, fast, fast_lane_leads)
+}
+
+/// Whether one more planner fits: under [`PLAN_CAP`] by what it counts (`under_cap`), and under
+/// `supervisor.maxLeads` by every planner and lead, the all-parked plans among them (`all`), so a parked plan that
+/// goes on never lacks its lead slot.
+pub fn planner_slot_free(under_cap: usize, all: usize, max_leads: usize) -> bool {
+    under_cap < PLAN_CAP && all < max_leads
 }
 
 /// Whether a lead slot is free for a ready plan: a fast plan takes a reserved slot while the running fast plans are
@@ -125,23 +201,23 @@ pub fn lead_slot_free(
 /// that could not be read, kept as read-only verdict nodes. With `holder` answering who
 /// holds a role now and `project_id` this project's id. `roles` are the project's lead roles, so
 /// `leads_live` is the count admission holds on: running plans plus live leads no running plan
-/// accounts for. Lane freedom is not read here; `fgos slots` owns it.
+/// accounts for. A ready plan is admissible when `listed`, this machine's list by plan directory, names it and no
+/// hold stands. Lane freedom is not read here; `fgos slots` owns it.
 #[allow(clippy::too_many_arguments)]
 pub fn plans(
     plans: &[Plan],
     unreadable: &[String],
-    done_dirs: &[String],
+    holds: &std::collections::BTreeMap<String, String>,
     roles: &[String],
     project_handle: &str,
     project_id: &str,
     holder: &dyn Fn(&str) -> Holder,
     max_leads: usize,
     machine: &str,
-    work: &crate::pull_order::Work,
+    listed: &[String],
 ) -> PlansView {
     // One verdict for the whole view, over the same nodes the wake reads, so the two agree.
     let verdict = admission_verdict(plans, unreadable);
-    let open = admissible(plans, done_dirs, machine, &verdict, work);
     let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
     let fast_leads_live = fast_lead_load(plans, machine);
     let rows = plans
@@ -161,25 +237,29 @@ pub fn plans(
             };
             // No `host` and the named lead is not live here: held, not restarted.
             let host_unnamed = running && place == Placement::Unnamed && lead_live == Some(false);
-            let parked = (running && !elsewhere && all_parked(p)).then(|| {
-                p.phases
-                    .iter()
-                    .filter(|ph| ph.status == "parked")
-                    .map(|ph| {
-                        let (reason, lifts) = ph
-                            .parked
-                            .as_ref()
-                            .map_or((String::new(), String::new()), |k| {
-                                (k.reason.clone(), k.lifts.clone())
-                            });
-                        ParkedPhase {
-                            phase: ph.id.clone(),
-                            reason,
-                            lifts,
-                        }
-                    })
-                    .collect()
-            });
+            let phases: Vec<ParkedPhase> = p
+                .phases
+                .iter()
+                .filter(|ph| running && !elsewhere && ph.status == "parked")
+                .map(|ph| {
+                    let (reason, lifts) = ph
+                        .parked
+                        .as_ref()
+                        .map_or((String::new(), String::new()), |k| {
+                            (k.reason.clone(), k.lifts.clone())
+                        });
+                    ParkedPhase {
+                        phase: ph.id.clone(),
+                        reason,
+                        lifts,
+                    }
+                })
+                .collect();
+            let (parked, parked_some) = if running && !elsewhere && all_parked(p) {
+                (Some(phases), Vec::new())
+            } else {
+                (None, phases)
+            };
             // An all-parked plan keeps `leadLive` (who lifts the park depends on it); the
             // `parked` field, not a hidden `leadLive`, keeps it out of restart.
             let lead_live = lead_live.filter(|_| !host_unnamed);
@@ -187,7 +267,10 @@ pub fn plans(
                 dir: p.dir.clone(),
                 status: p.status.clone(),
                 priority: p.priority.clone(),
-                admissible: open.iter().any(|a| a.dir == p.dir),
+                admissible: p.status == "ready"
+                    && listed.contains(&p.dir)
+                    && !holds.contains_key(&p.dir),
+                held: holds.get(&p.dir).filter(|_| p.status == "ready").cloned(),
                 overlaps: if p.status == "ready" {
                     plan_overlaps(&verdict, p, plans, &|o| o.status == "running")
                 } else {
@@ -200,6 +283,7 @@ pub fn plans(
                 running_elsewhere: elsewhere,
                 host_unnamed,
                 parked,
+                parked_some,
             }
         })
         .collect();
@@ -270,8 +354,7 @@ pub struct QueuedEvent {
 }
 
 pub fn queue(queue: &dyn Drain, askers: &dyn Askers) -> Result<Vec<QueuedEvent>, QueueError> {
-    Ok(queue
-        .unhandled()?
+    Ok(for_supervisor(queue.unhandled()?, queue.cleanup_digested())
         .into_iter()
         .map(|event| QueuedEvent {
             successor: successor(askers, &event),
@@ -288,7 +371,7 @@ pub fn handled(queue: &dyn Drain, ids: &[String], by: &str) -> Result<usize, Que
 /// `Ok` when the queue is empty (the request route then stops the caller); refuses
 /// `events-unhandled` with the count otherwise.
 pub fn done(queue: &dyn Drain) -> Result<(), QueueError> {
-    let left = queue.unhandled()?.len();
+    let left = for_supervisor(queue.unhandled()?, queue.cleanup_digested()).len();
     if left > 0 {
         return Err(QueueError {
             code: "events-unhandled",
@@ -325,6 +408,9 @@ impl PlansView {
                     "dir": r.dir, "status": r.status, "priority": r.priority,
                     "admissible": r.admissible, "headName": r.head_name,
                 });
+                if let Some(held) = &r.held {
+                    v["held"] = held.clone().into();
+                }
                 if !r.overlaps.is_empty() {
                     v["overlaps"] = r
                         .overlaps
@@ -347,13 +433,18 @@ impl PlansView {
                 if r.host_unnamed {
                     v["hostUnnamed"] = true.into();
                 }
-                if let Some(parked) = &r.parked {
-                    v["parked"] = parked
-                        .iter()
+                let phases = |list: &[ParkedPhase]| {
+                    list.iter()
                         .map(|k| {
                             serde_json::json!({"phase": k.phase, "reason": k.reason, "lifts": k.lifts})
                         })
-                        .collect();
+                        .collect()
+                };
+                if let Some(parked) = &r.parked {
+                    v["parked"] = phases(parked);
+                }
+                if !r.parked_some.is_empty() {
+                    v["parkedSome"] = phases(&r.parked_some);
                 }
                 v
             })

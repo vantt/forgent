@@ -352,6 +352,13 @@ pub fn lock_holders(dev: u64, ino: u64) -> Holders {
     platform::current().lock_holders(dev, ino)
 }
 
+/// [`lock_holders`] of many files at once, one answer per file in order. One
+/// pass over the process table where the platform scans it, so the cost does
+/// not grow with the number of files.
+pub fn lock_holders_many(files: &[(u64, u64)]) -> Vec<Holders> {
+    platform::current().lock_holders_many(files)
+}
+
 /// [`lock_holders`] restricted to `pids`: only their descriptor tables are
 /// read. A caller that knows every possible holder is among `pids` gets the
 /// same answer without reading every process on the host.
@@ -465,6 +472,37 @@ pub fn disk_space(path: &std::path::Path) -> Option<DiskSpace> {
         let _ = path;
         None
     }
+}
+
+/// One filesystem as seen from a path: `id` is equal for two paths on the same filesystem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Volume {
+    pub id: u64,
+    pub space: DiskSpace,
+}
+
+/// The filesystem holding `path`, or the one that would hold it: a path that does not exist yet is read at its
+/// nearest existing ancestor. `None` when unknown.
+pub fn volume_of(path: &std::path::Path) -> Option<Volume> {
+    let existing = path.ancestors().find(|p| p.exists())?;
+    let space = disk_space(existing)?;
+    #[cfg(unix)]
+    let id = std::os::unix::fs::MetadataExt::dev(&std::fs::metadata(existing).ok()?);
+    #[cfg(not(unix))]
+    let id = 0;
+    Some(Volume { id, space })
+}
+
+/// The least free bytes among the filesystems holding `paths`, as `probe` reads them; `None` when none is known.
+pub fn lowest_free_bytes(
+    paths: &[std::path::PathBuf],
+    probe: &dyn Fn(&std::path::Path) -> Option<Volume>,
+) -> Option<u64> {
+    paths
+        .iter()
+        .filter_map(|path| probe(path))
+        .map(|volume| volume.space.free_bytes)
+        .min()
 }
 
 /// The machine's 1-minute load average, to read a slow step against how busy the machine was. `None` where this

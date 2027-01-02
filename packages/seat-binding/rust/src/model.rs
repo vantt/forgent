@@ -538,7 +538,8 @@ pub struct Walk {
     pub exclude_pools: Vec<String>,
     #[serde(default)]
     pub failed_accounts: Vec<PoolAccount>,
-    /// A multi-round seat keeps executor, model and effort; only its account may rotate.
+    /// A multi-round seat keeps executor, model and effort; only its account may rotate. The
+    /// invocation here binds only a candidate that pins one.
     #[serde(default)]
     pub continuity: Option<Identity>,
 }

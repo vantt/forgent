@@ -22,6 +22,7 @@
         "config-comment-missing-why": "project",
         "config-comment-migrated-why": "project",
         "config-redundant-value": "project",
+        "config-old-store-section": "project",
         "config-key-in-wrong-file": "project",
         "config-global-permissions": "machine",
         "config-secret-outside-private": "machine",
@@ -184,7 +185,19 @@
     },
     {
       "id": "compile-cache-tool",
-      "description": "when the opt-in local compile cache is on (verify.compileCache: sccache, a global-only key), sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why",
+      "description": "when the machine allows the local compile cache (verify.compileCache, a global-only key, is not off) and a check of the project asks for it with --compile-cache, sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
+      "id": "test-runner-tool",
+      "description": "when a project declares a cargo plugin as its Rust test runner (verify.tests.rust.run), that plugin is installed; report only, it warns and never fails, since fgos coding test run uses cargo test without it",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
+      "id": "strace-available",
+      "description": "on Linux, strace is on PATH, so a recording test run (--record) sees the files each Rust test binary reads; report only, it warns and never fails, since without it no list of a Rust test is kept and the crate graph chooses it",
       "owner": "rust:packaging",
       "scope": "machine"
     },
@@ -283,14 +296,34 @@
       "scope": "machine"
     },
     {
+      "id": "message-bus",
+      "description": "message bus: with another machine confirmed and messageBus.enabled on, warns when message-bus is not running, when the running bus finds no tailscale, or when a confirmed machine was never reached; passes while no other machine is confirmed; no fix",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
       "id": "stranded-timer-units",
       "description": "managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker",
       "owner": "rust:packaging",
       "scope": "machine"
     },
     {
+      "id": "backlog-print",
+      "description": "read-only pointer: the age of the last backlog print on origin, the files it left alone and the rows not copied; warns past three intervals (backlog.print.intervalSec) or over either number, and names fgos backlog print (a warning, never a failure)",
+      "owner": "rust:work-item",
+      "scope": "machine",
+      "pointer": true
+    },
+    {
       "id": "supervisor-events-unhandled",
       "description": "project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails",
+      "owner": "rust:supervision",
+      "scope": "machine",
+      "pointer": true
+    },
+    {
+      "id": "allocator-policy",
+      "description": "project supervision: whether an allocation policy did not decide in the last allocator run, its default deciding instead; a pointer to fgos supervisor board that warns and never fails",
       "owner": "rust:supervision",
       "scope": "machine",
       "pointer": true
@@ -601,33 +634,33 @@
       "pointer": true
     },
     {
-      "id": "event-store-open-root",
-      "description": "Event Store open-root",
-      "owner": "rust:event-store",
+      "id": "store-open-root",
+      "description": "Store open-root",
+      "owner": "rust:store",
       "scope": "release"
     },
     {
-      "id": "event-store-machine-id",
-      "description": "Event Store machine-id",
-      "owner": "rust:event-store",
+      "id": "store-machine-id",
+      "description": "Store machine-id",
+      "owner": "rust:store",
       "scope": "release"
     },
     {
-      "id": "event-store-legacy-layout",
-      "description": "Event Store legacy-layout",
-      "owner": "rust:event-store",
+      "id": "store-legacy-layout",
+      "description": "Store legacy-layout",
+      "owner": "rust:store",
       "scope": "release"
     },
     {
-      "id": "event-store-incidents",
-      "description": "Event Store incidents",
-      "owner": "rust:event-store",
+      "id": "store-incidents",
+      "description": "Store incidents",
+      "owner": "rust:store",
       "scope": "machine",
       "pointer": true
     },
     {
       "id": "git-common-dir-identity",
-      "description": "The names the event store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only)",
+      "description": "The names the store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only)",
       "owner": "rust:git",
       "scope": "machine"
     },
@@ -639,7 +672,7 @@
     },
     {
       "id": "git-repository-config",
-      "description": "Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings",
+      "description": "Repository transport settings refused by Publication/Remote, and the Store mirror fetch mappings",
       "owner": "rust:git",
       "scope": "release"
     },
@@ -781,8 +814,8 @@
       "owner": "rust:identity"
     },
     {
-      "id": "event-store-lock-dirs",
-      "owner": "rust:event-store"
+      "id": "store-lock-dirs",
+      "owner": "rust:store"
     },
     {
       "id": "workflow-case-binding-sentinel",

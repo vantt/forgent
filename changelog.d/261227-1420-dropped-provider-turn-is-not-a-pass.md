@@ -1,0 +1,1 @@
+- A headless run whose agent ended its turn on a provider error with no HTTP status (a dropped connection) is no longer recorded as passed; it falls back to the next candidate.

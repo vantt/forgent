@@ -22,7 +22,8 @@ use std::path::{Path, PathBuf};
 /// fields, and a file without `state` reads as `seen`.
 const VERSION: u32 = 1;
 /// Registry name of the lock that serialises [`confirm`] and [`forget`], so a
-/// confirm never resurrects a forgotten pin.
+/// confirm never resurrects a forgotten pin. [`record`] takes it only after it
+/// lost an install, to hold a forget off while it settles.
 const LOCK_NAME: &str = "identity-pins";
 const LOCK_WAIT_MS: u64 = 10_000;
 
@@ -90,8 +91,11 @@ pub fn directory(state_root: &Path) -> PathBuf {
 }
 
 fn read_file(path: &Path) -> Result<Pin, Refusal> {
-    let raw = fs::read_to_string(path)
-        .map_err(|e| refuse("pins-unreadable", format!("{}: {e}", path.display())))?;
+    parse(path, fs::read_to_string(path))
+}
+
+fn parse(path: &Path, read: io::Result<String>) -> Result<Pin, Refusal> {
+    let raw = read.map_err(|e| refuse("pins-unreadable", format!("{}: {e}", path.display())))?;
     serde_json::from_str::<Pin>(&raw)
         .ok()
         .filter(|pin| pin.v == VERSION && valid_machine_id(&pin.machine_id))
@@ -103,7 +107,8 @@ fn read_file(path: &Path) -> Result<Pin, Refusal> {
         })
 }
 
-/// Pins `pin` unless its machine already has one. A pin file that cannot be
+/// Pins `pin` unless its machine already has one, which is only read: no file
+/// is written or synced for a machine already pinned. A pin file that cannot be
 /// read refuses (fail closed): it is never replaced by a new sighting.
 pub fn record(state_root: &Path, pin: &Pin) -> Result<Recorded, Refusal> {
     if !valid_machine_id(&pin.machine_id) {
@@ -112,20 +117,41 @@ pub fn record(state_root: &Path, pin: &Pin) -> Result<Recorded, Refusal> {
     let dir = directory(state_root);
     fs::create_dir_all(&dir)
         .map_err(|e| refuse("pin-write-failed", format!("{}: {e}", dir.display())))?;
+    let path = dir.join(&pin.machine_id);
     let mut bytes = serde_json::to_vec(pin).expect("Pin always serializes");
     bytes.push(b'\n');
-    match fgos_durable_file::install_once_with_mode(&dir, &pin.machine_id, &bytes, 0o600) {
-        Ok(fgos_durable_file::Installed::Created) => Ok(Recorded::Created),
-        Ok(fgos_durable_file::Installed::AlreadyExists) => {
-            let existing = read_file(&dir.join(&pin.machine_id))?;
-            Ok(if existing.public_key == pin.public_key {
-                Recorded::Same(existing)
-            } else {
-                Recorded::Different(existing)
-            })
+    // Three turns settle it: after a lost install no forget can run, so only
+    // another first sighting can still win, and the last turn reads its pin. A
+    // name that stays taken yet absent (a dangling link) is not a pin file.
+    let mut forget_held_off = None;
+    for _ in 0..3 {
+        match fs::read_to_string(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            read => {
+                let existing = parse(&path, read)?;
+                return Ok(if existing.public_key == pin.public_key {
+                    Recorded::Same(existing)
+                } else {
+                    Recorded::Different(existing)
+                });
+            }
         }
-        Err(e) => Err(refuse("pin-write-failed", e.to_string())),
+        match fgos_durable_file::install_once_with_mode(&dir, &pin.machine_id, &bytes, 0o600) {
+            Ok(fgos_durable_file::Installed::Created) => return Ok(Recorded::Created),
+            // Another first sighting won: the next turn reads its pin, or pins
+            // again if a forget removed it before the lock was taken.
+            Ok(fgos_durable_file::Installed::AlreadyExists) => {
+                if forget_held_off.is_none() {
+                    forget_held_off = Some(lock(state_root)?);
+                }
+            }
+            Err(e) => return Err(refuse("pin-write-failed", e.to_string())),
+        }
     }
+    Err(refuse(
+        "pins-unreadable",
+        format!("{} is taken but holds no pin file", path.display()),
+    ))
 }
 
 /// Every pin, by machine id.
@@ -175,8 +201,9 @@ pub fn forget(state_root: &Path, machine_id: &str) -> Result<Pin, Refusal> {
 }
 
 /// Takes the registered `identity-pins` lock (`<state root>/locks/identity-pins.lock`) through
-/// holder-lock; it is released when the scope drops.
-fn lock(state_root: &Path) -> Result<LockScope<'static>, Refusal> {
+/// holder-lock; it is released when the scope drops. It also serialises the writes of the other trust files kept
+/// beside the pins (bridge peers, live register).
+pub(crate) fn lock(state_root: &Path) -> Result<LockScope<'static>, Refusal> {
     let failed = |e: ScopeError| {
         refuse(
             "pin-write-failed",

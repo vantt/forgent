@@ -7,8 +7,11 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-use fgos_execution_engine::settlement::{AccountsFaultSink, GitDoor, ObserveFrictionSink};
+use fgos_execution_engine::settlement::{
+    AccountsFaultSink, GitDoor, ObserveFrictionSink, ObserveRecordSink,
+};
 use fgos_execution_engine::steps::{run_attempt_step, StepPorts, EXIT_ERROR};
+use fgos_observe::record::store::RecordDoor;
 use fgos_run_supervisor::route::report;
 
 use crate::wiring::discovered_work::WorkItemDiscoveries;
@@ -36,7 +39,19 @@ pub fn run_step(step_id: &str, run_dir: &Path) -> i32 {
         caller: portfolio::resolve_caller,
         today: portfolio::today_utc,
     };
+    // The records of a caged agent go to the project's main checkout, where the observe store lives.
+    let records = ObserveRecordSink(|root: &Path| {
+        RecordDoor::new(
+            fgos_git::main_checkout_root(root)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| root.to_path_buf()),
+            super::observe_declarations::embedded_declarations(),
+            crate::active_payload_root().ok(),
+        )
+    });
     let ports = StepPorts {
+        records: &records,
         git: &git,
         faults: &AccountsFaultSink::machine(),
         friction: &ObserveFrictionSink,

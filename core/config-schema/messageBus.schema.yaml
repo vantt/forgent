@@ -1,0 +1,10 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:messageBus:v1
+$comment: "owner: message-bus"
+description: "message-bus: the direct link between this machine and the owner's other machines."
+type: object
+x-fgos-scope: global-only
+properties:
+  enabled:
+    description: Whether message-bus links this machine to the owner's other confirmed machines; when off, mail and notices travel through git only.
+    type: boolean

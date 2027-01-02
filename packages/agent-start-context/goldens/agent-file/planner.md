@@ -5,6 +5,7 @@ tools: Read, Write, Bash
 skills:
   - fgos-coding-planning
   - fgos-coding-validating
+  - fgos-leading
 ---
 
 # Implementer (planning stage)

@@ -660,6 +660,50 @@ lessons:
         fan-out, không được mở song song trước khi có anti-loop/circuit-breaker.** E2: sinh
         từ ràng buộc fleet-không-người-trông của fgOS
 
+  - key: land-gate-shadow-before-policy
+    domains:
+      - quality-gates
+      - self-improvement
+    layer: validation
+    what: >-
+      The land gate has two modes. In shadow (the default) it still asks the operator every
+      time, and the ask and the result record what the policy would have done. In policy
+      mode a change the policy allows starts the land stage with no ask. An operator's
+      earlier answer land is carried out once instead of asking again, and the result names
+      it.
+    notable: >-
+      Autonomy is earned by comparing recorded would-have-decided against what the operator
+      actually chose, before the gate is allowed to act. This is the measured route to
+      releasing the owner from approvals, and it needs no new rule language. Cut-review runs
+      the same way (shadow since 2026-12-05, result recorded, not wired in).
+    where:
+      - archon-software-factory@97958297ad02:landgate/landgate.yaml#L1-L13
+      - archon-software-factory@97958297ad02:cut-review/cut-review.yaml#L1-L10
+      - archon-software-factory@97958297ad02:.shared/scripts/landing.ts#L26-L42
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L80-L90
+      - archon-software-factory@97958297ad02:landgate/commands/landgate.md#L3
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: unattended landing is decided without any record of how often the policy would
+        have agreed with the owner; b: no host shadow mode on a gate; d: a mode setting plus
+        recorded result; e: two stages in the source follow the same path. One source.
+    final_score: 6
+    keywords:
+      - shadow
+      - policy
+      - land_gate
+    decision: {state: candidate}
+
   - key: named-reward-hacking-patterns
     domains:
       - quality-gates
@@ -798,6 +842,218 @@ lessons:
         subsystem — cần sweep-tại-close + parser D-ID table + trigger registry hai tầng,
         không phải script nhỏ
     legacy: true
+
+  - key: landgate-approval-survives-landing-branch-moves
+    domains:
+      - quality-gates
+      - orchestration
+    layer: enforcement
+    what: >-
+      Before a ready change lands without asking, the land gate compares the commit that was
+      approved with the head now. It reports none, unrecorded, same or moved, and with moved
+      it says whether the change's own lines are unchanged (only the landing branch came in
+      since) or which files differ.
+    notable: >-
+      A recorded approval is kept or dropped by evidence about the change's own lines, not
+      by a flat "any new commit invalidates it". That avoids asking the owner again after
+      every unrelated merge, and still asks when the change itself moved. fgOS ties receipts
+      to a digest (RUL-WF-13/14/15); whether an approval survives a landing-branch-only move
+      is the open question this answers.
+    where:
+      - archon-software-factory@97958297ad02:landgate/landgate.yaml#L95-L109
+      - archon-software-factory@97958297ad02:landgate/scripts/ruling.ts#L5-L25
+      - archon-software-factory@97958297ad02:landgate/scripts/ruling.ts#L90-L111
+      - archon-software-factory@97958297ad02:landgate/commands/landgate.md#L33-L39
+      - archon-software-factory@97958297ad02:.shared/scripts/unchecked.ts#L1-L40
+      - archon-software-factory@97958297ad02:.shared/own-diff.ts#L1-L57
+      - archon-software-factory@97958297ad02:catchup/catchup.yaml#L2-L9
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an approved change is asked about again, or lands unreviewed, when only the
+        landing branch moved; b: no host rule says which; d: becomes a field of the land
+        check. One source.
+    final_score: 4.5
+    keywords:
+      - own_unchanged
+      - moved
+      - approved commit
+    decision: {state: candidate}
+
+  - key: hold-landing-while-branch-red-only-repair-lands
+    domains:
+      - quality-gates
+      - orchestration
+    layer: enforcement
+    what: >-
+      While the landing branch is red on its named push-started checks, only that branch's
+      repair (or its fix item) lands. Any other change ends held with a wait that wakes the
+      first time the branch head settles green. Hand dispatches and scheduled runs do not
+      count as the branch's state. When the policy names no branch checks, there is no host,
+      or no check finished in the newest 15 commits, the hold fails open.
+    notable: >-
+      Landing more on a red branch piles changes onto a failure nobody can attribute any
+      more. The hold is cheap because it reads only named push checks, and it is safe
+      because it fails open when it cannot know. Waiting is an event (a wait on
+      branch-green), not polling. fgOS has trunk-red ownership at plan close but no hold at
+      land time.
+    where:
+      - archon-software-factory@97958297ad02:land/scripts/hold.ts#L1-L8
+      - archon-software-factory@97958297ad02:land/scripts/hold.ts#L47-L49
+      - archon-software-factory@97958297ad02:land/scripts/hold.ts#L56-L57
+      - archon-software-factory@97958297ad02:land/land.yaml#L155-L157
+      - archon-software-factory@97958297ad02:.shared/repair.ts#L22-L32
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a second change lands on a red trunk and the failure cannot be attributed; b: no
+        land-time hold exists in the host; d: a script returning go or held. One source.
+    final_score: 4.5
+    keywords:
+      - held
+      - branch-green
+      - red branch
+    decision: {state: candidate}
+
+  - key: repair-issue-is-idempotent-and-forbids-skipping-flaky-tests
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A red branch that is not this change's gets one repair issue per failing commit, keyed
+      by a marker so a second check returns the existing issue. A break caused by the change
+      becomes the item key-fix-n depending on the landed item. The repair text forbids
+      skipping or retrying a flaky test, and an unopenable repair becomes an ask with the
+      reason kept.
+    notable: >-
+      Ownership of red is created exactly once and the acceptance conditions are written
+      into it, including the shortcut that must not be taken. fgOS joins or opens a
+      trunk-red row by hand; this makes that step a script with a dedupe key.
+    where:
+      - archon-software-factory@97958297ad02:.shared/repair.ts#L36-L75
+      - archon-software-factory@97958297ad02:landed/scripts/verdict.ts#L33-L87
+      - archon-software-factory@97958297ad02:landed/commands/landed.md#L37-L43
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: two checks open two repairs, or a flaky test is skipped to turn the branch green
+        (L5 fake green); b: trunk-red row is manual; d: marker-keyed create. One source.
+    final_score: 4.5
+    keywords:
+      - factory-repair
+      - marker
+      - fix item
+    decision: {state: candidate}
+
+  - key: verdict-sorts-each-finding-inside-caused-or-beside-the-item
+    domains:
+      - quality-gates
+      - workflow
+    layer: enforcement
+    what: >-
+      The verdict stage merges check reports without reading code or adding findings. Each
+      item is sorted as inside the item (must quote the item's words), caused by the change,
+      or beside the item. From round 2 a change is returned for something it caused only for
+      inside-the-item findings, regressions, seams and severe harm. Ambiguity defaults to
+      finding; duplicates merge naming every check; disagreements are kept; the outcome
+      follows a fixed order, not judgement.
+    notable: >-
+      Prevents a change that keeps being returned for what its own fixes added from growing
+      forever. Judging, sorting and routing are three separate steps. Maps onto the noticed
+      channel already in the review-contract row.
+    where:
+      - archon-software-factory@97958297ad02:verdict/commands/verdict.md#L25-L39
+      - archon-software-factory@97958297ad02:verdict/commands/verdict.md#L47-L61
+      - archon-software-factory@97958297ad02:verdict/verdict.yaml#L21-L23
+    contrast: extends
+    host: domains/coding/task-specs/review-item.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an endless review loop returns a change for ever-new findings; b: host review has
+        no inside-caused-beside sorting; d: a fixed-order outcome rule. One source.
+    final_score: 4.5
+    keywords:
+      - inside
+      - beside
+      - growth
+    decision: {state: candidate}
+
+  - key: combined-tree-check-in-throwaway-worktree-before-merge
+    domains:
+      - quality-gates
+    layer: validation
+    what: >-
+      Before merging, a script builds the would-be merged tree (landing branch plus the
+      exact head) in a throwaway detached worktree and runs one declared command there. The
+      result is passed, failed, conflict, skipped or unchecked; unchecked stops the landing.
+      The worktree is always removed. The agent only names the command and runs nothing
+      itself.
+    notable: >-
+      Two changes that are each green can break the branch together. fgOS proves a plan's
+      own change against its branch point (D-ADR0086); this checks the combination actually
+      about to land. The fallback chain (policy command, then host checks, then declared
+      command) makes the absence of any check an explicit stop, not a silent pass.
+    where:
+      - archon-software-factory@97958297ad02:.shared/scripts/combined.ts#L1-L24
+      - archon-software-factory@97958297ad02:.shared/scripts/combined.ts#L97-L102
+      - archon-software-factory@97958297ad02:land/commands/combined-command.md#L17-L20
+      - archon-software-factory@97958297ad02:land/commands/land.md#L29-L35
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: two individually green changes break the trunk when landed in sequence; b: the
+        host closing gate proves a change against its branch point, not against the landing
+        branch as it is now; d: a script with a fixed result enum. One source.
+    final_score: 4.5
+    keywords:
+      - combined tree
+      - LAND_BASE
+      - unchecked
+    decision: {state: candidate}
 
   - key: verification-evidence-gate
     domains:
@@ -1067,6 +1323,45 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: a-fault-nobody-can-trigger-is-a-note-and-must-not-grow-the-change
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      A fault that needs an input nobody sends, or a state only a test can build, is a note
+      with the price to close it, never a finding. A change that grows a lock, retry or
+      state to answer such a finding has been made worse by the review. Each guard, state,
+      option, retry or check the change adds must trace to the item or an ordinary-use
+      failure; between two changes that meet the item, the smaller is better. Before saying
+      a test proves nothing, run it against the old code.
+    notable: >-
+      A threshold between finding and note keeps reviews from adding code. The same
+      direction as RUL104 (better, not bigger), applied to the reviewer.
+    where:
+      - archon-software-factory@97958297ad02:review/commands/review.md#L47-L49
+      - archon-software-factory@97958297ad02:review/commands/review.md#L65
+      - archon-software-factory@97958297ad02:simplify/commands/simplify.md#L31
+      - archon-software-factory@97958297ad02:simplify/commands/simplify.md#L40
+    contrast: extends
+    host: core/instructions/rul104-better-not-bigger.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: review pressure adds mechanisms; b: RUL104 is stated for audits, not as a
+        reviewer rule. One source.
+    final_score: 4
+    keywords:
+      - note
+      - simplify
+      - smaller
+    decision: {state: candidate}
+
   - key: evidence-before-claims
     domains:
       - quality-gates
@@ -1237,6 +1532,80 @@ lessons:
     final_score: 3
     decision: {state: candidate}
 
+  - key: later-check-rounds-read-only-what-changed-and-say-what-was-skipped
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Round 1 reads the whole change. A later round reads only files whose own lines changed
+      since the last reviewed commit; if all are tests only the test check runs, if all are
+      docs only the product check runs. A round falls back to a full round, with the reason,
+      when the previous commit is unknown. A check skipped this round is reported as Not run
+      this round so the verdict does not read silence as approval.
+    notable: >-
+      Cost scales with what changed, and silence is never counted as agreement. The size of
+      a change comes from one owner script, so every stage states the same number.
+    where:
+      - archon-software-factory@97958297ad02:stage-check/scripts/scope.ts#L1-L14
+      - archon-software-factory@97958297ad02:stage-check/scripts/scope.ts#L43-L82
+      - archon-software-factory@97958297ad02:stage-check/stage-check.yaml#L201-L221
+      - archon-software-factory@97958297ad02:.shared/scripts/sizes.ts#L1-L64
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: every round re-reads everything, or a skipped check is read as approval; b: no
+        host round-scope rule; d: a scope script with an enum result. One source.
+    final_score: 3
+    keywords:
+      - scope
+      - own diff
+      - skipped
+    decision: {state: candidate}
+
+  - key: a-cancelled-or-replaced-check-proves-nothing
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A check counts as finished only if it is reported, not pending and not cancelled.
+      Branch-head reads count only checks from pushes to the branch. For the post-merge
+      check, the proof is the newest commit at or after the merge whose checks all finished;
+      the check lists every commit a later run covered, and places the wait on the oldest
+      pending commit above the proof.
+    notable: >-
+      Treating a cancelled run (replaced by a later push) as red or green is a false signal
+      both ways. The rule names which commit's run was read, which keeps attribution honest.
+    where:
+      - archon-software-factory@97958297ad02:.shared/branch-checks.ts#L1-L65
+      - archon-software-factory@97958297ad02:landed/scripts/runs.ts#L44-L64
+      - archon-software-factory@97958297ad02:landed/commands/landed.md#L31
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a cancelled run is read as a failure or a pass and the wrong owner is blamed; b:
+        no host rule on cancelled runs; d: a finished-state predicate. One source.
+    final_score: 3
+    keywords:
+      - cancelled
+      - runs
+    decision: {state: candidate}
+
   - key: authority-gated-invariant-encoding
     domains:
       - quality-gates
@@ -1286,6 +1655,84 @@ lessons:
       - authority gate
       - negative proof
       - enforcement levels
+    decision: {state: candidate}
+
+  - key: merge-only-onto-the-base-that-was-checked
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The agent decides to merge, but a script performs it: it re-reads the landing branch
+      tip just before merging and merges only onto the base the combined tree was checked
+      on. If the branch moved the outcome is moved and nothing merges. A merge also requires
+      a passed or skipped combined result, whatever the agent said.
+    notable: >-
+      The decision and the action are separated so a stale judgement cannot merge. Where the
+      forge cannot pin a merge to the base, the script records onto_checked so the gap is
+      visible instead of hidden.
+    where:
+      - archon-software-factory@97958297ad02:land/scripts/merge.ts#L1-L8
+      - archon-software-factory@97958297ad02:land/scripts/merge.ts#L38-L51
+      - archon-software-factory@97958297ad02:land/land.yaml#L228-L230
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: the landing branch moves between check and merge so the merged tree was never
+        checked; b: no host rule pins the base at merge time; d: a script refusal. One
+        source.
+    final_score: 3
+    keywords:
+      - moved
+      - onto_checked
+    decision: {state: candidate}
+
+  - key: review-finding-carries-evidence-kind-cost-to-leave-and-if-wrong
+    domains:
+      - quality-gates
+      - testing-evals
+    layer: enforcement
+    what: >-
+      Each acceptance line is marked met, not_met or not_checked with how it is known and an
+      evidence kind of ran or read. Each finding names both sides of the disagreement,
+      carries evidence_kind, cost_to_leave, where it is met (case, seam or severe harm) and
+      if_wrong (what to expect if the finding is wrong). The review also states the part it
+      is least sure of, what it did not run or read, and answers it on approve too.
+    notable: >-
+      The reader can judge a finding without redoing it. Closely matches the review-contract
+      row (item_lines, evidenceKind, ifWrong).
+    where:
+      - archon-software-factory@97958297ad02:review/review.yaml#L50-L77
+      - archon-software-factory@97958297ad02:review/review.yaml#L95-L104
+      - archon-software-factory@97958297ad02:review/commands/review.md#L35-L41
+    contrast: extends
+    host: domains/coding/task-specs/review-item.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: findings that cannot be weighed because the evidence kind is hidden; b:
+        evidence_gaps exists (RUL-WF-43) but not a per-finding kind and if_wrong; d:
+        required schema fields. One source.
+    final_score: 3
+    keywords:
+      - evidence_kind
+      - if_wrong
+      - ran
+      - read
     decision: {state: candidate}
 
   - key: config-reference-consistency-check
@@ -1406,6 +1853,53 @@ lessons:
       - red_failure_evidence
       - deliberate_exceptions
       - advisory-at-authoring
+    decision: {state: candidate}
+
+  - key: post-merge-check-owns-whose-failure-it-is
+    domains:
+      - quality-gates
+      - orchestration
+    layer: enforcement
+    what: >-
+      After a merge the landed check answers whether the landing branch is still sound and
+      whose failure it is: clear, broken_here, broken_before, unclear, waiting, not_landed,
+      none or fix. A break of our own becomes an item named key-fix-n that depends on the
+      landed item. A red branch that is not ours, or whose owner is unknown, gets one repair
+      issue labelled factory-repair, and while the branch is red the land stage lands
+      nothing else. When checks are still running it ends waiting and the engine restarts it
+      when they finish.
+    notable: >-
+      Separates "this change broke it" from "it was already broken", gives each a different
+      owner, and stops further landings on a red branch. Waiting is an event, not an agent
+      polling CI. fgOS has a trunk-red owner rule in the plan close (D-ADR0086) and a
+      trunk-red row; it has no after-merge check that attributes the failure by outcome.
+    where:
+      - archon-software-factory@97958297ad02:landed/landed.yaml#L1-L12
+      - archon-software-factory@97958297ad02:landed/landed.yaml#L28-L42
+      - archon-software-factory@97958297ad02:landed/landed.yaml#L125
+      - archon-software-factory@97958297ad02:landed/scripts/verdict.ts#L79-L87
+      - archon-software-factory@97958297ad02:landed/commands/landed.md#L3
+      - archon-software-factory@97958297ad02:landed/commands/landed.md#L35
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 3
+      why: >-
+        a: a merge turns trunk red and the next land still proceeds, with no owner named; b:
+        the host names an owner at close but has no outcome set after merge; d: a check with
+        a fixed outcome enum. One source.
+    final_score: 3
+    keywords:
+      - landed
+      - factory-repair
+      - broken_before
     decision: {state: candidate}
 
   - key: retired-mechanism-triple-proof

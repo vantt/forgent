@@ -62,6 +62,7 @@
         "worker": "optional {pid, startTime}",
         "projects": "required object, stem to {lastStartMs, lastStartAt, lastEndAt, lastExit, note}, all optional; lastStartMs is milliseconds since boot, the At fields are text for people, note says why no pulse ran or that one still runs",
         "running": "required list of {project, pid, startTime, startedMs}: pulses running at the write",
+        "parts": "object, part name (parts.v1.json) to {state, restarts, pid, startTime, lastDeathAt, lastDeath, reason}: state is missing, off, starting, ready, stopping, waiting or cannot-stop; pid and startTime only while the part has a process, and a later worker ends what it finds still alive; absent in a status written before there were parts",
         "problems": "required list of {file, reason}: files that were skipped"
       }
     },

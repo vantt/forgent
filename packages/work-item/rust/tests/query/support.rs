@@ -38,6 +38,7 @@ pub fn item(id: &str, status: &str) -> Item {
         value: Default::default(),
         host: None,
         prefer_host: None,
+        intent: None,
     }
 }
 
@@ -105,6 +106,7 @@ pub fn projection(items: Vec<Item>) -> fgos_work_item::query::ValueProjection {
             origin: None,
             created: item.created.clone(),
             created_by: None,
+            text: None,
             envelope: envelope(format!("c-{}", item.id)),
         })));
         if item.value != Default::default() {
@@ -112,6 +114,10 @@ pub fn projection(items: Vec<Item>) -> fgos_work_item::query::ValueProjection {
             inputs.push(Event::FactsSet(FactsSet {
                 host: None,
                 prefer_host: None,
+                intent: None,
+                text: None,
+                note_append: None,
+                copied: false,
                 id: item.id.clone(),
                 title: None,
                 domain: None,

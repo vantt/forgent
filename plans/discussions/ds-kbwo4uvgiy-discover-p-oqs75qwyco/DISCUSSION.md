@@ -1,7 +1,7 @@
 ---
 id: ds-kbwo4uvgiy
 title: "Discovery: A peers-granted head keeps its pid namespace (agent confinement, priority medium)"
-status: open
+status: paused
 source:
   - p-oqs75qwyco
 created: 2026-12-24

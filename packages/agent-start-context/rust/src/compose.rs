@@ -1,7 +1,7 @@
 //! compose: validate, select, place, contribute, budget, record.
 
 use crate::outside::{self, OutsideBlock, OutsideSummary, Placement};
-use crate::ports::{ContributorError, Ports, Rule};
+use crate::ports::{ContributorError, Ports, Rule, ShippedMerge};
 use crate::request::{Refusal, RefusalCode, StartKind, StartRequest};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -73,6 +73,8 @@ pub struct StartRecord {
     pub list_facts: BTreeMap<String, Vec<String>>,
     pub delivery: String,
     pub rule_set_digest: String,
+    /// The release's shipped set, when it was merged in.
+    pub shipped: Option<ShippedMerge>,
     pub matched: Vec<String>,
     /// Block id and bytes, in order.
     pub blocks: Vec<(String, usize)>,
@@ -267,6 +269,7 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
         list_facts: request.list_facts.clone(),
         delivery: request.delivery.as_str().to_owned(),
         rule_set_digest: ports.rules.digest().to_owned(),
+        shipped: ports.rules.shipped().cloned(),
         matched: matched.clone(),
         blocks: blocks.iter().map(|b| (b.id.clone(), b.bytes)).collect(),
         dropped: dropped.clone(),
@@ -284,7 +287,8 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
     })
 }
 
-/// Every start but a head's opening: the matching rules in the set's order, then the payloads in request order.
+/// Every start but a head's opening: the matching rules in the set's order, then a worker's persona, then the
+/// payloads in request order.
 fn generic(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candidate>, Vec<String>) {
     let mut candidates = Vec::new();
     let mut matched = Vec::new();
@@ -298,6 +302,19 @@ fn generic(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candidate>, Vec<St
         if placement.placed() {
             matched.push(rule.id.clone());
             candidates.push(rule_candidate(rule, placement));
+        }
+    }
+    if request.start_kind() == Some(StartKind::Worker) {
+        if let (Some(persona), Some(personas)) = (request.facts.get("persona"), ports.personas) {
+            let lines = crate::persona::persona_section(persona, &personas.lookup(persona));
+            candidates.push(Candidate {
+                block: block(
+                    persona,
+                    format!("persona:{persona}"),
+                    lines.join("\n").trim_start().to_owned(),
+                ),
+                required: true,
+            });
         }
     }
     let mut seen = BTreeMap::<&str, usize>::new();

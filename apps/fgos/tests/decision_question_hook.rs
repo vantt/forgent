@@ -15,7 +15,7 @@ fn every_recorded_hook_payload_gets_the_answer_the_node_hook_gave() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../packages/questions/contracts/decision-question-vectors.v1.json");
     let vectors: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-decision-question-hook-{}",
         std::process::id()
     ));

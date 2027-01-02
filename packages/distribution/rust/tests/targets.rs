@@ -1,7 +1,9 @@
 use fgos_distribution::targets::{
-    effective_budgets, head_dirs, list, reap, trim_shared_to_budget_and_floor, trim_to_budget,
-    trim_to_budget_and_floor, Outcome, Reaped, TargetKind, Trim,
+    effective_budgets, head_dirs, kept_caches, list, reap, trim_by_filesystem,
+    trim_shared_to_budget_and_floor, trim_to_budget, trim_to_budget_and_floor, KeptCache, Outcome,
+    Reaped, TargetKind, Trim,
 };
+use fgos_process::facts::{DiskSpace, Volume};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +19,7 @@ impl Scratch {
             .unwrap()
             .as_nanos();
         let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-targets-{}-{nanos}-{serial}",
             std::process::id()
         ));
@@ -86,7 +88,10 @@ fn reap_removes_a_closed_lane_target_refuses_one_in_use_and_keeps_the_land_targe
     assert_eq!(outcome_of(&done, "closed-lane"), &Outcome::Reaped);
     assert_eq!(outcome_of(&done, "devhost-target"), &Outcome::Reaped);
     assert_eq!(outcome_of(&done, "busy-lane"), &Outcome::Kept("in-use"));
-    assert_eq!(outcome_of(&done, "open-lane"), &Outcome::Kept("lane-open"));
+    assert_eq!(
+        outcome_of(&done, "open-lane"),
+        &Outcome::Kept("build-recent")
+    );
     assert_eq!(
         outcome_of(&done, "cargo-target"),
         &Outcome::Kept("land-target")
@@ -694,7 +699,8 @@ mod running_processes {
 // Why no existing test proves it: the other cases list cargo targets beside the worktrees, never inside one.
 #[test]
 fn a_finished_roles_build_output_goes_at_once_and_an_idle_worktrees_only_after_the_idle_age() {
-    let root = std::env::temp_dir().join(format!("fgos-worktree-builds-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-worktree-builds-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let worktree = root.join("project-worktrees/lane");
     let tagged = |dir: &std::path::Path| {
@@ -740,15 +746,213 @@ fn a_finished_roles_build_output_goes_at_once_and_an_idle_worktrees_only_after_t
         );
         std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
     };
+    // The worktree's own two directories go with its role, whatever their age.
+    let own = root.join("project-worktrees/targets/lane");
+    let gate = root.join("project-worktrees/targets/gate-lane");
+    for dir in [&own, &gate] {
+        tagged(dir);
+    }
     let done = fgos_distribution::targets::free_builds(
         Some(&head),
+        Some(&root.join("project-worktrees")),
         std::slice::from_ref(&worktree),
         &|dir| dir == nested,
         &clean,
     );
-    assert_eq!(done.len(), 4);
+    assert_eq!(done.len(), 6);
     assert!(!head.exists() && !target.exists() && !stage.exists());
+    assert!(!own.exists() && !gate.exists());
     assert!(nested.is_dir(), "a directory a process uses is kept");
     assert!(worktree.join("src/target").is_dir());
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A marked cache holding one build output of `size` bytes, last built `age` ago.
+fn built(dir: &Path, size: usize, age: std::time::Duration) -> PathBuf {
+    let output = dir.join("debug/deps/unit");
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    std::fs::write(&output, vec![0u8; size]).unwrap();
+    std::fs::write(dir.join("CACHEDIR.TAG"), "Signature").unwrap();
+    let at = std::time::SystemTime::now() - age;
+    for path in [
+        output,
+        dir.join("CACHEDIR.TAG"),
+        dir.join("debug/deps"),
+        dir.join("debug"),
+        dir.to_path_buf(),
+    ] {
+        fgos_process::test_support::set_modified(&path, at);
+    }
+    dir.to_path_buf()
+}
+
+#[test]
+fn a_floor_is_judged_and_trimmed_on_the_filesystem_holding_each_directory_oldest_idle_first() {
+    let root = Scratch::new();
+    let main = root.0.join("main");
+    let other = root.0.join("worktrees");
+    let day = std::time::Duration::from_secs(24 * 3600);
+    let land = built(&main.join("land"), 100, 9 * day);
+    let old_head = built(&other.join("targets/head-old"), 100, 3 * day);
+    let new_head = built(&other.join("targets/head-new"), 100, day);
+    let lane = built(&other.join("targets/lane"), 100, 2 * day);
+    let busy = built(&other.join("targets/busy"), 100, 4 * day);
+    let kept: Vec<KeptCache> = [&land, &old_head, &new_head]
+        .into_iter()
+        .map(|dir| KeptCache {
+            dir: dir.clone(),
+            budget: None,
+        })
+        .collect();
+    // The main checkout's filesystem has room; the worktrees' one is 150 bytes short of the floor.
+    let probe = |dir: &Path| {
+        let (id, free_bytes) = if dir.starts_with(&other) {
+            (2, 850)
+        } else {
+            (1, 5000)
+        };
+        Some(Volume {
+            id,
+            space: DiskSpace {
+                total_bytes: 10_000,
+                free_bytes,
+            },
+        })
+    };
+    let idle = || {
+        vec![
+            new_head.clone(),
+            lane.clone(),
+            busy.clone(),
+            old_head.clone(),
+        ]
+    };
+
+    let done = trim_by_filesystem(&kept, &idle, 1000, &probe, &|dir| dir == busy);
+
+    let output = |dir: &Path| dir.join("debug/deps/unit").exists();
+    assert!(output(&land), "the filesystem with room is left alone");
+    assert!(
+        !output(&old_head),
+        "the longest unbuilt idle cache goes first"
+    );
+    assert!(!output(&lane), "then the next, until the floor is covered");
+    assert!(
+        output(&new_head),
+        "the newest stays once the floor is covered"
+    );
+    assert!(output(&busy), "a cache in use is kept whole");
+    assert!(matches!(done.kept[1], Trim::Trimmed { .. }));
+    assert_eq!(done.others.len(), 2, "{:?}", done.others);
+    assert!(old_head.is_dir(), "only outputs go; the directory stays");
+}
+
+// No existing test proves this: the reap and cap rules of a worktree's own build directories, open or gone, and of
+// the shared seat directory they replaced.
+#[test]
+fn a_worktrees_own_build_directories_go_when_idle_or_gone_and_keep_what_fgos_did_not_make() {
+    let (root, worktrees, land) = layout();
+    let targets = worktrees.join("targets");
+    let week = std::time::Duration::from_secs(8 * 24 * 3600);
+    // Marked as cargo marks a directory it created.
+    let made = |dir: &Path, age: std::time::Duration| {
+        let dir = built(dir, 10, age);
+        std::fs::remove_file(dir.join("CACHEDIR.TAG")).unwrap();
+        fgos_git::write_cachedir_tag(&dir).unwrap();
+        dir
+    };
+    let idle = |name: &str| made(&targets.join(name), week);
+    let fresh = |name: &str| made(&targets.join(name), std::time::Duration::ZERO);
+    for dir in [idle("idle-one"), idle("gate-idle-one"), idle("gone")] {
+        age_tree(&dir, week);
+    }
+    fresh("working");
+    // A directory made for a worker that has built nothing yet, and one left by a removed worktree.
+    for name in ["working-new", "gone-new"] {
+        std::fs::create_dir_all(targets.join(name)).unwrap();
+        fgos_git::write_cachedir_tag(&targets.join(name)).unwrap();
+    }
+    std::fs::create_dir_all(targets.join("a-checkout/.git")).unwrap();
+    let seat = made(&root.0.join("seat-target"), week);
+    age_tree(&seat, week);
+    let registered = ["idle-one", "working", "working-new"]
+        .map(|name| worktrees.join(name))
+        .to_vec();
+    let listed: Vec<_> = list(
+        &worktrees,
+        &land,
+        &absent_release(&land),
+        &seat,
+        &registered,
+        &|_| false,
+    )
+    .into_iter()
+    .filter(|t| {
+        t.kind == TargetKind::Seat || t.kind == TargetKind::Worktree && t.dir.starts_with(&targets)
+    })
+    .collect();
+    let cleaned = RefCell::new(Vec::new());
+    let done = reap(listed, ttl(), &|dir: &Path| {
+        cleaned.borrow_mut().push(dir.to_path_buf());
+        fgos_distribution::targets::remove_marked(dir)
+    });
+
+    for name in [
+        "idle-one",
+        "gate-idle-one",
+        "gone",
+        "gone-new",
+        "seat-target",
+    ] {
+        assert_eq!(outcome_of(&done, name), &Outcome::Reaped, "{name}");
+    }
+    for name in ["working", "working-new"] {
+        assert_eq!(
+            outcome_of(&done, name),
+            &Outcome::Kept("build-recent"),
+            "{name}"
+        );
+    }
+    assert_eq!(outcome_of(&done, "a-checkout"), &Outcome::Kept("checkout"));
+    // A directory with only the marker goes without cargo.
+    assert!(!targets.join("gone-new").exists());
+    assert!(!cleaned.borrow().iter().any(|dir| dir.ends_with("gone-new")));
+    // Scratch without the marker is not removed by the fallback.
+    let scratch = targets.join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    std::fs::write(scratch.join("notes"), "x").unwrap();
+    assert!(fgos_distribution::targets::remove_marked(&scratch).is_err());
+    assert!(scratch.join("notes").is_file());
+    assert!(fgos_distribution::targets::lane_dirs(&worktrees).contains(&scratch));
+}
+
+// No other test proves this: the gate-seat and branch-point directories are kept and trimmed like the release target,
+// and one a process uses is kept whole.
+#[test]
+fn gate_seat_and_branch_point_directories_are_listed_kept_and_trimmed_unless_a_process_uses_them() {
+    let root = Scratch::new();
+    let seat = root.0.join(".fgos/runtime/gate-seat/1-CARGO_TARGET_DIR");
+    let cache = root.0.join(".fgos/runtime/branch-point/CARGO_TARGET_DIR");
+    for dir in [&seat, &cache] {
+        std::fs::create_dir_all(dir.join("debug/deps")).unwrap();
+        std::fs::write(dir.join("debug/deps/out"), vec![0u8; 300]).unwrap();
+    }
+    let listed = kept_caches(&root.0, &|dir: &Path| dir == cache);
+    let kinds: Vec<_> = listed.iter().map(|t| (t.kind, t.in_use)).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (TargetKind::GateSeat, false),
+            (TargetKind::BranchPoint, true)
+        ]
+    );
+    let done = reap(listed, std::time::Duration::ZERO, &|_| Ok(()));
+    assert_eq!(done[0].outcome, Outcome::Kept("gate-seat-target"));
+    assert_eq!(done[1].outcome, Outcome::Kept("branch-point-cache"));
+    let shared = [(seat.as_path(), 0), (cache.as_path(), 0)];
+    let trims = trim_shared_to_budget_and_floor(&shared, None, 0, &|dir: &Path| dir == cache);
+    assert!(matches!(trims[0], Trim::Trimmed { .. }), "{trims:?}");
+    assert!(matches!(trims[1], Trim::InUse { .. }), "{trims:?}");
+    assert!(!seat.join("debug/deps/out").exists());
+    assert!(cache.join("debug/deps/out").exists());
 }

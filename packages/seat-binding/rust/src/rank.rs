@@ -374,31 +374,15 @@ fn run_bases(
 
     // Order: continuity keeps one identity; a walk follows the failed family, then the tier list.
     if let Some(keep) = &walk.continuity {
-        cands.retain(|c| {
-            c.executor == keep.executor
-                && keep.model == c.model()
-                && keep.pool == c.pool()
-                && keep
-                    .invocation
-                    .as_ref()
-                    .is_none_or(|i| c.invocation.as_ref() == Some(i))
-                && keep.effort.is_none_or(|e| {
-                    c.entry.as_ref().and_then(|x| x.effort) == Some(e)
-                        || ask.override_.as_ref().and_then(|o| o.effort) == Some(e)
-                })
-        });
-        // A candidate that already failed is not tried again: only its account may rotate, and that
-        // is a retry (no `tried`), not a walk step.
-        cands.retain(|c| !walk.tried.iter().any(|t| c.matches(t)));
-        if cands.is_empty() {
-            refuse(
-                &mut run,
-                Refusal::new(
-                    "seat-continuity-unavailable",
-                    format!("{}: the executor, model and effort this seat kept ({} {}) are no longer available", label(policy), keep.executor, keep.model.clone().unwrap_or_default()),
-                ),
-            );
-            return run;
+        // What the config offers before the seat's kept identity narrows it, to say what differs.
+        let offered = cands;
+        match keep_identity(offered, keep, &walk.tried, ask, policy, &run.skipped) {
+            Ok(kept) => cands = kept,
+            Err(mut refusal) => {
+                refusal.detail = format!("{}: {}", label(policy), refusal.detail);
+                refuse(&mut run, refusal);
+                return run;
+            }
         }
     } else if !walk.tried.is_empty() {
         cands = walk_order(cands, &walk.tried, policy);
@@ -586,14 +570,16 @@ fn run_bases(
             refusal.peers = run.independent_of.clone();
         }
         if walk.continuity.is_some() {
-            refusal = Refusal::new(
+            let mut unavailable = Refusal::new(
                 "seat-continuity-unavailable",
                 format!(
-                    "{}: the kept executor/model/effort has no usable account left ({})",
+                    "{}: the executor, model and effort this seat kept cannot run now ({})",
                     label(policy),
                     refusal.detail
                 ),
             );
+            unavailable.config = refusal.config;
+            refusal = unavailable;
         }
         refuse(&mut run, refusal);
         return run;
@@ -609,6 +595,164 @@ fn run_bases(
         .cloned()
         .collect();
     run
+}
+
+/// The candidates that are the identity a seat kept, else a refusal naming the first thing that differs.
+///
+/// The invocation is compared only for a candidate that pins one: an unpinned candidate is launched the way the
+/// current surroundings launch it (a herdr pane or a plain process), as every first round is. A candidate that
+/// already failed is not tried again: only its account may rotate, and that is a retry (no `tried`), not a walk
+/// step.
+fn keep_identity<'a>(
+    offered: Vec<Cand<'a>>,
+    keep: &Identity,
+    tried: &[Identity],
+    ask: &Ask,
+    policy: &Policy,
+    skipped: &[Skip],
+) -> Result<Vec<Cand<'a>>, Refusal> {
+    let unavailable = |detail: String, config: Option<String>| {
+        let mut refusal = Refusal::new("seat-continuity-unavailable", detail);
+        refusal.config = config;
+        refusal
+    };
+    let cell_line = |c: &Cand| format!("modelPolicies.{}.{}", c.facts.family, policy.tier.name());
+    let list = |mut values: Vec<String>| {
+        values.sort();
+        values.dedup();
+        values.join(", ")
+    };
+    let named = |value: Option<String>| value.unwrap_or_else(|| "none".to_string());
+    let effort_of = |c: &Cand| {
+        c.entry
+            .as_ref()
+            .and_then(|e| e.effort)
+            .or_else(|| ask.override_.as_ref().and_then(|o| o.effort))
+    };
+
+    let (same, others): (Vec<_>, Vec<_>) = offered
+        .into_iter()
+        .partition(|c| c.executor == keep.executor);
+    if same.is_empty() {
+        let why = skipped
+            .iter()
+            .find(|s| s.executor == keep.executor)
+            .map(|s| format!(" ({})", s.detail));
+        return Err(unavailable(
+            format!(
+                "executor {}, which this seat kept, is no longer a candidate{}; offered now: {}",
+                keep.executor,
+                why.unwrap_or_default(),
+                named(
+                    Some(list(others.iter().map(|c| c.executor.clone()).collect()))
+                        .filter(|v| !v.is_empty())
+                )
+            ),
+            Some(policy.prefer_source.clone()),
+        ));
+    }
+
+    // Each step narrows the same executor by one part of the identity.
+    let narrow = |from: Vec<Cand<'a>>,
+                  holds: &dyn Fn(&Cand<'a>) -> bool,
+                  refusal: &dyn Fn(&[Cand<'a>]) -> Refusal| {
+        if from.iter().any(holds) {
+            Ok(from.into_iter().filter(|c| holds(c)).collect::<Vec<_>>())
+        } else {
+            Err(refusal(&from))
+        }
+    };
+
+    let same = narrow(same, &|c| keep.model == c.model(), &|from| {
+        unavailable(
+            format!(
+                "the model this seat kept, {} of {}, is no longer offered; offered now: {}",
+                named(keep.model.clone()),
+                keep.executor,
+                list(from.iter().map(|c| named(c.model())).collect())
+            ),
+            from.first().map(cell_line),
+        )
+    })?;
+    let same = narrow(same, &|c| keep.pool == c.pool(), &|from| {
+        unavailable(
+            format!(
+                "the account pool this seat kept, {}, is no longer the pool of {}; offered now: {}",
+                named(keep.pool.clone()),
+                keep.executor,
+                list(from.iter().map(|c| named(c.pool())).collect())
+            ),
+            from.first().map(cell_line),
+        )
+    })?;
+    let same = narrow(
+        same,
+        &|c| {
+            keep.effort.is_none_or(|e| {
+                c.entry.as_ref().and_then(|x| x.effort) == Some(e)
+                    || ask.override_.as_ref().and_then(|o| o.effort) == Some(e)
+            })
+        },
+        &|from| {
+            unavailable(
+                format!(
+                    "the effort this seat kept, {}, is no longer offered for {} {}; offered now: {}",
+                    named(keep.effort.map(|e| e.name().to_string())),
+                    keep.executor,
+                    named(keep.model.clone()),
+                    list(
+                        from.iter()
+                            .map(|c| named(effort_of(c).map(|e| e.name().to_string())))
+                            .collect()
+                    )
+                ),
+                from.first().map(cell_line),
+            )
+        },
+    )?;
+    let same = narrow(
+        same,
+        &|c| {
+            c.pin.is_none()
+                || keep
+                    .invocation
+                    .as_ref()
+                    .is_none_or(|i| c.invocation.as_ref() == Some(i))
+        },
+        &|from| {
+            unavailable(
+                format!(
+                    "the invocation this seat kept, {} of {}, is not the pinned one; pinned now: {}",
+                    named(keep.invocation.clone()),
+                    keep.executor,
+                    list(from.iter().map(|c| named(c.pin.clone())).collect())
+                ),
+                from.first().map(|c| c.source.clone()),
+            )
+        },
+    )?;
+    narrow(
+        same,
+        &|c| {
+            !tried.iter().any(|t| {
+                let mut t = t.clone();
+                if c.pin.is_none() {
+                    t.invocation.clone_from(&c.invocation);
+                }
+                c.matches(&t)
+            })
+        },
+        &|_| {
+            unavailable(
+                format!(
+                    "the executor and model this seat kept, {} {}, already failed for this seat",
+                    keep.executor,
+                    named(keep.model.clone())
+                ),
+                None,
+            )
+        },
+    )
 }
 
 fn skip(

@@ -42,7 +42,7 @@ pub fn unit_run_facts_at(fgos_dir: &Path, unit_run_id: &str) -> UnitRunFacts {
     unit_run_facts(bytes.as_deref(), held, worktree_exists)
 }
 
-/// The plan a Unit run serves, as its record says: the plan directory (`plans/<dir>`'s `<dir>`, `unit.plan.dir`) and
+/// The plan a Unit run serves, as its record says: the plan's name (the `<dir>` of the recorded `plans/<dir>`) and
 /// the worktree the run worked in (`worktree`), when the record names one.
 pub struct UnitPlan {
     pub dir: String,
@@ -54,12 +54,12 @@ pub struct UnitPlan {
 pub fn unit_plan_at(fgos_dir: &Path, unit_run_id: &str) -> Option<UnitPlan> {
     let dir = unit_run_dir(&fgos_dir.join("assignments"), unit_run_id)?;
     let record = read_json(&dir.join("unit.json"))?;
+    // The record holds what `normalize_plan_ref` wrote: `plans/<name>`, never the bare name.
     let plan = record
         .pointer("/unit/plan/dir")
         .and_then(Value::as_str)
-        .filter(|d| {
-            !d.is_empty() && !d.split('/').any(|p| p.is_empty() || p == "." || p == "..")
-        })?;
+        .and_then(|d| d.strip_prefix("plans/"))
+        .filter(|d| !d.is_empty() && !d.contains(['/', '\\']) && *d != "." && *d != "..")?;
     Some(UnitPlan {
         dir: plan.to_string(),
         worktree: record

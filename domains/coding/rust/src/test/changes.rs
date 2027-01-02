@@ -2,16 +2,13 @@
 //! untracked, each tagged with its source), the paths between two commits, a file's text at a revision, a commit's
 //! tree and the checkout's dirty paths. All through the pack's git adapter, never a `git` subprocess of its own.
 
+use super::adapters::LINKED_BUILD_PATHS;
 use crate::authority::git::Checkout;
 use fgos_git::{DiffEntry, DiffSides, Oid};
 use std::path::Path;
 
-/// A worktree that symlinks in `node_modules` or `target` for dependency reuse reports them as bare untracked
-/// paths: never a change.
-const SYMLINKED_BUILD_ARTIFACT_PATHS: [&str; 2] = ["node_modules", "target"];
-
 /// One changed path. A rename gives two: the old path (`status` `D`, `renamed_to`) and the new one
-/// (`renamed_from`). `source`: `committed`, `staged`, `unstaged`, `untracked`, `range` or `importer`.
+/// (`renamed_from`). `source`: `committed`, `staged`, `unstaged`, `untracked`, `range`, `named` or `importer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub path: String,
@@ -94,7 +91,7 @@ pub fn collect_changed(root: &Path, base: &str) -> Result<Collected, String> {
             &mut all,
         );
         for (path, untracked) in checkout.status()? {
-            if untracked && !SYMLINKED_BUILD_ARTIFACT_PATHS.contains(&path.as_str()) {
+            if untracked && !LINKED_BUILD_PATHS.contains(&path.as_str()) {
                 all.push(Change::new(&path, "A", "untracked"));
             }
         }
@@ -177,6 +174,17 @@ pub fn head_and_merge_base(root: &Path, base: &str) -> Result<(String, String), 
     Ok((head.as_str().to_owned(), merge_base.as_str().to_owned()))
 }
 
+/// Whether the commit `ancestor` names is in the history of the one `of` names (or is it); false when unreadable.
+pub fn is_ancestor(root: &Path, ancestor: &str, of: &str) -> bool {
+    let read = || -> Result<bool, String> {
+        let checkout = open(root)?;
+        let ancestor = checkout.resolve(ancestor)?;
+        let of = checkout.resolve(of)?;
+        Ok(checkout.merge_base(&ancestor, &of)? == ancestor)
+    };
+    read().unwrap_or(false)
+}
+
 /// The checkout's dirty paths: changed tracked paths and untracked files that are not ignored (the symlinked
 /// dependency entries left out). Empty: the working tree is exactly its HEAD.
 pub fn status_clean(root: &Path) -> Result<Vec<String>, String> {
@@ -184,6 +192,6 @@ pub fn status_clean(root: &Path) -> Result<Vec<String>, String> {
         .status()?
         .into_iter()
         .map(|(path, _)| path)
-        .filter(|path| !SYMLINKED_BUILD_ARTIFACT_PATHS.contains(&path.as_str()))
+        .filter(|path| !LINKED_BUILD_PATHS.contains(&path.as_str()))
         .collect())
 }

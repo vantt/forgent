@@ -2,7 +2,7 @@
 //! (P0, flow-blocker, goal-less slot, goal order, tail, the ceiling gate per stage, the reminder facts) is owned by
 //! `packages/work-item/rust/tests/query/value_order.rs`: its cases moved there with every assertion kept.
 use fgos_supervision::portfolio::Plan;
-use fgos_supervision::pull_order::{preparation, pull_order, Prepared, PullFacts, Work, PLAN};
+use fgos_supervision::pull_order::{open_records, pull_order, OpenRecord, PullFacts, Work, PLAN};
 use fgos_work_item::model::item::Item;
 use fgos_work_item::model::view::View;
 
@@ -42,6 +42,7 @@ fn item(id: &str, created: &str) -> Item {
         value: Default::default(),
         host: None,
         prefer_host: None,
+        intent: None,
     }
 }
 
@@ -65,8 +66,8 @@ fn plan_answering(dir: &str, status: &str, item: &str) -> Plan {
         source: vec![item.into()],
         lead: None,
         host: None,
-        prefer_host: None,
         lane: None,
+        halt: None,
         phases: vec![],
     }
 }
@@ -82,10 +83,10 @@ fn prepared(work: &Work, plans: &[Plan]) -> Vec<(String, &'static str, String)> 
         },
         PLAN,
     );
-    preparation(plans, work, &pull)
+    open_records(plans, work, &pull)
         .into_iter()
         .map(
-            |Prepared {
+            |OpenRecord {
                  key,
                  artifact,
                  status,

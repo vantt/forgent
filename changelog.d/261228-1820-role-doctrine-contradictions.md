@@ -1,0 +1,1 @@
+- Lead, shaper and supervisor personas now say what their skills already do: a lead and a shaper keep backlog rows through the work-item door, the keeper starts a new plan's lead and the supervisor restarts a gone one. `coding/deliver` no longer claims a verify after the land.

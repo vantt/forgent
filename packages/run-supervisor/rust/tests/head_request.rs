@@ -22,9 +22,9 @@ use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame, MAX_FRAME_BYTES};
 use fgos_run_supervisor::head_request::{
     identity_bind, identity_holds, identity_pending_rotation, identity_registered, identity_take,
-    store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests, HoldError, PublishRefusal,
-    WritePublisher, BIND_VERB, MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, RELEASE_CARGO_TARGET,
-    WRITE_VERB,
+    release_on_request, store_final_ticket, BusyWait, CatchUpRefusal, Config, HeadRequests,
+    HoldError, PublishRefusal, Served as ReleaseServed, Unattended, WritePublisher, BIND_VERB,
+    MAX_REQUEST_BYTES, MAX_REQUEST_VALUES, WRITE_VERB,
 };
 use serde_json::{json, Value};
 
@@ -118,8 +118,34 @@ fn stub_oid(content: &str) -> String {
     format!("{:040x}", hasher.finish())
 }
 
+// Why no existing test proves it: the socket proofs serve no host refusal, so none sees what reaches the question or
+// that its answer comes before the grant.
+#[test]
+fn the_hosts_refusal_of_a_path_precedes_the_grant_and_is_asked_only_about_a_plain_relative_path() {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let code = |path: &str| {
+        let args = json!({"path": path, "content": "x"});
+        let host = |rel: &str| {
+            asked.borrow_mut().push(rel.to_owned());
+            Some(fgos_run_supervisor::head_request::PathRefusal {
+                code: "host-code",
+                detail: "why".into(),
+            })
+        };
+        fgos_run_supervisor::head_request::granted_write(&[], host, &args)
+            .unwrap_err()
+            .code
+    };
+    for path in ["/etc/passwd", "../up.md", "a//b.md", "a\\b.md", ""] {
+        assert_eq!(code(path), "path-invalid", "{path}");
+    }
+    assert_eq!(code("a/b.md"), "host-code");
+    assert_eq!(*asked.borrow(), ["a/b.md"]);
+}
+
 fn no_publisher() -> WritePublisher {
     WritePublisher {
+        refuses_write: Arc::new(|_, _| unreachable!("no session write in this test")),
         catch_up: Arc::new(|_, _| unreachable!("no session write in this test")),
         path_clean: Arc::new(|_, _| unreachable!("no session write in this test")),
         path_oid: Arc::new(|_, _| unreachable!("no session write in this test")),
@@ -179,7 +205,8 @@ fn serve_config(
     timeout: Duration,
     configure: impl FnOnce(Config) -> Config,
 ) -> Served {
-    let dir = std::env::temp_dir().join(format!("fgos-head-req-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-req-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
@@ -199,6 +226,7 @@ fn serve_config(
         request_host_bin: None,
         check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
+        worktree: None,
         project_root: dir.clone(),
         env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
         lock_root: dir.join("gate-state/locks"),
@@ -318,7 +346,10 @@ fn serve_config(
                     .lock()
                     .unwrap()
                     .push(format!("save {paths:?} {message:?}"));
-                publish.commit.clone()
+                publish
+                    .commit
+                    .clone()
+                    .map(|commit| json!({"commit": commit, "paths": paths}))
             }
         }),
         log: Box::new(move |line| sink.lock().unwrap().push(line.to_string())),
@@ -567,6 +598,91 @@ fn a_forwarded_requests_stdin_reaches_the_host_childs_stdin_and_the_table_still_
     );
     let verdict = can_i(&served.socket, &["backlog", "add", "--input", "-"]);
     assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
+}
+
+// The test above proves stdin reaches the host for `backlog add`; no test proves the table lets each text command of
+// `backlog set` through with a text a shell would mangle.
+#[test]
+fn each_text_command_of_a_row_reaches_the_host_through_a_heads_window_with_its_text_unchanged() {
+    let text = "`git log` $HOME $(x)\n\n| a |\n|---|\n\n```sh\n# not a heading\n```\n";
+    for (name, flags) in [
+        ("append", &["--append-note"][..]),
+        ("rewrite", &["--rewrite", "why"][..]),
+        ("replace", &["--replace", "done-when"][..]),
+    ] {
+        let served = serve_stdin_host(&format!("row-text-{name}"));
+        let mut argv = vec!["backlog", "set", "p-aaaaaaaaaa"];
+        argv.extend_from_slice(flags);
+        let body = if name == "replace" {
+            json!({"old": "a", "new": text}).to_string()
+        } else {
+            text.to_owned()
+        };
+        let reply = ask_argv_with_stdin(&served.socket, &argv, &body);
+        assert_eq!(reply["result"], "done", "{name}: {reply}");
+        assert_eq!(fs::read_to_string(served.dir.join("stdin")).unwrap(), body);
+        assert_eq!(
+            fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+            format!("{} --json", argv.join(" "))
+        );
+    }
+}
+
+// No existing test proves the window's private copies are removed after the host answers; a handoff has two of them.
+#[test]
+fn a_handoffs_private_file_copies_reach_the_host_and_are_gone_after_it_answers_or_fails() {
+    for (name, ending) in [
+        ("ok", "echo '{\"data\":{\"ok\":true}}'"),
+        ("fail", "exit 3"),
+    ] {
+        let served = serve_config(
+            &format!("handoff-copies-{name}"),
+            &format!(
+                "echo \"$@\" > \"$OUT/argv\"; for a in \"$@\"; do case \"$a\" in */window-file-*) cat \"$a\" >> \"$OUT/seen\";; esac; done; {ending}"
+            ),
+            Ok(true),
+            Identity::default(),
+            &[],
+            Duration::from_secs(5),
+            |mut cfg| {
+                cfg.persona = "lead".into();
+                cfg.role = "head:lead-x".into();
+                cfg
+            },
+        );
+        fs::write(served.dir.join("locate.json"), "LOCATE").unwrap();
+        fs::write(served.dir.join("material.md"), "MATERIAL").unwrap();
+        let reply = ask_argv(
+            &served.socket,
+            &[
+                "knowledge",
+                "handoff",
+                "--capture-id",
+                "c",
+                "--request",
+                "r",
+                "--locate-file",
+                "locate.json",
+                "--material-file",
+                "material.md",
+            ],
+        );
+        assert_eq!(
+            reply["result"],
+            if name == "ok" { "done" } else { "refused" },
+            "{reply}"
+        );
+        assert_eq!(
+            fs::read_to_string(served.dir.join("seen")).unwrap(),
+            "LOCATEMATERIAL"
+        );
+        let left: Vec<_> = fs::read_dir(&served.dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("window-file-"))
+            .collect();
+        assert!(left.is_empty(), "{name}: {left:?}");
+    }
 }
 
 #[test]
@@ -827,6 +943,26 @@ fn a_verb_that_outlives_its_limit_is_killed_and_refused_verb_timeout() {
     let reply = ask(&served.socket, "session start");
     assert_eq!(reply["code"], "verb-timeout");
     assert!(started.elapsed() < Duration::from_secs(10));
+    // Only `workflow propose` is given longer than one verb timeout.
+    use fgos_run_supervisor::head_request::verb_timeout_factor;
+    assert_eq!(verb_timeout_factor(&["workflow", "propose", "--json"]), 3);
+    assert_eq!(verb_timeout_factor(&["workflow", "status"]), 1);
+    assert_eq!(verb_timeout_factor(&["backlog", "add"]), 1);
+    // And the supervisor waits that long for it: a host slower than one timeout still answers.
+    let slow = serve_config(
+        "slow-propose",
+        "sleep 1; echo '{\"data\":{}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_millis(600),
+        |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg
+        },
+    );
+    let reply = ask_argv(&slow.socket, &["workflow", "propose"]);
+    assert_eq!(reply["result"], "done", "{reply}");
 }
 
 #[test]
@@ -1302,10 +1438,13 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
 
 /// A lead's request socket over a project that is a git repository with one linked worktree beside it.
 fn serve_lead(name: &str, recipe: &Value) -> (Served, PathBuf) {
-    let body = release_host(recipe, "free");
+    serve_lead_hosting(name, &release_host(recipe, "free"))
+}
+
+fn serve_lead_hosting(name: &str, body: &str) -> (Served, PathBuf) {
     let served = serve_config(
         name,
-        &body,
+        body,
         Ok(true),
         Identity::default(),
         &[],
@@ -1383,8 +1522,10 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
         .join(".fgos/runtime/head-tickets/lead-x/chk1.log");
     assert_eq!(
         settled["result"]["checks"],
-        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log, "origin": "inherited"}])
+        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log, "origin": "incomplete"}])
     );
+    // `false` names no failing test, so its red at the branch point is not comparable and is never "no new red".
+    assert_eq!(settled["result"]["noNewRed"], false, "{settled}");
     // The checks ran in the check checkout of the worktree's committed tip, not in the worktree, and the checkout
     // is gone afterwards; the ticket names the tip it checked.
     let name = served.dir.file_name().unwrap().to_string_lossy();
@@ -1439,13 +1580,54 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
 }
 
 #[test]
+fn a_slow_check_checkout_creation_still_reaches_the_checks_while_other_host_calls_keep_the_verb_timeout(
+) {
+    let recipe = json!({"reversible": false, "checks": [["true"]], "apply": ["true"]});
+    // The fixture's verb timeout is 5 s: the creation outlasts it, the removal never answers.
+    let body = format!(
+        "case \"$*\" in \"worktree create\"*) sleep 7;; \"worktree remove\"*) exec sleep 60;; esac\n{}",
+        release_host(&recipe, "free")
+    );
+    let (served, worktree) = serve_lead_hosting("release-check-slow-checkout", &body);
+    check_request(
+        &served.socket,
+        "slow1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/slow1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert_eq!(settled["result"]["green"], true, "{settled}");
+    let note = settled["result"]["note"].as_str().unwrap_or_default();
+    assert!(
+        note.contains("fgos worktree remove: the host gave no answer within 5 s"),
+        "{settled}"
+    );
+    assert!(note.contains("run the request again"), "{settled}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+/// A shell command that writes the check's report, naming `failing` as the whole of its red.
+fn report_of(failing: &[&str]) -> String {
+    let failing: Vec<Value> = failing
+        .iter()
+        .map(|name| json!({"adapter": "x", "suite": "s", "classname": "", "name": name}))
+        .collect();
+    let line = json!({"testsRun": 1, "failing": failing, "namesAreWholeFailure": true});
+    format!("printf '%s\\n' '{line}' >> \"$FGOS_VERIFY_REPORT\"")
+}
+
+#[test]
 fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_point_in_the_ticket(
 ) {
     let recipe = json!({
         "reversible": false,
         "checks": [
-            ["sh", "-c", "printf 'not ok 9 - from a green check\\n'"],
-            ["sh", "-c", "printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
+            ["sh", "-c", report_of(&["from a green check"])],
+            ["sh", "-c", format!("echo \"only=$FGOS_TEST_ONLY_NAMES\"; {}; exit 1", report_of(&["breaks the frame", "m::t"]))]
         ],
         "apply": ["touch", "applied"]
     });
@@ -1473,9 +1655,13 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
             .as_str()
             .expect("a red check names its log"),
     );
-    assert!(fs::read_to_string(log)
-        .unwrap()
-        .contains("breaks the frame"));
+    let logged = fs::read_to_string(log).unwrap();
+    // The tip ran unnarrowed; the branch point got the tip's failing names.
+    assert!(logged.contains("only=\n"), "{logged}");
+    assert!(
+        logged.contains(r#"only=["breaks the frame","m::t"]"#),
+        "{logged}"
+    );
     // The red check reran once at the branch point (main's HEAD), red there with the same names: inherited.
     assert!(checks[0].get("origin").is_none(), "{settled}");
     assert_eq!(checks[1]["origin"], "inherited", "{settled}");
@@ -1487,7 +1673,7 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
 fn a_red_check_inside_release_run_names_its_log_and_failing_tests_in_the_ticket() {
     let recipe = json!({
         "reversible": false,
-        "checks": [["sh", "-c", "printf 'not ok 2 - breaks the frame\\n'; exit 1"]],
+        "checks": [["sh", "-c", format!("{}; exit 1", report_of(&["breaks the frame"]))]],
         "apply": ["touch", "applied"]
     });
     let served = serve_config(
@@ -1794,6 +1980,51 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
 }
 
 #[test]
+fn a_free_gate_seat_goes_to_the_longest_waiting_live_check() {
+    let (served, worktree) = serve_lead("gate-order", &gate_recipe(1, "ran"));
+    let dir = served.dir.join("gate-state/locks/gate");
+    fs::create_dir_all(&dir).unwrap();
+    let mut waiter = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let runner = fgos_process::facts::identity_of(fgos_process::ProcId(waiter.id()))
+        .unwrap()
+        .to_record()
+        .to_json();
+    let now = fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    fs::write(
+        dir.join("earlier.waiting.json"),
+        json!({"role": "head:lead-y", "ticket": "earlier", "since": now,
+            "arrived": "2020-01-01T00:00:00.000Z", "runner": runner})
+        .to_string(),
+    )
+    .unwrap();
+    let ask = |id: &str| {
+        check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy()}),
+        );
+        settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        )
+    };
+    // The seat is free, but an earlier check is in line for it.
+    let settled = ask("go1");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(!served.dir.join("ran").exists());
+    // Its process dies: the marker it left holds nothing, though it is still fresh.
+    let _ = waiter.kill();
+    let _ = waiter.wait();
+    let settled = ask("go2");
+    assert_eq!(settled["state"], "done", "{settled}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
 fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and_makes_no_checkout()
 {
     let body = release_host(&gate_recipe(1, "ran"), "free");
@@ -1884,27 +2115,75 @@ fn a_release_check_below_the_disk_floor_is_refused_capacity_held_and_makes_no_ch
 }
 
 #[test]
-fn two_gates_at_ceiling_two_both_run() {
-    let (served, worktree) = serve_lead("gate-two", &gate_recipe(2, "ran"));
-    let root = served.dir.join("gate-state");
-    let mut holder = hold_gate_seat(&root, 0);
+fn two_gates_at_ceiling_two_both_run_each_in_its_seats_own_build_directories() {
+    let recipe = json!({
+        "reversible": false,
+        "gate": {"ceiling": 2, "waitSec": 1},
+        "buildDirEnv": ["CARGO_TARGET_DIR", "TOOL_CACHE"],
+        "checks": [["sh", "-c", "printf '%s\\n%s' \"$CARGO_TARGET_DIR\" \"$TOOL_CACHE\" > \"$OUT/dirs\""]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("gate-two", &recipe);
+    let root = fs::canonicalize(&served.dir).unwrap();
+    let built = |id: &str| {
+        check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy(), "noReuse": true}),
+        );
+        let settled = settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        );
+        assert_eq!(settled["state"], "done", "{settled}");
+        let dirs = fs::read_to_string(served.dir.join("dirs")).unwrap();
+        dirs.lines().map(PathBuf::from).collect::<Vec<_>>()
+    };
+    let of_seat = |seat: u64| {
+        ["CARGO_TARGET_DIR", "TOOL_CACHE"]
+            .map(|env| root.join(fgos_convention::gate_seat_directory(seat, env).unwrap()))
+            .to_vec()
+    };
+    let mut holder = hold_gate_seat(&served.dir.join("gate-state"), 0);
+    assert_eq!(built("gt1"), of_seat(1), "the second seat was free");
+    let _ = holder.kill();
+    let _ = holder.wait();
+    assert_eq!(built("gt2"), of_seat(0));
+    assert_eq!(
+        of_seat(0)[0],
+        root.join(&fgos_convention::build_directory("release").path)
+    );
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_project_with_only_a_shell_names_its_own_build_directory_variable() {
+    let recipe = json!({
+        "reversible": false,
+        "buildDirEnv": ["SHELL_CACHE"],
+        "checks": [["sh", "-c", "printf '%s|%s' \"$SHELL_CACHE\" \"$CARGO_TARGET_DIR\" > \"$OUT/dirs\""]],
+        "apply": ["touch", "applied"]
+    });
+    let (served, worktree) = serve_lead("gate-shell-only", &recipe);
     check_request(
         &served.socket,
-        "gt1",
+        "sh1",
         &json!({"worktree": worktree.to_string_lossy()}),
     );
     let settled = settled_ticket(
         &served
             .dir
-            .join(".fgos/runtime/head-tickets/lead-x/gt1.json"),
+            .join(".fgos/runtime/head-tickets/lead-x/sh1.json"),
     );
+    assert_eq!(settled["state"], "done", "{settled}");
+    let expected = fs::canonicalize(&served.dir)
+        .unwrap()
+        .join(fgos_convention::gate_seat_directory(0, "SHELL_CACHE").unwrap());
     assert_eq!(
-        settled["state"], "done",
-        "the second seat was free: {settled}"
+        fs::read_to_string(served.dir.join("dirs")).unwrap(),
+        format!("{}|", expected.display())
     );
-    assert!(served.dir.join("ran").exists());
-    let _ = holder.kill();
-    let _ = holder.wait();
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -2336,10 +2615,10 @@ fn release_checks_carry_the_dedicated_release_cargo_target_never_the_land_target
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let land_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(fgos_git::LAND_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("land").path);
     assert_ne!(expected_target, land_target);
     for out in ["check-cargo-target", "check-cargo-target-2"] {
         assert_eq!(
@@ -2388,7 +2667,7 @@ fn a_release_check_step_holds_the_release_build_target_open_while_it_runs_so_a_t
     assert!(started.exists(), "the check step never started");
     let target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     let meta =
         fs::metadata(&target).expect("the release target directory exists while the step runs");
     let users = facts::file_users(meta.dev(), meta.ino());
@@ -2445,7 +2724,7 @@ fn release_run_checks_carry_the_dedicated_release_cargo_target_and_keep_checkout
     assert_eq!(settled["state"], "done", "{settled}");
     let expected_target = fs::canonicalize(&served.dir)
         .unwrap()
-        .join(RELEASE_CARGO_TARGET);
+        .join(&fgos_convention::build_directory("release").path);
     assert_eq!(
         fs::read_to_string(served.dir.join("run-cargo-target")).unwrap(),
         expected_target.to_string_lossy()
@@ -3032,7 +3311,8 @@ fn reaper_settles_the_dead_ticket_of_an_ambiguous_checkout_names_the_unjudged_on
 }
 
 fn reap_scratch_project(tag: &str) -> PathBuf {
-    let base = std::env::temp_dir().join(format!("fgos-reap-{tag}-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-reap-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let project = base.join("proj");
     fs::create_dir_all(&project).unwrap();
@@ -3805,6 +4085,29 @@ fn a_catch_up_land_reaches_the_host_verb_for_the_supervisor_alone_and_carries_it
     }
 }
 
+/// The built `fgos` host. A run of the tests of selected packages builds no binary of another package, so
+/// the test builds it itself.
+fn built_host() -> &'static Path {
+    static HOST: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| {
+        let out = std::process::Command::new(env!("CARGO"))
+            .args(["build", "--locked", "-p", "fgos", "--bin", "fgos"])
+            .arg("--message-format=json")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "fgos does not build");
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|message| message["target"]["name"] == "fgos")
+            .find_map(|message| message["executable"].as_str().map(PathBuf::from))
+            .expect("no binary fgos")
+    })
+}
+
 // The ticket-read proof above uses a script host; this one runs the real `fgos git status <ticket>` through the
 // socket against a release ticket stored under the head's own linked worktree (not the shared project root), for
 // the two personas that may read it, and shows the read changes nothing.
@@ -3815,17 +4118,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
         eprintln!("skip: running under the fgOS gate");
         return;
     }
-    let host = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("fgos");
-    assert!(
-        host.is_file(),
-        "build the host first: cargo build -p fgos --bin fgos"
-    );
+    let host = built_host();
     for (persona, role) in [
         ("lead", "head:lead-ticket-proof"),
         ("supervisor", "head:supervisor-ticket-proof"),
@@ -3890,7 +4183,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
 
         let state = main.join("state");
         fgos_identity::machine::mint_here(&state).unwrap();
-        let mut envelope = session_envelope(&worktree, &host);
+        let mut envelope = session_envelope(&worktree, host);
         envelope["session"]["projectRoot"] = json!(main);
         envelope["session"]["role"] = json!(role);
         envelope["session"]["persona"] = json!(persona);
@@ -3943,6 +4236,106 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
     }
 }
 
+// Why no existing test proves it: the close is proved at the door in the caller's own process; only the window shows a
+// confined lead's close reading the trunk and writing the plan with its row through the real host.
+#[test]
+fn close_plan_runs_once_through_a_leads_request_window_and_closes_the_cited_row() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let host = built_host();
+    let served = serve(
+        "close-plan-window",
+        DONE_LINE,
+        Ok(true),
+        &[],
+        Duration::from_secs(60),
+    );
+    let main = &served.dir;
+    let home = main.join("home");
+    fs::create_dir_all(&home).unwrap();
+    commit_in(main);
+    fs::create_dir_all(main.join(".git/fgos/events/locks")).unwrap();
+    for path in [".git/fgos", ".git/fgos/events/locks"] {
+        fs::set_permissions(main.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::create_dir_all(main.join(".fgos")).unwrap();
+    // The rows' domain, which this bare project must declare itself: the built host runs no release.
+    fs::create_dir_all(main.join("domains/coding")).unwrap();
+    fs::write(
+        main.join("domains/coding/compiled.json"),
+        r#"{"registry":{"classification":{"kind":["task"]}}}"#,
+    )
+    .unwrap();
+    let state = main.join("state");
+    fgos_identity::machine::mint_here(&state).unwrap();
+    let mut envelope = session_envelope(main, host);
+    envelope["session"]["projectRoot"] = json!(main);
+    envelope["session"]["role"] = json!("head:lead-close-proof");
+    envelope["session"]["persona"] = json!("lead");
+    envelope["steps"] = json!([{"env": {
+        "PATH": std::env::var("PATH").unwrap(), "HOME": home, "FGOS_STATE_ROOT": state,
+    }}]);
+    register(&state, "att-own", &["head:lead-close-proof"]);
+    let (_, server) = HeadRequests::from_envelope(&envelope, main, &state, &no_publisher())
+        .unwrap()
+        .unwrap();
+    let socket = main.join("project.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let through = |frame: Value| {
+        let socket = socket.clone();
+        let client = std::thread::spawn(move || request(&socket, &frame));
+        while !client.is_finished() {
+            server.poll(&listener);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let reply = client.join().unwrap();
+        assert_eq!(reply["result"], "done", "{reply}");
+        reply["data"].clone()
+    };
+
+    let row =
+        json!({"title": "A row", "why": "w", "doneWhen": "d", "notes": "n", "area": "platform"});
+    let added = through(json!({"type": "REQUEST", "id": "r1", "verb": "fgos",
+        "args": {"argv": ["backlog", "add", "--input", "-", "--json"], "stdin": row.to_string()}}));
+    let added = added.get("data").unwrap_or(&added);
+    let id = added["id"].as_str().unwrap_or_else(|| panic!("{added}"));
+
+    let plan = main.join("plans/261231-0000-window");
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(
+        plan.join("plan.md"),
+        format!("---\ncontract: plan-v1\nstatus: running\nsource:\n  - {id}\n---\n\n# Window\n"),
+    )
+    .unwrap();
+    for step in [
+        &["add", "plans/261231-0000-window"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "plan",
+        ][..],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(step)
+            .current_dir(main)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    let closed = through(json!({"type": "REQUEST", "id": "r2", "verb": "fgos",
+        "args": {"argv": ["backlog", "set", "plan:261231-0000-window", "--status", "done", "--json"]}}));
+    let closed = closed.get("data").unwrap_or(&closed);
+    assert_eq!(closed["closed"], json!([id]), "{closed}");
+}
+
 // The argv-window proof above uses a script host and cannot observe store admission or topology.
 // This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
 #[test]
@@ -3951,18 +4344,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         eprintln!("skip: a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_untouched: running under the fgOS gate");
         return;
     }
-    // Like the suite's harness artifacts, the host is built before the tests, never inside one.
-    let host = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("fgos");
-    assert!(
-        host.is_file(),
-        "build the host first: cargo build -p fgos --bin fgos"
-    );
+    let host = built_host();
     // The last case is a head whose recorded root is the linked worktree itself: the verb still runs in the project.
     for (nested, from_worktree) in [(false, false), (true, false), (false, true)] {
         let served = serve(
@@ -4139,22 +4521,35 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
                 );
             }
         }
-        let events =
-            fs::read_to_string(served.dir.join(".git/fgos/events/project/active.jsonl")).unwrap();
-        let stored: Value = events
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .find(|event| event["payload"]["ref"] == "plan:store-proof")
+        // A test reads no file of the store: the host, asked from the project's root, answers what it kept.
+        let asked = std::process::Command::new(host)
+            .args(["supervisor", "queue", "--json"])
+            .current_dir(&project)
+            .envs([("HOME", &home), ("FGOS_STATE_ROOT", &state)])
+            .output()
             .unwrap();
-        let event_id = stored["payload"]["id"].as_str().unwrap();
+        let answered = String::from_utf8_lossy(&asked.stdout).into_owned();
+        assert!(
+            asked.status.success(),
+            "{answered}{}",
+            String::from_utf8_lossy(&asked.stderr)
+        );
+        let queue: Value = serde_json::from_str(&answered).unwrap();
+        let stored = queue["data"]["events"]
+            .as_array()
+            .expect("queue events")
+            .iter()
+            .find(|event| event["ref"] == "plan:store-proof")
+            .unwrap_or_else(|| panic!("the raised event is not in the store: {queue}"));
         assert_eq!(
-            reply["data"]["id"], event_id,
+            reply["data"]["id"], stored["id"],
             "the reply names the stored event"
         );
-        assert!(events.contains("plan:store-proof"), "{events}");
         assert!(
-            events.contains("linked checkout needs coordination"),
-            "{events}"
+            stored
+                .to_string()
+                .contains("linked checkout needs coordination"),
+            "{stored}"
         );
         assert_eq!(
             fs::read_to_string(snapshot.join("installation/snapshot.json")).unwrap(),
@@ -4224,7 +4619,7 @@ if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise"
 fi
 if [ -e "$OUT/refuse-ask" ] && grep -q 'questions ask' "$OUT/in.$$"; then
   rm -f "$OUT/in.$$"
-  echo '{"result":"error","code":"event-store-no-repository","message":"there is no repository"}'
+  echo '{"result":"error","code":"store-no-repository","message":"there is no repository"}'
   exit 70
 fi
 rm -f "$OUT/in.$$"
@@ -4311,11 +4706,19 @@ fn a_confined_shaper_records_its_question_lands_its_own_branch_and_mails_the_sec
 fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_mailed_to_the_secretary(
 ) {
     let served = serve_shaper("shaper-refused");
-    // `session write` is not a shaper row: refused by the table, twice, raised once.
+    // A refused read lost nothing and a refused recording stops no work: neither is raised.
+    for argv in [
+        ["session", "read", "other"],
+        ["metrics", "record", "--nonsense"],
+    ] {
+        let refused = ask_argv(&served.socket, &argv);
+        assert_ne!(refused["result"], "done", "{argv:?}: {refused}");
+    }
+    // `release run` is not a shaper row: refused by the table, twice, raised once.
     for _ in 0..2 {
         let refused = request(
             &served.socket,
-            &json!({"type": "REQUEST", "id": "w1", "verb": "session write", "args": {}}),
+            &json!({"type": "REQUEST", "id": "w1", "verb": "release run", "args": {}}),
         );
         assert_eq!(refused["code"], "verb-not-granted", "{refused}");
     }
@@ -4323,7 +4726,7 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
     assert_eq!(calls.matches("ARGV supervisor raise").count(), 1, "{calls}");
     assert!(
         calls.contains(
-            "--kind coordination-help --ref head:shaper-x --reason session write: verb-not-granted"
+            "--kind coordination-help --ref head:shaper-x --reason release run: verb-not-granted"
         ),
         "{calls}"
     );
@@ -4338,7 +4741,7 @@ fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_
     assert_eq!(refused["code"], "verb-failed", "{refused}");
     let calls = calls_after(&served, "mailbox send");
     assert!(
-        calls.contains("--reason questions ask: event-store-no-repository"),
+        calls.contains("--reason questions ask: store-no-repository"),
         "{calls}"
     );
     assert!(
@@ -4357,7 +4760,7 @@ fn a_failed_incident_raise_for_a_refused_shaper_is_retried_until_it_succeeds() {
     let refuse = |id: &str| {
         let refused = request(
             &served.socket,
-            &json!({"type": "REQUEST", "id": id, "verb": "session write", "args": {}}),
+            &json!({"type": "REQUEST", "id": id, "verb": "release run", "args": {}}),
         );
         assert_eq!(refused["code"], "verb-not-granted", "{refused}");
     };
@@ -4497,9 +4900,11 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "role-not-held",
             "role-pending-rotation",
             "role-take-failed",
+            "save-conflict-open",
             "save-failed",
             "save-needs-linked-worktree",
             "save-nothing-to-commit",
+            "save-paths-not-committed",
             "session-bind-failed",
             "session-not-registered",
             "ticket-unknown",
@@ -4507,10 +4912,12 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "verb-failed",
             "verb-not-granted",
             "verb-timeout",
+            "verify-worktree-busy",
             "write-base-stale",
             "write-branch-ahead",
             "write-catch-up-refused",
             "write-failed",
+            "write-file-printed",
             "write-outside-footprint",
             "write-path-dirty",
             "write-path-unreadable"
@@ -4534,13 +4941,14 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "questions answer",
             "questions ask",
             "questions cancel",
+            "questions click",
             "release check",
             "release run",
-            "request result",
             "run",
             "session answered",
             "session bind session",
             "session finish",
+            "session hold",
             "session restore role",
             "session rotate",
             "session save",
@@ -4549,6 +4957,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "session write",
             "supervisor done",
             "supervisor widen",
+            "ticket",
             "workflow gate",
             "workflow start",
             "worktree create"
@@ -4570,7 +4979,8 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
 // ---- Identity's side of the role check, against a real state root -----------------------------------
 
 fn state_root(name: &str, machine_id: bool) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-head-id-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-id-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     if machine_id {
@@ -4701,7 +5111,8 @@ fn session_envelope(dir: &Path, script: &Path) -> Value {
 #[test]
 fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_session_asks_for_none(
 ) {
-    let dir = std::env::temp_dir().join(format!("fgos-head-env-bad-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-env-bad-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let root = state_root("env-bad", true);
     let script = dir.join("host.sh");
@@ -4779,7 +5190,8 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
 
 #[test]
 fn a_server_built_from_an_envelope_runs_the_route_with_the_first_process_steps_environment_only() {
-    let dir = std::env::temp_dir().join(format!("fgos-head-env-ok-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-env-ok-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
@@ -5032,7 +5444,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         pid,
         start_time: facts::identity_of(ProcId(pid)).unwrap().start_time,
     };
-    let dir = std::env::temp_dir().join(format!("fgos-head-req-bind-{pid}"));
+    let dir = fgos_process::test_support::temp_dir().join(format!("fgos-head-req-bind-{pid}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let socket = dir.join("req.sock");
@@ -5046,6 +5458,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         request_host_bin: None,
         check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
+        worktree: None,
         project_root: dir.clone(),
         env: BTreeMap::new(),
         lock_root: dir.join("locks"),
@@ -5412,7 +5825,7 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
 #[test]
 fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
     for stale in [false, true] {
-        // The host's `request result` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
+        // The host's `ticket` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
         // a ticket is read is owned by head_ticket's own tests; this proof is about the write ticket's settling.
         let script = r#"printf '{"result":"done","data":%s}\n' "$(cat "$OUT/.fgos/runtime/head-tickets/secretary-miu/w1.json")""#.to_string();
         let served = serve_config(
@@ -5504,7 +5917,7 @@ fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a
         );
         let read = request(
             &served.socket,
-            &json!({"type":"REQUEST", "id":"read2", "verb":"request result", "args":{"id":"w1"}}),
+            &json!({"type":"REQUEST", "id":"read2", "verb":"ticket", "args":{"id":"w1"}}),
         );
         if stale {
             assert_eq!(ticket["code"], "write-base-stale", "{ticket}");
@@ -6088,10 +6501,10 @@ fn head_write_refuses_a_file_that_appears_under_a_directory_grant_while_the_writ
 
 #[test]
 fn head_write_needs_the_role_and_the_verb_in_the_grant_before_any_file_is_touched() {
-    // A secretary holds `session write`; a lead's rows do not name it.
+    // A secretary holds `session write`; a coach's rows do not name it.
     for (holds, persona, code) in [
         (Ok(false), "secretary", "role-not-held"),
-        (Ok(true), "lead", "verb-not-granted"),
+        (Ok(true), "coach", "verb-not-granted"),
     ] {
         let served = serve_config(
             "write-gate",
@@ -6238,6 +6651,81 @@ fn head_save_of_a_path_outside_the_grant_is_refused_and_commits_nothing() {
 }
 
 #[test]
+fn head_save_of_a_granted_worktree_commits_there_anything_but_its_project_files() {
+    let publish = Publish::default();
+    let tree =
+        fgos_process::test_support::temp_dir().join(format!("save-tree-{}", std::process::id()));
+    fs::create_dir_all(&tree).unwrap();
+    fs::write(tree.join(".git"), "gitdir: /elsewhere/worktrees/plan\n").unwrap();
+    let granted = tree.clone();
+    let served = serve_config(
+        "save-worktree",
+        DONE_LINE,
+        Ok(true),
+        Identity {
+            publish: publish.clone(),
+            ..Identity::default()
+        },
+        &[SAVE_VERB],
+        Duration::from_secs(5),
+        move |mut cfg| {
+            cfg.persona = "lead".into();
+            cfg.writes = vec!["plans/d".into()];
+            cfg.worktree = Some(granted);
+            cfg
+        },
+    );
+    let reply = save_request(&served, json!({"paths": ["src/a.rs"], "message": "m"}));
+    assert_eq!(reply["result"], "done", "{reply}");
+    let reply = save_request(
+        &served,
+        json!({"paths": [".fgos/config.yaml"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "path-outside-grant", "{reply}");
+    let _ = fs::remove_dir_all(&tree);
+}
+
+#[test]
+fn a_save_refused_for_a_shapers_open_conflict_names_the_files_and_raises_no_help_event() {
+    let served = serve_config(
+        "save-conflict",
+        RECORDING_HOST,
+        Ok(true),
+        Identity::default(),
+        &[SAVE_VERB],
+        Duration::from_secs(10),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            cfg.writes = vec!["plans/discussions".into()];
+            cfg.save_commit = Box::new(|_, _, _| {
+                Err(refusal(
+                    "save-conflict-open",
+                    "plans/discussions/d/DISCUSSION.md",
+                ))
+            });
+            cfg
+        },
+    );
+    fs::write(served.dir.join(".git"), "gitdir: /elsewhere/worktrees/w\n").unwrap();
+    let reply = save_request(
+        &served,
+        json!({"paths": ["plans/discussions/d/DISCUSSION.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-conflict-open", "{reply}");
+    assert_eq!(reply["detail"], "plans/discussions/d/DISCUSSION.md");
+    // A later refused door is raised: by then an earlier raise would be in the same record.
+    let refused = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "w1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(refused["code"], "verb-not-granted", "{refused}");
+    let calls = calls_after(&served, "supervisor raise");
+    assert_eq!(calls.matches("ARGV supervisor raise").count(), 1, "{calls}");
+    assert!(!calls.contains("save-conflict-open"), "{calls}");
+}
+
+#[test]
 fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
     let publish = Publish {
         commit: Err(refusal(
@@ -6252,6 +6740,24 @@ fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
         json!({"paths": ["docs/backlog.md"], "message": "m"}),
     );
     assert_eq!(reply["code"], "save-nothing-to-commit", "{reply}");
+}
+
+#[test]
+fn a_save_that_committed_the_merge_and_not_the_paths_is_not_answered_save_failed() {
+    let publish = Publish {
+        commit: Err(refusal(
+            "save-paths-not-committed",
+            "the merge is committed as abc",
+        )),
+        ..Publish::default()
+    };
+    let served = save_served("save-partial", &publish, true);
+    let reply = save_request(
+        &served,
+        json!({"paths": ["docs/backlog.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-paths-not-committed", "{reply}");
+    assert_eq!(reply["detail"], "the merge is committed as abc");
 }
 
 #[test]
@@ -6578,7 +7084,7 @@ fn ask_result(socket: &Path, id: Option<&str>) -> Value {
     let args = id.map_or(json!({}), |id| json!({"id": id}));
     request(
         socket,
-        &json!({"type": "REQUEST", "id": "rd", "verb": "request result", "args": args}),
+        &json!({"type": "REQUEST", "id": "rd", "verb": "ticket", "args": args}),
     )
 }
 
@@ -6663,7 +7169,7 @@ fn request_result_stores_runner_gone_for_a_dead_runner_of_any_verb_and_leaves_a_
 }
 
 /// A live runner whose run ended but whose final write failed (a full disk) does not leave its ticket `running`:
-/// the settled answer is kept by the supervisor and stored by the next `request result` read, so the head gets the
+/// the settled answer is kept by the supervisor and stored by the next `ticket` read, so the head gets the
 /// run's own result, not a ticket that never settles.
 #[test]
 fn a_final_ticket_write_lost_to_a_full_disk_is_stored_by_the_next_result_read() {
@@ -6885,6 +7391,34 @@ fn a_dead_release_runner_of_another_boot_is_settled_without_signalling_its_sessi
 }
 
 /// Write a waiting marker for a lead check into the served project's gate pool.
+#[test]
+fn the_gate_queue_names_the_seat_holder_before_the_waiting_and_skips_a_record_no_one_holds() {
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-queue-{}", std::process::id()));
+    let gate = root.join("locks/gate");
+    write_waiting_marker(&root, "chk-late", &iso_at(-10));
+    let holder = |k: u64, role: &str| {
+        fs::write(
+            gate.join(format!("{k}.holder.json")),
+            json!({"role": role, "ticket": "run", "since": iso_at(-20)}).to_string(),
+        )
+        .unwrap();
+    };
+    holder(0, "head:lead-crashed");
+    holder(1, "head:lead-inside");
+    let _seat = fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new("gate", gate.join("1.lock")),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        0,
+    );
+    assert_eq!(
+        fgos_run_supervisor::head_request::gate_queue(&root.join("locks")),
+        ["head:lead-inside", "head:lead-x"]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
 fn write_waiting_marker(root: &Path, ticket: &str, since: &str) -> PathBuf {
     let dir = root.join("locks/gate");
     fs::create_dir_all(&dir).unwrap();
@@ -7070,22 +7604,9 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
 }
 
 #[test]
-fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behind() {
-    let (served, worktree) = serve_lead("gate-check-no-yield", &gate_recipe(1, "ran"));
+fn a_check_that_gives_up_waiting_leaves_no_marker_behind() {
+    let (served, worktree) = serve_lead("gate-check-marker", &gate_recipe(1, "ran"));
     let root = served.dir.join("gate-state");
-    write_waiting_marker(&root, "chk-other", &iso_at(0));
-    check_request(
-        &served.socket,
-        "cy1",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/cy1.json"),
-    );
-    assert_eq!(settled["state"], "done", "{settled}");
-    assert!(served.dir.join("ran").exists());
 
     // A check that queues writes its own marker and removes it when it gives up.
     let mut holder = hold_gate_seat(&root, 0);
@@ -7271,7 +7792,7 @@ fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_mark
     );
 
     // The running ticket names the holder of the seat the check is queued behind, so a lead reading
-    // `fgos request result` sees who it waits for instead of a silent wait.
+    // `fgos ticket list` sees who it waits for instead of a silent wait.
     let until = Instant::now() + Duration::from_secs(30);
     loop {
         let running: Value = fs::read_to_string(&ticket)
@@ -7336,7 +7857,8 @@ fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_mark
 
 #[test]
 fn the_retired_route_name_head_request_is_refused_head_restart_required_naming_both_releases() {
-    let root = std::env::temp_dir().join(format!("fgos-head-restart-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-restart-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let run_dir = root.join("run");
     fs::create_dir_all(&run_dir).unwrap();
@@ -7433,4 +7955,160 @@ fn head_write_line_adds_one_line_at_the_top_or_bottom_of_a_file_over_the_frame_c
     assert!(fs::read_to_string(&backlog)
         .unwrap()
         .starts_with("first\nrow\n"));
+}
+
+/// The release the keeper's job makes for an open request, over the fake host [`release_host`].
+#[test]
+fn a_requested_release_runs_with_no_head_stays_silent_and_a_failed_commit_is_not_run_again() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-unattended-release-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let serve = |recipe: &Value| {
+        let script = dir.join("host.sh");
+        let _ = fs::remove_file(&script);
+        fgos_process::test_support::install_script(
+            &script,
+            format!("#!/bin/sh\n{}\n", release_host(recipe, "free")).as_bytes(),
+        );
+        release_on_request(Unattended {
+            root: dir.clone(),
+            host_bin: script.to_string_lossy().into_owned(),
+            environment: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+            lock_root: dir.join("gate-state/locks"),
+            log: Box::new(|_| {}),
+        })
+        .unwrap()
+    };
+    let passing = json!({"reversible": true, "apply": ["sh", "-c", "echo x >> \"$OUT/applied\""], "rollback": ["true"]});
+    let failing = json!({"reversible": true, "checks": [["sh", "-c", "echo x >> \"$OUT/checked\"; false"]], "apply": ["true"], "rollback": ["true"]});
+    let lines = |name: &str| fs::read_to_string(dir.join(name)).map_or(0, |t| t.lines().count());
+
+    let tip = commit_in(&dir);
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Done {
+            outcome: "released"
+        }
+    );
+    assert_eq!(read_release_state(&dir), json!({"released": tip}));
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Done {
+            outcome: "nothing-new"
+        }
+    );
+    assert_eq!(lines("applied"), 1);
+    // Success says nothing to the owner.
+    let asked = fs::read_to_string(dir.join("questions")).unwrap_or_default();
+    assert!(!asked.contains("release applied"), "{asked}");
+
+    let next = commit_in(&dir);
+    let ReleaseServed::Failed { subject, reason } = serve(&failing) else {
+        panic!("a red check fails the release");
+    };
+    assert!(
+        reason.contains("checks-failed") && reason.contains(&next),
+        "{reason}"
+    );
+    let ticket: Value = serde_json::from_str(
+        &fs::read_to_string(dir.join(format!(".fgos/runtime/head-tickets/keeper/{subject}.json")))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ticket["code"], "checks-failed", "{ticket}");
+    assert_eq!(read_release_state(&dir)["failed"]["commit"], next);
+    assert_eq!(
+        serve(&failing),
+        ReleaseServed::Later {
+            why: "commit-failed"
+        }
+    );
+    assert_eq!(lines("checked"), 1);
+
+    // A run that died with the lock free counts as that commit's failure, reported once.
+    let last = commit_in(&dir);
+    write_release_state(
+        &dir,
+        &json!({"running": {"commit": last, "ticket": "dead-run"}}),
+    );
+    let ReleaseServed::Failed { subject, reason } = serve(&passing) else {
+        panic!("a dead run is reported");
+    };
+    assert_eq!(subject, "dead-run");
+    assert!(reason.contains("runner-gone"), "{reason}");
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Later {
+            why: "commit-failed"
+        }
+    );
+
+    let held = hold_release_flock(&dir);
+    assert_eq!(
+        serve(&passing),
+        ReleaseServed::Later {
+            why: "release-in-progress"
+        }
+    );
+    drop(held);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The record paths and the tracked files are read through the real config route and git: a failed release is left
+/// alone while only records changed, and starts again with the code.
+#[test]
+fn a_failed_release_is_not_started_again_while_only_record_paths_changed() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-release-records-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let recipe =
+        json!({"reversible": true, "checks": [["false"]], "apply": ["true"], "rollback": ["true"]});
+    let script = dir.join("host.sh");
+    let records = envelope(&json!({"value": ["notes/"]}));
+    fgos_process::test_support::install_script(
+        &script,
+        format!(
+            "#!/bin/sh\nif [ \"$4\" = checks.recordPaths ]; then cat <<'EOF'\n{records}\nEOF\nexit 0; fi\n{}\n",
+            release_host(&recipe, "free")
+        )
+        .as_bytes(),
+    );
+    let serve = || {
+        release_on_request(Unattended {
+            root: dir.clone(),
+            host_bin: script.to_string_lossy().into_owned(),
+            environment: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+            lock_root: dir.join("gate-state/locks"),
+            log: Box::new(|_| {}),
+        })
+        .unwrap()
+    };
+    let commit_file = |path: &str| {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, path).unwrap();
+        let added = std::process::Command::new("git")
+            .args(["add", "--", path])
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(added.success());
+        commit_in(&dir)
+    };
+
+    commit_in(&dir);
+    commit_file("src/a");
+    assert!(matches!(serve(), ReleaseServed::Failed { .. }));
+    commit_file("notes/wake report.md");
+    assert_eq!(
+        serve(),
+        ReleaseServed::Later {
+            why: "inputs-unchanged"
+        }
+    );
+    commit_file("src/b");
+    assert!(matches!(serve(), ReleaseServed::Failed { .. }));
+    let _ = fs::remove_dir_all(&dir);
 }

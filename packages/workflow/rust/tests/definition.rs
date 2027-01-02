@@ -884,6 +884,7 @@ fn content_publish_binds_consent_to_the_approved_copy_and_leaves_the_channel_une
         [
             "brief-ready",
             "draft-reviewed",
+            "brand-checked",
             "copy-approved",
             "publish-recorded"
         ]
@@ -897,6 +898,15 @@ fn content_publish_binds_consent_to_the_approved_copy_and_leaves_the_channel_une
             .cloned()
             .unwrap_or_else(|| panic!("activity {id}"))
     };
+    // The approval digest covers only the gate's direct dependencies: without the draft it would not bind the copy.
+    let gate = shipped_workflow("marketing/content-publish")["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == json!("approval"))
+        .cloned()
+        .unwrap();
+    assert_eq!(gate["dependsOn"], json!(["draft", "brand-check"]));
     assert_eq!(
         activity("approval")["produces"],
         json!(["approval.settled", "copy-approved"])
@@ -1115,6 +1125,11 @@ fn an_activity_that_names_an_operation_declares_a_proof_and_writes_only_under_a_
         ),
         (
             "implementer",
+            json!({ "proof": "none", "effects": "writes", "scope": "plan" }),
+            "scope must be \"plan\", on an activity with effects \"none\"",
+        ),
+        (
+            "implementer",
             json!({ "proof": "photo" }),
             "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, plan-check, none]",
         ),
@@ -1225,6 +1240,28 @@ fn a_decision_and_the_purpose_carry_a_variant_per_work_type_read_like_the_row_it
     );
     let unknown = chained(json!({ "variants": { "bug": { "title": "x" } } }));
     assert!(refusal(&unknown).contains("variants.bug has unknown key \"title\""));
+}
+
+#[test]
+fn a_workflow_says_when_it_needs_a_person_with_one_of_two_words_and_any_other_is_refused() {
+    let read = |person: Option<Value>| {
+        let mut raw = json!({ "id": "w", "steps": [{ "id": "s" }] });
+        if let Some(person) = person {
+            raw["person"] = person;
+        }
+        validate_workflow(&raw, Source::Registered)
+    };
+    for word in ["during", "after"] {
+        assert_eq!(read(Some(json!(word))).unwrap()["person"], json!(word));
+    }
+    assert!(read(None).unwrap().get("person").is_none());
+    for bad in [json!("before"), json!(true), json!(null), json!(["during"])] {
+        assert_eq!(
+            read(Some(bad.clone())).unwrap_err().message,
+            "Workflow \"w\" person must be one of [during, after]",
+            "{bad}"
+        );
+    }
 }
 
 // ---- the route table of an item's chain (workflowFor) -------------------------------------------------------------

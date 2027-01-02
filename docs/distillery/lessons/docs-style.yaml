@@ -1116,7 +1116,7 @@ lessons:
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md
     contrast: already-covered
-    host: docs/platform/documentation/subcomponents/write-door/spec.md
+    host: docs/platform/documentation/subcomponents/doc-writer-door/spec.md
     score:
       relevance: 1
       facts: []

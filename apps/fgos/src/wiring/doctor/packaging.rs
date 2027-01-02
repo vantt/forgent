@@ -46,6 +46,8 @@ pub const ROWS: &[&str] = &[
     "curl-available",
     "bwrap-available",
     "compile-cache-tool",
+    "test-runner-tool",
+    "strace-available",
     "mailbox-claude-accept",
     "claude-plugin-marketplace",
     "rust-host-binary-present",
@@ -138,6 +140,8 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "curl-available" => curl_row(&env),
                 "bwrap-available" => bwrap_row(&env),
                 "compile-cache-tool" => compile_cache_row(root, &env),
+                "test-runner-tool" => test_runner_row(root, &env),
+                "strace-available" => strace_row(cfg!(target_os = "linux"), &env),
                 "mailbox-claude-accept" => mailbox_accept_row(root, &env),
                 "claude-plugin-marketplace" => {
                     let check = check_claude_plugin_marketplace(&env, &BoundedRunner);
@@ -531,30 +535,114 @@ fn bwrap_row(env: &[(String, String)]) -> RowOutcome {
     }
 }
 
-// compile-cache-tool ------------------------------------------------------------------------------------------
+// test-runner-tool -----------------------------------------------------------------------------------------------
 
-/// The global-only switch of the opt-in local compile cache of `fgos coding test run`.
-const COMPILE_CACHE_KEY: &str = "verify.compileCache";
-
-/// Whether the tool of the opt-in compile cache is there when the switch asks for it. The cache only speeds up a
-/// build, and `fgos coding test run` checks the version itself (0.21.0 or later) and says on every run why it
-/// builds without the cache, so this row reports and warns, never fails.
-fn compile_cache_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
-    let switch = fgos_config::provider::effective_value(root, COMPILE_CACHE_KEY)
+/// Whether the Rust test runner a project declares is there. `fgos coding test run` falls back to `cargo test` without
+/// it and says so, so this row reports and warns, never fails.
+fn test_runner_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
+    let run = fgos_config::provider::effective_value(root, "verify.tests.rust.run")
         .ok()
         .flatten();
-    compile_cache_said(
-        switch.as_ref().and_then(|v| v.as_str()) == Some("sccache"),
-        env,
-    )
+    let words: Vec<&str> = run
+        .as_ref()
+        .and_then(|v| v.as_array())
+        .map(|list| list.iter().filter_map(|w| w.as_str()).collect())
+        .unwrap_or_default();
+    test_runner_said(&words, env)
+}
+
+/// [`test_runner_row`] once the runner is read. Only a `cargo <name>` runner is looked for: cargo names its binary.
+fn test_runner_said(words: &[&str], env: &[(String, String)]) -> RowOutcome {
+    let ["cargo", name, ..] = words else {
+        return judged(true, "no cargo plugin is declared as the Rust test runner");
+    };
+    let tool = format!("cargo-{name}");
+    let path = var(env, "PATH").unwrap_or_default();
+    let home = var(env, "CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| var(env, "HOME").map(|home| PathBuf::from(home).join(".cargo")));
+    let look = |dirs: &str| {
+        fgos_process::spawn::resolve_program_in(&tool, dirs, &pathext_of(env), cfg!(windows), true)
+    };
+    // PATH first, then cargo's own bin directory, which a service environment often leaves out of PATH.
+    match look(&path).or_else(|| look(&home?.join("bin").to_string_lossy())) {
+        Some(found) => judged(true, format!("{tool} at {}", found.display())),
+        None => judged(
+            true,
+            format!("warning: verify.tests.rust.run needs {tool}, which is not installed, so `fgos coding test run` uses cargo test -- install it with `cargo install {tool} --locked`"),
+        ),
+    }
+}
+
+// strace-available ----------------------------------------------------------------------------------------------
+
+/// `fgos coding test run` traces what Rust test binaries read with strace, on Linux; without it the run goes on and
+/// says so, so this row warns, never fails.
+fn strace_row(linux: bool, env: &[(String, String)]) -> RowOutcome {
+    if !linux {
+        return judged(true, "test reads are traced on Linux only");
+    }
+    match run_tool("strace", &["-V"], env) {
+        Ran::Ok => judged(true, "strace is available on PATH"),
+        Ran::Failed(cause) => judged(
+            true,
+            format!("warning: strace is not usable on PATH ({cause}), so `fgos coding test run --record` cannot see what a Rust test reads and keeps no list of it -- install strace"),
+        ),
+    }
+}
+
+// compile-cache-tool ------------------------------------------------------------------------------------------
+
+/// The global-only switch by which a machine refuses the local compile cache of `fgos coding test run`.
+const COMPILE_CACHE_KEY: &str = "verify.compileCache";
+
+/// Whether the tool of the compile cache is there when a check of this project would use it: the machine allows it
+/// and a check passes `--compile-cache`. The cache only speeds up a build, and `fgos coding test run` checks the
+/// version itself (0.21.0 or later) and says why it builds without the cache, so this row reports and warns, never
+/// fails.
+fn compile_cache_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
+    let read = |path: &str| config_value(root, path);
+    compile_cache_said(compile_cache_wanted(&read), env)
+}
+
+fn config_value(root: &Path, path: &str) -> serde_json::Value {
+    use fgos_config::provider::{answer, ConfigRequest, Verb};
+    let request = ConfigRequest {
+        root: root.to_owned(),
+        verb: Verb::Show {
+            path: Some(path.to_owned()),
+        },
+    };
+    answer(&request).map_or(serde_json::Value::Null, |shown| shown.data["value"].clone())
+}
+
+/// Whether the machine allows the cache and a check asks for it: a check of the project that passes
+/// `--compile-cache`, or the coding pack's own `tests` check of a Rust project, which `verify.checks` has not
+/// replaced.
+fn compile_cache_wanted(read: &dyn Fn(&str) -> serde_json::Value) -> bool {
+    if read(COMPILE_CACHE_KEY) == "off" {
+        return false;
+    }
+    let checks = |path: &str| read(path).as_array().cloned().unwrap_or_default();
+    let (verify, release) = (checks("verify.checks"), checks("release.checks"));
+    let asks = |check: &serde_json::Value| {
+        check["run"]
+            .as_array()
+            .is_some_and(|words| words.iter().any(|word| word == "--compile-cache"))
+    };
+    let rust = read("startContext.languages")
+        .as_array()
+        .is_some_and(|languages| languages.iter().any(|language| language == "rust"));
+    verify.iter().chain(&release).any(asks)
+        || rust && !verify.iter().any(|check| check["name"] == "tests")
 }
 
 /// [`compile_cache_row`] once the switch is read.
-fn compile_cache_said(on: bool, env: &[(String, String)]) -> RowOutcome {
-    if !on {
+fn compile_cache_said(wanted: bool, env: &[(String, String)]) -> RowOutcome {
+    if !wanted {
         return judged(
             true,
-            format!("the local compile cache is off (opt in per machine: {COMPILE_CACHE_KEY}: sccache in the global config)"),
+            format!("no check of this project uses the local compile cache on this machine (a check asks with --compile-cache; {COMPILE_CACHE_KEY}: off refuses it)"),
         );
     }
     let path = var(env, "PATH").unwrap_or_default();
@@ -567,7 +655,7 @@ fn compile_cache_said(on: bool, env: &[(String, String)]) -> RowOutcome {
     ) else {
         return judged(
             true,
-            format!("warning: {COMPILE_CACHE_KEY} is sccache but sccache is not on PATH, so `fgos coding test run` builds without the cache -- install sccache 0.21.0 or later"),
+            "warning: a check of this project asks for the compile cache but sccache is not on PATH, so it builds without the cache -- install sccache 0.21.0 or later",
         );
     };
     let printed = match fgos_process::spawn::run_bounded(
@@ -810,14 +898,13 @@ mod tests {
         let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
         let (passed, off) = said_by(compile_cache_said(false, &empty));
         assert!(
-            passed && off.starts_with("the local compile cache is off"),
+            passed && off.starts_with("no check of this project uses the local compile cache"),
             "{off}"
         );
         let (passed, missing) = said_by(compile_cache_said(true, &empty));
         assert!(passed, "a missing sccache warns, never fails");
         assert!(
-            missing
-                .starts_with("warning: verify.compileCache is sccache but sccache is not on PATH"),
+            missing.starts_with("warning: a check of this project asks for the compile cache"),
             "{missing}"
         );
         let bin = fixture.temp.join("bin");
@@ -828,6 +915,57 @@ mod tests {
         let found = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
         let (passed, named) = said_by(compile_cache_said(true, &found));
         assert!(passed && named.starts_with("sccache 0.21.0 at "), "{named}");
+    }
+
+    #[test]
+    fn the_compile_cache_is_wanted_only_when_the_machine_allows_it_and_a_check_asks_for_it() {
+        use serde_json::{json, Value};
+        let wanted = |switch: &str, languages: &[&str], checks: Value| {
+            compile_cache_wanted(&|path| match path {
+                "verify.compileCache" => json!(switch),
+                "startContext.languages" => json!(languages),
+                "verify.checks" => checks.clone(),
+                _ => json!([]),
+            })
+        };
+        let asking = json!([{ "name": "x", "run": ["a", "--compile-cache"] }]);
+        let replaced = json!([{ "name": "tests", "run": ["a"] }]);
+        assert!(
+            wanted("sccache", &["rust"], json!([])),
+            "the pack's tests check"
+        );
+        assert!(wanted("sccache", &["node"], asking.clone()));
+        assert!(!wanted("sccache", &["rust"], replaced));
+        assert!(!wanted("sccache", &["node"], json!([])));
+        assert!(!wanted("off", &["rust"], asking));
+    }
+
+    #[test]
+    fn the_strace_row_warns_only_on_linux_without_strace() {
+        let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
+        let (passed, missing) = said_by(strace_row(true, &empty));
+        assert!(passed, "a missing strace warns, never fails");
+        assert!(missing.starts_with("warning:"), "{missing}");
+        let (passed, elsewhere) = said_by(strace_row(false, &empty));
+        assert!(passed && !elsewhere.starts_with("warning:"), "{elsewhere}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_test_runner_row_warns_only_for_a_declared_cargo_plugin_that_is_missing() {
+        let fixture = crate::wiring::doctor::testkit::Fixture::new("test-runner-row");
+        let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
+        let (passed, none) = said_by(test_runner_said(&[], &empty));
+        assert!(passed && none.starts_with("no cargo plugin"), "{none}");
+        let declared = ["cargo", "nextest", "run"];
+        let (passed, missing) = said_by(test_runner_said(&declared, &empty));
+        assert!(passed, "a missing runner warns, never fails");
+        assert!(missing.starts_with("warning:"), "{missing}");
+        let bin = fixture.temp.join("bin");
+        fgos_process::test_support::install_script(&bin.join("cargo-nextest"), b"#!/bin/sh\n");
+        let found = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
+        let (passed, named) = said_by(test_runner_said(&declared, &found));
+        assert!(passed && named.starts_with("cargo-nextest at "), "{named}");
     }
 
     #[test]

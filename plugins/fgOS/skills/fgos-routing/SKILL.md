@@ -124,7 +124,11 @@ fgos questions ask --input <file|-> --ref plan:<dir>[#phase-<nn>]
 fgos backlog set <id> --status awaiting-human --waiting-on <q-id>
 ```
 
-The item drops out of the frontier until answered. Only the owner answers
+The item drops out of the frontier until answered. Only the owner answers:
+on Claude Code, ask with `AskUserQuestion` carrying `[<q-id>]` in the
+question text and the option labels exactly, and the click is recorded (a
+confined head too, except for a land's merge consent, answered on the
+dashboard or at a terminal). Fallbacks are the dashboard and the owner's terminal
 (`fgos questions answer <q-id>`; an agent session is refused
 `answer-not-owner`). Read the answer with `fgos questions show <q-id>`,
 acknowledge it with `fgos questions ack <q-id>`, and resume with
@@ -141,8 +145,8 @@ Workflow gate step) is not this round trip: the human gate door
 guarded verb itself refuses without a grant, by name (`consent-missing`
 naming the pending `q-` id, `consent-stale`, `consent-subject-unknown`,
 `grant-outside-frame`, `merge-consent-missing`). A grant comes only from a
-human channel: the Claude Code `AskUserQuestion` hook on the real answer,
-the dashboard, or a terminal with no agent CLI among its ancestors
+human channel: the Claude Code `AskUserQuestion` hook on the real answer
+(a confined head's hook forwards it to the host), the dashboard, or a terminal with no agent CLI among its ancestors
 (`fgos questions answer <q-id>` for an ask, `fgos gate grant --subject`
 for a subject nobody asked about yet). An agent session that
 tries to grant is refused `answer-not-owner`; an answer relayed through

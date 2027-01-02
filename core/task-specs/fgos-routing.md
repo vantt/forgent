@@ -20,11 +20,3 @@ domain: core | role: session | scope: lifecycle-entry | requires-skill: fgos-rou
 
 ## Verify-template
 - N/A — entry and routing coordination task, produces no code artifact directly.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A decision genuinely requires human input | ask (async) | human | ask | the owner's answer (`fgos questions show <q-id>`) |
-| Claimed item stage resolved | route (sync) | stage-skill | route | next stage execution |
-| No trigger matches | — proceed to resolved stage skill — | | | |

@@ -23,11 +23,13 @@ fn real(path: &Path) -> PathBuf {
     fgos_process::path::plain_path(&resolved)
 }
 
-/// The Git door over this machine's state root.
+/// The Git door over this machine's state root. The unit run commits a worker's edits, so its commits are an
+/// agent's, named by the writer id the run already has (a runner started from a shell with no session id gets a
+/// process id there, and is still an agent: the commit hook must not take it for a person).
 fn driver() -> Result<GitDriver, String> {
     let helper = fgos_holder_lock::HelperExe::current().map_err(|e| e.to_string())?;
     GitDriver::new(&fgos_holder_lock::state_root::state_root().0)
-        .map(|driver| driver.with_helper(helper))
+        .map(|driver| driver.with_helper(helper).with_commit_for(&git_writer()))
         .map_err(|e| e.cause)
 }
 

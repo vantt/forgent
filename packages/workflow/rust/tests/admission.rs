@@ -264,6 +264,270 @@ fn a_writing_unit_is_admitted_once_binds_its_worktree_and_its_settle_releases_it
     ));
 }
 
+/// The proposal of one Unit run, by its Unit run id.
+fn run_proposal(activity: &str, unit: &str, run: &str, writes: &[&str], worktree: &Path) -> Value {
+    let mut p = proposal("wf-c", activity, unit, writes, worktree);
+    p["unitRunId"] = json!(run);
+    p
+}
+
+fn admitted(port: &CasePort<Machine>, proposal: &Value) -> String {
+    match port.admit(proposal).unwrap() {
+        Admission::Admitted { reservation_id, .. } => reservation_id,
+        other => panic!("admitted expected, got {other:?}"),
+    }
+}
+
+fn settle_as(port: &CasePort<Machine>, reservation: &str, run: &str, outcome: &str) {
+    let mut settle = json!({ "caseId": "wf-c", "outcome": outcome, "unitRunId": run, "results": [], "evaluations": [] });
+    if outcome == "blocked" {
+        settle["wrongBrief"] = json!(true);
+    }
+    port.settle(reservation, &settle).unwrap();
+}
+
+fn projected(root: &Path, key: &str) -> Value {
+    fgos_workflow::projection::read_case_projection(root, "wf-c", true)
+        .unwrap()
+        .projection[key]
+        .clone()
+}
+
+fn reservation_of(root: &Path, id: &str) -> Value {
+    projected(root, "reservations")
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["reservationId"] == id)
+        .unwrap()
+        .clone()
+}
+
+fn ledger_text(root: &Path) -> String {
+    std::fs::read_to_string(root.join(".fgos/workflow-runs/wf-c/events.jsonl")).unwrap()
+}
+
+#[test]
+fn a_run_that_asks_again_after_its_settle_holds_a_new_reservation_and_pays_one_dispatch_in_all() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let ask = run_proposal("build", "u1", "ur-1", &["src/a"], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    let spent = projected(root, "frameRemaining");
+
+    let second = admitted(&port, &ask);
+    assert_ne!(second, first);
+    assert_eq!(
+        port.recheck_effect(&second, "wf-c", &[]).unwrap(),
+        Recheck::Ok
+    );
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    // The route was judged and recorded when the run was first admitted.
+    assert_eq!(
+        types(root, "wf-c").iter().filter(|t| *t == "route").count(),
+        1
+    );
+    assert_eq!(reservation_of(root, &second)["unitId"], "u1");
+    // Once the run has written its record, a reservation left live by a controller that died is handed back to it.
+    write_unit_plan(root, "ur-1", "p", worktree.path());
+    assert_eq!(admitted(&port, &ask), second);
+
+    settle_as(&port, &second, "ur-1", "pass");
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    assert_eq!(reservation_of(root, &second)["outcome"], "pass");
+    assert_eq!(reservation_of(root, &first).get("wrongBrief"), None);
+}
+
+#[test]
+fn a_resume_that_names_no_unit_keeps_the_unit_of_its_earlier_reservation() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let mut ask = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    ask["caseRef"].as_object_mut().unwrap().remove("unitId");
+    let second = admitted(&port, &ask);
+    assert_eq!(reservation_of(root, &second)["unitId"], "u1");
+}
+
+#[test]
+fn a_reservation_given_back_as_not_started_costs_the_run_nothing_and_answers_no_brief() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let ask = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    let spent = projected(root, "frameRemaining");
+    let second = admitted(&port, &ask);
+    settle_as(&port, &second, "ur-1", "not-started");
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    assert_eq!(reservation_of(root, &first)["wrongBrief"], true);
+    let other = run_proposal("look", "u2", "ur-2", &[], worktree.path());
+    assert_eq!(
+        refused_code(port.admit(&other).unwrap()),
+        "wrong-brief-unanswered"
+    );
+    // A run whose only reservation was given back has spent nothing, so asking again costs its dispatch.
+    let answered = admitted(&port, &ask);
+    settle_as(&port, &answered, "ur-1", "pass");
+    let fresh = run_proposal("look", "u3", "ur-3", &[], worktree.path());
+    let third = admitted(&port, &fresh);
+    settle_as(&port, &third, "ur-3", "not-started");
+    let fourth = admitted(&port, &fresh);
+    assert_eq!(reservation_of(root, &fourth)["counters"]["dispatches"], 1);
+}
+
+#[test]
+fn blocked_units_of_one_activity_are_each_resumed_and_a_resume_takes_no_sibling_s_reservation() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let one = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let two = run_proposal("look", "u1", "ur-2", &[], worktree.path());
+    let first = admitted(&port, &one);
+    settle_as(&port, &first, "ur-1", "blocked");
+    // Before the second run is admitted, the first one's claim holds the activity.
+    assert_eq!(
+        refused_code(port.admit(&two).unwrap()),
+        "wrong-brief-unanswered"
+    );
+    let resumed = admitted(&port, &one);
+    settle_as(&port, &resumed, "ur-1", "blocked");
+    let resumed_again = admitted(&port, &one);
+    // A live sibling with the same unit id is not handed to the run that asks again.
+    settle_as(&port, &resumed_again, "ur-1", "pass");
+    let sibling = admitted(&port, &two);
+    let back = admitted(&port, &one);
+    assert_ne!(back, sibling);
+
+    settle_as(&port, &sibling, "ur-2", "blocked");
+    settle_as(&port, &back, "ur-1", "blocked");
+    admitted(&port, &two);
+    admitted(&port, &one);
+}
+
+#[test]
+fn a_resume_is_refused_while_another_run_holds_its_paths_and_after_a_later_run_delivered_them() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let (worktree, other_tree) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_case(root, "wf-c", "guide");
+    let ledger = root.join(".fgos/workflow-runs/wf-c/events.jsonl");
+    let wide = ledger_text(root).replace("\"mutatingDispatches\":2", "\"mutatingDispatches\":4");
+    std::fs::write(ledger, wide).unwrap();
+    let port = CasePort::new(root, Machine::default());
+    let mine = run_proposal("build", "u1", "ur-1", &["src/a"], worktree.path());
+    let first = admitted(&port, &mine);
+    settle_as(&port, &first, "ur-1", "execution-failure");
+
+    let other = run_proposal("build", "u2", "ur-2", &["src/a"], other_tree.path());
+    let second = admitted(&port, &other);
+    write_unit_plan(root, "ur-2", "p", other_tree.path());
+    let before = ledger_text(root);
+    assert_eq!(refused_code(port.admit(&mine).unwrap()), "writes-overlap");
+    assert_eq!(ledger_text(root), before);
+
+    // A later run that failed, and a gate run, delivered nothing.
+    settle_as(&port, &second, "ur-2", "execution-failure");
+    let gate = run_proposal("build", "g", "gate-run-1", &["src/a"], other_tree.path());
+    let gated = admitted(&port, &gate);
+    settle_as(&port, &gated, "gate-run-1", "pass");
+    let resumed = admitted(&port, &mine);
+    settle_as(&port, &resumed, "ur-1", "execution-failure");
+
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let first = admitted(&port, &mine);
+    settle_as(&port, &first, "ur-1", "execution-failure");
+    let second = admitted(&port, &other);
+    settle_as(&port, &second, "ur-2", "pass");
+    let before = ledger_text(root);
+    assert_eq!(refused_code(port.admit(&mine).unwrap()), "run-superseded");
+    assert_eq!(ledger_text(root), before);
+}
+
+#[test]
+fn a_writer_that_died_before_its_record_is_given_back_and_its_next_resume_is_admitted() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let ask = run_proposal("build", "u1", "ur-1", &["src/a"], worktree.path());
+    let first = admitted(&port, &ask);
+    settle_as(&port, &first, "ur-1", "blocked");
+    let spent = projected(root, "frameRemaining");
+    let died = admitted(&port, &ask);
+    let next = admitted(&port, &ask);
+    assert_ne!(next, died);
+    assert_eq!(reservation_of(root, &died)["outcome"], "not-started");
+    assert_eq!(reservation_of(root, &first)["wrongBrief"], true);
+    assert_eq!(projected(root, "frameRemaining"), spent);
+    assert_eq!(
+        port.recheck_effect(&next, "wf-c", &[]).unwrap(),
+        Recheck::Ok
+    );
+}
+
+#[test]
+fn a_resume_folds_the_pending_settle_of_the_run_first_and_a_closed_case_admits_none() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let ask = run_proposal("look", "u1", "ur-1", &[], worktree.path());
+    let first = admitted(&port, &ask);
+    let pending = json!({ "reservationId": first, "activity": "look", "unitId": "u1", "unitRunId": "ur-1", "outcome": "blocked", "receipts": [], "achieved": [] });
+    fgos_workflow::runtime::write_settle_pending(root, "wf-c", &pending).unwrap();
+    assert_ne!(admitted(&port, &ask), first);
+
+    let text = ledger_text(root);
+    let seq = text.lines().count() + 1;
+    std::fs::write(
+        root.join(".fgos/workflow-runs/wf-c/events.jsonl"),
+        format!("{text}{{\"seq\":{seq},\"ts\":\"2026-01-02T00:00:00.000Z\",\"type\":\"case.closed\",\"payload\":{{\"reason\":\"done\"}}}}\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        refused_code(port.admit(&ask).unwrap()),
+        "authority-context-invalid"
+    );
+}
+
+#[test]
+fn a_recovery_run_is_not_held_back_by_the_claim_of_the_run_it_replaces_and_clears_it() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let first = admitted(
+        &port,
+        &run_proposal("look", "u1", "ur-1", &[], worktree.path()),
+    );
+    settle_as(&port, &first, "ur-1", "blocked");
+    let mut recovery = run_proposal("look", "u1", "ur-2", &[], worktree.path());
+    recovery["replaces"] = json!("ur-1");
+    let second = admitted(&port, &recovery);
+    settle_as(&port, &second, "ur-2", "pass");
+    assert_eq!(reservation_of(root, &first).get("wrongBrief"), None);
+}
+
 #[test]
 fn a_settle_that_cannot_take_advance_is_left_pending_and_an_admit_is_told_to_ask_again() {
     let project = tempfile::tempdir().unwrap();
@@ -433,13 +697,14 @@ fn write_review_case(root: &Path, id: &str) {
     );
 }
 
-/// A Unit run record naming the plan its Unit serves and the worktree it ran in.
-fn write_unit_plan(root: &Path, unit_run_id: &str, plan_dir: &str, worktree: &Path) {
+/// A Unit run record naming the plan its Unit serves and the worktree it ran in, in the shape a run records it:
+/// `plans/<name>` (`normalize_plan_ref`).
+fn write_unit_plan(root: &Path, unit_run_id: &str, name: &str, worktree: &Path) {
     let dir = root.join(".fgos/assignments").join(unit_run_id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("unit.json"),
-        json!({ "unitRunId": unit_run_id, "worktree": worktree, "unit": { "plan": { "dir": plan_dir } } })
+        json!({ "unitRunId": unit_run_id, "worktree": worktree, "unit": { "plan": { "dir": format!("plans/{name}") } } })
             .to_string(),
     )
     .unwrap();
@@ -689,11 +954,23 @@ fn a_stored_guide_without_proof_is_still_checked_by_its_old_operation_name() {
 
 // ---- a validation is pinned to the plan it judged (RUL-WF-44) ----
 
-/// A validation's milestone takes the plan.md its Unit serves as its subject; once the plan is edited the milestone
-/// reads stale and an activity that needs it is refused `entry-milestone-stale`, until a new validation pins the new
-/// bytes.
+/// The host installs the reading of the door that writes plans; here the two lines it would write are dropped. The
+/// reading is process-wide, so every test that needs it installs this one.
+fn install_door_reading() {
+    fgos_workflow::digests::install_authored_content(|text| {
+        text.lines()
+            .filter(|l| !l.starts_with("status:") && !l.starts_with("| 1 |"))
+            .collect()
+    });
+}
+
+/// A validation's milestone takes the authored content of the plan its Unit serves as its subject: the status and phase
+/// table the work-item door writes leave it standing, an edit by the author makes it stale and an activity that needs it
+/// is refused `entry-milestone-stale`, until a new validation pins the new content.
 #[test]
-fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() {
+fn a_validation_is_pinned_to_the_authored_plan_it_judged_and_only_an_authored_edit_makes_it_stale()
+{
+    install_door_reading();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     let worktree = tempfile::tempdir().unwrap();
@@ -701,7 +978,10 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
     let port = CasePort::new(root, Machine::default());
     let plan = worktree.path().join("plans/261217-0000-p/plan.md");
     std::fs::create_dir_all(plan.parent().unwrap()).unwrap();
-    std::fs::write(&plan, "# p\n").unwrap();
+    let written = |status: &str, phase: &str, title: &str| {
+        format!("---\nstatus: {status}\n---\n# {title}\n\n| id | status |\n|---|---|\n| 1 | {phase} |\n")
+    };
+    std::fs::write(&plan, written("draft", "todo", "p")).unwrap();
     let claim = json!({ "agentClaim": {
         "realityGate": {
             "mode fit": "PASS plans/261217-0000-p/plan.md", "repo fit": "PASS cargo test -p a",
@@ -721,13 +1001,19 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
     validate("u1", "ur-1");
     let settled = last_settle(root, "wf-p");
     assert_eq!(
-        settled["achieved"][0]["subjectFiles"],
-        json!(["plans/261217-0000-p/plan.md"]),
+        settled["achieved"][0]["subjectPlan"],
+        json!("261217-0000-p"),
         "{settled}"
     );
+    // The door's writes are not an edit of the plan.
+    std::fs::write(&plan, written("ready", "done", "p")).unwrap();
     admit_reservation(&port, "wf-p", "follow", "u2", worktree.path());
 
-    std::fs::write(&plan, "# p, edited after validation\n").unwrap();
+    std::fs::write(
+        &plan,
+        written("ready", "done", "p, edited after validation"),
+    )
+    .unwrap();
     let refused = port
         .admit(&proposal("wf-p", "follow", "u3", &[], worktree.path()))
         .unwrap();
@@ -735,6 +1021,44 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
 
     validate("u4", "ur-4");
     admit_reservation(&port, "wf-p", "follow", "u5", worktree.path());
+}
+
+#[test]
+fn an_activity_s_task_spec_and_skills_and_the_review_activity_s_are_read_from_the_pinned_workflow_not_the_step_skill(
+) {
+    let project = tempfile::tempdir().unwrap();
+    let built = validate_workflow(
+        &json!({
+            "id": "t/named",
+            "steps": [
+                { "id": "s", "skill": "conducting", "operations": [{ "id": "make", "role": "implementer", "skills": ["making"] }] },
+                { "id": "r", "skill": "conducting", "operations": [{ "id": "review", "taskSpec": "review-item", "role": "reviewer" }] },
+            ],
+            "milestones": [{ "id": "request-received" }],
+            "activities": [
+                { "id": "make", "operation": "s/make", "proof": "none", "entry": ["request-received"], "produces": [], "effects": "writes" },
+                { "id": "review", "operation": "r/review", "proof": "review-verdict", "entry": ["request-received"], "produces": [], "effects": "none" },
+            ],
+        }),
+        Source::Registered,
+    )
+    .unwrap();
+    let dir = project.path().join(".fgos/workflow-runs/wf-n");
+    std::fs::create_dir_all(&dir).unwrap();
+    let start = json!({ "seq": 1, "ts": "2026-01-01T00:00:00.000Z", "type": "workflow.start",
+        "payload": { "workflowRunId": "wf-n", "workflowId": "t/named", "workflow": built } });
+    std::fs::write(dir.join("events.jsonl"), format!("{start}\n")).unwrap();
+    let read = fgos_workflow::admission::port::activity_unit_of(project.path(), "wf-n", "make")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        read["instructions"],
+        json!({ "domain": "t", "taskSpec": "make", "taskSpecDefaulted": true, "skills": ["making"] })
+    );
+    assert_eq!(
+        read["checkerInstructions"],
+        json!({ "domain": "t", "taskSpec": "review-item", "taskSpecDefaulted": false, "skills": [] })
+    );
 }
 
 /// A ready plan's short check is the milestone the writing activity waits for: a `blocked` claim leaves it unreached,
@@ -823,4 +1147,124 @@ fn a_plan_check_reaches_its_milestone_only_on_two_cited_answers_and_an_edit_of_t
     );
     std::fs::write(&plan, "# p, edited\n").unwrap();
     assert_eq!(refused_code(build("b2")), "entry-milestone-stale");
+}
+
+#[test]
+fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pinned_guide() {
+    let project = tempfile::tempdir().unwrap();
+    write_case_with(
+        project.path(),
+        "wf-p",
+        "guide",
+        json!({
+            "kind": "guide",
+            "milestones": [{ "id": "request-received" }],
+            "activities": [
+                { "id": "build", "entry": ["request-received"], "produces": [], "effects": "writes", "unit": { "pattern": "reviewed", "persona": "maker" } },
+                { "id": "review", "entry": ["request-received"], "produces": [], "effects": "none", "proof": "review-verdict", "unit": { "persona": "critic", "seatPersonas": { "red-team": "breaker" } } },
+                { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
+            ],
+            "decisions": [], "must": [], "closure": []
+        }),
+    );
+    let read = |activity: &str| {
+        fgos_workflow::admission::port::activity_unit_of(project.path(), "wf-p", activity).unwrap()
+    };
+    assert_eq!(
+        read("build"),
+        Some(
+            json!({ "pattern": "reviewed", "params": {}, "persona": "maker", "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } })
+        )
+    );
+    assert_eq!(
+        read("review"),
+        Some(
+            json!({ "persona": "critic", "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } })
+        )
+    );
+    assert_eq!(
+        read("look"),
+        Some(json!({ "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } }))
+    );
+}
+
+/// A check scoped to the plan is made once: a later case of the same plan, open source and other worktree included,
+/// takes the milestone over while the plan says what was checked (the status and phase table the work-item door writes
+/// apart) and main changed no file the plan names.
+#[test]
+fn a_plan_scoped_check_is_taken_over_until_the_plan_or_a_file_it_names_moves() {
+    install_door_reading();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let plan = |worktree: &Path, status: &str, phase: &str, scope: &str| {
+        let dir = worktree.join("plans/261217-0000-p");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("plan.md"),
+            format!(
+                "---\nstatus: {status}\n---\n# p\n\n{scope} `src/a.rs` and `packages/b/`.\n\n\
+                 | id | status |\n|---|---|\n| 1 | {phase} |\n"
+            ),
+        )
+        .unwrap();
+    };
+    let guide = json!({
+        "id": "t/deliver", "kind": "guide",
+        "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
+        "activities": [{ "id": "check-plan", "proof": "plan-check", "scope": "plan",
+            "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none" }],
+        "decisions": [], "must": [], "closure": []
+    });
+    write_case_with(root, "wf-first", "guide", guide.clone());
+    let ledger = root.join(".fgos/workflow-runs/wf-first/events.jsonl");
+    let text = std::fs::read_to_string(&ledger).unwrap().replace(
+        "\"requestDigest\"",
+        "\"guide\":{\"id\":\"t/deliver\"},\"plan\":{\"dir\":\"261217-0000-p\",\"mainCommit\":\"c1\"},\"requestDigest\"",
+    );
+    std::fs::write(&ledger, text).unwrap();
+    let first = tempfile::tempdir().unwrap();
+    plan(first.path(), "ready", "todo", "Change");
+    write_unit_plan(root, "ur-c", "261217-0000-p", first.path());
+    let port = CasePort::new(root, Machine::default());
+    let check = admit_reservation(&port, "wf-first", "check-plan", "u1", first.path());
+    let claim = json!({ "agentClaim": { "planCheck": {
+        "stillNeeded": "evidence:row-open", "stillTrue": "verify:paths-read" } } });
+    port.settle(&check, &verdict_settle("wf-first", "ur-c", claim))
+        .unwrap();
+    let settled = last_settle(root, "wf-first");
+    assert_eq!(
+        settled["achieved"][0]["subjectPlan"], "261217-0000-p",
+        "{settled}"
+    );
+
+    let second = tempfile::tempdir().unwrap();
+    let take = |changed: Option<Vec<&str>>| {
+        let changed: Option<Vec<String>> =
+            changed.map(|c| c.into_iter().map(str::to_string).collect());
+        fgos_workflow::inherit::find_plan_inherit(
+            root,
+            &guide,
+            "261217-0000-p",
+            second.path(),
+            &|since| {
+                assert_eq!(
+                    since, "c1",
+                    "main is compared from the checked case's commit"
+                );
+                changed.clone()
+            },
+        )
+    };
+    // The door's writes are not a change of the plan.
+    plan(second.path(), "in-progress", "done", "Change");
+    let found = take(Some(vec!["docs/other.md", "plans/261217-0000-p/plan.md"])).unwrap();
+    assert_eq!(found["fromCase"], "wf-first");
+    assert_eq!(found["milestones"][0]["milestone"], "plan-validated");
+    assert_eq!(found["milestones"][0]["checkedCommit"], "c1");
+    // A named file, a file under a named directory, or history that cannot be read asks for a new check.
+    for changed in [Some(vec!["src/a.rs"]), Some(vec!["packages/b/x.rs"]), None] {
+        assert_eq!(take(changed.clone()), None, "{changed:?}");
+    }
+    plan(second.path(), "ready", "todo", "Rewrite");
+    assert_eq!(take(Some(vec![])), None, "the plan's content changed");
 }

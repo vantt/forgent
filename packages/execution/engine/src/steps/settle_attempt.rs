@@ -17,7 +17,9 @@ use crate::settlement::evidence::snapshots_of;
 use crate::settlement::ports::{
     DiscoveredWorkSink, DiscoverySource, FrictionSink, ProviderFaultSink, SettlementGit,
 };
-use crate::settlement::{settle_run_outcome, SettleInput, SettlementPorts};
+use crate::settlement::{
+    collect_attempt_records, settle_run_outcome, RecordSink, SettleInput, SettlementPorts,
+};
 use crate::transport::provider_adapter::{collect_model_warnings, ModelCheck};
 
 use super::finalize_home::AttemptHomeFinalizer;
@@ -34,6 +36,7 @@ pub trait PaneScreen {
 
 /// Everything the steps read or record through, supplied by the host that runs them.
 pub struct StepPorts<'a> {
+    pub records: &'a dyn RecordSink,
     pub git: &'a dyn SettlementGit,
     pub faults: &'a dyn ProviderFaultSink,
     pub friction: &'a dyn FrictionSink,
@@ -881,6 +884,7 @@ pub fn settle_attempt(run_dir: &Path, envelope: &Value, ports: &StepPorts<'_>) -
     };
     record_claim_frictions(ports.friction, &side_context);
     capture_discovered_work(ports.discovered, &side_context, &settled.run_result);
+    collect_attempt_records(ports.records, envelope, run_dir);
     Ok(StepOutcome::Done(
         json!({"settled": "now", "runId": run_id, "status": "settled"}),
     ))

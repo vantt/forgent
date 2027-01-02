@@ -1,0 +1,1 @@
+- A mail wake typed into a Claude Code pane is no longer reported as `delivery-unknown` because the submitted line, echoed in the conversation, was read as an unsent draft. When a typed wake really cannot be confirmed, `mailbox send` now says it was typed and may not have reached the session (`path: local-typed-unconfirmed`) instead of saying no wake was sent.

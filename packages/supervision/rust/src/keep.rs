@@ -8,7 +8,7 @@ use crate::{
     portfolio::HeldClaim,
     queue::{
         event_id, is_cleanup_kind, RaisedEvent, BRANCH_MERGED_KIND, CLAIM_HOLDER_STALE_KIND,
-        CLEANUP_REPORT_KINDS, DUE_KIND, STUCK_KIND, WORKTREE_DELIVERED_KIND,
+        CLEANUP_REPORT_KINDS, DUE_KIND, RELEASE_REQUEST_KIND, STUCK_KIND, WORKTREE_DELIVERED_KIND,
     },
     wake::Drain,
 };
@@ -41,8 +41,9 @@ pub trait Wake {
     fn wake(&self, kind: &str, subject: &str) -> WakeOutcome;
     /// Stop the project's supervisor only when it is live and idle.
     fn stop_stuck(&self, subject: &str) -> StopOutcome;
-    /// Whether this project has a head waiting marker, fresh or expired.
-    fn head_waits(&self) -> bool {
+    /// Whether a run that woke nobody still has something for admission: a head waiting marker, fresh or expired,
+    /// an entry on this machine's list that has not started, or a slot this run's pauses freed.
+    fn awaits_admission(&self) -> bool {
         false
     }
     /// Admission and the keeper without the supervisor decision: it starts and replaces no supervisor.
@@ -362,6 +363,10 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             take_claim_over(ports, event, &mut r);
             continue;
         }
+        // The release job's own: no rule of this run acts on a request.
+        if event.kind == RELEASE_REQUEST_KIND {
+            continue;
+        }
         if is_cleanup_kind(&event.kind) {
             clean_up(ports, event, &mut r);
             continue;
@@ -405,6 +410,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             e.kind != CLAIM_HOLDER_STALE_KIND
                 && !delivered.contains(&e.id)
                 && !is_cleanup_kind(&e.kind)
+                && e.kind != RELEASE_REQUEST_KIND
                 && action(settings, &e.kind) == Action::WakeSupervisor
         }) {
             // A refused wake woke nobody. The wake door raises its own failure events, so this is counted only.
@@ -421,8 +427,9 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             }
         }
     }
-    // A seat freed by another project, or a reboot, raises no event here: a waiting head is judged every run.
-    if !admitted && ports.wake.head_waits() {
+    // A seat freed by another project, a reboot, or an item another machine listed for this one raises no event
+    // here: what awaits admission is judged every run.
+    if !admitted && ports.wake.awaits_admission() {
         ports.wake.admit_waiting();
     }
     laps.done("wake");

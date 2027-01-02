@@ -19,3 +19,5 @@ A tagged release publishes fgos and fgctl archives for macOS (arm64, and x86_64 
 # Notes
 
 Found while closing the rc.52 release. Start from release.yml (the publish job builds the Linux and Windows assets) and the macOS cross-os job in ci.yml. GitHub macOS runners sometimes fail to start for capacity reasons (seen on the rc.52 release run); the release job needs a rerun path for that infra failure.
+
+Earlier work (checked 2026-12-29): branch feat/macos-release-target on origin, commit 41dfa87207 (2026-12-17) plus follow-up 4f621d8ad9, adds the aarch64-apple-darwin row to the target tables, install.sh, the doctor row and an assets leg with a proof that stops before fgctl init. Not landed: its publish gate lets a failed macOS asset leg drop only the macOS files, while main now refuses the whole publish on any red job, and release.yml, the packaging spec and the gate test conflict. Choose that rule first; only a tag run can prove the leg, and an installed macOS release also needs p-w2y7uf2lso for writing git verbs.

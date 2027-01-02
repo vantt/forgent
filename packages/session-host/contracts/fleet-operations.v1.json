@@ -1,0 +1,42 @@
+{
+  "contract": { "id": "session-host/fleet-operations", "version": 1 },
+  "operations": [
+    {
+      "name": "session-host.sessions",
+      "kind": "query",
+      "meaning": "the head sessions of the target project",
+      "verb": "session list",
+      "args": [],
+      "answer": ["sessions.role", "sessions.persona", "sessions.name", "sessions.state"]
+    },
+    {
+      "name": "session-host.ticket",
+      "kind": "query",
+      "meaning": "the ticket of one command the asking machine sent, by its call id",
+      "args": [{ "name": "id", "type": "id" }],
+      "answer": ["id", "verb", "state", "exit", "code", "startedAt", "endedAt"]
+    },
+    {
+      "name": "session-host.start",
+      "kind": "command",
+      "meaning": "start a head session in the target project",
+      "verb": "session start",
+      "args": [
+        { "name": "persona", "type": "enum", "values": ["secretary", "supervisor", "lead", "planner", "shaper", "coach"] },
+        { "name": "name", "type": "agentName" }
+      ],
+      "answer": ["ticket", "outcome"]
+    },
+    {
+      "name": "session-host.stop",
+      "kind": "command",
+      "meaning": "stop a head session of the target project",
+      "verb": "session stop",
+      "args": [
+        { "name": "persona", "type": "enum", "values": ["secretary", "supervisor", "lead", "planner", "shaper", "coach"] },
+        { "name": "name", "type": "agentName" }
+      ],
+      "answer": ["ticket", "outcome"]
+    }
+  ]
+}

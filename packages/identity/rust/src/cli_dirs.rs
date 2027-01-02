@@ -173,7 +173,8 @@ mod tests {
     #[test]
     fn a_session_file_is_read_with_its_name_socket_start_time_and_version_and_only_for_its_own_pid()
     {
-        let dir = std::env::temp_dir().join(format!("fgos-cli-dirs-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-cli-dirs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("42.json"),
@@ -232,7 +233,8 @@ mod tests {
     fn a_symlinked_or_fifo_session_file_is_refused_without_blocking() {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
-        let dir = std::env::temp_dir().join(format!("fgos-cli-dirs-nf-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-cli-dirs-nf-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("real.json"), r#"{"pid":50}"#).unwrap();
         std::os::unix::fs::symlink(dir.join("real.json"), dir.join("50.json")).unwrap();

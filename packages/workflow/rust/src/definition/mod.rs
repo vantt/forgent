@@ -12,6 +12,7 @@ pub mod catalog;
 pub mod checked;
 pub mod compile;
 pub mod guide;
+pub mod laws;
 pub mod seats;
 pub mod show;
 pub mod steps;
@@ -24,7 +25,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub use catalog::{
-    load_workflow, route_for, route_table, workflow_catalog, CatalogEntry, CatalogSource, RootLabel,
+    intent_for, load_workflow, route_for, route_table, workflow_catalog, CatalogEntry,
+    CatalogSource, RootLabel, ON_INTENT,
 };
 pub use checked::validate_workflow_checked;
 pub use guide::normalize_guide;

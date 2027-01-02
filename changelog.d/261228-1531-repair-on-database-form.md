@@ -1,0 +1,1 @@
+- Fixed: `fgctl repair` on a clone whose store is in the database goes back to the previous release when that release reads the database, and leaves the store as it is; it used to refuse every converted clone. It still refuses when that release cannot read it.

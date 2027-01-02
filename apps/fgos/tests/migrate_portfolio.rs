@@ -16,7 +16,8 @@ const OLD_DISCUSSIONS: &str = concat!("docs/", "discussions");
 const OLD_BACKLOG: &str = concat!("docs/", "backlog.md");
 
 fn fixture(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-migrate-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-migrate-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -83,6 +84,7 @@ fn run(root: &Path, dry_run: bool) -> migrate::MigrateReport {
     migrate_portfolio(&MigrateRequest {
         root: root.to_path_buf(),
         dry_run,
+        recorded: Default::default(),
     })
     .unwrap()
 }
@@ -333,6 +335,7 @@ fn a_line_that_looks_like_an_item_but_is_not_read_refuses_before_any_write() {
     let error = migrate_portfolio(&MigrateRequest {
         root: root.clone(),
         dry_run: false,
+        recorded: Default::default(),
     })
     .unwrap_err();
     assert!(error.to_string().contains("unparsed-line"), "{error}");

@@ -12,38 +12,10 @@ use fgos_holder_lock::{BorrowedHandle, LockScope};
 use serde::Serialize;
 use std::fs;
 
-/// The request digest Sync has always bound: its intent kind with the declared
-/// bytes themselves rather than their blob OIDs, so ids compacted by earlier
-/// releases still match their retry.
-fn sync_request_digest(
-    intent: &wal::SyncIntent,
-    files: &[LandFile],
-    writer: &str,
-) -> Result<String> {
-    #[derive(Serialize)]
-    enum Kind<'a> {
-        Sync(Request<'a>),
-    }
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Request<'a> {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        reference: Option<&'a str>,
-        worktree: &'a str,
-        head: &'a str,
-        target: &'a str,
-        message: &'a str,
-        #[serde(skip_serializing_if = "<[LandFile]>::is_empty")]
-        files: &'a [LandFile],
-    }
-    let kind = Kind::Sync(Request {
-        reference: intent.reference.as_deref(),
-        worktree: &intent.worktree,
-        head: &intent.head,
-        target: &intent.target,
-        message: &intent.message,
-        files,
-    });
+/// The request digest a Sync id is bound to: its intent kind, so a retry of a
+/// request an earlier release recorded gives the same value.
+fn sync_request_digest(intent: &wal::SyncIntent, writer: &str) -> Result<String> {
+    let kind = OperationKind::Sync(Box::new(intent.clone()));
     Ok(wal::canonical_digest(&(&kind, writer))?)
 }
 #[derive(Debug, Serialize)]
@@ -82,6 +54,50 @@ fn info(
     }
 }
 impl GitDriver {
+    /// Git does not compare a skip-worktree file with the index, so one rewritten with the same bytes (a new inode or
+    /// time) makes a merge that changes it refuse. Refreshes the index entry of each such path `target` changes and
+    /// marks it again; a file whose bytes really differ keeps its old entry and the merge still refuses it.
+    fn refresh_hidden_paths(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope,
+        target: &str,
+    ) -> Result<()> {
+        let call =
+            |args: &[&str], input: &[u8]| self.checkout_call(repo, scope, args, input, false);
+        let changed = call(
+            &["diff", "--name-only", "--no-renames", "-z", "HEAD", target],
+            &[],
+        )?;
+        let listed = call(&["ls-files", "-v", "-z", "--cached"], &[])?;
+        if !changed.success || !listed.success {
+            return Err(changed.error("sync-hidden-paths-unreadable"));
+        }
+        let changed: std::collections::BTreeSet<&[u8]> =
+            changed.stdout.split(|b| *b == 0).collect();
+        let hidden: Vec<u8> = listed
+            .stdout
+            .split(|b| *b == 0)
+            .filter_map(|record| record.strip_prefix(b"S "))
+            .filter(|path| changed.contains(path))
+            .flat_map(|path| path.iter().copied().chain([0]))
+            .collect();
+        if hidden.is_empty() {
+            return Ok(());
+        }
+        let mark = |flag: &str| {
+            let out = call(&["update-index", flag, "-z", "--stdin"], &hidden)?;
+            if out.success {
+                Ok(())
+            } else {
+                Err(out.error("sync-hidden-paths-unwritable"))
+            }
+        };
+        mark("--no-skip-worktree")?;
+        // Exits non-zero when some path really differs.
+        call(&["update-index", "-q", "--refresh"], &[])?;
+        mark("--skip-worktree")
+    }
     pub fn start_sync(
         &self,
         repo: &RepoHandle,
@@ -91,24 +107,20 @@ impl GitDriver {
         writer: &str,
         id: &str,
     ) -> Result<SyncResult> {
-        self.start_sync_inner(repo, held, target, message, &[], writer, id, false)
+        self.start_sync_inner(repo, held, target, message, writer, id, false)
     }
     /// Prepare the same Sync operation, leaving its owned merge open so the
     /// consumer can verify before committing under continuous custody.
-    /// `files` are the consumer's literal resolution bytes, applied and
-    /// staged after the merge exactly as Land applies its declarations.
-    #[allow(clippy::too_many_arguments)]
     pub fn prepare_sync(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
         target: &Oid,
         message: &str,
-        files: &[LandFile],
         writer: &str,
         id: &str,
     ) -> Result<SyncResult> {
-        self.start_sync_inner(repo, held, target, message, files, writer, id, true)
+        self.start_sync_inner(repo, held, target, message, writer, id, true)
     }
     #[allow(clippy::too_many_arguments)]
     fn start_sync_inner(
@@ -117,7 +129,6 @@ impl GitDriver {
         held: Vec<BorrowedHandle<'_>>,
         target: &Oid,
         message: &str,
-        files: &[LandFile],
         writer: &str,
         id: &str,
         prepare_only: bool,
@@ -125,7 +136,6 @@ impl GitDriver {
         if root(repo)? == repo.trusted_main_root() {
             return Err(failure("sync-linked-worktree-required"));
         }
-        crate::land::validate_declared_files(files, "sync")?;
         if message.is_empty() || message.contains('\0') || message.len() > 1024 * 1024 {
             return Err(failure("invalid-commit-message"));
         }
@@ -142,20 +152,19 @@ impl GitDriver {
                 message: message.into(),
                 files: vec![],
             };
-            if compact.request != sync_request_digest(&intent, files, writer)? {
+            if compact.request != sync_request_digest(&intent, writer)? {
                 return Err(failure("operation-id-reused"));
             }
             return self.continue_sync_scoped(repo, &scope, &wal, writer, id, false);
         }
-        let declared = self.intent_files(repo, files)?;
         if wal.known_id(id)? {
             let previous = wal.inspect(id)?;
+            // A record with declared files cannot be asked for again: no request names them.
             let same = match &previous.intent().kind {
                 OperationKind::Sync(payload) => {
                     payload.target == target.as_str()
                         && payload.message == message
-                        && self.declared_blobs(repo, &payload.files)?
-                            == self.declared_blobs(repo, &declared)?
+                        && payload.files.is_empty()
                 }
                 _ => false,
             };
@@ -204,8 +213,10 @@ impl GitDriver {
         }
         let resources = checkout_resources(repo)?;
         crate::refs::admission(&wal, id, &resources)?;
+        self.refuse_lossy_merge(repo, &head_oid, target)?;
+        self.refresh_hidden_paths(repo, &scope, target.as_str())?;
         let binding = binding(handle(&scope, repo)?)?;
-        let mut sync = wal::SyncIntent {
+        let sync = wal::SyncIntent {
             reference: Some(reference),
             worktree: root(repo)?.to_string_lossy().into_owned(),
             head: head.clone(),
@@ -213,8 +224,7 @@ impl GitDriver {
             message: message.into(),
             files: vec![],
         };
-        let request_digest = sync_request_digest(&sync, files, writer)?;
-        sync.files = declared;
+        let request_digest = sync_request_digest(&sync, writer)?;
         let kind = OperationKind::Sync(Box::new(sync));
         let intent = Intent::of(
             &wal,
@@ -274,17 +284,6 @@ impl GitDriver {
                 }
             }
         }
-        // Declared paths the checkout keeps absent before the merge stay absent.
-        let mut absent = std::collections::BTreeSet::new();
-        for file in files {
-            match fs::symlink_metadata(root(repo)?.join(&file.path)) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    absent.insert(file.path.clone());
-                }
-                Err(e) => return Err(failure(e)),
-                Ok(_) => (),
-            }
-        }
         let branch_changed = self.branch_changed_paths(repo, &scope, target.as_str())?;
         let out = self.checkout_call(
             repo,
@@ -318,13 +317,11 @@ impl GitDriver {
         touched.extend(self.unmerged(repo, &scope)?);
         touched.sort();
         touched.dedup();
-        // A consumer declaration replaces that restore for its own paths. A
-        // store path only the trunk changed keeps the merged blob; only paths
+        // A store path only the trunk changed keeps the merged blob; only paths
         // the branch changed since the merge base return to the producer's HEAD.
         let store: Vec<_> = touched
             .into_iter()
             .filter(|p| is_store_path(p))
-            .filter(|p| !files.iter().any(|f| f.path == *p))
             .filter(|p| branch_changed.as_ref().is_none_or(|set| set.contains(p)))
             .collect();
         if !store.is_empty() {
@@ -335,7 +332,6 @@ impl GitDriver {
                 &store,
             )?;
         }
-        self.apply_declared_files(repo, &scope, files, &absent)?;
         let conflicts = self.unmerged(repo, &scope)?;
         for p in &conflicts {
             if fgos_scope_literal(p).is_err()
@@ -343,23 +339,21 @@ impl GitDriver {
                 || p.starts_with(".git/")
                 || is_store_path(p)
             {
-                self.abort_sync_scoped(repo, &scope, &wal, &chain)?;
+                self.abort_sync_scoped(repo, &scope, &wal, &chain, true)?;
                 return Err(failure("unscopable-conflict-path"));
             }
         }
         let staged = self.staged(repo, &scope)?;
-        let state = wal.append(
-            &chain,
-            Phase::SyncState {
-                conflicts: conflicts.clone(),
-                index_digest: self.sync_index_digest(repo, &scope, &conflicts)?,
-                clean_modes: clean_modes
-                    .into_iter()
-                    .filter(|(p, _)| staged.contains(p) && !conflicts.contains(p))
-                    .collect(),
-                staged: staged.clone(),
-            },
-        )?;
+        let lists = wal::SyncLists {
+            conflicts: conflicts.clone(),
+            index_digest: self.sync_index_digest(repo, &scope, &conflicts)?,
+            clean_modes: clean_modes
+                .into_iter()
+                .filter(|(p, _)| staged.contains(p) && !conflicts.contains(p))
+                .collect(),
+            staged: staged.clone(),
+        };
+        let state = self.record_sync_lists(repo, &scope, &wal, &chain, lists)?;
         let mut receipt = if conflicts.is_empty() && !prepare_only {
             self.finish_sync(repo, &scope, &wal, &state)
         } else {
@@ -379,6 +373,134 @@ impl GitDriver {
         receipt.staged = staged;
         receipt.warnings.extend(admission_warnings);
         Ok(receipt)
+    }
+    /// `git merge` overwrites ignored files without a word, so what it would delete is judged on the tree it
+    /// would produce, before any journal chain or checkout effect exists. Store paths keep their own handling.
+    fn refuse_lossy_merge(&self, repo: &RepoHandle, head: &Oid, target: &Oid) -> Result<()> {
+        let merged = self.merge_tree(repo, head, target).map_err(|mut error| {
+            if error.cause == "merge-tree-failed" {
+                error.cause = "merge-refused".into();
+            }
+            error
+        })?;
+        let lost = self
+            .ignored_checkout_collisions(repo, head.as_str(), merged.tree.as_str())?
+            .into_iter()
+            .find(|path| !is_store_path(&String::from_utf8_lossy(path)));
+        let Some(path) = lost else {
+            return Ok(());
+        };
+        let text = format!(
+            "the merge would delete {}; move that content elsewhere (a submodule's directory stays, \
+             empty) and run again",
+            String::from_utf8_lossy(&path)
+        );
+        let mut error = failure("merge-refused").with_diagnostic(&text);
+        error.stderr = text.into_bytes();
+        Err(error)
+    }
+    /// Records what the merge left: in the record itself when it fits one, else
+    /// as a durable blob that is pinned before the record names it.
+    fn record_sync_lists(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        wal: &Wal,
+        chain: &wal::Chain,
+        lists: wal::SyncLists,
+    ) -> Result<wal::Chain> {
+        // The stored form is not checked again by the journal's transition.
+        if !lists.is_valid() {
+            return Err(recovery("sync-state-recovery-required"));
+        }
+        let index_digest = lists.index_digest.clone();
+        let bytes =
+            serde_json::to_vec(&serde_json::to_value(&lists).map_err(failure)?).map_err(failure)?;
+        let listed = Phase::SyncState(lists);
+        if wal::phase_fits(chain, &listed)? {
+            return Ok(wal.append(chain, listed)?);
+        }
+        let blob = crate::publication::write_durable_object(
+            repo,
+            "blob",
+            &bytes,
+            |args, input| {
+                let out = self.checkout_call(repo, scope, args, input, false)?;
+                if out.success {
+                    Ok(out.stdout)
+                } else {
+                    Err(out.error("sync-state-write-failed"))
+                }
+            },
+            |_| Ok(()),
+        )?;
+        crate::refs::install_pin(
+            self,
+            repo,
+            handle(scope, repo)?,
+            &format!("{}/state", chain.last().operation_id),
+            &blob,
+        )?;
+        Ok(wal.append(
+            chain,
+            Phase::SyncStateStored {
+                blob: blob.as_str().into(),
+                index_digest,
+            },
+        )?)
+    }
+    /// The lists a Sync recorded, from either step; `None` when it recorded
+    /// none. A stored blob that is gone or does not validate needs recovery.
+    pub(crate) fn sync_lists(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        chain: &wal::Chain,
+    ) -> Result<Option<wal::SyncLists>> {
+        let Some(phase) = chain
+            .records()
+            .iter()
+            .map(|r| &r.phase)
+            .find(|p| p.is_sync_state())
+        else {
+            return Ok(None);
+        };
+        let (blob, index_digest) = match phase {
+            Phase::SyncState(lists) => return Ok(Some(lists.clone())),
+            Phase::SyncStateStored { blob, index_digest } => (blob, index_digest),
+            _ => return Ok(None),
+        };
+        let invalid = || recovery("sync-state-recovery-required");
+        // The writer stores any size, so the read accepts the size Git reports.
+        let size = self.checkout_call(repo, scope, &["cat-file", "-s", blob], &[], false)?;
+        let size: usize = String::from_utf8_lossy(&size.stdout)
+            .trim()
+            .parse()
+            .ok()
+            .filter(|_| size.success)
+            .ok_or_else(invalid)?;
+        let out =
+            self.checkout_call_within(repo, scope, &["cat-file", "blob", blob], &[], false, size)?;
+        if !out.success {
+            return Err(invalid());
+        }
+        // The id is the content's hash: hash what was read, so damage shows.
+        let read = self.checkout_call(
+            repo,
+            scope,
+            &["hash-object", "--stdin", "--no-filters"],
+            &out.stdout,
+            false,
+        )?;
+        let lists: wal::SyncLists = serde_json::from_slice(&out.stdout).map_err(|_| invalid())?;
+        if !read.success
+            || String::from_utf8_lossy(&read.stdout).trim() != blob
+            || lists.index_digest != *index_digest
+            || !lists.is_valid()
+        {
+            return Err(invalid());
+        }
+        Ok(Some(lists))
     }
     /// Paths the producer's HEAD changed since its merge base with the target;
     /// `None` when the histories share no base, so every store path restores.
@@ -414,99 +536,6 @@ impl GitDriver {
         Ok(Some(
             super::scoped_commit::paths(&bytes)?.into_iter().collect(),
         ))
-    }
-    /// Apply consumer declarations after the merge. A skip-worktree path (as
-    /// Worktree creation leaves `.fgos`) changes in the index only, and when
-    /// it was absent before the merge it is absent again afterwards; any other
-    /// path is written and staged as Land does, an absence by index removal.
-    fn apply_declared_files(
-        &self,
-        repo: &RepoHandle,
-        scope: &LockScope<'_>,
-        files: &[LandFile],
-        absent: &std::collections::BTreeSet<String>,
-    ) -> Result<()> {
-        for file in files {
-            let entry = self.checkout_bytes(
-                repo,
-                scope,
-                &[
-                    "--literal-pathspecs",
-                    "ls-files",
-                    "-v",
-                    "-z",
-                    "--",
-                    &file.path,
-                ],
-            )?;
-            let skipped = matches!(entry.first(), Some(b'S' | b's'));
-            let path = std::slice::from_ref(&file.path);
-            let index = |flag: &str| -> Result<()> {
-                let input = format!("{}\0", file.path);
-                let out = self.checkout_call(
-                    repo,
-                    scope,
-                    &["update-index", flag, "-z", "--stdin"],
-                    input.as_bytes(),
-                    false,
-                )?;
-                if out.success {
-                    Ok(())
-                } else {
-                    Err(out.error("sync-file-staging-failed"))
-                }
-            };
-            match (&file.bytes, skipped) {
-                (Some(bytes), true) => {
-                    let blob = self.checkout_call(
-                        repo,
-                        scope,
-                        &["hash-object", "-w", "--stdin"],
-                        bytes,
-                        false,
-                    )?;
-                    if !blob.success {
-                        return Err(blob.error("sync-file-staging-failed"));
-                    }
-                    let oid = String::from_utf8(blob.stdout).map_err(failure)?;
-                    let info = format!("100644 {}\t{}\0", oid.trim(), file.path);
-                    let out = self.checkout_call(
-                        repo,
-                        scope,
-                        &["update-index", "-z", "--index-info"],
-                        info.as_bytes(),
-                        false,
-                    )?;
-                    if !out.success {
-                        return Err(out.error("sync-file-staging-failed"));
-                    }
-                    index("--skip-worktree")?;
-                    if absent.contains(&file.path) {
-                        match fs::remove_file(root(repo)?.join(&file.path)) {
-                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                                return Err(failure(e))
-                            }
-                            _ => (),
-                        }
-                    }
-                }
-                (None, true) => index("--force-remove")?,
-                (Some(_), false) => {
-                    crate::land::write_declared_file(root(repo)?, file, "sync")?;
-                    self.stage_paths(repo, scope, &["add", "-f", "-A"], path)?;
-                }
-                (None, false) => {
-                    crate::land::write_declared_file(root(repo)?, file, "sync")?;
-                    self.stage_paths(
-                        repo,
-                        scope,
-                        &["rm", "-q", "--cached", "--ignore-unmatch"],
-                        path,
-                    )?;
-                }
-            }
-        }
-        Ok(())
     }
     fn sync_index_digest(
         &self,
@@ -637,13 +666,8 @@ impl GitDriver {
         {
             return Err(recovery("sync-commit-effect-unknown"));
         }
-        let recorded = prior
-            .records()
-            .iter()
-            .find_map(|r| match &r.phase {
-                state @ Phase::SyncState { .. } => Some(state.clone()),
-                _ => None,
-            })
+        let recorded = self
+            .sync_lists(repo, &scope, &prior)?
             .ok_or_else(|| recovery("sync-state-recovery-required"))?;
         let authority = Authority {
             scope: &scope,
@@ -692,7 +716,8 @@ impl GitDriver {
                 },
             )?;
         }
-        next = wal.append(&next, recorded)?;
+        // Listed or stored is decided again: a longer id can cross the bound.
+        next = self.record_sync_lists(repo, &scope, &wal, &next, recorded)?;
         self.finish_sync(repo, &scope, &wal, &next)
             .map_err(|mut e| {
                 e.operation_id = Some(next_id.into());
@@ -828,13 +853,9 @@ impl GitDriver {
                         && merge.as_ref() == Some(target)
                         && &now == head
                     {
-                        let conflicts = chain
-                            .records()
-                            .iter()
-                            .find_map(|r| match &r.phase {
-                                Phase::SyncState { conflicts, .. } => Some(conflicts.clone()),
-                                _ => None,
-                            })
+                        let conflicts = self
+                            .sync_lists(repo, scope, &chain)?
+                            .map(|lists| lists.conflicts)
                             .unwrap_or_default();
                         return Ok(info(id, head, target, "rejected-open", conflicts, None));
                     }
@@ -952,9 +973,14 @@ impl GitDriver {
         if merge.as_ref() != Some(target) || &now != head {
             return Err(failure("foreign-merge-head"));
         }
-        let conflicts = match chain.last_state() {
-            Phase::SyncState { conflicts, .. } => conflicts.clone(),
-            Phase::TargetAttempt { .. } if !finish => {
+        let recorded = if chain.last_state().is_sync_state() {
+            self.sync_lists(repo, scope, &chain)?
+        } else {
+            None
+        };
+        let conflicts = match (recorded, chain.last_state()) {
+            (Some(lists), _) => lists.conflicts,
+            (None, Phase::TargetAttempt { .. }) if !finish => {
                 return Ok(info(
                     id,
                     head,
@@ -990,12 +1016,17 @@ impl GitDriver {
             message,
             ..
         } = payload.as_ref();
-        let Phase::SyncState {
+        let lists = if chain.last_state().is_sync_state() {
+            self.sync_lists(repo, scope, chain)?
+        } else {
+            None
+        };
+        let Some(wal::SyncLists {
             conflicts,
             staged,
             index_digest,
             ..
-        } = chain.last_state()
+        }) = &lists
         else {
             return Err(recovery("sync-state-recovery-required"));
         };
@@ -1135,6 +1166,27 @@ impl GitDriver {
         writer: &str,
         id: &str,
     ) -> Result<SyncResult> {
+        self.abort_sync_keeping(repo, held, writer, id, true)
+    }
+    /// [`Self::abort_sync`], but the conflicted files go back to the branch's own instead of keeping the resolver's
+    /// bytes: a caller that will not finish them would otherwise be left with dirt that refuses its next merge.
+    pub fn abort_sync_discarding(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        writer: &str,
+        id: &str,
+    ) -> Result<SyncResult> {
+        self.abort_sync_keeping(repo, held, writer, id, false)
+    }
+    fn abort_sync_keeping(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        writer: &str,
+        id: &str,
+        keep_resolutions: bool,
+    ) -> Result<SyncResult> {
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
         let scope = scope(repo, held)?;
@@ -1150,7 +1202,7 @@ impl GitDriver {
             return Err(failure("sync-merge-lost"));
         }
         let chain = wal.inspect(id)?;
-        let warnings = self.abort_sync_scoped(repo, &scope, &wal, &chain)?;
+        let warnings = self.abort_sync_scoped(repo, &scope, &wal, &chain, keep_resolutions)?;
         let mut receipt = info(
             id,
             &state.head,
@@ -1168,6 +1220,7 @@ impl GitDriver {
         scope: &LockScope<'_>,
         wal: &Wal,
         chain: &wal::Chain,
+        keep_resolutions: bool,
     ) -> Result<Vec<String>> {
         let OperationKind::Sync(payload) = &chain.intent().kind else {
             return Err(failure("not-sync-operation"));
@@ -1182,32 +1235,25 @@ impl GitDriver {
         owned.extend(self.unmerged(repo, scope)?);
         owned.sort();
         owned.dedup();
-        let recorded = chain.records().iter().find_map(|r| match &r.phase {
-            Phase::SyncState {
-                conflicts, staged, ..
-            } => Some((conflicts, staged)),
-            _ => None,
-        });
-        if let Some((conflicts, staged)) = recorded {
+        let recorded = self.sync_lists(repo, scope, chain)?;
+        if let Some(lists) = &recorded {
             if owned
                 .iter()
-                .any(|p| !conflicts.contains(p) && !staged.contains(p))
+                .any(|p| !lists.conflicts.contains(p) && !lists.staged.contains(p))
             {
                 return Err(failure("foreign-staged-index"));
             }
         }
         // Preserve resolver bytes only on recorded conflict paths. All clean
         // merge paths came from the target; Git refused to overwrite local dirt.
-        let conflicts = recorded.map(|(c, _)| c.clone()).unwrap_or_default();
+        let (conflicts, modes) = recorded
+            .map(|lists| (lists.conflicts, lists.clean_modes))
+            .unwrap_or_default();
         let clean: Vec<_> = owned
             .iter()
             .filter(|p| !conflicts.contains(p))
             .cloned()
             .collect();
-        let modes = chain.records().iter().find_map(|r| match &r.phase {
-            Phase::SyncState { clean_modes, .. } => Some(clean_modes),
-            _ => None,
-        });
         let mut failed = false;
         for p in &clean {
             failed |= self
@@ -1220,9 +1266,9 @@ impl GitDriver {
                 .is_err();
         }
         #[cfg(unix)]
-        if let Some(modes) = modes {
+        {
             use std::os::unix::fs::PermissionsExt;
-            for (p, mode) in modes {
+            for (p, mode) in &modes {
                 let path = root(repo)?.join(p);
                 if fs::symlink_metadata(&path)
                     .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
@@ -1238,6 +1284,31 @@ impl GitDriver {
         failed |= self
             .stage_paths(repo, scope, &["reset", "-q", "HEAD"], &conflicts)
             .is_err();
+        if !keep_resolutions {
+            // The index now says what HEAD holds: a tracked path gets HEAD's bytes back, a path the branch does not
+            // have (deleted here, changed by the target) is the file the merge wrote, and goes.
+            for p in &conflicts {
+                let one = std::slice::from_ref(p);
+                if self
+                    .checkout_text(repo, scope, &["ls-files", "--", p])?
+                    .is_empty()
+                {
+                    failed |= match fs::remove_file(root(repo)?.join(p)) {
+                        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+                        Ok(()) => false,
+                    };
+                } else {
+                    failed |= self
+                        .stage_paths(
+                            repo,
+                            scope,
+                            &["restore", "--source=HEAD", "--worktree"],
+                            one,
+                        )
+                        .is_err();
+                }
+            }
+        }
         if failed {
             return Err(recovery("commit-worktree-restore-required"));
         }
@@ -1277,22 +1348,9 @@ mod tests {
         }
         assert!(!has_conflict_markers(b"\0<<<<<<< left"));
     }
-    /// Earlier releases hashed the intent kind with the bytes in it; an id they
-    /// compacted must still match the same request retried now.
     #[test]
-    fn request_digest_still_hashes_the_declared_bytes_form() {
-        use crate::{wal, LandFile};
-        let files = vec![
-            LandFile {
-                path: "store".into(),
-                bytes: Some(b"resolution\n".to_vec()),
-            },
-            LandFile {
-                path: "gone".into(),
-                bytes: None,
-            },
-        ];
-        let mut intent = wal::SyncIntent {
+    fn request_digest_is_the_value_earlier_releases_recorded() {
+        let intent = crate::wal::SyncIntent {
             reference: Some("refs/heads/producer".into()),
             worktree: "/tree".into(),
             head: "a".repeat(40),
@@ -1300,12 +1358,9 @@ mod tests {
             message: "sync".into(),
             files: vec![],
         };
-        let digest = super::sync_request_digest(&intent, &files, "writer").unwrap();
-        intent.files = files.into_iter().map(wal::IntentFile::Bytes).collect();
-        let earlier = wal::OperationKind::Sync(Box::new(intent));
         assert_eq!(
-            digest,
-            wal::canonical_digest(&(&earlier, "writer")).unwrap()
+            super::sync_request_digest(&intent, "writer").unwrap(),
+            "ac4a93d4eb7f3511ce351c479496adcb2ad6689941b1ed742790041e0062d197"
         );
     }
 }

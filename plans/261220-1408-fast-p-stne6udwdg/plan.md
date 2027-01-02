@@ -5,9 +5,6 @@ lane: fast
 status: withdrawn
 priority: P3
 blockedBy: []
-base: 693fd51ee8e30d87fd71cb24cd0a50eb4d3b9cde
-lead: head:lead-forgent-261220-1408-fast-p-fee0a
-host: fg-server-sqs7es
 source:
   - p-stne6udwdg
 footprint:

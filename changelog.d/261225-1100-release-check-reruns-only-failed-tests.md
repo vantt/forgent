@@ -1,0 +1,2 @@
+- Changed: when a check of `fgos release check` is red, its run at the branch point now asks for only the tests that failed at the tip (`fgos coding test run` honors this through `FGOS_TEST_ONLY_NAMES`); it still runs everything when no failing name is known or the list may be cut short.
+- Fixed: a check red on both the tip and the branch point with no failing test name is now `incomplete`, not `inherited`, so it no longer answers `noNewRed: true`.

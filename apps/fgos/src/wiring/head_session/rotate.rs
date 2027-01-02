@@ -17,6 +17,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use fgos_session_host::placement;
+use fgos_session_host::rotation::conversation::Talk;
 use fgos_session_host::rotation::handoff_writer::{self, HandoffContent, HandoffWrite};
 use fgos_session_host::rotation::request::{
     self as rq, check_measure, check_reason, check_stop_facts, incident, is_rotation_id,
@@ -81,6 +82,10 @@ pub trait RotatePorts {
     fn logged_out(&self, role: &str) -> bool;
     fn last_message(&self, run_dir: &str, key: Option<&str>) -> LastRead;
     fn final_turn_wait_ms(&self) -> i64;
+    /// The talk with a person the successor is told of.
+    fn talk(&self, _persona: &str, _name: &str) -> Option<Talk> {
+        None
+    }
     /// The project-relative path of the head's task file.
     fn task_path(&self, persona: &str, name: &str) -> Result<Option<String>, HeadRefusal>;
     /// The persona's `sessionRotation` settings.
@@ -773,6 +778,7 @@ fn rotate_steps(run: &mut Run<'_>, c: &Checked) -> Result<Value, HeadRefusal> {
                 pending_question: text("pendingQuestion"),
                 session_crons: list("sessionCrons"),
                 background_tasks: list("backgroundTasks"),
+                talk: ports.talk(&persona, &name),
                 ..Default::default()
             },
         },
@@ -1025,6 +1031,9 @@ impl RotatePorts for HostRotate<'_> {
             Err(e) => LastRead::Failed(e.to_string()),
         }
     }
+    fn talk(&self, persona: &str, name: &str) -> Option<Talk> {
+        crate::wiring::conversation::recall(self.root, persona, name)
+    }
     fn final_turn_wait_ms(&self) -> i64 {
         FINAL_TURN_WAIT_MS
     }
@@ -1239,8 +1248,8 @@ mod tests {
 
     impl Fake {
         fn new(tag: &str) -> Fake {
-            let root =
-                std::env::temp_dir().join(format!("head-rotate-{}-{tag}", std::process::id()));
+            let root = fgos_process::test_support::temp_dir()
+                .join(format!("head-rotate-{}-{tag}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(&root).unwrap();
             let lineage = lineage_of(&root, "secretary", "miu").unwrap();
@@ -1974,7 +1983,8 @@ mod tests {
 
     #[test]
     fn the_detached_entry_removes_its_request_file_and_answers_one_line_for_a_bad_one() {
-        let dir = std::env::temp_dir().join(format!("head-rotate-entry-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("head-rotate-entry-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("request-x.json");
         std::fs::write(&file, "not json").unwrap();

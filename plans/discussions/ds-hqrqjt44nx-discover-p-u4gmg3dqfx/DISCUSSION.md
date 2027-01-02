@@ -1,7 +1,7 @@
 ---
 id: ds-hqrqjt44nx
 title: "Discovery: Old plans fail `plan-contract-check --all`: 89 plan directories are unreadable to the supervisor (plans, priority medium; source: owner via Miu, 2026-11-21, from the work-data-model lead's criterion 7 question)"
-status: open
+status: settled
 source:
   - p-u4gmg3dqfx
 created: 2026-12-24

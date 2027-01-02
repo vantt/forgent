@@ -1,0 +1,1 @@
+- Fixed: `fgos mailbox send --wake` and `fgos session type` reach an agent session a person opened in herdr, which answered `unknown-pane`. The line is typed only while the session's CLI process is proven to run in the foreground of that pane; `session type --no-enter` now asks the same proof before it types into such a pane.

@@ -314,7 +314,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let dir = std::env::temp_dir().join(format!(
+            let dir = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-hot-record-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)

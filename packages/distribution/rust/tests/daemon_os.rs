@@ -196,7 +196,7 @@ fn the_real_os_entry_keeps_one_daemon_alive_and_removes_it_without_a_trace() {
 
     let removal = env.uninstall().unwrap();
     assert!(removal.removed && removal.left.is_none(), "{removal:?}");
-    assert_eq!(removal.projects, [project.clone()]);
+    assert_eq!(removal.projects, std::slice::from_ref(&project));
     assert_eq!(env.entry.state(&binary), Ok(State::Missing));
     assert!(!binary.exists() && !machine.dir().exists());
     assert!(!held(&machine, "fgosd-guard") && !held(&machine, "fgosd"));
@@ -240,8 +240,10 @@ fn read_back_the_task() {
     let bytes = out.stdout;
     let text: String = if bytes.starts_with(&[0xff, 0xfe]) {
         let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
             .collect();
         String::from_utf16_lossy(&units)
     } else {

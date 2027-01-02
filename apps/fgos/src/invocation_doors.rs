@@ -1,6 +1,6 @@
 //! The doors around a native invocation, in the order the Node CLI runs them: the call is checked (the
 //! sub-command, then the flags), the invocation root is resolved through the Git door, store access is admitted
-//! through the Git door, the Event Store start trigger runs for a dispatched worker, the invocation runs (the
+//! through the Git door, the Store start trigger runs for a dispatched worker, the invocation runs (the
 //! caller's), and the end trigger runs after its answer is presented. A malformed call is recorded through the
 //! invocation-fault writer before it is reported; the record goes to the store the call already resolved, and to
 //! the main checkout of the caller's directory before the root is known (a `--dir` naming another project never
@@ -8,11 +8,11 @@
 //!
 //! Each decision lives in its owner: the root in `fgos_git::invocation_root`, admission in
 //! `fgos_git::store_admission`, the fault record in `fgos_observe::invocation_fault`, the trigger policy in
-//! `fgos_event_store::lifecycle`, the Event Store section in `fgos_config::event_store`. This module only orders
+//! `wiring::store_triggers`, the Store section in `fgos_config::store`. This module only orders
 //! them.
 
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
-use fgos_event_store::lifecycle::{self, Policy, Request, Timers};
+use crate::wiring::store_triggers::{self, Policy, Timers};
 use fgos_git::invocation_root::{
     resolve_invocation_root, InvocationRoot, Refusal, RootPolicy, RootRequest,
 };
@@ -22,27 +22,32 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// The fault class of a trigger that failed at the start of an invocation.
-const START_TRIGGER: &str = "event-store-start-trigger";
+const START_TRIGGER: &str = "store-start-trigger";
 /// The fault class of a trigger that failed at the end of an invocation.
-const END_TRIGGER: &str = "event-store-end-trigger";
+const END_TRIGGER: &str = "store-end-trigger";
 /// The fault class of a detached seal or publish child that failed: it has no caller to read its error, so a
 /// failure leaves a record whatever the verb's own classification is.
-const EVENT_STORE_CHILD: &str = "event-store-child";
+const STORE_CHILD: &str = "store-child";
 
-/// The Event Store lifecycle trigger as the doors call it: whether the store runs here at all, and one trigger
+/// The Store lifecycle trigger as the doors call it: whether the store runs here at all, and one trigger
 /// for the store of a project root. A trigger never fails its caller: it answers the first error it met.
 pub trait Lifecycle {
     fn platform_supported(&self) -> bool;
     fn trigger(&self, root: &Path, policy: Policy) -> Option<String>;
+    /// Called once before an invocation that opens the store: a machine that starts work fetches, in the
+    /// background. Never for a dispatched worker.
+    fn started(&self, _root: &Path) -> Option<String> {
+        None
+    }
 }
 
-/// The lifecycle of the real Event Store: the crate's policy, the `eventStore` config section and, when a publish
+/// The lifecycle of the real Store: the crate's policy, the `store` config section and, when a publish
 /// is due, the one detached child that does it.
-pub struct EventStoreLifecycle;
+pub struct StoreLifecycle;
 
-impl Lifecycle for EventStoreLifecycle {
+impl Lifecycle for StoreLifecycle {
     fn platform_supported(&self) -> bool {
-        lifecycle::platform_supported()
+        fgos_store_open::platform_supported()
     }
 
     fn trigger(&self, root: &Path, policy: Policy) -> Option<String> {
@@ -51,7 +56,7 @@ impl Lifecycle for EventStoreLifecycle {
             Ok(None) => return Some("main-checkout-not-found".into()),
             Err(error) => return Some(error.cause),
         };
-        let config = match fgos_config::event_store::EventStoreConfig::read_project(
+        let config = match fgos_config::store::StoreConfig::read_project(
             &main,
             |key| std::env::var(key).ok(),
             false,
@@ -60,50 +65,71 @@ impl Lifecycle for EventStoreLifecycle {
             Err(error) => return Some(error.code().to_owned()),
         };
         let timers = Timers {
+            paced: fgos_store_open::Paced::of(&config),
             remote: config.remote,
-            seal_interval_sec: config.seal_interval_sec,
             sync_interval_sec: config.sync_interval_sec,
+            link_down_interval_sec: config.link_down_interval_sec,
         };
         let (state_root, _) = fgos_holder_lock::state_root();
         let now_sec = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |elapsed| elapsed.as_secs_f64());
-        let outcome = lifecycle::maintain(&Request {
-            cwd: root,
-            trusted_main: &main,
-            state_root: &state_root,
-            timers: &timers,
-            policy,
-            held_ranks: &[],
-            hot_lock_depth: 0,
-            now_sec,
-        });
+        let outcome = store_triggers::maintain(root, &state_root, &timers, policy, now_sec);
         let mut error = outcome.error;
         if outcome.sync_due {
-            if let Err(cause) = spawn_sync_child(&main) {
-                error.get_or_insert(format!("event-store-sync-child: {cause}"));
+            if let Err(cause) = spawn_sync_child(&main, false) {
+                error.get_or_insert(format!("store-sync-child: {cause}"));
+            }
+        }
+        if outcome.sync_now {
+            if let Err(cause) = spawn_sync_child(&main, true) {
+                error.get_or_insert(format!("store-sync-child: {cause}"));
             }
         }
         error
     }
+
+    fn started(&self, root: &Path) -> Option<String> {
+        let main = fgos_git::main_checkout_root(root).ok().flatten()?;
+        let now_sec = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let boot = fgos_process::facts::boot_id().unwrap_or_default();
+        if !store_triggers::starts_work(&main, &boot, now_sec) {
+            return None;
+        }
+        // An interval of 0 turns publishing off, this one included.
+        let config = fgos_config::store::StoreConfig::read_project(
+            &main,
+            |key| std::env::var(key).ok(),
+            false,
+        )
+        .ok()?;
+        if config.sync_interval_sec == 0 {
+            return None;
+        }
+        spawn_sync_child(&main, false)
+            .err()
+            .map(|cause| format!("store-sync-child: {cause}"))
+    }
 }
 
 /// The arguments of the detached publish child after the host's own executable.
-fn sync_child_args(main: &Path) -> Vec<OsString> {
-    vec![
-        "events".into(),
-        "sync".into(),
-        "--opportunistic".into(),
-        "--dir".into(),
-        main.as_os_str().to_owned(),
-    ]
+/// `now`: publish without the pace, waiting for another publisher.
+fn sync_child_args(main: &Path, now: bool) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["store".into(), "sync".into()];
+    if !now {
+        args.push("--opportunistic".into());
+    }
+    args.extend(["--dir".into(), main.as_os_str().to_owned()]);
+    args
 }
 
-/// Starts the one detached child that publishes for this clone. Only reached where the Event Store runs.
-fn spawn_sync_child(main: &Path) -> std::io::Result<()> {
+/// Starts the one detached child that publishes for this clone. Only reached where the Store runs.
+fn spawn_sync_child(main: &Path, now: bool) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     let mut argv = vec![exe.into_os_string()];
-    argv.extend(sync_child_args(main));
+    argv.extend(sync_child_args(main, now));
     fgos_process::spawn_detached(&argv, main, &[], &[], None).map(drop)
 }
 
@@ -177,7 +203,7 @@ pub struct Entered {
     pub project: Result<PathBuf, String>,
     sub: Option<String>,
     opens_store: bool,
-    /// The call is itself a detached seal or publish child of the Event Store.
+    /// The call is itself a detached seal or publish child of the Store.
     child: bool,
 }
 
@@ -283,7 +309,13 @@ impl<'a> Doors<'a> {
         let dir = self.call.named_dir();
         let verb = self.route.selector.as_str();
         let verb_root = verb_root(verb);
-        let store_mode = StoreMode::parse(self.route.store.as_deref().unwrap_or("none"));
+        // One place decides: an invocation the route declares `storeless` opens no store, so it takes the `none`
+        // mode whatever the verb's `store` value is.
+        let store_mode = if declared(&self.route.storeless, self.call) {
+            StoreMode::None
+        } else {
+            StoreMode::parse(self.route.store.as_deref().unwrap_or("none"))
+        };
         // The verb's declared intent picks the policy, here and nowhere per verb: one that mutates the store it
         // opens is refused by the root door when no project is found, a reader is answered `found: false`.
         let policy = match verb_root.policy {
@@ -295,7 +327,7 @@ impl<'a> Doors<'a> {
             }
             other => other,
         };
-        let child = declared(&self.route.event_store_child, self.call);
+        let child = declared(&self.route.store_child, self.call);
         // A verb that ignores `--dir` still has the flag checked (an empty value is refused), but acts on the root
         // of the caller's directory.
         let root_dir = dir
@@ -365,6 +397,9 @@ impl<'a> Doors<'a> {
             opens_store,
             child,
         };
+        if entered.opens_store && !self.dispatched && !verb_root.creates_store {
+            self.fetch_at_start(&entered);
+        }
         if entered.opens_store && self.dispatched && !verb_root.creates_store {
             self.trigger(&entered, START_TRIGGER, Policy::default());
         }
@@ -378,7 +413,7 @@ impl<'a> Doors<'a> {
             self.fault(
                 Some(&entered.root.fgos_dir),
                 entered.sub.as_deref(),
-                EVENT_STORE_CHILD,
+                STORE_CHILD,
                 message,
             );
         }
@@ -394,7 +429,22 @@ impl<'a> Doors<'a> {
         }
     }
 
-    /// One Event Store trigger. It runs only where the store runs, never fails the invocation, and records the
+    /// The fetch of a machine that starts work; it never fails the invocation.
+    fn fetch_at_start(&self, entered: &Entered) {
+        if !self.lifecycle.platform_supported() {
+            return;
+        }
+        if let Some(error) = self.lifecycle.started(&entered.root.root) {
+            self.fault(
+                Some(&entered.root.fgos_dir),
+                entered.sub.as_deref(),
+                START_TRIGGER,
+                &error,
+            );
+        }
+    }
+
+    /// One Store trigger. It runs only where the store runs, never fails the invocation, and records the
     /// error it met under `class`.
     fn trigger(&self, entered: &Entered, class: &str, policy: Policy) {
         if !self.lifecycle.platform_supported() {
@@ -758,7 +808,7 @@ mod tests {
         let argv = args(&[]);
         let call = Call::new(&argv);
         let lifecycle = Recorder {
-            error: Some("event-store-refused".into()),
+            error: Some("store-refused".into()),
             ..Recorder::new(true)
         };
         let doors = doors(&route, &call, &argv, &base.join("wt"), true, &lifecycle);
@@ -766,6 +816,42 @@ mod tests {
         doors.leave(&entered, &finished());
         assert!(lifecycle.calls.borrow().is_empty());
         assert!(records(&base.join("main/.fgos")).is_empty());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn doc_locate_check_and_ticket_run_in_a_directory_without_a_store_while_doc_reserve_is_still_refused(
+    ) {
+        // Why no existing test owned it: the store-mode tests above use one `store` value per whole verb; none
+        // declares a sub-command that opens no store, and `doc` is `require` for its writers.
+        let base = scratch();
+        repository(&base, false);
+        let bare = base.join("wt");
+        assert!(!bare.join(".fgos").exists());
+        let route = route(serde_json::json!({
+            "selector": "doc", "subcommands": true, "store": "require",
+            "subcommand_flags": {"locate": ["dir", "json", "help"], "check": ["dir", "json", "help"],
+                "ticket": ["dir", "json", "help"], "reserve": ["dir", "json", "help"]},
+            "mutates_store": ["reserve"], "storeless": ["locate", "check", "ticket"],
+        }));
+        let lifecycle = Recorder::new(true);
+        for sub in ["locate", "check", "ticket"] {
+            let argv: Vec<OsString> = ["doc", sub].iter().map(OsString::from).collect();
+            let call = Call::new(&argv);
+            doors(&route, &call, &argv, &bare, false, &lifecycle)
+                .enter()
+                .unwrap_or_else(|r| panic!("doc {sub} refused: {}", r.message));
+        }
+        let argv: Vec<OsString> = ["doc", "reserve"].iter().map(OsString::from).collect();
+        let call = Call::new(&argv);
+        let refused = doors(&route, &call, &argv, &bare, false, &lifecycle)
+            .enter()
+            .unwrap_err();
+        assert!(
+            refused.message.contains(".fgos/ not found"),
+            "{}",
+            refused.message
+        );
         std::fs::remove_dir_all(&base).unwrap();
     }
 
@@ -878,7 +964,7 @@ mod tests {
         let call = Call::new(&argv);
         for route in [
             route(serde_json::json!({"store": "none"})),
-            route(serde_json::json!({"store": "open", "event_store_child": true})),
+            route(serde_json::json!({"store": "open", "store_child": true})),
         ] {
             let lifecycle = Recorder::new(true);
             let doors = doors(&route, &call, &argv, &base.join("main"), true, &lifecycle);
@@ -897,7 +983,7 @@ mod tests {
         let argv = args(&[]);
         let call = Call::new(&argv);
         let lifecycle = Recorder {
-            error: Some("event-store-integrity".into()),
+            error: Some("store-integrity".into()),
             ..Recorder::new(true)
         };
         let doors = doors(&route, &call, &argv, &base.join("main"), true, &lifecycle);
@@ -907,10 +993,7 @@ mod tests {
             .iter()
             .map(|r| r["faultClass"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(
-            classes,
-            ["event-store-start-trigger", "event-store-end-trigger"]
-        );
+        assert_eq!(classes, ["store-start-trigger", "store-end-trigger"]);
         std::fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1073,12 +1156,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_event_store_child_is_recorded_with_the_failure_text_and_a_successful_or_silent_one_is_not(
+    fn a_failed_store_child_is_recorded_with_the_failure_text_and_a_successful_or_silent_one_is_not(
     ) {
         let base = scratch();
         repository(&base, false);
         let route = route(serde_json::json!({
-            "selector": "events", "store": "open", "event_store_child": true,
+            "selector": "store", "store": "open", "store_child": true,
             "accepted_flags": ["dir", "json", "help", "opportunistic"],
         }));
         let argv = args(&["--opportunistic"]);
@@ -1105,7 +1188,7 @@ mod tests {
         );
         let landed = records(&base.join("main/.fgos"));
         assert_eq!(landed.len(), 1);
-        assert_eq!(landed[0]["faultClass"], "event-store-child");
+        assert_eq!(landed[0]["faultClass"], "store-child");
         assert_eq!(landed[0]["message"], "seal failed: disk full");
         assert!(
             lifecycle.calls.borrow().is_empty(),
@@ -1117,8 +1200,8 @@ mod tests {
     #[test]
     fn the_publish_child_is_started_with_its_own_arguments() {
         assert_eq!(
-            sync_child_args(Path::new("/p")),
-            ["events", "sync", "--opportunistic", "--dir", "/p"]
+            sync_child_args(Path::new("/p"), false),
+            ["store", "sync", "--opportunistic", "--dir", "/p"]
         );
     }
 
@@ -1126,7 +1209,7 @@ mod tests {
     fn the_real_trigger_outside_a_repository_answers_an_error_code_and_does_not_panic() {
         let base = scratch();
         let policy = Policy::default();
-        assert!(EventStoreLifecycle.trigger(&base, policy).is_some());
+        assert!(StoreLifecycle.trigger(&base, policy).is_some());
         std::fs::remove_dir_all(&base).unwrap();
     }
 

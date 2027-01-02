@@ -1,0 +1,1 @@
+- Changed: taking events in from git or the link reads what is new instead of whole ledgers, and finding declared lost writers reads only the store's own statements. The store database gains two indexes at its next open for writing; older releases still open it. An ordered kept state is still folded again when a new event sorts before one already folded.

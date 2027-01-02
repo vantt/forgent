@@ -4,9 +4,6 @@ title: "Test runs leak thousands of temp directories in /tmp until its inodes ru
 lane: fast
 status: withdrawn
 blockedBy: []
-base: 5c853a0b55c3e0e1d298817b0a3c1b25a8bf1997
-lead: head:lead-forgent-261221-1324-fast-p-1f5e4
-host: fg-server-sqs7es
 source:
   - p-r43eqo5vk7
 footprint:

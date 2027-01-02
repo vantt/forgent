@@ -138,8 +138,14 @@ impl Fold {
                     assign(unit, "unitRunId", p.get("unitRunId").cloned());
                 }
             }
+            "unit.waiting" => {
+                if let Some(unit) = self.unit(p) {
+                    assign(unit, "waiting", p.get("reason").cloned());
+                }
+            }
             "unit.complete" => {
                 if let Some(unit) = self.unit(p) {
+                    unit.shift_remove("waiting");
                     unit.insert("status".into(), json!("completed"));
                     unit.insert("unitRunId".into(), or_null(p.get("unitRunId")));
                     assign(unit, "outcome", p.get("outcome").cloned());
@@ -161,9 +167,14 @@ impl Fold {
                 }
             }
             "gate.park" => {
+                if let Some(unit) = self.unit(p) {
+                    unit.shift_remove("waiting");
+                }
                 let step_id = p.get("stepId").cloned();
                 if let Some(step) = self.step(p) {
                     step.insert("status".into(), json!("parked"));
+                    // A park for a worker's wrong-brief claim names its own answer mode.
+                    assign(step, "parkMode", p.get("mode").cloned());
                     let asked = self
                         .questions
                         .iter()
@@ -295,7 +306,11 @@ impl Fold {
         let mut leaves = false;
         let mut parks = false;
         if let Some(step) = self.step(p) {
-            let mode = step.get("gate").and_then(|g| g.get("mode"));
+            let wrong_brief = step.get("parkMode").is_some_and(|m| !m.is_null());
+            let mode = step
+                .get("parkMode")
+                .filter(|m| !m.is_null())
+                .or_else(|| step.get("gate").and_then(|g| g.get("mode")));
             let consent = !truthy(mode) || mode == Some(&json!("consent"));
             let approved = p.get("approved") == Some(&Value::Bool(true));
             assign(step, "answer", p.get("answer").cloned());
@@ -307,7 +322,10 @@ impl Fold {
             } else {
                 // An input gate, or a consent gate explicitly approved: it leaves the active questions.
                 step.insert("status".into(), json!("answered"));
-                step.insert("approved".into(), json!(approved));
+                // The answer to a wrong brief leaves the approval of the step's own gate as it is.
+                if !wrong_brief {
+                    step.insert("approved".into(), json!(approved));
+                }
                 leaves = true;
             }
         }

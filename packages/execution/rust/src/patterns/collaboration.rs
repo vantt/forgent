@@ -697,8 +697,8 @@ fn check_requested_bounds(
     Ok(())
 }
 
-/// Where each checker seat of a reviewed plan came from: the pattern invariant, else the capability, else the default
-/// red-team, else the rigor, else its last contribution.
+/// Where each checker seat of a reviewed plan came from: the pattern invariant, else the capability, else the rigor,
+/// else its last contribution.
 fn checkers_provenance(plan: &[Value]) -> Map<String, Value> {
     let mut provenance = Map::new();
     for seat_plan in plan {
@@ -710,11 +710,6 @@ fn checkers_provenance(plan: &[Value]) -> Map<String, Value> {
             .iter()
             .find(|c| c.starts_with("pattern-invariant:"))
             .or_else(|| contributions.iter().find(|c| c.starts_with("capability:")))
-            .or_else(|| {
-                contributions
-                    .iter()
-                    .find(|c| **c == "code:default-red-team")
-            })
             .or_else(|| contributions.iter().find(|c| c.starts_with("rigor:")))
             .or_else(|| contributions.last())
             .copied()

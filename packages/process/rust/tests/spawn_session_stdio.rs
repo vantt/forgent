@@ -10,7 +10,8 @@ use fgos_process::FdSlot;
 
 #[test]
 fn a_session_leader_writes_to_the_file_it_was_given_and_reads_the_slot_it_was_mapped() {
-    let dir = std::env::temp_dir().join(format!("fgos-session-stdio-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-session-stdio-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let out = File::create(dir.join("out")).unwrap();
     let slot = File::create(dir.join("slot")).unwrap();

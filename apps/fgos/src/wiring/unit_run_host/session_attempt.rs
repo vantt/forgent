@@ -173,13 +173,20 @@ impl SessionRequest {
             Some(Value::String(drafts)) => Some(drafts.clone()),
             Some(_) => return Err("grant.transcripts must be a string".into()),
         };
-        // The grant is the cage size (writes, mailbox, peers, transcripts); what the persona may ask is the
+        let worktree = match grant.get("worktree") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(path)) => Some(path.clone()),
+            Some(_) => return Err("grant.worktree must be a string".into()),
+        };
+        // The grant is the cage size (writes, mailbox, peers, transcripts, worktree, buildTarget); what the persona may ask is the
         // permission table's.
         let grant = HeadGrant {
             writes: strings(grant.get("writes"), "grant.writes")?,
             mailbox: flag("mailbox")?,
             peers: flag("peers")?,
             transcripts,
+            worktree,
+            build_target: flag("buildTarget")?,
         };
         let opening = request
             .get("opening")
@@ -663,8 +670,16 @@ impl AttemptDriver for HostSessionDriver<'_> {
             .ok_or_else(|| SessionLaunchError::new("error", "the seat has no envelope"))?;
         let endpoint = self.seat_ports.endpoint_env.borrow().clone();
         // The supervisor outlives this call: its child handle is dropped, never waited on or ended.
-        let (binding, _supervisor) =
-            start_and_bind(attempt, envelope, &endpoint, None).map_err(refusal)?;
+        let started = start_and_bind(attempt, envelope, &endpoint, None);
+        // A failure after the handover says nothing of the supervisor: the head may still be starting.
+        let handed_over = attempt.handed_over;
+        let (binding, _supervisor) = started.map_err(|error| {
+            let refused = refusal(error);
+            match handed_over {
+                true => refused.with("launchState", json!("unknown")),
+                false => refused,
+            }
+        })?;
         Ok(match binding {
             Binding::Bound => Bound {
                 state: "bound".into(),

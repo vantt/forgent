@@ -1,4 +1,4 @@
-//! The door's own Event Store stream: what was asked (`human-gate.asked`) and what the policy granted
+//! The door's own Store stream: what was asked (`human-gate.asked`) and what the policy granted
 //! (`human-gate.auto`). The question and its answer live in the owner-question store, never here. The crate
 //! reaches the store only through the [`GateLog`] port; the host wires it. Contracts:
 //! `packages/human-gate/contracts/human-gate-event-{streams,payloads}.v1.json`.
@@ -9,7 +9,7 @@ use crate::Refusal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The Event Store stream the door writes.
+/// The Store stream the door writes.
 pub const STREAM: &str = "project:human-gate";
 pub const ASKED: &str = "human-gate.asked";
 pub const AUTO: &str = "human-gate.auto";
@@ -24,11 +24,24 @@ pub struct LoggedEvent {
     pub origin: Option<String>,
 }
 
-/// The stream of one clone. A refusal of the store passes through with its own code (`event-store-*`).
+/// The stream of one clone. A refusal of the store passes through with its own code (`store-*`).
 pub trait GateLog {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal>;
     /// Every event of the stream the clone holds, in the store's order (never by timestamp).
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal>;
+    /// The events about `subject`, in the store's order. A log that keeps them by subject reads only those.
+    fn read_subject(&self, subject: &Subject) -> Result<Vec<LoggedEvent>, Refusal> {
+        Ok(self
+            .read()?
+            .into_iter()
+            .filter(|event| {
+                Event::parse(event).is_some_and(|e| {
+                    let held = e.subject();
+                    held.kind == subject.kind && held.reference == subject.reference
+                })
+            })
+            .collect())
+    }
 }
 
 /// The door asked the owner-question store `ask_id` about `subject`; an answer of `approve_option` through a human
@@ -61,6 +74,13 @@ pub enum Event {
 }
 
 impl Event {
+    pub fn subject(&self) -> &Subject {
+        match self {
+            Self::Asked(asked) => &asked.subject,
+            Self::Auto(auto) => &auto.subject,
+        }
+    }
+
     /// `None` for a type or payload the door does not know, which the projection skips.
     pub fn parse(event: &LoggedEvent) -> Option<Self> {
         let value = event.payload.clone();

@@ -360,7 +360,8 @@ fn documentation_placement_admits_constitution_shapes_and_refuses_unplaced_paths
     // all walks nested rule scopes, not only initial report/journal globs, and never the
     // repository root: root rules have no scope, so a linked worktree's `.git` file and a
     // local untracked root file are judged only as explicit (staged) paths.
-    let root = std::env::temp_dir().join(format!("fgos-doc-placement-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-doc-placement-{}", std::process::id()));
     std::fs::create_dir_all(root.join("docs/platform/sample/contracts")).unwrap();
     std::fs::write(root.join(".git"), "gitdir: elsewhere").unwrap();
     std::fs::write(root.join("notes.txt"), "local").unwrap();
@@ -388,7 +389,7 @@ fn documentation_placement_admits_constitution_shapes_and_refuses_unplaced_paths
 fn check_all_does_not_follow_a_scoped_directory_symlink() {
     use std::os::unix::fs::symlink;
 
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-convention-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -497,4 +498,91 @@ fn definition_file_cases_are_the_behavior_source() {
         let got = rule.name_of(file_name, &rules.identifiers);
         assert_eq!(got, case["expectedName"].as_str(), "{file_name:?}");
     }
+}
+
+#[test]
+fn a_worktrees_build_directories_are_its_own_and_no_worktree_can_name_a_heads_or_a_gates() {
+    let trees = std::path::Path::new("/p-worktrees");
+    let of = |path: &str| {
+        let dirs = fgos_convention::worktree_build_directories(trees, std::path::Path::new(path))
+            .expect("a named path");
+        let name = |dir: &std::path::Path| {
+            dir.strip_prefix(trees.join("targets"))
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        (name(&dirs.workers), name(&dirs.gate))
+    };
+    assert_eq!(
+        of("/p-worktrees/d-plan"),
+        ("d-plan".into(), "gate-d-plan".into())
+    );
+    for (path, name) in [
+        ("/p-worktrees/head-x", "head-x"),
+        ("/p-worktrees/gate-x", "gate-x"),
+        ("/elsewhere/d-plan", "d-plan"),
+    ] {
+        let (workers, gate) = of(path);
+        let digest = workers
+            .strip_suffix(&format!("-{name}"))
+            .expect("digest in front");
+        assert_eq!(digest.len(), 8, "{workers}");
+        assert_eq!(gate, format!("gate-{workers}"));
+        assert!(!workers.starts_with("head-") && !workers.starts_with("gate-"));
+    }
+}
+
+#[test]
+fn build_directories_answer_strings_and_refuse_a_path_outside_their_root() {
+    let head = fgos_convention::build_directory("head");
+    assert_eq!(head.path_for("lead"), "targets/head-lead");
+    assert_eq!(head.entry_pattern(), Some(("targets", "head-", "")));
+    assert_eq!(head.fixed_path(), "targets");
+    for bad in ["/abs/dir", "a/../b", "{x}/dir"] {
+        let mut value: Value =
+            serde_json::from_str(include_str!("../../contracts/convention.rules.v1.json")).unwrap();
+        value["buildDirectories"][0]["path"] = Value::String(bad.into());
+        let error = parse_rules(&serde_json::to_string(&value).unwrap()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "invalid-rule: build directory 'land' has invalid fields",
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_gate_seat_and_the_branch_point_have_one_directory_for_each_variable() {
+    use fgos_convention::{branch_point_cache_directory, build_directory, gate_seat_directory};
+    let release = &build_directory("release").path;
+    assert_eq!(
+        gate_seat_directory(0, "CARGO_TARGET_DIR").as_ref(),
+        Some(release),
+        "the first seat keeps the release build"
+    );
+    let mut all = vec![release.clone()];
+    for (seat, env) in [
+        (0, "TOOL_CACHE"),
+        (1, "CARGO_TARGET_DIR"),
+        (1, "TOOL_CACHE"),
+    ] {
+        all.push(gate_seat_directory(seat, env).unwrap());
+    }
+    for env in ["CARGO_TARGET_DIR", "TOOL_CACHE"] {
+        all.push(branch_point_cache_directory(env).unwrap());
+    }
+    let count = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), count, "{all:?}");
+    for bad in ["", "1X", "A/B", "..", "A-B", "A=B"] {
+        assert_eq!(gate_seat_directory(1, bad), None, "{bad}");
+        assert_eq!(branch_point_cache_directory(bad), None, "{bad}");
+    }
+    assert_eq!(build_directory("branch-point-checkout").path, "verify-base");
+    assert_eq!(
+        build_directory("branch-point-cold-checkout").path_for("7"),
+        "verify-base-7"
+    );
 }

@@ -9,17 +9,17 @@
 //!
 //! `start` builds the release binary, spawns it detached into its own log, waits for the log to say
 //! `listening on` and only then writes the registry. `stop` signals by identity (TERM, then KILL, each with
-//! its own window) and then seals what the Event Store still holds open, outside the lock and also when the
+//! its own window) and then seals what the Store still holds open, outside the lock and also when the
 //! stop failed. `status` reads the registry, judges the process and asks `/v1/contract` over plain HTTP.
 //!
 //! Off Unix `start` is refused: the detached spawn exists only there. `stop` and `status` run everywhere.
 
-use crate::invocation_doors::{EventStoreLifecycle, Lifecycle};
+use super::store_triggers::Policy;
+use crate::invocation_doors::{Lifecycle, StoreLifecycle};
 use fgos_config::detect::NoDetectors;
 use fgos_config::machine;
 use fgos_config::session::session_class;
 use fgos_config::snapshot::SnapshotError;
-use fgos_event_store::lifecycle::Policy;
 use fgos_holder_lock::{Acquire, HoldersList, LockScope, Resource, ScopeError, Wait};
 use fgos_host_runtime::{
     cli_args, CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl,
@@ -611,7 +611,7 @@ pub fn start_gateway(repo_root: &Path, fgos_dir: &Path, parts: &StartParts) -> A
 // stop
 // ---------------------------------------------------------------------------------------------------
 
-/// Stops the running gateway under the gateway lock, then seals what the Event Store still holds open
+/// Stops the running gateway under the gateway lock, then seals what the Store still holds open
 /// (a clean shutdown of a writer), outside the lock and also when the stop failed. Sends TERM and waits for
 /// the process to be gone, escalating to KILL once with a window of its own, before it clears the registry:
 /// a `status` right after sees the settled state. Nothing running, or a recorded process that is already
@@ -913,7 +913,7 @@ impl OperationProvider for GatewayProvider {
                 .ok_or_else(|| {
                     ProviderError::SemanticValidation("input is not GatewayRequest".into())
                 })?;
-            let output: Box<dyn std::any::Any + Send> = match serve(request, &EventStoreLifecycle) {
+            let output: Box<dyn std::any::Any + Send> = match serve(request, &StoreLifecycle) {
                 Ok(data) => Box::new(JsonOutcome(data)),
                 Err(error) => Box::new(CategorisedRefusal::new("validation", error.0)),
             };
@@ -957,7 +957,7 @@ mod tests {
 
     fn scratch() -> Scratch {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-gateway-control-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)

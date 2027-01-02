@@ -40,20 +40,24 @@ any UI layer reads them through its own adapter.
 | `priority` | `P0` (optional) | omitted on normal plans; a plan that still has a `P1`..`P3` line passes and the line is ignored (P1-P3 are retired); order comes from the value order, never from this line |
 | `blockedBy` | list of plan dir names | each must exist under `plans/`; `[]` when none |
 | `footprint` | list of repo-relative paths or globs | everything the plan may write: code, tests, docs, changelog.d/<fragment>, the plan dir. Required at every status for a plan whose `created` is on or after 2026-12-01; for an older plan, required when `ready` or `running` |
-| `base` | 40-char commit sha | the commit the plan was written against; required when `ready` or `running` |
-| `host` | Identity machine id (2-63 of `a-z0-9-`) | the pin of the plan, a fact written with `fgos backlog set plan:<dir> --host <machine-id>` (`--no-host` clears it) and rendered into this frontmatter; a plan made from a pinned row inherits it. A pinned plan is claimed and admitted only by that machine (another holds it `held-other-machine:<host>`), and nothing takes it over; with no `host` any machine may claim it. A soft preference (`--prefer-host`) is a record fact only and is never a frontmatter key. The check warns, never errors, when Identity does not know the machine |
-| `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan, a fact of the plan's claim (`fgos backlog claim plan:<dir> --holder <role>`); this line is its render. Required when `status: running` (the check fails a `running` plan whose render lacks it); the supervisor holds a running plan with no `lead` and never restarts it |
+| `base` | 40-char commit sha | not a line the author writes: a fact of the plan's claim, the commit the plan was written against, set with `fgos backlog claim plan:<dir> --holder <role> --claim-base <sha>`, or with `--advance` added when the plan is already claimed on this machine (a plain `claim` then refuses `held-claimed:<role>`). Required when `ready` or `running`. An older plan's `base` line is still read while the record holds no claim for the plan; with a claim, the claim's `base` is read instead, and a claim with none drops the line |
+| `host` | Identity machine id (2-63 of `a-z0-9-`) | not a line the author writes: the pin of the plan, a fact set with `fgos backlog set plan:<dir> --host <short name or machine id>` (`--no-host` clears it). An older plan's `host` line is still read while the record holds no pin, and a pin in the record beats it; one written without a `lead` pins such a plan only while it is neither claimed nor running, and `--no-host` does not remove it. A plan made from a pinned row inherits the pin. A pinned plan is claimed and admitted only by that machine (another holds it `held-other-machine:<host>`), and nothing takes it over; with no `host` any machine may claim it. A soft preference (`--prefer-host`) is a record fact the allocator takes while that machine has room, and is never a frontmatter key. The check warns, never errors, when Identity does not know the machine of a `host` line |
+| `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan, a fact of the plan's claim (`fgos backlog claim plan:<dir> --holder <role>`). Nothing prints it here: the check and the supervisor read it from the record, and the supervisor holds a running plan with no holder and never restarts it |
 | `source` | list of strings | the DISCUSSION.md path and/or backlog ids the plan answers. A plan holds a backlog row only by listing its id here: the keeper and the fast lane judge "a plan holds this row" by `source` alone. The check fails a `draft`, `ready` or `running` plan created on or after 2026-12-20 whose `footprint` names a row file (`plans/backlog/<id>-*`) with an id not listed here (an older plan warns) |
-| `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; `fgos backlog checkpoint` leaves them untouched while it closes every other cited row. `keepOpen` must be on main before the plan is set `done`: any checkpoint may render `done` and close the rows, and a closed row cannot be reopened. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
+| `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; setting the plan `done` leaves them untouched while it closes every other cited row. It is read, with `source`, at origin's trunk tip, so it must be on main before the plan is set `done`; a closed row cannot be reopened. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
 | `created` | `YYYY-MM-DD` | |
 
 Status meanings: `draft` being written or blocked on an owner answer; `ready` passed the
 check and may be picked up; `running` a leader holds it; `done` delivered; `withdrawn`
 dropped (kept for history).
 
-A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. Its phase file
-carries one line `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1, and the check fails a
-`parked` row whose file lacks it. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
+A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. The reason and the
+lifter are facts of the record (`fgos backlog set ... --status parked --reason --lifts`, both required); the phase
+file carries no line for them and nothing is landed for a park. `lifts` names only what the keeper can check: owner
+question ids, plan directories and backlog rows (`p-`, `tsk-`), joined by `,` or `and`; remarks go in parentheses or
+after the first sentence. The door refuses a persona or a sentence (`lifts-not-checkable`); a wait with no such
+condition asks the owner (`fgos questions ask`) and names that question. A running plan whose phases not
+`done`/`withdrawn` are all `parked` is reported
 parked by `fgos supervisor plans` (reason and lifter per phase) and is not restarted; lifting is
 `fgos backlog set plan:<dir>#phase-<id> --status ready`, which the lead (or, with no live lead, the supervisor) writes
 when the lifter is satisfied.
@@ -61,9 +65,11 @@ when the lifter is satisfied.
 The `status` of the plan, of each phase row and of a discussion, and the plan's `lead` and `host`, are facts of
 the work-item record: written with `fgos backlog set|claim` and read with `fgos backlog show|query`. `base` is a fact
 of the claim alone, written by `fgos backlog claim --claim-base <sha>` and by `--advance --claim-base` when the claim
-passes to a successor, never by a status write and never by hand. This file's
-frontmatter and phase table are their render, written into the commit of the next land that touches the portfolio (the
-checkpoint), never by hand for a fact.
+passes to a successor, never by a status write and never by hand. A widen of the
+footprint is a fact of the plan too (`fgos supervisor widen`). Nothing prints any of these into this file: `lead`,
+`host`, `base` and a running status are read from the record. The check reads the status and the claim's `base` there,
+not the `host` pin: it judges only a `host` line an older plan still carries. The author writes only its final status
+line, in its last delivery.
 
 Legacy values map when a plan is migrated (add `contract: plan-v1` and rewrite the status):
 `pending`, `proposed` -> `draft` (or `ready` once it passes the check); `todo`, `approved` -> `ready`;
@@ -111,7 +117,7 @@ heading, one list item per debt, each naming the source row by its backlog id. E
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| closing gate on the plan's own change | fgos release check --worktree <path> | lead |
+| pre-land verify of the plan's own change | fgos coding verify --base <target> --worktree <path> | lead |
 
 ### Cleanup
 Standing rule.            <- or the cleanup that differs
@@ -149,7 +155,7 @@ was created on or after 2026-12-23; a `lane: fast` plan is not asked for it, and
 reading is done is the plan path of the domain's validating skill (coding: `fgos-coding-validating`, The reality check
 of a plan).
 
-A `lane: fast` plan carries the same sections as a normal plan (except Reality check) but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine, rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
+A `lane: fast` plan carries the same sections as a normal plan (except Reality check) but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Like every plan it runs the one pre-land verify of its domain doctrine, then closes at its branch land (`fgos land <branch>`). All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
 
 ## 4. Organize for parallel work
 
@@ -180,7 +186,7 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   computed waves (dependencies first, a footprint overlap pushes a phase to the next wave), and a
   lead runs the phases by those. A table that writes some waves and leaves others empty is refused
   (`layer-missing`).
-- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`; each parallel phase has its own worktree
+- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`; each phase has its own worktree
   and branch, and a phase never lands on the target by itself. How the lead runs the worktrees, merges, refreshes and
   lands is the skill the delivery workflow of the plan's domain names.
 - **Hot files**: one writer per hot file per wave. A shared file (registry, manifest, index)
@@ -192,8 +198,8 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 - **Execution**: each parallel phase runs as its own Workflow case in its own worktree (what a phase case takes over
   from an earlier one: `fgos-workflow`, "Leading a plan"). Keep at most 2 slices per case; a project with one family
   counts solo as a deviation (one slice per case).
-- **Integration**: the last wave holds an integration phase that runs on the plan branch, where the
-  phase branches were merged, and re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
+- **Integration**: the last wave holds an integration phase that runs on a tree where the
+  earlier phase branches were merged, and runs the domain's pre-land verify on the combined tree. A branch that passes alone does not prove the
   merge. The gate must also hold on a tree that has only some phases.
 - **Phase file**: write it so a fresh leader runs it cold, from the file alone:
   1. inputs (what to read, with paths),
@@ -202,8 +208,8 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   4. the verify command and the pass condition: the phase's own tests plus the project's affected-test
      command (`fgos coding test run --base <branch point>`, which reads the project's `verify.tests`); a
      project that declares no test runner there names its narrow test files. The whole suite (`npm test`, `cargo test --workspace`
-     or the project's equivalent) never runs inside a phase: it runs at release, and the closing gate runs its
-     own selection,
+     or the project's equivalent) never runs inside a phase: it runs at release, and the pre-land verify runs the
+     affected tests,
   5. rollback (how to undo the phase).
 
 ## 5. Rules
@@ -211,13 +217,17 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 - A normal plan reaches `ready` in this order: the text lands as `draft`; the reality check, by a reader that did
   not write the plan, whose findings each get a disposition in the plan; the owner's approval; `ready`. A
   `lane: fast` plan takes neither the reality check nor the approval.
+- The owner's approval also approves the plan's run frame, one line of the question's `scope.allows`:
+  `Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<rigor>`, the ceiling of each phase case. `ready` is
+  refused without it, the lead opens cases inside it with no further question, and only a case that needs more is
+  asked again.
 - `ready` is set last, and only after the check passes with no error; `fgos backlog set ... --status ready` asks the
   check itself and refuses a plan that fails it. It is a fact, so it is written through the door —
   `fgos backlog set plan:<dir> --status ready` — after the plan text has landed as `draft`: never a second land of the
   same file.
 - `lead` and `running` come from the claim: `fgos backlog claim plan:<dir> --holder <role>`, then
   `fgos backlog set plan:<dir> --status running`. The door refuses `running` on a plan no claim holds
-  (`claim-not-held`), and the check fails a `running` plan whose frontmatter render lacks `lead`.
+  (`claim-not-held`), and the check fails a plan the record calls `running` with no claim.
 - The pre-land verification of the plan's domain doctrine runs the check on every plan a branch carries
   (`fgos coding plan check --diff <base>`, listed in `verify.checks` so `fgos coding verify` runs it); a marked
   plan that breaks the contract must not land, a legacy plan warns on the missing marker and fails only a legacy or

@@ -4,13 +4,13 @@
 //! `contract: plan-v1` marker is legacy: it fails only on a legacy or missing status.
 
 use super::fast_lane::{broken_rules, path_kind};
-use super::port::{ModelIds, PlanPort, Verdict};
+use super::port::{ModelIds, PlanPort, Record, Verdict};
 use super::read::{
-    acceptance_lines, authority_map_lines, cells, column, count_steps, find_ci,
-    first_line_after_h1, has_entries, has_section, has_word_ci, id_list, is_parked_line,
-    model_row_tokens, phase_rows, phase_table, plain, read_frontmatter, reality_check,
-    split_frontmatter, starts_with_none, table_and_prose, top_level_item, unattended_run,
-    vocabulary, word_ends, word_starts, Intent, PhaseTable, PLAN_SECTIONS,
+    acceptance_lines, authority_map_lines, cells, column, count_steps, find_ci, has_entries,
+    has_section, has_word_ci, id_list, model_row_tokens, phase_rows, phase_table, plain,
+    read_frontmatter, reality_check, split_frontmatter, starts_with_none, table_and_prose,
+    top_level_item, unattended_run, vocabulary, word_ends, word_starts, Intent, PhaseTable,
+    PLAN_SECTIONS,
 };
 use crate::authority::check::PlanRow;
 use crate::authority::QuestionState;
@@ -114,6 +114,7 @@ pub struct Checker<'a> {
     machines_warned: Cell<bool>,
     generated: OnceCell<Result<Vec<String>, String>>,
     questions: RefCell<BTreeMap<String, Result<QuestionState, String>>>,
+    records: RefCell<BTreeMap<String, Result<Option<Record>, String>>>,
 }
 
 const HISTORICAL: [&str; 2] = ["done", "withdrawn"];
@@ -261,6 +262,17 @@ fn read_if_file(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// Whether the plan file's frontmatter states a status a plan ends on.
+fn states_end(file: &Path) -> bool {
+    read_if_file(file)
+        .and_then(|raw| read_frontmatter(&raw, &file.to_string_lossy()).ok())
+        .is_some_and(|(meta, _)| {
+            meta.get("status")
+                .and_then(Value::as_str)
+                .is_some_and(historical)
+        })
+}
+
 impl<'a> Checker<'a> {
     pub fn new(port: &'a dyn PlanPort, project: PathBuf) -> Self {
         Self {
@@ -271,6 +283,7 @@ impl<'a> Checker<'a> {
             machines_warned: Cell::new(false),
             generated: OnceCell::new(),
             questions: RefCell::new(BTreeMap::new()),
+            records: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -296,6 +309,62 @@ impl<'a> Checker<'a> {
             .entry(id.to_owned())
             .or_insert_with(|| self.port.question(id))
             .clone()
+    }
+
+    fn record(&self, name: &str) -> Result<Option<Record>, String> {
+        self.records
+            .borrow_mut()
+            .entry(name.to_owned())
+            .or_insert_with(|| self.port.record(name))
+            .clone()
+    }
+
+    /// Lays the record's facts of a plan over its file's: the status (unless `as_status` asks for one) and, of the
+    /// claim, its holder and base. A plan the record does not know keeps its file's lines. Answers whether the record
+    /// calls the plan `ready` and holds no claim for it.
+    fn lay_record(
+        &self,
+        result: &mut PlanResult,
+        meta: &mut Map<String, Value>,
+        as_status: Option<&str>,
+    ) -> bool {
+        let name = result.name();
+        let record = match self.record(&name) {
+            Ok(Some(record)) => record,
+            Ok(None) => return false,
+            Err(why) => {
+                result.errors.push(Note::new(
+                    "read-failed",
+                    format!("cannot read plan:{name} from the record: {why}"),
+                ));
+                return false;
+            }
+        };
+        let handed_over = record.claim.is_none() && record.status.as_deref() == Some("ready");
+        if let (Some(status), None) = (record.status.as_ref(), as_status) {
+            meta.insert("status".to_owned(), Value::String(status.clone()));
+            result.status = Some(status.clone());
+        }
+        // The holder is a fact of the claim: the file's line says nothing once the record knows the plan.
+        meta.remove("lead");
+        match record.claim {
+            Some(claim) => {
+                match claim.base.filter(|base| !base.is_empty()) {
+                    Some(base) => meta.insert("base".to_owned(), Value::String(base)),
+                    None => meta.remove("base"),
+                };
+            }
+            None if as_status.is_none() && record.status.as_deref() == Some("running") => {
+                result.errors.push(Note::new(
+                    "record",
+                    format!(
+                        "the record calls plan:{name} running but holds no claim for it: claim it with `fgos backlog claim plan:{name} --holder <role> --claim-base <sha>`"
+                    ),
+                ));
+            }
+            None => {}
+        }
+        handed_over
     }
 
     /// Checks one plan directory. `as_status` judges the plan as if its status were that word (the status fact lives
@@ -343,7 +412,8 @@ impl<'a> Checker<'a> {
             result.legacy_errors = legacy_status_errors(meta.get("status"));
             return result;
         }
-        self.check_marked(&mut result, &meta, &body, &plans_root);
+        let handed_over = self.lay_record(&mut result, &mut meta, as_status);
+        self.check_marked(&mut result, &meta, &body, &plans_root, handed_over);
         result
     }
 
@@ -389,6 +459,7 @@ impl<'a> Checker<'a> {
         meta: &Map<String, Value>,
         body: &str,
         plans_root: &Path,
+        handed_over: bool,
     ) {
         let errors = &mut result.errors;
         let vocabulary = vocabulary();
@@ -431,10 +502,18 @@ impl<'a> Checker<'a> {
         }
         if status == "ready" {
             if let Some(source) = &source {
-                for id in done_backlog_rows(source, &plans_root.join("backlog")) {
-                    errors.push(fm(format!(
-                        "source cites backlog row {id}, which is already done"
-                    )));
+                // Whether a row is closed is the record's to say, never a printed file's.
+                for id in source.iter().filter(|id| is_backlog_id(id)) {
+                    match self.port.row_status(id) {
+                        Ok(Some(status)) if status == "done" => errors.push(fm(format!(
+                            "source cites backlog row {id}, which is already done"
+                        ))),
+                        Ok(_) => {}
+                        Err(why) => errors.push(Note::new(
+                            "read-failed",
+                            format!("cannot read row {id} from the record: {why}"),
+                        )),
+                    }
                 }
             }
         }
@@ -497,14 +576,9 @@ impl<'a> Checker<'a> {
         } else if ready_or_running && footprint_missing {
             errors.push(fm(format!("footprint is required when status is {status}")));
         }
-        if ready_or_running && get("base").is_none() {
+        // A plan handed over as `ready` has no claim, so nothing to hold a base until the next one.
+        if ready_or_running && !(status == "ready" && handed_over) && get("base").is_none() {
             errors.push(fm(format!("base is required when status is {status}")));
-        }
-        if status == "running" && get("lead").is_none() {
-            errors.push(fm(
-                "a running plan names its lead: write `lead: <role>` with status running"
-                    .to_owned(),
-            ));
         }
         for (name, _) in PLAN_SECTIONS {
             if !has_section(body, name) {
@@ -676,11 +750,6 @@ impl<'a> Checker<'a> {
                     phase.status,
                     vocabulary.phase_statuses.join(", ")
                 )));
-            } else if phase.status == "parked" {
-                let text = phase.file.as_ref().and_then(|f| read_if_file(&dir.join(f)));
-                if !text.is_some_and(|t| is_parked_line(&first_line_after_h1(&t))) {
-                    errors.push(shape(format!("phase {id}: a parked phase's file carries `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1")));
-                }
             }
         }
         for (phase, row) in phases.iter().zip(&rows) {
@@ -943,6 +1012,14 @@ impl<'a> Checker<'a> {
             })
             .unwrap_or_default();
         names.sort();
+        // Only a plan whose file states no ended status is asked for: an ended file says what the record says.
+        let (ended, open): (Vec<String>, Vec<String>) = names
+            .iter()
+            .cloned()
+            .partition(|name| states_end(&plans_root.join(name).join("plan.md")));
+        let mut records = self.port.records(&open);
+        records.extend(ended.into_iter().map(|name| (name, Ok(None))));
+        self.records.borrow_mut().extend(records);
         let mut results: Vec<PlanResult> = names
             .iter()
             .map(|name| self.check_plan_dir(&plans_root.join(name), None))
@@ -1155,34 +1232,6 @@ fn footprint_rows_outside_source(footprint: &[String], source: &[String]) -> Vec
         }
     }
     ids
-}
-
-fn done_backlog_rows(source: &[String], backlog: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(backlog) else {
-        return Vec::new();
-    };
-    let mut files: Vec<String> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    files.sort();
-    source
-        .iter()
-        .filter(|id| is_backlog_id(id))
-        .filter(|id| {
-            let Some(name) = files
-                .iter()
-                .find(|f| f.starts_with(&format!("{id}-")) || **f == format!("{id}.md"))
-            else {
-                return false;
-            };
-            let file = backlog.join(name);
-            read_if_file(&file)
-                .and_then(|text| read_frontmatter(&text, &file.to_string_lossy()).ok())
-                .is_some_and(|(meta, _)| meta.get("status").and_then(Value::as_str) == Some("done"))
-        })
-        .cloned()
-        .collect()
 }
 
 /// The backlog ids named under a `## Named debt` heading of one closing report, up to the next heading.

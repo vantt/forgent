@@ -2,9 +2,11 @@
 name: fgos-coding-knowledge
 user-invocable: false
 description: >-
-  Turn a retrospective item into claims: add each claim as evidence to the
-  knowledge unit that already carries it, or hand it to an admission request.
-  Use at a delivered item's Retrospective stage.
+  Turn a done plan into claims: where the knowledge registry holds the page
+  that already carries a claim, add it there as evidence and hand in a record
+  slip (else one report line); with no carrier, put it in a slip for an
+  admission request. The lead checks the slips and records them. Use when a
+  plan is done and its lessons are taken.
 ---
 
 This is a generated thin wrapper (tsk-1qi) -- do not edit directly, edit the source instead.

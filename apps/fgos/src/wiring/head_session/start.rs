@@ -15,9 +15,10 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use fgos_execution_engine::transport_round::session_attempt::{SessionLaunchError, POOL_FULL};
-use fgos_session_host::{permissions, placement, rotation::handoff};
+use fgos_session_host::{permissions, placement, rotation::handoff, rotation::handoff_writer};
 
 use super::{check_head_args, head_key, head_role, lineage_of, HeadRefusal};
+use crate::wiring::branch_refresh;
 use crate::wiring::head_relay::{self, Task};
 use crate::wiring::supervision;
 
@@ -36,9 +37,20 @@ pub struct StartArgs {
     pub beside: Option<String>,
 }
 
+/// What a head's own worktree must hold before the head starts in it.
+pub struct Usable<'a> {
+    pub role: &'a str,
+    /// The discussion the head starts on, relative to the worktree.
+    pub file: Option<&'a str>,
+    /// The head's granted writes, relative to the worktree.
+    pub writes: &'a [String],
+}
+
 /// What the start needs from the machine; [`HostStart`] is the real one.
 pub trait StartPorts {
     /// Whether a rotation of the lineage holds its lock.
+    /// Keeps the talk of the previous head of the lineage, one that ended without a stop included.
+    fn recall(&self, _persona: &str, _name: &str) {}
     fn rotation_holds(&self, persona: &str, name: &str) -> bool;
     fn holder(&self, role: &str) -> Result<Option<Value>, HeadRefusal>;
     fn front(&self, key: &str) -> Result<(), String>;
@@ -46,21 +58,48 @@ pub trait StartPorts {
     /// The domain a sure model answer names for the item `task` binds (its title and text, as data), `None` for
     /// anything else: an unsure or failed answer, or no model configured.
     fn choose_domain(&self, task: &Task) -> Option<String>;
-    /// Lands the planner's claim of its discussion or backlog row on origin.
-    fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal>;
+    /// Records on the row a head opens on the intent word the route table leads there by, when one word does and the
+    /// caller may write it.
+    fn record_intent(&self, _persona: &str, _name: &str) -> Result<(), HeadRefusal> {
+        Ok(())
+    }
+    /// Takes the claim on origin of the discussion or backlog row a planner or shaper head starts on, and answers the
+    /// addresses this call took: none for a claim the head already held.
+    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<String>, HeadRefusal>;
+    /// Gives back the claims a start that failed took, on origin and in the record.
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String>;
+    /// What the owner's hold says of a new head on `task`: nothing, words the start answers with (its caller may pass
+    /// the hold), or the refusal.
+    fn held(&self, _task: &Task, _role: &str) -> Result<Option<String>, HeadRefusal> {
+        Ok(None)
+    }
     /// The claim ref of `plan:<dir>` on origin, `None` when the plan has no claim there.
     fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String>;
     /// This machine's id and handle.
     fn this_machine(&self) -> Result<(String, String), String>;
-    /// Ensures the shaper's discussion worktree at `path` on `branch`.
-    fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal>;
+    /// Ensures the linked worktree a persona's row declares at `path` on `branch`, and, for a head that runs in it,
+    /// that it holds its discussion and the trunk (`usable`). Answers the warnings of a start that goes on.
+    fn ensure_worktree(
+        &self,
+        path: &Path,
+        branch: &str,
+        usable: Option<&Usable<'_>>,
+    ) -> Result<Vec<String>, HeadRefusal>;
     /// Refuses a persona no agent definition names.
     fn pin(&self, persona: &str) -> Result<(), HeadRefusal>;
     /// The path of the lineage's latest handoff, while a successor still awaits its answer; a consumed one is not
     /// handed out again.
     fn handoff(&self, persona: &str, name: &str) -> Option<String>;
     fn runner_config(&self) -> Result<Value, HeadRefusal>;
-    fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal>;
+    /// The rigor the persona's definition names, when it names one.
+    fn persona_rigor(&self, persona: &str) -> Option<String>;
+    fn bind(
+        &self,
+        persona: &str,
+        key: &str,
+        rigor: &str,
+        runner: &Value,
+    ) -> Result<Value, HeadRefusal>;
     /// The soft rotation threshold of the persona.
     fn soft(&self, persona: &str) -> Result<f64, HeadRefusal>;
     /// The session folder the attempt in `run_dir` kept, when it holds a transcript.
@@ -100,8 +139,8 @@ pub fn subject_of(name: &str, task: Option<&Task>) -> String {
     }
 }
 
-/// The discussion worktree of a shaper: `<parent of root>/<root name>-worktrees/<dir>`.
-pub fn discussion_worktree_of(root: &Path, dir: &str) -> PathBuf {
+/// A head's declared worktree: `<parent of root>/<root name>-worktrees/<dir>`.
+pub fn head_worktree_of(root: &Path, dir: &str) -> PathBuf {
     let parent = root.parent().unwrap_or(root);
     let base = root
         .file_name()
@@ -137,11 +176,37 @@ pub fn head_start_request(
     }
     let mut payloads = vec![json!({ "kind": "session", "name": name })];
     if let Some(task) = task {
-        let mut payload = json!({ "kind": "task", "path": task.path, "itemKind": task.kind });
+        // A head whose worktree is its discussion's is given the whole directory, not the main file alone.
+        let worktree = permissions::head_cage(persona, None)
+            .ok()
+            .and_then(|cage| cage.worktree);
+        let path = match &worktree {
+            Some(spec)
+                if task.kind == "discussion"
+                    && spec.session
+                    && spec.branch.starts_with("discussion/") =>
+            {
+                task.path.trim_end_matches("/DISCUSSION.md")
+            }
+            _ => &task.path,
+        };
+        let mut payload = json!({ "kind": "task", "path": path, "itemKind": task.kind });
         if let Some(id) = workflow {
             payload["workflow"] = json!(id);
         }
         payloads.push(payload);
+        // Facts only; how to work is the persona's and the skill's to say.
+        if let (Some(row), Some(spec)) = (&task.row, &worktree) {
+            let (dir, branch) = spec.for_task(&task.dir);
+            let mut facts = format!(
+                "Backlog row: {row}\nBranch: {branch}\nWorktree: {}",
+                head_worktree_of(root, &dir).display()
+            );
+            if task.kind == "discussion" {
+                facts.push_str(&format!("\nDiscussion: {}", task.dir));
+            }
+            payloads.push(json!({ "kind": "assignment", "text": facts }));
+        }
     }
     if let Some(path) = handoff {
         payloads.push(json!({ "kind": "handoff", "path": path }));
@@ -317,7 +382,8 @@ pub fn merge_claude_settings(args: &[Value]) -> Vec<Value> {
     let set = |mut settings: Map<String, Value>| {
         settings.insert(
             "statusLine".into(),
-            json!({ "type": "command", "command": STATUS_LINE_COMMAND }),
+            // Redrawn on a timer too: a head waiting on a ticket has no turn to redraw it.
+            json!({ "type": "command", "command": STATUS_LINE_COMMAND, "refreshInterval": 15 }),
         );
         settings.insert("promptSuggestionEnabled".into(), json!(false));
         Value::Object(settings).to_string()
@@ -443,42 +509,134 @@ fn origin_hold(dir: &str, ports: &dyn StartPorts) -> Result<Option<String>, Head
     ))
 }
 
-/// The workflow the head of `persona` runs for `task`: the row of its domain's route table for the artifact and status
-/// of the bound file, when that row names one workflow and `persona` is its runner. A running plan is still inside the
-/// workflow that took it `ready`. No domain, no readable table or no such row names none: the opening then says nothing
-/// about a workflow and the head's first step finds it.
-fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<String> {
+/// The rigor `workflow` declares for what its runner does itself: that of the first operation an activity performs
+/// with no unit, so no worker is given it.
+fn runner_rigor(workflow: &Value) -> Option<String> {
+    let own: Vec<&str> = workflow["guide"]["activities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|activity| activity["unit"].is_null())
+        .filter_map(|activity| activity["operation"].as_str())
+        .collect();
+    workflow["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|step| {
+            let operations = step["operations"].as_array().into_iter().flatten();
+            operations.map(move |operation| (step, operation))
+        })
+        .filter(|(step, operation)| {
+            let name = format!(
+                "{}/{}",
+                step["id"].as_str().unwrap_or_default(),
+                operation["id"].as_str().unwrap_or_default()
+            );
+            own.contains(&name.as_str())
+        })
+        .find_map(|(_, operation)| operation["policy"]["rigor"].as_str())
+        .map(str::to_owned)
+}
+
+/// The workflow the head of `persona` runs for `task`, and the rigor that workflow declares for the head's own
+/// operations (`runner_rigor`). The router answers it from the artifact and status of the bound file (a plan's `lane`
+/// is read as its work type, so a lane can have rows of its own; a running plan is still inside the workflow that took
+/// it `ready`), and for a bare row from the row's work type and the owner's recorded intent. No domain, no readable
+/// table or no route `persona` runs names none: the opening then says nothing about a workflow and the head's first
+/// step finds it.
+fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<(String, Option<String>)> {
     let domain = task.domain.as_deref()?;
-    let (artifact, status) = if task.kind == "backlog" {
-        ("item", "init".to_owned())
+    let facts = if task.kind == "backlog" {
+        let view = crate::wiring::backlog_host::view(root, "head-workflow").ok();
+        let row = view.as_ref().and_then(|view| view.items.get(&task.dir));
+        let mut facts = fgos_workflow::records::ItemFacts {
+            item: task.dir.clone(),
+            work_type: row.map(|row| row.work_type.clone()).unwrap_or_default(),
+            artifact: "item".to_owned(),
+            status: "init".to_owned(),
+            ceiling: row.and_then(|row| row.ceiling.clone()),
+            intent: row.and_then(supervision::owner_intent),
+            missing_input: None,
+        };
+        supervision::fill_intent_input(root, &task.dir, &mut facts);
+        facts
     } else {
         let text = std::fs::read_to_string(root.join(&task.path)).ok()?;
-        let status = head_relay::frontmatter_status(&text);
-        let status = if status == "running" {
-            "ready".to_owned()
+        // The status is the record's; the file's counts only for an artifact the record does not know.
+        let view = crate::wiring::backlog_host::view(root, "head-workflow").ok()?;
+        let status = if task.kind == "discussion" {
+            let short = crate::wiring::portfolio::discussion_id(&task.dir)
+                .map(|id| format!("discussion:{id}"));
+            short
+                .into_iter()
+                .chain([format!("discussion:{}", task.dir)])
+                .find_map(|address| view.artifacts.get(&address)?.status.clone())
+                .unwrap_or_else(|| head_relay::frontmatter_status(&text))
         } else {
-            status
+            head_relay::plan_status(&view, &task.dir, &text)
         };
-        (task.kind, status)
+        fgos_workflow::records::ItemFacts {
+            item: task.dir.clone(),
+            work_type: head_relay::frontmatter_field(&text, "lane"),
+            artifact: task.kind.to_owned(),
+            status: if status == "running" {
+                "ready".to_owned()
+            } else {
+                status
+            },
+            ..Default::default()
+        }
     };
     let (routes, catalog) = supervision::domain_routes(root, domain).ok()?;
-    let row = fgos_workflow::definition::route_for(&routes, "", artifact, &status)?;
-    let id = match row["should"].as_array()?.as_slice() {
-        [one] => one.as_str()?,
-        _ => return None,
+    let id = fgos_workflow::records::workflow_run_by(&facts, &routes, &catalog, persona)?;
+    let workflow = &catalog.iter().find(|entry| entry.id == id)?.workflow;
+    Some((id.to_owned(), runner_rigor(workflow)))
+}
+
+/// What the domain choice reads of `task`: its file's title and body, or, for a row no file of this checkout holds
+/// (`path` is then the command that shows it), the title the record holds.
+fn domain_input(root: &Path, task: &Task) -> Option<Value> {
+    let Ok(text) = std::fs::read_to_string(root.join(&task.path)) else {
+        if task.kind != "backlog" {
+            return None;
+        }
+        let view = crate::wiring::backlog_host::view(root, "head-domain").ok()?;
+        let title = &view.items.get(&task.dir)?.title;
+        return Some(json!({"title": title, "description": ""}));
     };
-    let runner = &catalog.iter().find(|entry| entry.id == id)?.workflow["runner"];
-    (runner["kind"] == "role" && runner["ref"] == persona).then(|| id.to_owned())
+    let title = head_relay::frontmatter_field(&text, "title");
+    let body =
+        crate::wiring::portfolio::split_frontmatter(&text).map_or(text.as_str(), |(_, body)| body);
+    Some(json!({"title": title, "description": body}))
 }
 
 /// The start request's `grant`: the cage's writes, mailbox and peers, and `transcripts` (the drafts name) only for a
 /// cage that reads the project's transcripts.
-fn grant_of(cage: &permissions::Cage) -> Value {
+fn grant_of(cage: &permissions::Cage, worktree: Option<&Path>) -> Value {
     let mut grant = json!({ "writes": cage.writes, "mailbox": cage.mailbox, "peers": cage.peers });
+    if let Some(worktree) = worktree {
+        grant["worktree"] = json!(worktree.display().to_string());
+    }
+    if cage.build_target {
+        grant["buildTarget"] = json!(true);
+    }
     if let Some(drafts) = &cage.transcripts {
         grant["transcripts"] = json!(drafts);
     }
     grant
+}
+
+/// The refusal of a head whose worktree would not hold its discussion: nothing is started.
+fn discussion_missing(usable: &Usable<'_>, looked: &str) -> HeadRefusal {
+    let file = usable.file.unwrap_or_default();
+    HeadRefusal::new(
+        "head-discussion-missing",
+        format!(
+            "{} was not started: {file} is not in commit {looked}",
+            usable.role
+        ),
+    )
 }
 
 /// Binds a seat and launches the head as a confined supervised attempt: the one launch path of a head, with no
@@ -491,6 +649,28 @@ pub fn place_head(
     wake_from: Option<&Value>,
     replaces: bool,
     ports: &dyn StartPorts,
+) -> Result<Placed, HeadRefusal> {
+    // A rotation gives nothing back: it starts no new work, so a failed one adds no claim per try.
+    let mut claimed = Claimed::default();
+    place_claiming(root, args, gen, wake_from, replaces, ports, &mut claimed)
+}
+
+/// What a placing took, and whether a head may come of it although it failed: what [`give_back`] judges.
+#[derive(Default)]
+struct Claimed {
+    claims: Vec<String>,
+    may_be_starting: bool,
+}
+
+/// [`place_head`], saying in `claimed` what it took.
+fn place_claiming(
+    root: &Path,
+    args: &StartArgs,
+    gen: Option<u64>,
+    wake_from: Option<&Value>,
+    replaces: bool,
+    ports: &dyn StartPorts,
+    claimed: &mut Claimed,
 ) -> Result<Placed, HeadRefusal> {
     let (persona, name) = (args.persona.as_str(), args.name.as_str());
     check_head_args(persona, name, args.for_question.as_deref())?;
@@ -510,12 +690,25 @@ pub fn place_head(
         .flatten();
     let cage = permissions::head_cage(persona, lead_dir)
         .map_err(|r| HeadRefusal::new("grant-invalid", r.to_string()))?;
-    if persona == "planner" {
-        if let Some(task) = task
-            .as_ref()
-            .filter(|t| t.kind == "discussion" || t.kind == "backlog")
-        {
-            ports.claim_planner(task, &role)?;
+    // A start, not a rotation or a wake: what the owner asked for is recorded before anything is taken.
+    if gen.is_none() && wake_from.is_none() {
+        ports.record_intent(persona, name)?;
+    }
+    // The claim on origin comes before the worktree and the session, so a refused start leaves nothing behind.
+    let claimed_kinds: &[&str] = match persona {
+        "planner" => &["discussion", "backlog"],
+        "shaper" => &["discussion"],
+        _ => &[],
+    };
+    let claims = |t: &&Task| t.row.is_some() || claimed_kinds.contains(&t.kind);
+    if let Some(task) = task.as_ref().filter(claims) {
+        match ports.claim_head(task, &role) {
+            // A shaper that settled its discussion gave the claim back; its rotation and its wake still start.
+            Err(refused)
+                if persona == "shaper"
+                    && refused.code == "discussion-not-open"
+                    && (gen.is_some() || wake_from.is_some()) => {}
+            taken => claimed.claims.extend(taken?),
         }
     }
     let mut warnings = Vec::new();
@@ -524,23 +717,64 @@ pub fn place_head(
             warnings.extend(origin_hold(&task.dir, ports)?);
         }
     }
+    // The worktree the persona's row declares for its task: the head runs in it, or writes it from the project. A head
+    // that only writes it still starts without it, saying why.
     let mut workdir = None;
-    if persona == "shaper" {
-        if let Some(task) = &task {
-            let path = discussion_worktree_of(root, &task.dir);
-            ports.ensure_worktree(&path, &format!("discussion/{}", task.dir))?;
-            workdir = Some(path);
+    let mut written = None;
+    if let (Some(spec), Some(task)) = (&cage.worktree, &task) {
+        let (dir, branch) = spec.for_task(&task.dir);
+        let path = head_worktree_of(root, &dir);
+        // Only a head's own worktree is made usable: a written one (a lead's plan branch) is left to its owner.
+        let usable = spec.session.then(|| Usable {
+            role: &role,
+            file: (task.kind == "discussion").then_some(task.path.as_str()),
+            writes: &cage.writes,
+        });
+        match ports.ensure_worktree(&path, &branch, usable.as_ref()) {
+            Ok(said) => {
+                warnings.extend(said);
+                if spec.session {
+                    workdir = Some(path);
+                } else {
+                    written = Some(path);
+                }
+            }
+            Err(refused) if spec.session => return Err(refused),
+            Err(refused) => warnings.push(format!("{}: {}", refused.code, refused.message)),
         }
+    }
+    // The sandbox binds only a directory that exists, and a project may hold none of the files yet: make each
+    // directory a one-level `<dir>/*` grant names, where the head runs, and each directory a head that opens on a row
+    // may write.
+    let head_root = workdir.as_deref().unwrap_or(root);
+    let opens_row = task.as_ref().is_some_and(|t| t.row.is_some());
+    let one_level = cage.writes.iter().filter_map(|w| w.strip_suffix("/*"));
+    let whole = cage
+        .writes
+        .iter()
+        .map(String::as_str)
+        .filter(|w| opens_row && !w.contains('*'));
+    for dir in one_level.chain(whole) {
+        std::fs::create_dir_all(head_root.join(dir))
+            .map_err(|e| HeadRefusal::new("grant-invalid", format!("{dir}: {e}")))?;
     }
     ports.pin(persona)?;
     let handoff = ports.handoff(persona, name);
     let runner = ports.runner_config()?;
-    let binding = ports.bind(persona, &key, &runner)?;
-    let cli = binding["cli"].as_str().map(str::to_owned);
     // An item with no domain gets one only from a sure model answer; any other answer leaves it without.
     if let Some(task) = task.as_mut().filter(|t| t.domain.is_none()) {
         task.domain = ports.choose_domain(task);
     }
+    // The seat's rigor: what the head's workflow declares for it, else what its persona names, else `standard`.
+    let (workflow, declared) = match task.as_ref().and_then(|t| workflow_of(root, persona, t)) {
+        Some((id, rigor)) => (Some(id), rigor),
+        None => (None, None),
+    };
+    let rigor = declared
+        .or_else(|| ports.persona_rigor(persona))
+        .unwrap_or_else(|| "standard".to_owned());
+    let binding = ports.bind(persona, &key, &rigor, &runner)?;
+    let cli = binding["cli"].as_str().map(str::to_owned);
     let start_request = head_start_request(
         persona,
         name,
@@ -550,9 +784,7 @@ pub fn place_head(
         handoff.as_deref(),
         args.for_question.as_deref(),
         task.as_ref(),
-        task.as_ref()
-            .and_then(|t| workflow_of(root, persona, t))
-            .as_deref(),
+        workflow.as_deref(),
     );
     let wake = match wake_from {
         Some(old) => Some(decide_wake(
@@ -583,7 +815,7 @@ pub fn place_head(
         "runnerConfig": with_head_settings(&runner, &binding),
         "key": key,
         "role": role,
-        "grant": grant_of(&cage),
+        "grant": grant_of(&cage, written.as_deref()),
         "opening": opening,
         "ceilingMs": HEAD_HARD_CEILING_MS,
         "env": env,
@@ -605,10 +837,10 @@ pub fn place_head(
         request["seedSession"] = json!({ "from": from, "sessionId": session });
     }
     // A resume is tried once; when it cannot start, the same call starts fresh with the handoff (next generation).
-    let fall_back = || {
+    let fall_back = |claimed: &mut Claimed| {
         let mut refused = wake_from.cloned().unwrap_or_else(|| json!({}));
         refused["resumeRefused"] = json!(true);
-        place_head(root, args, None, Some(&refused), replaces, ports)
+        place_claiming(root, args, None, Some(&refused), replaces, ports, claimed)
     };
     let launched = match ports.launch(&request) {
         Ok(launched) => launched,
@@ -622,11 +854,14 @@ pub fn place_head(
                     format!("{role} was not started: {why}"),
                 ));
             }
-            let exited = e.code == "launch-unknown"
-                && e.extra.get("launchState").and_then(Value::as_str) == Some("exited");
+            let state = e.extra.get("launchState").and_then(Value::as_str);
+            let exited = e.code == "launch-unknown" && state == Some("exited");
             if resuming && (e.code == "seed-failed" || e.code == "resume-unsupported" || exited) {
-                return fall_back();
+                return fall_back(claimed);
             }
+            // A launch handed over whose end is not proven, or a key another start of this role is using.
+            claimed.may_be_starting = e.code == "head-key-used"
+                || (refused_by_role.is_none() && state.is_some_and(|s| s != "exited"));
             if let Some((code, why)) = refused_by_role {
                 return Err(HeadRefusal::new(
                     code,
@@ -640,7 +875,7 @@ pub fn place_head(
         }
     };
     if resuming && !ports.resume_held(&role) {
-        return fall_back();
+        return fall_back(claimed);
     }
     Ok(Placed {
         gen: generation,
@@ -651,6 +886,58 @@ pub fn place_head(
         warnings,
         wake,
     })
+}
+
+/// The refusal of a start that failed, after giving back what that start claimed, so a terminal host that is broken
+/// does not keep work from other machines. Every claim stays while a session of the role lives, may still be
+/// starting, or cannot be judged: a claim given back under a living head is the worse mistake. A give back that
+/// fails is said beside the start's own error.
+fn give_back(
+    lineage: &Path,
+    role: &str,
+    claimed: &Claimed,
+    ports: &dyn StartPorts,
+    mut refused: HeadRefusal,
+) -> HeadRefusal {
+    if claimed.claims.is_empty()
+        || claimed.may_be_starting
+        || !matches!(ports.holder(role), Ok(None))
+        || super::placement_may_be_pending(lineage)
+    {
+        return refused;
+    }
+    if let Err(why) = ports.give_back(role, &claimed.claims) {
+        refused
+            .message
+            .push_str(&format!("; its claim was not given back ({why})"));
+    }
+    refused
+}
+
+/// The lock one start of a head holds from before its claim until it ends, its give back included. Without it a
+/// second start of the role reads the claim as its own and comes up under a claim the first one then gives back.
+pub(super) fn start_lock(
+    root: &Path,
+    persona: &str,
+    name: &str,
+) -> Result<fgos_holder_lock::Handle, HeadRefusal> {
+    use fgos_holder_lock::{Acquire, Mode, Resource, Wait};
+    let locks = root.join(".fgos").join("locks");
+    std::fs::create_dir_all(&locks)
+        .map_err(|e| HeadRefusal::new("start-refused", format!("{}: {e}", locks.display())))?;
+    let lock = Resource::new(
+        "session-start",
+        locks.join(format!("session-start--{persona}-{name}.lock")),
+    );
+    match fgos_holder_lock::acquire(&lock, Mode::Ex, Wait::Try, 1_000) {
+        Acquire::Acquired(held) => Ok(held),
+        _ => Err(HeadRefusal::new(
+            "start-in-progress",
+            format!(
+                "another start of {persona}-{name} holds its lock; start it again when that ends"
+            ),
+        )),
+    }
 }
 
 /// Starts the head `args` names, or fronts the live one. Answers `{ already: true, role, key, fronted: true }` for a
@@ -667,6 +954,7 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
         ));
     }
     let lineage = lineage_of(root, persona, name)?;
+    let _one_start = start_lock(root, persona, name)?;
     if let Some(holder) = ports.holder(&role)? {
         // One live head per persona-name: its slot key is in its Identity record (the `terminal` group its
         // supervisor wrote), so the head that holds the role is the one fronted.
@@ -691,7 +979,28 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
     let old =
         placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
     let wake_from = old.filter(|o| o["retiredReason"].as_str() == Some("sleep"));
-    let placed = place_head(root, args, None, wake_from.as_ref(), false, ports)?;
+    // A start by hand opens a new entry only for a head that carries a piece of work and whose claim does not stand
+    // yet; a wake carries a claimed one on.
+    let mut held = None;
+    if wake_from.is_none() && matches!(persona, "lead" | "planner" | "shaper") {
+        // A task that cannot be read is judged by the placing below, in its own words.
+        if let Ok(Some(task)) = ports.task(persona, name) {
+            held = ports.held(&task, &role)?;
+        }
+    }
+    ports.recall(persona, name);
+    let mut claimed = Claimed::default();
+    let mut placed = place_claiming(
+        root,
+        args,
+        None,
+        wake_from.as_ref(),
+        false,
+        ports,
+        &mut claimed,
+    )
+    .map_err(|refused| give_back(&lineage, &role, &claimed, ports, refused))?;
+    placed.warnings.extend(held);
     let mut record = json!({
         "role": role, "gen": placed.gen, "placement": placed.placement, "runDir": placed.run_dir,
         "persona": persona, "startedAt": super::iso(ports.now_ms()),
@@ -731,8 +1040,8 @@ pub struct HostStart<'a> {
     pub root: &'a Path,
 }
 
-/// The planner claim waits for the merge slot up to the land door's busy ceiling (15 min) per git step.
-const CLAIM_PLANNER_TIMEOUT: Duration = Duration::from_secs(16 * 60);
+/// A head's claim waits for the merge slot up to the land door's busy ceiling (15 min) per git step.
+const CLAIM_HEAD_TIMEOUT: Duration = Duration::from_secs(16 * 60);
 /// How long a resumed launch is watched for the CLI exiting on a session it refused.
 const RESUME_WINDOW: Duration = Duration::from_secs(6);
 const RESUME_POLL: Duration = Duration::from_millis(500);
@@ -764,6 +1073,41 @@ impl HostStart<'_> {
         }
     }
 
+    /// Brings the head's own worktree up to the trunk and checks it holds the discussion; a worktree made by this
+    /// start that still lacks it is removed again.
+    fn make_usable(
+        &self,
+        path: &Path,
+        usable: Option<&Usable<'_>>,
+        created: bool,
+    ) -> Result<Vec<String>, HeadRefusal> {
+        let Some(usable) = usable else {
+            return Ok(Vec::new());
+        };
+        let head = branch_refresh::Head {
+            role: usable.role,
+            commit_for: usable.role,
+            writes: usable.writes,
+        };
+        let outcome = branch_refresh::refresh(path, &head, branch_refresh::When::Behind);
+        if usable.file.is_some_and(|file| !path.join(file).is_file()) {
+            let looked = fgos_git::GitDriver::head_commit_at(path)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            if created {
+                let shown = path.display().to_string();
+                // Its trunk is the ref the new worktree's tip is delivered to: it holds no work of its own.
+                let _ = self.host(
+                    &["worktree", "remove", &shown, "--delivered-to", &looked],
+                    Duration::from_secs(120),
+                );
+            }
+            return Err(discussion_missing(usable, &looked));
+        }
+        Ok(outcome.warning().into_iter().collect())
+    }
+
     /// Makes `<worktree>/.fgos/installation` a link to the project's, so the project hooks answer from inside the
     /// worktree. A link to the same target is kept; anything else there is refused.
     fn link_installation(&self, worktree: &Path) -> Result<(), HeadRefusal> {
@@ -779,7 +1123,7 @@ impl HostStart<'_> {
                 Ok(())
             }
             Ok(_) => Err(HeadRefusal::new(
-                "shaper-worktree-installation-conflict",
+                "head-worktree-installation-conflict",
                 format!(
                     "{} exists and is not a link to {}; it was not replaced",
                     link.display(),
@@ -792,11 +1136,11 @@ impl HostStart<'_> {
                     .map_or(Ok(()), std::fs::create_dir_all)
                     .and_then(|()| make_link(&target, &link));
                 made.map_err(|e| {
-                    HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display()))
+                    HeadRefusal::new("head-worktree-failed", format!("{}: {e}", link.display()))
                 })
             }
             Err(e) => Err(HeadRefusal::new(
-                "shaper-worktree-failed",
+                "head-worktree-failed",
                 format!("{}: {e}", link.display()),
             )),
         }
@@ -817,17 +1161,20 @@ fn make_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
 
 /// The OS string of a path git printed as raw bytes.
 #[cfg(unix)]
-fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
+pub(crate) fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
     std::os::unix::ffi::OsStringExt::from_vec(bytes)
 }
 
 /// The OS string of a path git printed as raw bytes; a path off Windows' UTF-8 view is read lossily.
 #[cfg(not(unix))]
-fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
+pub(crate) fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
     String::from_utf8_lossy(&bytes).into_owned().into()
 }
 
 impl StartPorts for HostStart<'_> {
+    fn recall(&self, persona: &str, name: &str) {
+        let _ = crate::wiring::conversation::recall(self.root, persona, name);
+    }
     fn rotation_holds(&self, persona: &str, name: &str) -> bool {
         let lock = self
             .fgos_dir()
@@ -858,42 +1205,75 @@ impl StartPorts for HostStart<'_> {
             .map_err(|r| HeadRefusal::new(r.code, r.message))
     }
     fn choose_domain(&self, task: &Task) -> Option<String> {
-        use crate::wiring::head_relay::frontmatter_field;
-        let text = std::fs::read_to_string(self.root.join(&task.path)).ok()?;
-        let title = frontmatter_field(&text, "title");
-        let body = crate::wiring::portfolio::split_frontmatter(&text)
-            .map_or(text.as_str(), |(_, body)| body);
-        crate::wiring::choose::sure_domain(
-            self.root,
-            serde_json::json!({"title": title, "description": body}),
-        )
+        crate::wiring::choose::sure_domain(self.root, domain_input(self.root, task)?)
     }
-    fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal> {
+    fn held(&self, task: &Task, role: &str) -> Result<Option<String>, HeadRefusal> {
+        let kind = match task.kind {
+            "plan" => "plan",
+            _ => "discussion",
+        };
+        // A caller Identity cannot tell is judged as any agent: a hold that covers the task refuses it.
+        let (persona, is_agent) = crate::wiring::portfolio::resolve_caller()
+            .map_or(("agent".to_owned(), true), |c| (c.persona, c.is_agent));
+        let address = format!("{kind}:{}", task.dir);
+        crate::wiring::allocator::holds::by_hand(self.root, &address, role, &persona, is_agent)
+            .map_err(|why| {
+                HeadRefusal::new("held-by-hold", format!("{role} was not started: {why}"))
+            })
+    }
+    fn record_intent(&self, persona: &str, name: &str) -> Result<(), HeadRefusal> {
+        let Some(row) = head_relay::opened_row(self.root, persona, name) else {
+            return Ok(());
+        };
+        let Some(word) = head_relay::row_opening(self.root, persona, &row)
+            .and_then(|opening| opening.word().map(str::to_owned))
+        else {
+            return Ok(());
+        };
+        let refused = |r: crate::wiring::portfolio::AddRefusal| HeadRefusal::new(r.code, r.detail);
+        let caller = crate::wiring::portfolio::resolve_caller().map_err(refused)?;
+        let call = crate::wiring::portfolio::DoorCall {
+            sub: "set".to_owned(),
+            positional: vec![row],
+            intent: Some(word),
+            ..Default::default()
+        };
+        // Who may write an intent is the door's rule; a caller it refuses opens the head and records nothing.
+        match crate::wiring::backlog_host::run_call(
+            self.root,
+            crate::active_payload_root,
+            &call,
+            &caller,
+        ) {
+            Err(r) if r.code != "intent-owner-only" => Err(refused(r)),
+            _ => Ok(()),
+        }
+    }
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String> {
+        crate::wiring::head_claim::give_back_start(self.root, role, addresses)
+    }
+    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<String>, HeadRefusal> {
         let flag = if task.kind == "backlog" {
             "--row"
         } else {
             "--discussion"
         };
+        let persona = fgos_supervision::portfolio::claim_persona(role).unwrap_or("planner");
         let unavailable = |why: String| {
             HeadRefusal::new(
-                "planner-claim-unavailable",
-                format!("the planner claim did not run: {why}"),
+                format!("{persona}-claim-unavailable"),
+                format!("the {persona} claim did not run: {why}"),
             )
         };
-        let (status, stdout, _) = self
-            .host(
-                &[
-                    "internal",
-                    "claim-planner",
-                    flag,
-                    &task.dir,
-                    "--planner",
-                    planner,
-                    "--json",
-                ],
-                CLAIM_PLANNER_TIMEOUT,
-            )
-            .map_err(unavailable)?;
+        let mut args = vec!["internal", "claim-head", flag, &task.dir];
+        // A head bound to a discussion of the row it opened on holds the row too: both or neither.
+        if task.kind == "discussion" {
+            if let Some(row) = &task.row {
+                args.extend(["--row", row]);
+            }
+        }
+        args.extend(["--head", role, "--json"]);
+        let (status, stdout, _) = self.host(&args, CLAIM_HEAD_TIMEOUT).map_err(unavailable)?;
         let answer: Value = stdout
             .trim()
             .lines()
@@ -901,21 +1281,36 @@ impl StartPorts for HostStart<'_> {
             .and_then(|l| serde_json::from_str(l).ok())
             .unwrap_or(Value::Null);
         if status == 0 && matches!(answer["claim"].as_str(), Some("claimed" | "ours")) {
-            return Ok(());
+            let taken = answer["taken"].as_array().into_iter().flatten();
+            return Ok(taken.filter_map(Value::as_str).map(str::to_owned).collect());
         }
+        let fallback = format!("{persona}-claim-failed");
         let code = answer["code"]
             .as_str()
             .filter(|c| !c.is_empty())
-            .unwrap_or("planner-claim-failed");
+            .unwrap_or(&fallback);
         let what = if task.kind == "backlog" {
             "row"
         } else {
             "discussion"
         };
+        let detail = answer["detail"]
+            .as_str()
+            .filter(|d| !d.is_empty())
+            .map(|d| {
+                format!(
+                    ": {}",
+                    handoff_writer::redact_text(d)
+                        .chars()
+                        .take(500)
+                        .collect::<String>()
+                )
+            })
+            .unwrap_or_default();
         Err(HeadRefusal::new(
             code,
             format!(
-                "{planner} was not started: the {what} {} was not claimed ({code})",
+                "{role} was not started: the {what} {} was not claimed ({code}){detail}",
                 task.dir
             ),
         ))
@@ -945,8 +1340,13 @@ impl StartPorts for HostStart<'_> {
             .map(|m| (m.id, m.handle))
             .map_err(|r| format!("{}: {}", r.reason, r.detail))
     }
-    fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal> {
-        let failed = |why: String| HeadRefusal::new("shaper-worktree-failed", why);
+    fn ensure_worktree(
+        &self,
+        path: &Path,
+        branch: &str,
+        usable: Option<&Usable<'_>>,
+    ) -> Result<Vec<String>, HeadRefusal> {
+        let failed = |why: String| HeadRefusal::new("head-worktree-failed", why);
         let (driver, repo) = fgos_git::GitDriver::open_at(self.root)
             .ok()
             .flatten()
@@ -966,7 +1366,7 @@ impl StartPorts for HostStart<'_> {
                         .and_then(|b| b.as_str().strip_prefix("refs/heads/").map(str::to_owned));
                     if have.as_deref() != Some(branch) {
                         return Err(HeadRefusal::new(
-                            "shaper-worktree-mismatch",
+                            "head-worktree-mismatch",
                             format!(
                                 "{} is a worktree on {}, not on {branch}",
                                 path.display(),
@@ -974,7 +1374,8 @@ impl StartPorts for HostStart<'_> {
                             ),
                         ));
                     }
-                    return self.link_installation(path);
+                    self.link_installation(path)?;
+                    return self.make_usable(path, usable, false);
                 }
             }
             if page.complete {
@@ -982,12 +1383,39 @@ impl StartPorts for HostStart<'_> {
             }
             cursor = page.next_cursor;
         }
-        let trunk = match driver.resolve_trunk(&repo, None) {
-            Ok(fgos_git::TrunkFact::Known { trunk, .. }) => trunk.as_str().to_owned(),
-            _ => return Err(failed(
-                "the trunk of this project is not known, so the discussion worktree has no base"
-                    .into(),
-            )),
+        // A branch that exists is checked out at its tip; a new one starts at what origin holds of it, else the trunk.
+        let tip = |name: String| match fgos_git::RefName::parse(&name)
+            .ok()
+            .and_then(|name| driver.resolve_ref(&repo, &name).ok())
+        {
+            Some(fgos_git::RefValue::Direct(oid)) => Some(oid.as_str().to_owned()),
+            _ => None,
+        };
+        let held = tip(format!("refs/heads/{branch}"))
+            .or_else(|| tip(format!("refs/remotes/origin/{branch}")));
+        // A head's own worktree starts where its discussion is: the trunk is fetched first, so a discussion that only
+        // just reached origin is there.
+        let base = match (usable, held) {
+            (Some(usable), _) => {
+                match branch_refresh::start_point(self.root, branch, usable.file, usable.role)
+                    .map_err(|why| failed(format!("{}: {}", why.code, why.detail)))?
+                {
+                    branch_refresh::Start::At(oid) => oid.as_str().to_owned(),
+                    branch_refresh::Start::Missing(looked) => {
+                        return Err(discussion_missing(usable, looked.as_str()))
+                    }
+                }
+            }
+            (None, Some(oid)) => oid,
+            (None, None) => match driver.resolve_trunk(&repo, None) {
+                Ok(fgos_git::TrunkFact::Known { trunk, .. }) => trunk.as_str().to_owned(),
+                _ => {
+                    return Err(failed(
+                        "the trunk of this project is not known, so the worktree has no base"
+                            .into(),
+                    ))
+                }
+            },
         };
         // The worktree door canonicalizes the destination's parent, so it must exist; only that directory is made.
         if let Some(parent) = path.parent() {
@@ -998,7 +1426,7 @@ impl StartPorts for HostStart<'_> {
         let (status, stdout, stderr) = self
             .host(
                 &[
-                    "worktree", "create", &shown, "--branch", branch, "--base", &trunk, "--json",
+                    "worktree", "create", &shown, "--branch", branch, "--base", &base, "--json",
                 ],
                 Duration::from_secs(120),
             )
@@ -1013,7 +1441,8 @@ impl StartPorts for HostStart<'_> {
                 "the worktree {shown} was not created: {said}"
             )));
         }
-        self.link_installation(path)
+        self.link_installation(path)?;
+        self.make_usable(path, usable, true)
     }
     fn pin(&self, persona: &str) -> Result<(), HeadRefusal> {
         let install = crate::active_payload_root()
@@ -1047,9 +1476,19 @@ impl StartPorts for HostStart<'_> {
             )
         })
     }
-    fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal> {
+    fn persona_rigor(&self, persona: &str) -> Option<String> {
+        let install = crate::active_payload_root().ok()?;
+        crate::wiring::unit_run_host::persona::persona_rigor(persona, self.root, &install)
+    }
+    fn bind(
+        &self,
+        persona: &str,
+        key: &str,
+        rigor: &str,
+        runner: &Value,
+    ) -> Result<Value, HeadRefusal> {
         let ask = json!({
-            "unit": { "id": key, "capability": "execute", "rigor": "standard", "writes": [] },
+            "unit": { "id": key, "capability": "execute", "rigor": rigor, "writes": [] },
             "seat": "producer", "role": "producer", "persona": persona, "readOnly": true, "raiseAuthorized": false,
         });
         // A head lives in a pane: the seat is asked for with herdr present, its pane invocation, never its headless one.
@@ -1185,6 +1624,8 @@ impl StartPorts for HostStart<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::wiring::record_fixture;
 
     fn runner(resume: bool) -> Value {
         let mut store = json!({ "use": "anthropic" });
@@ -1285,7 +1726,7 @@ mod tests {
         let settings: Value = serde_json::from_str(merged[1].as_str().unwrap()).unwrap();
         assert_eq!(
             settings,
-            json!({ "a": 1, "statusLine": { "type": "command", "command": STATUS_LINE_COMMAND }, "promptSuggestionEnabled": false })
+            json!({ "a": 1, "statusLine": { "type": "command", "command": STATUS_LINE_COMMAND, "refreshInterval": 15 }, "promptSuggestionEnabled": false })
         );
         let appended = merge_claude_settings(&[json!("--x")]);
         assert_eq!(appended.len(), 3);
@@ -1315,6 +1756,7 @@ mod tests {
             dir: dir.into(),
             path: String::new(),
             domain: None,
+            row: None,
         };
         assert_eq!(subject_of("n", Some(&task("261124-1026-harden"))), "harden");
         assert_eq!(
@@ -1323,7 +1765,7 @@ mod tests {
         );
         assert_eq!(subject_of("miu", None), "miu");
         assert_eq!(
-            discussion_worktree_of(Path::new("/w/proj"), "d"),
+            head_worktree_of(Path::new("/w/proj"), "d"),
             PathBuf::from("/w/proj-worktrees/d")
         );
     }
@@ -1332,7 +1774,7 @@ mod tests {
     // table's proof): a cage with a drafts name puts it in the grant, a cage without one leaves the key out.
     #[test]
     fn the_start_grant_carries_the_cages_transcripts_drafts_only_when_it_has_one() {
-        let grant = |persona: &str| grant_of(&permissions::head_cage(persona, None).unwrap());
+        let grant = |persona: &str| grant_of(&permissions::head_cage(persona, None).unwrap(), None);
         assert_eq!(
             grant("coach"),
             json!({ "writes": ["plans/reports"], "mailbox": false, "peers": false, "transcripts": "coach" })
@@ -1343,12 +1785,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_bound_plan_with_a_route_names_its_workflow_to_the_head_that_runs_it() {
-        let root = std::env::temp_dir().join(format!("fgos-head-workflow-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    /// The coding domain of this repository inside `project`.
+    fn with_coding_domain(project: &Path) {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
-        let domain = root.join("domains/coding");
+        let domain = project.join("domains/coding");
         std::fs::create_dir_all(domain.join("workflows")).unwrap();
         std::fs::copy(source.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
         std::fs::copy(source.join("compiled.json"), domain.join("compiled.json")).unwrap();
@@ -1356,18 +1796,107 @@ mod tests {
             let file = file.unwrap();
             std::fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
         }
+    }
+
+    /// `plan.md` of plan `d` with the frontmatter `front` but a status that is not `recorded`.
+    #[cfg(unix)]
+    fn wrong_status_file(root: &Path, front: &str, recorded: &str) {
+        let wrong = if recorded == "done" { "ready" } else { "done" };
+        let front = front.replace(&format!("status: {recorded}"), &format!("status: {wrong}"));
+        std::fs::write(root.join("plans/d/plan.md"), format!("---\n{front}\n---\n")).unwrap();
+    }
+
+    // Why no existing test proves it: the tests beside it name single bindings; this is every head a direct start can
+    // be against every state the record holds of its bound artifact, whatever the file says, when nobody recorded
+    // an intent.
+    #[cfg(unix)]
+    #[test]
+    fn a_direct_start_names_the_workflow_of_the_bound_artifacts_state_or_none() {
+        let Some(machines) = record_fixture::machines(
+            module_path!(),
+            "a_direct_start_names_the_workflow_of_the_bound_artifacts_state_or_none",
+        ) else {
+            return;
+        };
+        let root = machines.project.clone();
+        with_coding_domain(&root);
         std::fs::create_dir_all(root.join("plans/d")).unwrap();
-        std::fs::write(root.join("plans/d/plan.md"), "---\nstatus: running\n---\n").unwrap();
+        let states = [
+            ("backlog", ""),
+            ("discussion", "status: open"),
+            ("discussion", "status: settled"),
+            ("discussion", "status: paused"),
+            ("plan", "status: draft"),
+            ("plan", "status: ready"),
+            ("plan", "status: running"),
+            ("plan", "status: ready\nlane: fast"),
+            ("plan", "status: done"),
+        ];
+        let named = |persona: &str| -> Vec<Option<String>> {
+            states
+                .iter()
+                .map(|(kind, front)| {
+                    if let Some(status) = front.strip_prefix("status: ") {
+                        let status = status.lines().next().unwrap();
+                        machines.record_status(&root, &format!("{kind}:d"), status);
+                        wrong_status_file(&root, front, status);
+                    }
+                    let task = Task {
+                        kind,
+                        dir: "d".into(),
+                        path: "plans/d/plan.md".into(),
+                        domain: Some("coding".into()),
+                        row: None,
+                    };
+                    workflow_of(&root, persona, &task).map(|(id, _)| id)
+                })
+                .collect()
+        };
+        let at = |found: &[(usize, &str)]| -> Vec<Option<String>> {
+            let mut all = vec![None; states.len()];
+            for (index, id) in found {
+                all[*index] = Some((*id).to_owned());
+            }
+            all
+        };
+        assert_eq!(named("planner"), at(&[(2, "coding/plan")]));
+        assert_eq!(named("shaper"), at(&[(1, "coding/shape")]));
+        assert_eq!(
+            named("lead"),
+            at(&[
+                (5, "coding/deliver"),
+                (6, "coding/deliver"),
+                (7, "coding/fix-fast")
+            ])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bound_plan_with_a_route_names_its_workflow_to_the_head_that_runs_it() {
+        let Some(machines) = record_fixture::machines(
+            module_path!(),
+            "a_bound_plan_with_a_route_names_its_workflow_to_the_head_that_runs_it",
+        ) else {
+            return;
+        };
+        let root = machines.project.clone();
+        with_coding_domain(&root);
+        std::fs::create_dir_all(root.join("plans/d")).unwrap();
+        machines.record_status(&root, "plan:d", "running");
+        wrong_status_file(&root, "status: running", "running");
         let task = Task {
             kind: "plan",
             dir: "d".into(),
             path: "plans/d/plan.md".into(),
             domain: Some("coding".into()),
+            row: None,
         };
 
         assert_eq!(
-            workflow_of(&root, "lead", &task).as_deref(),
-            Some("coding/deliver")
+            workflow_of(&root, "lead", &task),
+            Some(("coding/deliver".to_owned(), None)),
+            "a delivery declares no rigor for its lead"
         );
         assert_eq!(
             workflow_of(&root, "planner", &task),
@@ -1386,7 +1915,38 @@ mod tests {
             Some("coding/deliver"),
         );
         assert_eq!(request["payloads"][1]["workflow"], "coding/deliver");
-        let _ = std::fs::remove_dir_all(&root);
+        machines.record_status(&root, "plan:d", "ready");
+        wrong_status_file(&root, "lane: fast\nstatus: ready", "ready");
+        assert_eq!(
+            workflow_of(&root, "lead", &task),
+            Some(("coding/fix-fast".to_owned(), Some("low".to_owned()))),
+            "the fast lane has its own workflow, which declares its lead's rigor"
+        );
+    }
+
+    // No other test starts a head on a row no file of this checkout holds.
+    #[cfg(unix)]
+    #[test]
+    fn the_domain_choice_of_a_row_with_no_file_reads_its_title_from_the_record() {
+        let Some(machines) = record_fixture::machines(
+            module_path!(),
+            "the_domain_choice_of_a_row_with_no_file_reads_its_title_from_the_record",
+        ) else {
+            return;
+        };
+        machines.add_row("tsk-9ab", "Ship the newsletter");
+        let task = Task {
+            kind: "backlog",
+            dir: "tsk-9ab".into(),
+            path: "fgos backlog show tsk-9ab".into(),
+            domain: None,
+            row: None,
+        };
+
+        assert_eq!(
+            domain_input(&machines.project, &task),
+            Some(json!({"title": "Ship the newsletter", "description": ""}))
+        );
     }
 
     #[test]
@@ -1396,6 +1956,7 @@ mod tests {
             dir: "d".into(),
             path: "plans/discussions/d/DISCUSSION.md".into(),
             domain: Some("coding".into()),
+            row: None,
         };
         let request = head_start_request(
             "shaper",
@@ -1414,7 +1975,7 @@ mod tests {
                 "facts": { "sessionType": "head", "persona": "shaper", "project": "proj", "agentCli": "claude", "agentLifecycle": "rotate", "domain": "coding" },
                 "payloads": [
                     { "kind": "session", "name": "a" },
-                    { "kind": "task", "path": "plans/discussions/d/DISCUSSION.md", "itemKind": "discussion" },
+                    { "kind": "task", "path": "plans/discussions/d", "itemKind": "discussion" },
                     { "kind": "handoff", "path": "/h.md" },
                     { "kind": "for-question", "questionId": "q1" },
                 ],
@@ -1424,10 +1985,46 @@ mod tests {
         );
     }
 
+    // Why no existing test proves it: what a head that opened on a row is told is new, and no launch is needed to see it.
+    #[test]
+    fn a_head_that_opened_on_a_row_is_told_the_row_its_branch_worktree_and_any_discussion_only() {
+        let row = "p-aaaaaaaaaa";
+        let said = |kind, dir: &str, row: Option<&str>| {
+            let task = Task {
+                kind,
+                dir: dir.into(),
+                path: "plans/x".into(),
+                domain: None,
+                row: row.map(str::to_owned),
+            };
+            head_start_request(
+                "shaper",
+                "t-p-aaaaaaaaaa",
+                "k",
+                Path::new("/w/proj"),
+                "claude",
+                None,
+                None,
+                Some(&task),
+                None,
+            )["payloads"][2]["text"]
+                .clone()
+        };
+        assert_eq!(
+            said("backlog", row, Some(row)),
+            "Backlog row: p-aaaaaaaaaa\nBranch: discussion/p-aaaaaaaaaa\nWorktree: /w/proj-worktrees/p-aaaaaaaaaa"
+        );
+        assert_eq!(
+            said("discussion", "ds-aaaaaaaaaa-d", Some(row)),
+            "Backlog row: p-aaaaaaaaaa\nBranch: discussion/ds-aaaaaaaaaa-d\nWorktree: /w/proj-worktrees/ds-aaaaaaaaaa-d\nDiscussion: ds-aaaaaaaaaa-d"
+        );
+        assert_eq!(said("discussion", "ds-aaaaaaaaaa-d", None), Value::Null);
+    }
+
     #[test]
     fn a_head_start_carries_the_lineages_handoff_only_while_a_successor_awaits_its_answer() {
-        let root =
-            std::env::temp_dir().join(format!("fgos-handoff-awaited-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-handoff-awaited-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let lineage = root.join(".fgos/runtime/session-rotation/planner-a");
         std::fs::create_dir_all(&lineage).unwrap();

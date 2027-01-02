@@ -30,7 +30,7 @@ milestones:
   - { id: request-received, subject: the bug report, evidence: intake record, acceptedBy: runner }
   - { id: cause-proven, subject: the investigation report, evidence: a report whose verdict is rooted, acceptedBy: reviewer or owner }
 activities:
-  - { id: investigate-cause, operation: investigation/investigate-cause, entry: [request-received], produces: [cause-proven], effects: none, proof: none, unit: { pattern: solo } }
+  - { id: investigate-cause, operation: investigation/investigate-cause, entry: [request-received], produces: [cause-proven], effects: none, proof: none, unit: { pattern: solo, persona: investigator } }
 decisions:
   - at: request-received
     should: investigate-cause

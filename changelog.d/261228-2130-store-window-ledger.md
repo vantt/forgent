@@ -1,0 +1,1 @@
+- Added: a component may declare a window ledger (`durable: "git-window"`, `keep` days, optional `period`): git holds only a recent window of it, in refs that start with a snapshot and are deleted when old, and nothing unpublished is lost. No component declares one yet, so nothing changes for a project today.

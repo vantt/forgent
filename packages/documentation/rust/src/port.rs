@@ -51,6 +51,20 @@ pub struct IndexState {
     pub action: String,
 }
 
+/// Whether the knowledge registry holds a page. A word, not a nullable boolean, so "not known" is never read as
+/// "no". It is no verdict on which page carries a claim.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Registration {
+    /// `knowledge attest` accepts the path.
+    Registered,
+    /// `knowledge attest` refuses the path: unknown to the registry, an alias, or ambiguous.
+    Unregistered,
+    /// The registry was not read.
+    #[default]
+    Unknown,
+}
+
 /// One document that may already hold the draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +81,7 @@ pub struct Candidate {
     /// The document lies outside the region the writer guessed. A document with no value on a guessed axis is not
     /// outside.
     pub outside_region: bool,
+    pub registration: Registration,
 }
 
 /// Where new content would go: how many candidates carry one axis value, and that value's home folder.
@@ -90,6 +105,7 @@ pub struct MentionAt {
     pub line: usize,
     /// The document is not among the part's candidates: the search did not return what the scan found.
     pub missed_by_search: bool,
+    pub registration: Registration,
 }
 
 /// Where the corpus holds one literal term.
@@ -138,6 +154,19 @@ pub struct Answer {
     pub parts: Vec<Part>,
     /// Present only for a call with more than one part.
     pub group: Option<Vec<Group>>,
+    /// When the search index was last written, in unix milliseconds; the host writes it as `indexUpdatedAt`.
+    #[serde(skip)]
+    pub index_updated_ms: Option<i64>,
+    /// Corpus files changed since the index was last written: what `ready` alone does not say.
+    #[serde(rename = "staleDocuments", skip_serializing_if = "Option::is_none")]
+    pub stale_documents: Option<usize>,
+}
+
+/// How old the index is: when it was last written, and how many corpus files changed since.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Freshness {
+    pub updated_ms: Option<i64>,
+    pub stale_documents: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +193,10 @@ pub trait Locator {
     fn state(&self) -> IndexState;
     /// Why the index worker did not start when the locator opened; `None` when it runs or none was needed.
     fn worker_failure(&self) -> Option<String>;
+    /// How old the index is; unknown for a locator that cannot tell.
+    fn freshness(&self) -> Freshness {
+        Freshness::default()
+    }
 }
 
 impl<T: Locator + ?Sized> Locator for &T {
@@ -175,6 +208,9 @@ impl<T: Locator + ?Sized> Locator for &T {
     }
     fn worker_failure(&self) -> Option<String> {
         (**self).worker_failure()
+    }
+    fn freshness(&self) -> Freshness {
+        (**self).freshness()
     }
 }
 

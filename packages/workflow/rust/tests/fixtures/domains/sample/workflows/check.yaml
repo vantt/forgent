@@ -1,0 +1,7 @@
+id: sample/check
+input: { artifact: copy, status: drafted, stage: execute }
+output:
+  - { artifact: copy, status: checked }
+runner: { kind: case, ref: "sample:check", maxRounds: 2 }
+steps:
+  - id: work

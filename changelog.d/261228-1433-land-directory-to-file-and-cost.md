@@ -1,0 +1,2 @@
+- Fixed: a land that replaces a tracked directory by a file (or a file by a directory) no longer fails with `snapshot-parent-unreadable`; a symlink as a parent is still refused.
+- Changed: a land spends less time on disk syncs and on building its candidate checkout. Ref directories this process already made durable are not synced again, the object directories are synced together after a fetch, and new linked checkouts are written by 8 Git workers.

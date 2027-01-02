@@ -1,0 +1,11 @@
+{
+  "contract": { "id": "machine-link/link", "version": 1 },
+  "description": "What the link between two machines of one owner accepts on the wire: the protocol name and the frame limits. The hello and every frame are opaque bytes to the link; what they mean is the contract of the component on top. Implemented by packages/machine-link/rust.",
+  "frame": {
+    "alpn": "fgos-bridge/1",
+    "maxFrameBytes": 65536,
+    "maxHelloBytes": 4096,
+    "maxStreamsPerConnection": 64,
+    "maxUnfinishedHandshakes": 16
+  }
+}

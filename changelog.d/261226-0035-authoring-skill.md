@@ -1,0 +1,1 @@
+- Added: the `fgos-authoring` skill, the questions asked before a workflow, task-spec, skill or persona is written.

@@ -11,6 +11,7 @@
 //! request socket, so one delivery step types every opening text
 //! and every worker brief. `route` is the `fgos internal session-host` door.
 
+pub mod check_checkout;
 pub mod forwarder;
 pub mod host;
 pub mod known_versions;

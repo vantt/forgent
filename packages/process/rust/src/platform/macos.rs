@@ -907,7 +907,8 @@ mod tests {
     fn measure_flock_flags_in_libproc() {
         use std::os::unix::fs::MetadataExt;
         use std::process::{Command, Stdio};
-        let dir = std::env::temp_dir().join(format!("fgos-flock-measure-{}", std::process::id()));
+        let dir = crate::test_support::temp_dir()
+            .join(format!("fgos-flock-measure-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("lock");
         std::fs::write(&file, b"x").unwrap();

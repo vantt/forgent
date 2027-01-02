@@ -11,7 +11,8 @@ mod seat_ledger;
 pub(crate) mod value;
 
 pub use capability::{
-    capability_verify_of, min_checkers_of, own_min_checkers_of, rigor_of, rigor_rank, RIGORS,
+    capability_unit_verify_of, capability_verify_of, min_checkers_of, own_min_checkers_of,
+    rigor_of, rigor_rank, RIGORS,
 };
 pub use legacy::{
     collaboration_of_record, is_seat_record, is_verdict_result, is_verify_result, legacy_family_of,

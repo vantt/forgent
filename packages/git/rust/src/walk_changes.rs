@@ -6,11 +6,16 @@ use crate::{
     inspect::{literal_prefix, records},
     *,
 };
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, HashMap, VecDeque},
+    time::Duration,
+};
 
 const MAX_COMMITS_CEILING: usize = 1_000_000;
 const MAX_BYTES_CEILING: usize = 256 * 1024 * 1024;
 const MAX_PATHS: usize = 1024;
+/// The header `parse` reads.
+const HEADER_FORMAT: &str = "--format=%x01%H%x00%P%x00%at%x00%ct";
 
 /// Where the walk stops.
 #[derive(Debug, Clone)]
@@ -112,7 +117,7 @@ impl GitDriver {
         } else {
             "--full-history".into()
         });
-        args.push("--format=%x01%H%x00%P%x00%at%x00%ct".into());
+        args.push(HEADER_FORMAT.into());
         args.push(format!("--max-count={}", request.max_commits + 1));
         if let Some(Since::Instant(seconds)) = &request.since {
             args.push(format!("--since-as-filter={seconds}"));
@@ -125,6 +130,103 @@ impl GitDriver {
         for path in request.paths {
             args.push(format!(":(literal){}", literal_prefix(path)?));
         }
+        let out = self.history_log(repo, &args, request.max_bytes)?;
+        // Git's bound counts every header it prints, merges included, so truncation is judged on headers.
+        let mut headers = parse(repo, &out)?;
+        let truncated = headers.len() > request.max_commits;
+        headers.truncate(request.max_commits);
+        let commits = headers.into_iter().flatten().collect();
+        Ok(ChangedCommits { commits, truncated })
+    }
+
+    /// For every file under `prefix` that the history of `tip` ever created: the commit that created it, one that
+    /// holds the file while none of its parents does (a merge that adds it itself counts). A rename creates the
+    /// new path. A path created more than once (deleted and added again, or on two branches) answers the creating
+    /// commit that a breadth-first walk of the parents from `tip` reaches last. One `git log`, plus one `git
+    /// rev-list` only when some path was created more than once.
+    pub fn creating_commits(
+        &self,
+        repo: &RepoHandle,
+        tip: &Oid,
+        prefix: &str,
+    ) -> Result<BTreeMap<Vec<u8>, Oid>> {
+        Oid::parse(tip.as_str(), repo.object_format())
+            .map_err(|_| failure("object-format-mismatch"))?;
+        // A shallow boundary reads as a root, which would look like the creation of every file in it.
+        if repo.layout.shallow {
+            return Err(failure("shallow-history-incomplete"));
+        }
+        let mut args: Vec<String> = [
+            "log",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-z",
+            "--root",
+            "--name-status",
+            "--no-renames",
+            "--full-history",
+            "--diff-merges=combined",
+            "--diff-filter=A",
+            HEADER_FORMAT,
+        ]
+        .map(String::from)
+        .into();
+        args.push(tip.as_str().to_owned());
+        args.push("--".into());
+        args.push(format!(":(literal){}", literal_prefix(prefix)?));
+        let out = self.history_log(repo, &args, MAX_BYTES_CEILING)?;
+        let mut added: BTreeMap<Vec<u8>, Vec<Oid>> = BTreeMap::new();
+        for commit in parse(repo, &out)?.into_iter().flatten() {
+            for change in commit.changes {
+                added
+                    .entry(change.path)
+                    .or_default()
+                    .push(commit.oid.clone());
+            }
+        }
+        let distance = if added.values().any(|commits| commits.len() > 1) {
+            self.walk_order(repo, tip)?
+        } else {
+            HashMap::new()
+        };
+        Ok(added
+            .into_iter()
+            .filter_map(|(path, commits)| {
+                commits
+                    .into_iter()
+                    .max_by_key(|oid| distance.get(oid.as_str()).copied())
+                    .map(|oid| (path, oid))
+            })
+            .collect())
+    }
+
+    /// The position of every commit of `tip`'s history in a breadth-first walk of its parents.
+    fn walk_order(&self, repo: &RepoHandle, tip: &Oid) -> Result<HashMap<String, usize>> {
+        let args = ["rev-list", "--parents", tip.as_str()].map(String::from);
+        let out = self.history_log(repo, &args, MAX_BYTES_CEILING)?;
+        let text = std::str::from_utf8(&out).map_err(|_| failure("invalid-utf8"))?;
+        let parents: HashMap<&str, Vec<&str>> = text
+            .lines()
+            .filter_map(|line| {
+                let mut ids = line.split(' ');
+                ids.next().map(|id| (id, ids.collect()))
+            })
+            .collect();
+        let mut order = HashMap::new();
+        let mut pending = VecDeque::from([tip.as_str()]);
+        while let Some(oid) = pending.pop_front() {
+            if order.contains_key(oid) {
+                continue;
+            }
+            order.insert(oid.to_owned(), order.len());
+            pending.extend(parents.get(oid).into_iter().flatten().copied());
+        }
+        Ok(order)
+    }
+
+    /// One bounded history read; its standard output.
+    fn history_log(&self, repo: &RepoHandle, args: &[String], max_bytes: usize) -> Result<Vec<u8>> {
         let argv: Vec<&str> = args.iter().map(String::as_str).collect();
         self.require_floor()?;
         self.preflight(repo)?;
@@ -135,7 +237,7 @@ impl GitDriver {
             Policy::Inspect,
             None,
             true,
-            request.max_bytes,
+            max_bytes,
             Duration::from_secs(120),
         );
         let out = match out {
@@ -148,12 +250,7 @@ impl GitDriver {
         if !out.success {
             return Err(out.error("git-command-failed"));
         }
-        // Git's bound counts every header it prints, merges included, so truncation is judged on headers.
-        let mut headers = parse(repo, &out.stdout)?;
-        let truncated = headers.len() > request.max_commits;
-        headers.truncate(request.max_commits);
-        let commits = headers.into_iter().flatten().collect();
-        Ok(ChangedCommits { commits, truncated })
+        Ok(out.stdout)
     }
 }
 
@@ -170,6 +267,10 @@ fn parse(repo: &RepoHandle, bytes: &[u8]) -> Result<Vec<Option<ChangedCommit>>> 
             return Err(bad());
         };
         rest = tail;
+        // A combined diff (a merge) puts an empty record before its entries.
+        if rest.first().is_some_and(|token| token.is_empty()) {
+            rest = &rest[1..];
+        }
         let mut changes = Vec::new();
         while let Some((status, tail)) = rest.split_first() {
             if status.first() == Some(&1) {
@@ -182,7 +283,10 @@ fn parse(repo: &RepoHandle, bytes: &[u8]) -> Result<Vec<Option<ChangedCommit>>> 
             let arity = if renamed { 2 } else { 1 };
             if tail.len() < arity
                 || tail[..arity].iter().any(|p| p.is_empty())
-                || (!renamed && (status.len() != 1 || !b"ACDMTUXB".contains(&status[0])))
+                || (!renamed
+                    && !(status.len() == 1 && b"ACDMTUXB".contains(&status[0]))
+                    // A combined diff has one letter per parent.
+                    && !(status.len() > 1 && status.iter().all(|b| *b == b'A')))
             {
                 return Err(bad());
             }

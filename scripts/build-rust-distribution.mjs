@@ -8,6 +8,7 @@
  * - bin/fgos (copied from the release build output)
  * - bin/fgctl (bin/fgctl.exe on Windows), copied from the same place; `fgctl upgrade` installs it
  * - bin/fgosd (bin/fgosd.exe on Windows), the machine daemon (entries.fgosd)
+ * - bin/fgos-message-bus (.exe on Windows), the part fgosd keeps (entries.messageBus)
  * - bin/fgos-<pack> for each domain pack (entries.packs), copied from the same place
  * - share/fgos/ (the content payload: the files package.json declares)
  * - manifest.json (canonical release manifest with artifactDigest)
@@ -160,6 +161,10 @@ function stageReleaseTree({
   if (!fs.existsSync(fgosdBin)) {
     throw new Error(`Compiled fgosd not found at ${fgosdBin}. Run "cargo build --release --workspace" first.`);
   }
+  const busBin = releaseBinaryPath(outputDir, 'fgos-message-bus');
+  if (!fs.existsSync(busBin)) {
+    throw new Error(`Compiled fgos-message-bus not found at ${busBin}. Run "cargo build --release --workspace" first.`);
+  }
   // The domain packs this release ships: each binary the host runs for `fgos <pack> ...` (domains/<pack>/pack.yaml).
   const packBins = Object.fromEntries(DOMAIN_PACKS.map((pack) => [pack, releaseBinaryPath(outputDir, `fgos-${pack}`)]));
   for (const [pack, bin] of Object.entries(packBins)) {
@@ -200,6 +205,11 @@ function stageReleaseTree({
   const stagedFgosd = path.join(resolvedOut, fgosdEntry);
   fs.copyFileSync(fgosdBin, stagedFgosd);
   fs.chmodSync(stagedFgosd, 0o755);
+
+  const busEntry = `bin/${path.basename(busBin)}`;
+  const stagedBus = path.join(resolvedOut, busEntry);
+  fs.copyFileSync(busBin, stagedBus);
+  fs.chmodSync(stagedBus, 0o755);
 
   // 1d. Stage each domain pack binary beside fgos, under its real basename (`fgos-coding.exe` on Windows).
   const packEntries = {};
@@ -287,9 +297,12 @@ function stageReleaseTree({
       fgos: 'bin/fgos',
       fgctl: fgctlEntry,
       fgosd: fgosdEntry,
+      messageBus: busEntry,
       packs: packEntries,
     },
-    capabilities: gitCapabilitiesForHost(),
+    // `store-database`: every store door of this release reads the database, so activating it converts the clone's
+    // store, and a release without it is refused over a converted clone.
+    capabilities: [...gitCapabilitiesForHost(), 'store-database'],
     components: {
       payload: {
         root: PAYLOAD_ROOT,

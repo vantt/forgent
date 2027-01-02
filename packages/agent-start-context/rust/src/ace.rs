@@ -2,9 +2,10 @@
 //! its when-keys registry with the live values of a `ValueSource`. Both are pure: the host passes the bytes and the
 //! value source.
 
-use crate::ports::{FactRegistry, OutsideLoad, Rule, RuleOrigin, RuleSet, ValueType};
+use crate::ports::{FactRegistry, OutsideLoad, Rule, RuleOrigin, RuleSet, ShippedMerge, ValueType};
 use crate::request::{Refusal, RefusalCode};
 use fgos_agent_context_engine::outside::Load;
+use fgos_agent_context_engine::rule::Kind;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::when_keys::{registry, KeySource, ValueSource};
 
@@ -12,6 +13,7 @@ use fgos_agent_context_engine::when_keys::{registry, KeySource, ValueSource};
 pub struct AceRules {
     digest: String,
     rules: Vec<Rule>,
+    shipped: Option<ShippedMerge>,
 }
 
 impl AceRules {
@@ -50,7 +52,51 @@ impl AceRules {
         Ok(AceRules {
             digest: set.digest,
             rules,
+            shipped: None,
         })
+    }
+
+    /// The set of a project that compiled none: no rules, the digest of the empty set.
+    pub fn empty() -> AceRules {
+        AceRules {
+            digest: EffectiveSet::new(Vec::new()).digest,
+            rules: Vec::new(),
+            shipped: None,
+        }
+    }
+
+    /// The release's shipped core set merged under this project set. An id in one set only is kept. An id in both
+    /// follows the engine's replacement rule: the project's copy replaces the shipped one only as the platform's own
+    /// (owner `core`, not outside text) with the same kind and `when:`, so no narrower owner, weaker kind or
+    /// narrower `when:` ever drops a shipped rule; otherwise the shipped rule stays and the project's is left out.
+    /// Both cases are listed for the record. The result is in kind order, each kind keeping the project's order.
+    pub fn with_shipped(mut self, shipped: AceRules) -> AceRules {
+        let mut merge = ShippedMerge {
+            digest: shipped.digest,
+            ..ShippedMerge::default()
+        };
+        for rule in shipped.rules {
+            match self.rules.iter_mut().find(|own| own.id == rule.id) {
+                None => self.rules.push(rule),
+                Some(own) if *own == rule => {}
+                Some(own)
+                    if own.owner == "core"
+                        && own.origin.is_none()
+                        && own.kind == rule.kind
+                        && own.when == rule.when =>
+                {
+                    merge.replaced.push(rule.id);
+                }
+                Some(own) => {
+                    merge.refused.push(rule.id.clone());
+                    *own = rule;
+                }
+            }
+        }
+        self.rules
+            .sort_by_key(|rule| Kind::parse(&rule.kind).map(Kind::rank));
+        self.shipped = Some(merge);
+        self
     }
 }
 
@@ -60,6 +106,9 @@ impl RuleSet for AceRules {
     }
     fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+    fn shipped(&self) -> Option<&ShippedMerge> {
+        self.shipped.as_ref()
     }
 }
 

@@ -1,0 +1,1 @@
+- Added: the personas `advisor`, `panelist`, `synthesizer` and `critic`, which the council workflows named and nothing defined; their seats now receive the persona's stance and decision bounds.

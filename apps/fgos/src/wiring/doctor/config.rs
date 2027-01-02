@@ -31,6 +31,7 @@ pub const ROW_IDS: &[&str] = &[
     "config-secret-outside-private",
     "config-capability-taste-moved",
     "config-empty-provider-accounts",
+    "config-old-store-section",
     "config-migrate-backup-stale",
     TOKEN_ID,
 ];
@@ -44,6 +45,7 @@ pub const FIX_IDS: &[&str] = &[
     TOKEN_ID,
     "config-move-capability-taste",
     "config-remove-empty-provider-accounts",
+    "config-copy-old-store-section",
 ];
 
 /// The adapter the doctor registers for the config rows and fixes.
@@ -254,8 +256,8 @@ mod tests {
     use std::path::PathBuf;
 
     fn world(tag: &str) -> (PathBuf, SnapshotRequest) {
-        let base =
-            std::env::temp_dir().join(format!("fgos-doctor-config-{tag}-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-config-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let project = base.join("project");
         let home = base.join("home").join(".fgos");

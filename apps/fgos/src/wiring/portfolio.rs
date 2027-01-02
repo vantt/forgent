@@ -1,7 +1,7 @@
 //! Portfolio item contract, check and generated index (D-ADR0082, phase 2).
 //!
 //! Provides frontmatter schema validation, citation integrity checks, index generation,
-//! and native item creation/editing for the portfolio data model.
+//! and the rendering of a new item for the portfolio data model.
 
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -22,6 +22,7 @@ use fgos_host_runtime::{
 };
 use fgos_identity::mint::{random, RandomKind};
 use fgos_questions::caller::CallerSource;
+use fgos_work_item::model::text::{section_text, unclosed_fence, Section};
 use fgos_work_item::model::value::{Fact as ValueFact, ValueFacts};
 use fgos_yaml_doc::{parse, Profile, Value};
 use question_ports::IdentityCaller;
@@ -153,6 +154,8 @@ pub struct CheckOptions {
     pub strict: bool,
     pub check_index: bool,
     pub new_files: Vec<PathBuf>,
+    /// The ids of the rows the record holds: a citation of one is known even when no file shows the row.
+    pub recorded: std::collections::BTreeSet<String>,
 }
 
 impl Default for CheckOptions {
@@ -161,6 +164,7 @@ impl Default for CheckOptions {
             strict: false,
             check_index: true,
             new_files: Vec::new(),
+            recorded: Default::default(),
         }
     }
 }
@@ -188,7 +192,6 @@ pub struct ItemResult {
     pub id: String,
     pub filename: String,
     pub rel_path: PathBuf,
-    pub full_path: PathBuf,
     pub content: String,
 }
 
@@ -563,6 +566,7 @@ fn crate_item(
         value: Default::default(),
         host: None,
         prefer_host: None,
+        intent: None,
     }
 }
 
@@ -631,22 +635,6 @@ fn render_backlog_item(
         .map_err(|e| PortfolioRefusal::FrontmatterInvalid(format!("{e:?}")))
 }
 
-/// Safely creates a new backlog item file. The verbs record a row without writing it (`render_new_item`); this writer
-/// is for a caller that wants the file itself, and `tests/portfolio_check.rs` proves it.
-#[allow(dead_code)]
-pub fn create_item(
-    repo_root: &Path,
-    req: &CreateItemRequest,
-) -> Result<ItemResult, PortfolioRefusal> {
-    let item = render_new_item(repo_root, req)?;
-    let full_dir = repo_root.join("plans").join("backlog");
-    fs::create_dir_all(&full_dir)?;
-    let tmp_path = full_dir.join(format!(".tmp-{}-{}.tmp", item.id, std::process::id()));
-    fs::write(&tmp_path, &item.content)?;
-    fs::rename(&tmp_path, &item.full_path)?;
-    Ok(item)
-}
-
 /// Mints the id and renders the file of a new backlog item without writing anything; refuses a path that is taken.
 pub fn render_new_item(
     repo_root: &Path,
@@ -669,9 +657,8 @@ pub fn render_new_item(
 
     let filename = format!("{id}-{slug}.md");
     let rel_path = PathBuf::from("plans").join("backlog").join(&filename);
-    let full_path = repo_root.join(&rel_path);
 
-    if full_path.exists() {
+    if repo_root.join(&rel_path).exists() {
         return Err(PortfolioRefusal::IoError(format!(
             "file already exists: {}",
             rel_path.display()
@@ -705,92 +692,7 @@ pub fn render_new_item(
         id,
         filename,
         rel_path,
-        full_path,
         content,
-    })
-}
-
-/// Why a backlog index could not be generated for a commit.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommitIndexError {
-    /// The portfolio could not be read.
-    Unreadable(String),
-    /// The items that count have errors or a duplicate id: the messages joined by `; `, and the items that name
-    /// one with the rule each broke.
-    Invalid {
-        detail: String,
-        items: Vec<fgos_supervision::portfolio::RefusedItem>,
-    },
-}
-
-/// The `plans/backlog.md` text for a commit: the items Git tracks (`tracked`, repo-relative item paths)
-/// plus the ones being committed (`committing`, any repo-relative paths), never a stray file of the
-/// working tree. A report error about an item file the index leaves out is not this commit's to refuse;
-/// any other error, or a duplicate id among the items that count, is `Invalid`.
-pub fn generate_backlog_index_for_commit(
-    root: &Path,
-    tracked: &std::collections::HashSet<String>,
-    committing: &[String],
-    lens: &IndexLens<'_>,
-) -> Result<String, CommitIndexError> {
-    let report = check_portfolio(
-        root,
-        &CheckOptions {
-            check_index: false,
-            ..CheckOptions::default()
-        },
-    )
-    .map_err(|e| CommitIndexError::Unreadable(e.to_string()))?;
-    let counts = |rel: &Path| {
-        let rel = slashed(rel);
-        tracked.contains(rel.as_str()) || committing.iter().any(|c| c.as_str() == rel)
-    };
-    let items: Vec<_> = report
-        .items
-        .iter()
-        .filter(|it| counts(&it.rel_path))
-        .cloned()
-        .collect();
-    let mut errors: Vec<String> = report
-        .errors
-        .iter()
-        .filter(|e| {
-            let ignored = ["plans/backlog/", "plans/backlog-archive/"]
-                .iter()
-                .any(|dir| {
-                    e.strip_prefix(dir)
-                        .and_then(|rest| rest.split_once(": "))
-                        .is_some_and(|(name, _)| !counts(Path::new(dir).join(name).as_path()))
-                });
-            !ignored
-        })
-        .cloned()
-        .collect();
-    let mut refused: Vec<_> = report.refused_items.clone();
-    let mut seen = std::collections::HashSet::new();
-    for it in &items {
-        if !seen.insert(it.id.as_str()) {
-            refused.push(fgos_supervision::portfolio::RefusedItem {
-                item: it.id.clone(),
-                rule: "duplicate-id".to_owned(),
-            });
-            errors.push(format!(
-                "duplicate-id: backlog id '{}' is used twice",
-                it.id
-            ));
-        }
-    }
-    if !errors.is_empty() {
-        return Err(CommitIndexError::Invalid {
-            detail: errors.join("; "),
-            items: refused,
-        });
-    }
-    generate_backlog_index(&items, &report.discussions, &report.plans, lens).map_err(|e| {
-        CommitIndexError::Invalid {
-            detail: e.to_string(),
-            items: Vec::new(),
-        }
     })
 }
 
@@ -817,8 +719,17 @@ pub(super) fn backlog_item_name(path: &str) -> Option<&str> {
         .filter(|name| name.ends_with(".md") && !name.contains('/'))
 }
 
-/// The backlog item paths the index of the checkout `repo` tracks, read through the Git door; the
-/// `tracked` argument of `generate_backlog_index_for_commit`. The error is the Git door's cause.
+/// The row id the file name of the item path `path` starts with, as `holds` knows it: the longest prefix up to a `-`.
+pub(super) fn row_id_of_name(path: &str, holds: impl Fn(&str) -> bool) -> Option<&str> {
+    let name = backlog_item_name(path)?.strip_suffix(".md")?;
+    std::iter::once(name.len())
+        .chain(name.rmatch_indices('-').map(|(at, _)| at))
+        .map(|end| &name[..end])
+        .find(|id| holds(id))
+}
+
+/// The backlog item paths the index of the checkout `repo` tracks, read through the Git door. The error is the Git
+/// door's cause.
 pub(super) fn tracked_item_paths(
     driver: &fgos_git::GitDriver,
     repo: &fgos_git::RepoHandle,
@@ -830,33 +741,6 @@ pub(super) fn tracked_item_paths(
         .filter(|p| backlog_item_name(p).is_some())
         .map(str::to_owned)
         .collect())
-}
-
-/// Prefix of the index builder's detail when a committed row itself is invalid (a duplicate id, a bad field).
-const INDEX_ITEM_INVALID: &str = "item-invalid: ";
-/// Prefix of the index builder's detail when the items could not be read.
-const INDEX_UNREADABLE: &str = "index-unreadable: ";
-
-/// The backlog index a land commits: the one generator every index write uses, over the items Git
-/// tracks plus the paths being committed, refusing on errors.
-pub(super) fn backlog_index(
-    driver: &fgos_git::GitDriver,
-    repo: &fgos_git::RepoHandle,
-    root: &Path,
-    committing: &[String],
-    lens: &IndexLens<'_>,
-) -> Result<String, fgos_supervision::portfolio::IndexError> {
-    use fgos_supervision::portfolio::IndexError;
-    let tracked = tracked_item_paths(driver, repo)
-        .map_err(|cause| IndexError::from(format!("write-status-unreadable: {cause}")))?;
-    generate_backlog_index_for_commit(root, &tracked, committing, lens).map_err(|why| match why {
-        CommitIndexError::Unreadable(why) => IndexError::from(format!("{INDEX_UNREADABLE}{why}")),
-        CommitIndexError::Invalid { detail, items } => IndexError {
-            detail: format!("{INDEX_ITEM_INVALID}{detail}"),
-            row_invalid: true,
-            items,
-        },
-    })
 }
 
 /// What the index reads besides the item files: the row order (the owner lens, from `backlog_host::value_order`) and
@@ -954,7 +838,7 @@ pub fn discussion_id(dir: &str) -> Option<String> {
 }
 
 /// The frontmatter of a plan file's text as YAML entries; `None` when it has none or is not a mapping.
-fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
+pub(super) fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
     let front = fgos_work_item::render::split(text)?.front;
     let doc =
         fgos_yaml_doc::parse(front.as_bytes(), fgos_yaml_doc::Profile::Tool, "plan.md").ok()?;
@@ -1015,10 +899,12 @@ pub fn citing_plan_of_text(dir: &str, text: &str) -> Option<fgos_work_item::rend
     })
 }
 
-/// The discussions and plans of the checkout that may cite items, as their files say: the one reader of those
-/// files for the index render (`session_write_publish`) and `fgos backlog set`.
+/// The discussions and plans of the checkout that may cite items: what their files say, with the status the record
+/// holds laid over it, so a file's status counts only for an artifact `recorded` does not know. The one reader of
+/// those files for the index render and `fgos backlog set`.
 pub fn citing_of(
     root: &Path,
+    recorded: &fgos_work_item::model::view::View,
 ) -> (
     Vec<fgos_work_item::render::CitingDiscussion>,
     Vec<fgos_work_item::render::CitingPlan>,
@@ -1071,6 +957,18 @@ pub fn citing_of(
             {
                 plans.push(plan);
             }
+        }
+    }
+    for plan in &mut plans {
+        let address = format!("plan:{}", plan.dir);
+        if let Some(status) = recorded.artifact(&address).and_then(|a| a.status.as_ref()) {
+            plan.status.clone_from(status);
+        }
+    }
+    for discussion in &mut discussions {
+        let address = format!("discussion:{}", discussion.id);
+        if let Some(status) = recorded.artifact(&address).and_then(|a| a.status.as_ref()) {
+            discussion.status.clone_from(status);
         }
     }
     (discussions, plans)
@@ -1197,7 +1095,11 @@ pub fn check_portfolio(
     }
 
     // 4. Citation integrity: referenced ids must exist
-    let item_ids: std::collections::HashSet<&str> = items.iter().map(|it| it.id.as_str()).collect();
+    let item_ids: std::collections::HashSet<&str> = items
+        .iter()
+        .map(|it| it.id.as_str())
+        .chain(options.recorded.iter().map(String::as_str))
+        .collect();
     let disc_ids: std::collections::HashSet<&str> =
         discussions.iter().map(|d| d.id.as_str()).collect();
 
@@ -1390,14 +1292,7 @@ pub const READ_OPERATION_ID: &str = "backlog.read";
 
 /// The sub-commands `backlog` serves.
 pub const BACKLOG_SUBCOMMANDS: &[&str] = &[
-    "add",
-    "set",
-    "link",
-    "show",
-    "query",
-    "import",
-    "claim",
-    "checkpoint",
+    "add", "set", "link", "show", "query", "import", "claim", "print",
 ];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
@@ -1453,7 +1348,7 @@ pub const SECTION_MAX_BYTES: usize = 8 * 1024;
 const FILE_MAX_BYTES: usize = 24 * 1024;
 /// Longest input read: the title and the three sections at their caps, with room for the JSON around them.
 const INPUT_MAX_BYTES: u64 = 64 * 1024;
-/// The persona whose heads may open a P0 row: the owner's own front session, relaying the owner.
+/// The persona of the owner's own front session, relaying the owner.
 const OWNER_PERSONA: &str = "secretary";
 /// Keys of the input that are never read: the door writes them.
 const DOOR_KEYS: &[&str] = &["id", "created", "createdBy"];
@@ -1562,6 +1457,11 @@ pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
     })
 }
 
+/// Whether this caller relays the owner's word: what only the owner says (a `P0` row, an intent) is its to write.
+pub fn relays_owner(caller: &AddCaller) -> bool {
+    caller.persona == OWNER_PERSONA
+}
+
 /// The caller of a read verb: it writes nothing, so no head and no Identity answer is needed.
 fn reader_caller() -> AddCaller {
     AddCaller {
@@ -1640,14 +1540,37 @@ pub struct RowNear {
     pub closed_skipped: Option<String>,
 }
 
+/// A row of the record as the row search reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedRow {
+    pub id: String,
+    pub title: String,
+    pub area: String,
+    pub closed: bool,
+    /// The row as a file renders it; none for a row whose text the record does not hold yet.
+    pub text: Option<Vec<u8>>,
+}
+
+/// What the row search reads of the record.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recorded {
+    pub rows: Vec<RecordedRow>,
+    /// The status the record holds of each plan, by its address `plan:<dir>`.
+    pub plans: std::collections::BTreeMap<String, String>,
+}
+
+/// The record of the project at the path, as the row search reads it.
+pub type RecordedRows = dyn Fn(&Path) -> Result<Recorded, String> + Send + Sync;
+
 /// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
-/// file text)` to [`RowNear`], or why the search cannot run. The new row's file is not written anywhere.
-pub type NearRows = dyn Fn(&Path, &str, &str, &[u8]) -> Result<RowNear, String> + Send + Sync;
+/// file text, the record)` to [`RowNear`], or why the search cannot run. The new row's file is not written anywhere.
+pub type NearRows =
+    dyn Fn(&Path, &str, &str, &[u8], &Recorded) -> Result<RowNear, String> + Send + Sync;
 
 /// The real search: the row index over the project's rows and the embedding model.
 pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
-    std::sync::Arc::new(move |root, id, rel_path, text| {
-        search_near_rows(root, &search, id, rel_path, text)
+    std::sync::Arc::new(move |root, id, rel_path, text, recorded| {
+        search_near_rows(root, &search, (id, rel_path), text, recorded)
     })
 }
 
@@ -1670,8 +1593,8 @@ pub struct NewBacklogRow {
     pub work_type: Option<String>,
 }
 
-/// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
-/// the verb prints.
+/// Records one new row through the backlog door (one `created` event carrying its text); answers what the verb
+/// prints.
 pub type RowRecorder = dyn Fn(&Path, &NewBacklogRow, &AddCaller) -> Result<serde_json::Value, AddRefusal>
     + Send
     + Sync;
@@ -1686,6 +1609,8 @@ pub struct BacklogAddEnv {
     pub hold: std::sync::Arc<WriteHold>,
     pub record: std::sync::Arc<RowRecorder>,
     pub near: std::sync::Arc<NearRows>,
+    /// The rows of the record, whose text the search and the related rows read.
+    pub recorded: std::sync::Arc<RecordedRows>,
 }
 
 /// The text fields of an input, caps held.
@@ -1791,6 +1716,14 @@ fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
                 format!("{key} is over {SECTION_MAX_BYTES} bytes"),
             ));
         }
+        // The section is stored as it reads back: no `# ` heading of its own, and no fence left open.
+        let body = section_text(&body);
+        if unclosed_fence(&body) {
+            return Err(AddRefusal::new(
+                "text-unclosed-fence",
+                format!("{key} opens a fenced block it never closes"),
+            ));
+        }
         Ok(body)
     };
     let why = section("why")?;
@@ -1875,12 +1808,21 @@ fn tracked_rows(root: &Path) -> Result<Vec<BacklogItem>, String> {
         .collect())
 }
 
-/// Every backlog row whose status is not `done` or `dropped`, but the row `except`: the tracked ones and the rows
-/// recorded but not yet landed (pending files under `plans/backlog/`), each with its file text. A pending file
-/// stands in for a tracked row at the same path. Sorted by id.
-pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
+/// Every backlog row that is open, but the row `except`, each with its text: the record's rows in `recorded`, and the
+/// files (tracked, and pending under `plans/backlog/`) for a row whose text the record does not hold. A pending file
+/// stands in for a tracked row at the same path. Whether a row is open is the record's word where it holds the row,
+/// its file's only where it does not. Sorted by id.
+pub fn open_rows(
+    root: &Path,
+    except: &str,
+    recorded: &[RecordedRow],
+) -> Result<Vec<RowFile>, String> {
     let is_open = |item: &BacklogItem| {
-        !matches!(item.status.as_str(), "done" | "dropped") && item.id != except
+        let closed = recorded.iter().find(|row| row.id == item.id).map_or_else(
+            || matches!(item.status.as_str(), "done" | "dropped"),
+            |row| row.closed,
+        );
+        !closed && item.id != except
     };
     let mut by_path: std::collections::BTreeMap<String, RowFile> =
         std::collections::BTreeMap::new();
@@ -1929,17 +1871,36 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
             by_path.remove(&file.path);
         }
     }
-    let mut rows: Vec<RowFile> = by_path.into_values().collect();
-    rows.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(rows)
+    let mut rows: std::collections::BTreeMap<String, RowFile> = by_path
+        .into_values()
+        .map(|row| (row.id.clone(), row))
+        .collect();
+    for row in recorded.iter().filter(|row| row.id != except) {
+        if row.closed {
+            rows.remove(&row.id);
+        } else if let Some(text) = &row.text {
+            let path = rows
+                .get(&row.id)
+                .map(|file| file.path.clone())
+                .unwrap_or_else(|| format!("plans/backlog/{}.md", row.id));
+            rows.insert(
+                row.id.clone(),
+                RowFile {
+                    id: row.id.clone(),
+                    path,
+                    text: text.clone(),
+                },
+            );
+        }
+    }
+    Ok(rows.into_values().collect())
 }
 
-/// The corpus of the space `rows-closed`, read from the tree: every archived row (`plans/backlog-archive/`, where a
-/// closed row's whole file lives once a checkpoint renders it) under `done/<id>.md`, and every plan whose front
-/// matter says `status: done` (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`. The Event Store keeps a closed
-/// row's title, not its prose, so the archive is the one place its text is read from. `Err` is the directory that
-/// could not be read.
-pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
+/// The corpus of the space `rows-closed`: every row the record closed and holds the text of, and every archived row
+/// (`plans/backlog-archive/`) that the record does not hold, or holds closed with no text, each under `done/<id>.md`;
+/// and every done plan (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`, done by the status the record holds, or
+/// by its front matter for a plan the record does not know. `Err` is the directory that could not be read.
+pub fn closed_rows(root: &Path, recorded: &Recorded) -> Result<Vec<ClosedRow>, String> {
     let list = |dir: &Path| -> Result<Vec<PathBuf>, String> {
         let mut paths: Vec<PathBuf> = match fs::read_dir(dir) {
             Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
@@ -1958,6 +1919,10 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
         let Ok(item) = read_backlog_item(rel, &String::from_utf8_lossy(&text)) else {
             continue;
         };
+        let held = recorded.rows.iter().find(|row| row.id == item.id);
+        if held.is_some_and(|row| !row.closed || row.text.is_some()) {
+            continue;
+        }
         closed.push(ClosedRow {
             file: RowFile {
                 path: format!("done/{}.md", item.id),
@@ -1975,17 +1940,24 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
         let Ok(text) = fs::read(dir.join("plan.md")) else {
             continue;
         };
-        let done = fgos_work_item::render::artifact_fields_of_text(
-            fgos_work_item::render::Scope::Plan,
-            &String::from_utf8_lossy(&text),
-        )
-        .ok()
-        .and_then(|fields| {
-            fields
-                .get("status")
-                .and_then(|f| f.text().map(str::to_owned))
-        })
-        .is_some_and(|status| status == "done");
+        let printed = || {
+            fgos_work_item::render::artifact_fields_of_text(
+                fgos_work_item::render::Scope::Plan,
+                &String::from_utf8_lossy(&text),
+            )
+            .ok()
+            .and_then(|fields| {
+                fields
+                    .get("status")
+                    .and_then(|f| f.text().map(str::to_owned))
+            })
+        };
+        let done = recorded
+            .plans
+            .get(&format!("plan:{name}"))
+            .cloned()
+            .or_else(printed)
+            .is_some_and(|status| status == "done");
         if done {
             closed.push(ClosedRow {
                 file: RowFile {
@@ -1998,6 +1970,20 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
             });
         }
     }
+    for row in &recorded.rows {
+        let Some(text) = row.text.as_ref().filter(|_| row.closed) else {
+            continue;
+        };
+        closed.push(ClosedRow {
+            file: RowFile {
+                path: format!("done/{}.md", row.id),
+                id: row.id.clone(),
+                text: text.clone(),
+            },
+            title: row.title.clone(),
+            area: Some(row.area.clone()),
+        });
+    }
     Ok(closed)
 }
 
@@ -2008,11 +1994,12 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
 fn search_near_rows(
     root: &Path,
     search: &RowSearch,
-    id: &str,
-    rel_path: &str,
+    (id, rel_path): (&str, &str),
     text: &[u8],
+    recorded: &Recorded,
 ) -> Result<RowNear, String> {
-    let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
+    let open = open_rows(root, id, &recorded.rows)
+        .map_err(|why| format!("cannot list the open rows: {why}"))?;
     let home = StoreHome {
         project_root: root.to_path_buf(),
         outside_root: None,
@@ -2039,7 +2026,7 @@ fn search_near_rows(
             })
         })
         .collect();
-    let (closed, closed_skipped) = match near_closed(root, &home, rel_path, text) {
+    let (closed, closed_skipped) = match near_closed(root, &home, rel_path, text, recorded) {
         Ok(closed) => (closed, None),
         Err(why) => (Vec::new(), Some(why)),
     };
@@ -2058,8 +2045,9 @@ fn near_closed(
     home: &StoreHome,
     rel_path: &str,
     text: &[u8],
+    recorded: &Recorded,
 ) -> Result<Vec<AdvisedClosed>, String> {
-    let closed = closed_rows(root)?;
+    let closed = closed_rows(root, recorded)?;
     let files: Vec<RowFile> = closed.iter().map(|row| row.file.clone()).collect();
     let near = nearest_done(home, rel_path, text, &files).map_err(|e| e.0)?;
     Ok(near
@@ -2080,11 +2068,10 @@ fn near_closed(
 }
 
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
-/// duplicate of an open row, and record the row through the backlog door: one `created` event plus the row's file as
-/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next
-/// `fgos backlog checkpoint` renders and lands the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
-/// reads the new row's text and sees the tracked rows and the pending ones. Nothing of the input reaches a shell or
-/// an argv.
+/// duplicate of an open row, and record the row through the backlog door: one `created` event carrying its text. No
+/// file is written, no commit, no merge-slot wait. Answers `{id, version, warnings, related}`. The near-duplicate
+/// search reads the new row's text and sees the record's rows and the files of rows not copied yet. Nothing of the
+/// input reaches a shell or an argv.
 pub fn add_backlog_row(
     root: &Path,
     input: &[u8],
@@ -2119,7 +2106,7 @@ fn add_row(
 ) -> Result<serde_json::Value, AddRefusal> {
     let row = read_row_text(input)?;
     let caller = caller()?;
-    if row.priority == "P0" && caller.persona != OWNER_PERSONA {
+    if row.priority == "P0" && !relays_owner(&caller) {
         return Err(AddRefusal::new(
             "priority-owner-only",
             "P0 is the owner's: only the secretary, relaying the owner, opens a P0 row",
@@ -2157,7 +2144,17 @@ fn add_row(
     let mut advised: Vec<AdvisedRow> = Vec::new();
     let mut closed: Vec<AdvisedClosed> = Vec::new();
     let mut search_unavailable = None;
-    match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
+    let recorded = (env.recorded)(root).unwrap_or_else(|why| {
+        warnings.push(format!("record-text-unread: {why}"));
+        Recorded::default()
+    });
+    match (env.near)(
+        root,
+        &created.id,
+        &path,
+        created.content.as_bytes(),
+        &recorded,
+    ) {
         Ok(RowNear {
             duplicate: Some((row_id, row_path)),
             ..
@@ -2165,7 +2162,7 @@ fn add_row(
             return Err(AddRefusal::new(
                 "near-duplicate",
                 format!(
-                    "{row_id} ({row_path}) already says this: extend it with session write, or mail its owner"
+                    "{row_id} ({row_path}) already says this: extend it with `fgos backlog set {row_id} --append-note`, or mail its owner"
                 ),
             ));
         }
@@ -2192,8 +2189,14 @@ fn add_row(
             search_unavailable = Some(why);
         }
     }
-    let related = related_rows(root, &created.id, &created.content, &advised, &closed);
-    // The row's file is never written into the tree: it waits as a pending file until the next `fgos backlog checkpoint` renders and lands it.
+    let related = related_rows(
+        root,
+        (&created.id, &created.content),
+        &advised,
+        &closed,
+        &recorded.rows,
+    );
+    // The row's file is never written: its text is recorded with it.
     let mut answer = (env.record)(
         root,
         &NewBacklogRow {
@@ -2248,13 +2251,16 @@ const RELATED_MAX: usize = 3;
 /// plans the closed search advises. Deterministic reasons come first; a row listed once.
 fn related_rows(
     root: &Path,
-    id: &str,
-    text: &str,
+    (id, text): (&str, &str),
     advised: &[AdvisedRow],
     closed: &[AdvisedClosed],
+    recorded: &[RecordedRow],
 ) -> Vec<serde_json::Value> {
-    let open = open_rows(root, id).unwrap_or_default();
+    let open = open_rows(root, id, recorded).unwrap_or_default();
     let title_of = |row: &RowFile| {
+        if let Some(held) = recorded.iter().find(|held| held.id == row.id) {
+            return held.title.clone();
+        }
         let text = String::from_utf8_lossy(&row.text);
         read_backlog_item(Path::new(&row.path), &text)
             .map(|item| item.title)
@@ -2331,6 +2337,8 @@ pub struct DoorCall {
     pub waiting_on: Option<String>,
     /// `set --host|--no-host`: the machine pin; `--prefer-host|--no-prefer-host`: the preference. `Some(None)` clears.
     pub hosts: fgos_work_item::HostFacts,
+    /// `set --intent`: the owner's intent word; an empty value clears it.
+    pub intent: Option<String>,
     /// `set --mission|--tier|--effort|--risk <v> --evidence <text> [--fact-source decide]` and `--done-when-facet`.
     pub value: Option<ValueFacts>,
     /// `query order --lens <codes>`: the criteria of the agent lens, comma-separated; the filters of `query ready|order`.
@@ -2338,9 +2346,20 @@ pub struct DoorCall {
     /// `claim --why`: the reason for a take other than the order's advice. `query deviations --since`: the lower bound.
     pub why: Option<String>,
     pub since: Option<String>,
+    /// `set --title`; `area` and `domain` are `set`'s facts too, besides `query`'s filters.
+    pub title: Option<String>,
     pub area: Option<String>,
     pub domain: Option<String>,
     pub stage: Option<String>,
+    /// `set --append-note|--rewrite|--replace`: the one text command of the call; its text is `stdin`, never a flag.
+    pub text_op: Option<TextOp>,
+    pub stdin: Option<Vec<u8>>,
+    /// `show --section <why|done-when|notes>` and `--history`.
+    pub section: Option<Section>,
+    pub history: bool,
+    /// `import --text [--check]`: the copy of the row files' text into the record.
+    pub text_copy: bool,
+    pub check: bool,
     /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`, `waitsFor`, `related`, `supersedes`) and its target.
     pub relations: Vec<(String, String)>,
     pub remove: bool,
@@ -2358,6 +2377,33 @@ pub struct DoorCall {
     pub handoff: bool,
     pub to: Option<String>,
     pub take_over: bool,
+    /// What the keeper judged before it gives a claim back, or records it to give it back; no flag sets it.
+    pub judged: Option<Judged>,
+}
+
+/// The claim and the status of an artifact as a caller judged them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    /// The claim's own id (`None` for one recorded before ids) and its epoch.
+    pub claim: (Option<String>, u64),
+    pub status: Option<String>,
+}
+
+/// What a text command of `set` does with the text on its stdin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextOp {
+    AppendNote,
+    Rewrite(Section),
+    Replace(Section),
+}
+
+fn section_named(word: &str) -> Option<Section> {
+    match word {
+        "why" => Some(Section::Why),
+        "done-when" => Some(Section::DoneWhen),
+        "notes" => Some(Section::Notes),
+        _ => None,
+    }
 }
 
 /// The relation flags of `link` and the relation each names.
@@ -2447,12 +2493,10 @@ pub fn project_backlog_request(
         }
     };
     let positional: Vec<String> = parsed.positional[1..].to_vec();
-    // `checkpoint` takes nothing: it renders and lands the whole portfolio of the clone.
-    if sub == "checkpoint" {
+    // `print` takes nothing: it prints and lands the portfolio of the clone.
+    if sub == "print" {
         if !positional.is_empty() {
-            return Err(refuse(
-                "bad-args: backlog checkpoint takes no argument".to_owned(),
-            ));
+            return Err(refuse(format!("bad-args: backlog {sub} takes no argument")));
         }
         return Ok(BacklogRequest {
             root,
@@ -2465,7 +2509,14 @@ pub fn project_backlog_request(
         });
     }
     let most = if sub == "query" { 2 } else { 1 };
-    if positional.is_empty() || positional.len() > most {
+    // `import --text` copies every row file, so it names none.
+    let text_copy = sub == "import" && switch("text")?;
+    if text_copy && !positional.is_empty() {
+        return Err(refuse(
+            "bad-args: backlog import --text takes no file".to_owned(),
+        ));
+    }
+    if !text_copy && (positional.is_empty() || positional.len() > most) {
         let what = match sub.as_str() {
             "query" => "a query word (ready, order, what-if, stale-blocked, top-unblock, goal, goals) and at most one id",
             "import" => "one file path",
@@ -2539,6 +2590,7 @@ pub fn project_backlog_request(
             call.layer_c = value("layer-c")?;
             call.work_type = value("work-type")?;
             call.ceiling = value("ceiling")?;
+            call.intent = value("intent")?;
             call.goal_rank = number("goal-rank")?;
             call.goal = value("goal")?;
             call.strategic_theme = value("strategic-theme")?;
@@ -2597,6 +2649,76 @@ pub fn project_backlog_request(
                     .map(|l| Some(l).filter(|l| !l.is_empty())),
             };
             call.value = Some(facts).filter(|f| !f.is_empty());
+            call.title = value("title")?;
+            call.area = value("area")?;
+            call.domain = value("domain")?;
+            let section = |flag: &str| -> Result<Option<Section>, CategorisedRefusal> {
+                value(flag)?
+                    .map(|word| {
+                        section_named(&word).ok_or_else(|| {
+                            refuse(format!(
+                                "bad-args: backlog set --{flag} names why, done-when or notes"
+                            ))
+                        })
+                    })
+                    .transpose()
+            };
+            let ops: Vec<TextOp> = [
+                switch("append-note")?.then_some(TextOp::AppendNote),
+                section("rewrite")?.map(TextOp::Rewrite),
+                section("replace")?.map(TextOp::Replace),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if let Some(op) = ops.first().copied() {
+                let alone = DoorCall {
+                    sub: call.sub.clone(),
+                    positional: call.positional.clone(),
+                    base: call.base.clone(),
+                    key: call.key.clone(),
+                    ..DoorCall::default()
+                };
+                if ops.len() > 1 || call != alone {
+                    return Err(refuse(
+                        "bad-args: backlog set takes one text command and no other change in a call".to_owned(),
+                    ));
+                }
+                if op == TextOp::AppendNote && call.base.is_some() {
+                    return Err(refuse(
+                        "bad-args: backlog set --append-note takes no --base".to_owned(),
+                    ));
+                }
+                if call.positional.first().is_some_and(|id| id.contains(':')) {
+                    return Err(refuse(
+                        "bad-args: backlog set: a text command names a backlog row".to_owned(),
+                    ));
+                }
+                call.text_op = Some(op);
+                call.stdin = stdin.clone();
+            }
+        }
+        "show" => {
+            call.section = value("section")?
+                .map(|word| {
+                    section_named(&word).ok_or_else(|| {
+                        refuse(
+                            "bad-args: backlog show --section names why, done-when or notes"
+                                .to_owned(),
+                        )
+                    })
+                })
+                .transpose()?;
+            call.history = switch("history")?;
+        }
+        "import" => {
+            call.text_copy = text_copy;
+            call.check = switch("check")?;
+            if call.check && !text_copy {
+                return Err(refuse(
+                    "bad-args: backlog import --check is for --text".to_owned(),
+                ));
+            }
         }
         "link" => {
             call.remove = switch("remove")?;
@@ -2752,12 +2874,14 @@ impl OperationProvider for BacklogProvider {
                             "this host does not serve the backlog door",
                         )
                     })?;
-                    // Only a write names a head: a read declared Read and Safe runs from any shell.
-                    let caller = if READ_SUBCOMMANDS.contains(&call.sub.as_str()) {
-                        reader_caller()
-                    } else {
-                        resolve_caller()?
-                    };
+                    // Only a write names a head: a read declared Read and Safe runs from any shell, and the print
+                    // takes no name from its caller.
+                    let caller =
+                        if call.sub == "print" || READ_SUBCOMMANDS.contains(&call.sub.as_str()) {
+                            reader_caller()
+                        } else {
+                            resolve_caller()?
+                        };
                     return runner(&request.root, call, &caller);
                 }
                 let input = read_request_input(&request)?;

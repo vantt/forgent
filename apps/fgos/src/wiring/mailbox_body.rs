@@ -1,17 +1,16 @@
 //! Where the body of a version 3 `mailbox.message-sent` lives on the receiving machine: one blob,
 //! named by the body's sha256, in the tree of the tip of the sender machine's mail-body ref as this
 //! clone mirrors it (`refs/fgos/remotes/<remote>/mail-bodies/<machine>`). The read goes through the
-//! Git driver's ref and path reads, the same door the Event Store reads through; the mirror is
-//! never part of the Event Store.
+//! Git driver's ref and path reads, the same door the Store reads through; the mirror is
+//! never part of the Store.
 //!
-//! The mirror is filled by [`fetch`], which the sync child runs after the Event Store sync and
+//! The mirror is filled by [`fetch`], which the sync child runs after the Store sync and
 //! before ingest: events first, then bodies, so a header never waits on a body that the same sync
 //! could have brought.
-use fgos_event_store::locks::SEAL_NAME;
 use fgos_git::{
-    granted_fetch_mappings, publication_fetch_mappings, CommitInput, ExpectedTip, HolderAuthority,
-    Identity, Inspect, ObjectType, Oid, PathValue, Publication, PublicationPort, PushOutcome,
-    RefName, RefValue, RemoteGrant, RepoHandle, TreeEntry,
+    CommitInput, ExpectedTip, HolderAuthority, Identity, Inspect, ObjectType, Oid, OperationError,
+    PathValue, Publication, PublicationPort, RefFamily, RefName, RefValue, Remote, RemoteGrant,
+    RepoHandle, ResultCode, TreeEntry,
 };
 use fgos_holder_lock::{Acquire, Handle, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
 use sha2::{Digest, Sha256};
@@ -20,7 +19,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::mailbox_remote::{ago, WIRE_MAX_BODY_BYTES};
-use fgos_event_store::clone::{self as event_store_clone, EventStoreClone};
+use super::store_host::{self, StoreClone};
 
 /// What the mirror holds for one mail header.
 #[derive(Debug, PartialEq, Eq)]
@@ -32,6 +31,16 @@ pub enum Resolved {
     /// A blob is there but is not the body the header names.
     Malformed,
 }
+
+/// The mailbox's own ref family: one ref per machine, which its owner resets to a new root. Local writes of it are
+/// made holding `mail-body-ref`; earlier releases made them holding `event-seal`.
+pub const FAMILY: RefFamily = RefFamily {
+    retired_lock: Some("event-seal"),
+    remote: true,
+    remote_replace: true,
+    ..RefFamily::local("refs/fgos/mail-bodies/", "mail-body-ref")
+};
+const FAMILIES: &[RefFamily] = &[FAMILY];
 
 /// The one writer id of every transfer on this machine's mail-body ref, fetch and push alike. A
 /// transfer left half done is recovered only under the writer that began it, so it is named for the
@@ -49,9 +58,7 @@ pub enum BodyFetch {
 }
 
 /// Fetches the mail-body mirrors of `remote` into the clone `main` is in. Call it only after the
-/// Event Store sync of the same run returned. The transfer runs under the machine's own
-/// `event-seal` hold, bound to `refs/fgos/mail-bodies/<this machine>` and [`BODY_WRITER`], the way
-/// every outside caller of the publication port borrows the seal.
+/// Store sync of the same run returned. The transfer holds no lock.
 pub fn fetch(main: &Path, remote: &str) -> BodyFetch {
     match try_fetch(main, remote) {
         Ok(()) => BodyFetch::Fetched,
@@ -60,10 +67,10 @@ pub fn fetch(main: &Path, remote: &str) -> BodyFetch {
 }
 
 fn try_fetch(main: &Path, remote: &str) -> Result<(), String> {
-    let clone = open_clone(main)?;
-    // The mapping the clone needs is the granted one the Event Store sync does not require; a clone
+    let clone = open_clone(main, None)?;
+    // The mapping the clone needs is the granted one the Store sync does not require; a clone
     // that has not run `fgos doctor --fix` again lacks it, and nothing is fetched without it.
-    let mapping = &body_mapping(remote)?;
+    let mapping = FAMILY.fetch_mapping(remote);
     let configured = clone
         .driver
         .configured_fetch_refspecs(&clone.repo, remote)
@@ -74,101 +81,171 @@ fn try_fetch(main: &Path, remote: &str) -> Result<(), String> {
     {
         return Err("the mail-body fetch mapping is not installed; run doctor --fix".into());
     }
-    on_body_ref(&clone, remote, None, |port, _| {
-        port.fetch_refs(&clone.repo, remote, std::slice::from_ref(mapping))
-            .map(|_| ())
-            .map_err(|e| format!("body fetch: {e:?}"))
-    })
+    let (_, grant) = body_remote(&clone, remote)?;
+    mirror_bodies(&clone, &grant)
 }
 
-/// The one granted fetch mapping the Event Store sync does not require: the mail-body namespace.
-fn body_mapping(remote: &str) -> Result<String, String> {
-    let required = publication_fetch_mappings(remote).map_err(|e| format!("{e:?}"))?;
-    let mut bodies = granted_fetch_mappings(remote).map_err(|e| format!("{e:?}"))?;
-    bodies.retain(|mapping| !required.contains(mapping));
-    match <[String; 1]>::try_from(bodies) {
-        Ok([mapping]) => Ok(mapping),
-        Err(_) => Err("no mail-body fetch mapping is granted".into()),
+/// The clone of `main`, whose driver carries this family; `timeout` bounds each of its transfers.
+fn open_clone(main: &Path, timeout: Option<Duration>) -> Result<StoreClone, String> {
+    let clone = store_host::clone_at(main)?.ok_or_else(|| "not a repository".to_owned())?;
+    let mut driver = clone.driver.with_ref_families(FAMILIES);
+    if let Some(timeout) = timeout {
+        driver = driver.with_transfer_timeout(timeout);
     }
+    Ok(StoreClone { driver, ..clone })
 }
 
-fn open_clone(main: &Path) -> Result<EventStoreClone, String> {
-    event_store_clone::open(main)
-        .map_err(|f| format!("{}: {}", f.reason, f.detail))?
-        .ok_or_else(|| "not a repository".to_owned())
-}
-
-/// Runs `work` on a publication port bound to this machine's mail-body ref and [`BODY_WRITER`],
-/// under the machine's own `event-seal` hold, after recovering a transfer an earlier run left half
-/// done. Fetch and push share this one door, so both run under the same authority and writer.
-fn on_body_ref<T>(
-    clone: &EventStoreClone,
-    remote: &str,
-    timeout: Option<Duration>,
-    work: impl FnOnce(&PublicationPort<'_>, &RefName) -> Result<T, String>,
-) -> Result<T, String> {
+/// This machine's mail-body ref and the pinned remote it is sent to, with every record an earlier release made of
+/// the ref under its retired lock finished first: such a record would refuse the next operation of the ref.
+fn body_remote(clone: &StoreClone, remote: &str) -> Result<(RefName, RemoteGrant), String> {
     if !fgos_identity::machine::valid_machine_id(&clone.machine) {
         return Err("this machine id is not a ref component".into());
     }
-    let reference = RefName::parse(&format!("refs/fgos/mail-bodies/{}", clone.machine))
+    let reference = RefName::parse(&format!("{}{}", FAMILY.prefix, clone.machine))
         .map_err(|e| e.to_string())?;
-    let pinned_url = fgos_event_store::refspec::pinned_url(&clone.driver, &clone.repo, remote)
+    let pinned_url = fgos_store_open::refspec::pinned_url(&clone.driver, &clone.repo, remote)
         .map_err(|e| e.to_string())?;
-    let seal = clone.layout.seal_lock();
-    let mut handle = take_seal(&seal, SEAL_WAIT)?;
+    let retired = fgos_store_open::publication_lock(&clone.layout.common_dir).path;
+    let failed = |e: OperationError| format!("body transfer recovery: {e:?}");
+    if fgos_git::has_retired_chains(&clone.repo, FAMILIES, &reference, &retired).map_err(failed)? {
+        fgos_git::drain_ref_chains(
+            &clone.driver,
+            &clone.repo,
+            FAMILIES,
+            &retired,
+            Some(&reference),
+            millis(LOCK_WAIT),
+        )
+        .map_err(failed)?;
+    }
+    Ok((
+        reference,
+        RemoteGrant {
+            name: remote.to_owned(),
+            pinned_url,
+        },
+    ))
+}
+
+/// Runs one transfer, which holds no lock. Another process's transfer or local write of the same ref can be in its
+/// way, and ends by itself: `attempt` is asked again, under a new operation id, until it does or the wait is over.
+/// `Ok(None)` from `attempt` says a mirror moved while it was fetched.
+fn transfer<T>(
+    step: &str,
+    mut attempt: impl FnMut(&str) -> Result<Option<T>, OperationError>,
+) -> Result<T, String> {
+    let started = std::time::Instant::now();
+    loop {
+        let id = format!(
+            "mail-body-{step}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        match attempt(&id) {
+            Ok(Some(done)) => return Ok(done),
+            Ok(None) if started.elapsed() < LOCK_WAIT => {}
+            Ok(None) => return Err(format!("body {step}: the mirrors kept moving")),
+            Err(e)
+                if started.elapsed() < LOCK_WAIT
+                    && matches!(e.code, ResultCode::RecoveryRequired | ResultCode::Busy) => {}
+            Err(e) => return Err(format!("body {step}: {e:?}")),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Mirrors every machine's mail-body ref.
+fn mirror_bodies(clone: &StoreClone, grant: &RemoteGrant) -> Result<(), String> {
+    transfer("fetch", |id| {
+        clone
+            .driver
+            .fetch_family(&clone.repo, grant, &FAMILY, BODY_WRITER, id)
+            .map(|done| done.then_some(()))
+    })
+}
+
+/// Sends this machine's mail-body ref over the remote's, only while the remote still holds `expected`; `false` when
+/// it holds something else now.
+fn push_body_ref(
+    clone: &StoreClone,
+    grant: &RemoteGrant,
+    reference: &RefName,
+    expected: Option<&Oid>,
+) -> Result<bool, String> {
+    let receipt = transfer("push", |id| {
+        clone
+            .driver
+            .push_replacing(&clone.repo, grant, reference, expected, BODY_WRITER, id)
+            .map(Some)
+    })?;
+    match receipt.remote {
+        Remote::Acknowledged => Ok(true),
+        Remote::Rejected => Ok(false),
+        other => Err(format!("mail body push not acknowledged: {other:?}")),
+    }
+}
+
+/// Runs `work`, local ref work only, on a publication port bound to this machine's mail-body ref and
+/// [`BODY_WRITER`], holding `mail-body-ref`.
+fn on_body_ref<T>(
+    clone: &StoreClone,
+    reference: &RefName,
+    work: impl FnOnce(&PublicationPort<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let resource = fgos_git::ref_lock(&clone.repo, FAMILIES, reference)
+        .map_err(|e| format!("mail body lock: {e:?}"))?;
+    let mut handle = take_lock(&resource, LOCK_WAIT)?;
     let done = (|| {
         let authority = HolderAuthority::new(
             &clone.repo,
             &mut handle,
-            &seal,
+            &resource.path,
+            FAMILIES,
             reference.clone(),
             BODY_WRITER,
         )
         .map_err(|e| format!("{e:?}"))?;
-        let mut port = PublicationPort::new(&clone.driver, authority).with_remote(RemoteGrant {
-            name: remote.to_owned(),
-            pinned_url,
-        });
-        if let Some(timeout) = timeout {
-            port = port.with_transport_timeout(timeout);
-        }
-        port.recover_own_transfers(&clone.repo)
-            .map_err(|e| format!("body transfer recovery: {e:?}"))?;
-        work(&port, &reference)
+        work(&PublicationPort::new(&clone.driver, authority))
     })();
     // A release that cannot be proven is reported, never ignored; the work's result stands.
     let released = fgos_holder_lock::release(handle);
     match (done, released) {
         (Err(why), _) => Err(why),
         (Ok(value), fgos_holder_lock::Release::Released { .. }) => Ok(value),
-        (Ok(_), stuck) => Err(format!("event-seal release: {stuck:?}")),
+        (Ok(_), stuck) => Err(format!("mail-body-ref release: {stuck:?}")),
     }
 }
 
-/// How long a body transfer waits for the `event-seal` before it gives up. The Event Store sync
-/// holds the seal across its own fetch and push, and the sync child runs the body fetch and a
-/// rotation under it in turn: on a loaded machine one such hold lasts well over the 5 s an append
-/// waits (a whole `events sync` took 6 to 12 s at load 16), and a rotation's two transfers are each
-/// bounded by [`PUSH_TIMEOUT`]. A send that lands on a sync therefore waits for it to finish
-/// instead of refusing; only a seal held past this bound refuses the transfer.
-const SEAL_WAIT: Duration = Duration::from_secs(60);
+/// How long local work on the body ref waits for its lock, and a transfer for another one of the same ref. A
+/// rotation's push is bounded by [`PUSH_TIMEOUT`].
+const LOCK_WAIT: Duration = Duration::from_secs(60);
 
-/// Takes the `event-seal` at `seal`, waiting up to `wait` for another holder to release it.
-fn take_seal(seal: &Path, wait: Duration) -> Result<Handle, String> {
+fn millis(wait: Duration) -> u64 {
+    u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Takes the lock `resource`, waiting up to `wait` for another holder to release it.
+fn take_lock(resource: &Resource, wait: Duration) -> Result<Handle, String> {
     match fgos_holder_lock::acquire(
-        &Resource::new(SEAL_NAME, seal.to_path_buf()),
+        resource,
         Mode::Ex,
-        Wait::Ms(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)),
+        Wait::Ms(millis(wait)),
         DEFAULT_KILL_WAIT_MS,
     ) {
         Acquire::Acquired(handle) => Ok(handle),
-        other => Err(format!("event-seal not taken: {other:?}")),
+        other => Err(format!("{} not taken: {other:?}", resource.name)),
     }
 }
 
-/// What a body push may take. A send waits on it, so it is bounded well under the publication
-/// port's default; an acknowledgement that did not arrive in time refuses the send.
+/// What a body push may take. A send waits on it, so it is bounded well under the Remote port's
+/// default; an acknowledgement that did not arrive in time refuses the send.
 const PUSH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often a send rebuilds its commit on a remote that moved under it: another send or a rotation of this machine.
+const PUBLISH_ATTEMPTS: u32 = 4;
 
 /// Stores `body` as one blob, named by its sha256, in the tree of this machine's mail-body ref and
 /// pushes the ref to `remote`; `Ok` only after the remote acknowledged the push. `machine` is the
@@ -183,45 +260,64 @@ const PUSH_TIMEOUT: Duration = Duration::from_secs(30);
 /// in the tree adds nothing but is pushed again, so a push that failed earlier is made up by the
 /// next send of the same text.
 pub fn publish(main: &Path, remote: &str, machine: &str, body: &str) -> Result<(), String> {
-    let clone = open_clone(main)?;
+    let clone = open_clone(main, Some(PUSH_TIMEOUT))?;
     if clone.machine != machine {
         return Err(format!(
             "the store names this machine {}, not {machine}",
             clone.machine
         ));
     }
-    let mapping = body_mapping(remote)?;
-    on_body_ref(&clone, remote, Some(PUSH_TIMEOUT), |port, reference| {
-        let repo = &clone.repo;
-        let failed = |what: &str, e: &dyn std::fmt::Debug| format!("{what}: {e:?}");
-        let base = fetch_base(&clone, port, reference, remote, &mapping)?;
-        let mut entries = base.entries;
-        let name = sha256_hex(body.as_bytes()).into_bytes();
-        if !entries.iter().any(|e| e.name == name) {
-            let blob = port
-                .write_blob(repo, body.as_bytes())
-                .map_err(|e| failed("mail body write", &e))?;
-            entries.push(TreeEntry {
-                name,
-                mode: 0o100644,
-                oid: blob,
-            });
+    let (reference, grant) = body_remote(&clone, remote)?;
+    for _ in 0..PUBLISH_ATTEMPTS {
+        mirror_bodies(&clone, &grant)?;
+        let lease = on_body_ref(&clone, &reference, |port| {
+            stage_body(&clone, port, &reference, remote, body)
+        })?;
+        if push_body_ref(&clone, &grant, &reference, lease.as_ref())? {
+            return Ok(());
         }
-        let next = if entries.len() > base.mirrored {
-            let tree = port
-                .write_tree(repo, &entries)
-                .map_err(|e| failed("mail body tree write", &e))?;
-            let parents = base.mirror.iter().cloned().collect();
-            Some(write_root(port, repo, tree, parents)?)
-        } else {
-            // Everything is on the mirror already: the own ref only has to stand on it.
-            base.mirror.clone()
-        };
-        if let Some(next) = next.filter(|next| base.own.as_ref() != Some(next)) {
-            move_ref(port, repo, reference, &base.expected, next)?;
-        }
-        push_acknowledged(port, repo, remote, reference)
-    })
+    }
+    Err("mail body push not acknowledged: Rejected".into())
+}
+
+/// Sets the own ref to a commit that holds `body` on top of what the mirror and the own ref hold, and answers the
+/// mirror tip it was built on, which the push is leased on.
+fn stage_body(
+    clone: &StoreClone,
+    port: &PublicationPort<'_>,
+    reference: &RefName,
+    remote: &str,
+    body: &str,
+) -> Result<Option<Oid>, String> {
+    let repo = &clone.repo;
+    let failed = |what: &str, e: &dyn std::fmt::Debug| format!("{what}: {e:?}");
+    let base = read_base(clone, port, reference, remote)?;
+    let mut entries = base.entries;
+    let name = sha256_hex(body.as_bytes()).into_bytes();
+    if !entries.iter().any(|e| e.name == name) {
+        let blob = port
+            .write_blob(repo, body.as_bytes())
+            .map_err(|e| failed("mail body write", &e))?;
+        entries.push(TreeEntry {
+            name,
+            mode: 0o100644,
+            oid: blob,
+        });
+    }
+    let next = if entries.len() > base.mirrored {
+        let tree = port
+            .write_tree(repo, &entries)
+            .map_err(|e| failed("mail body tree write", &e))?;
+        let parents = base.mirror.iter().cloned().collect();
+        Some(write_root(port, repo, tree, parents)?)
+    } else {
+        // Everything is on the mirror already: the own ref only has to stand on it.
+        base.mirror.clone()
+    };
+    if let Some(next) = next.filter(|next| base.own.as_ref() != Some(next)) {
+        move_ref(port, repo, reference, &base.expected, next)?;
+    }
+    Ok(base.mirror)
 }
 
 /// What a body fetch left to build on: the remote's tip as mirrored, this clone's own tip, and the
@@ -238,18 +334,15 @@ struct Base {
     mirrored: usize,
 }
 
-/// Fetches the mail-body mirrors, then reads the tips and trees a new commit builds on.
-fn fetch_base(
-    clone: &EventStoreClone,
+/// Reads the tips and trees a new commit builds on, as the last mirroring left them.
+fn read_base(
+    clone: &StoreClone,
     port: &PublicationPort<'_>,
     reference: &RefName,
     remote: &str,
-    mapping: &str,
 ) -> Result<Base, String> {
     let repo = &clone.repo;
     let failed = |what: &str, e: &dyn std::fmt::Debug| format!("{what}: {e:?}");
-    port.fetch_refs(repo, remote, &[mapping.to_owned()])
-        .map_err(|e| failed("mail body fetch", &e))?;
     let mirror = clone
         .driver
         .resolve_commit_ref(repo, &mirror_ref(remote, &clone.machine))
@@ -275,7 +368,7 @@ fn fetch_base(
 /// The blobs of the mirror tip's tree followed by those of the own tip's tree the first lacks, and
 /// how many the mirror tip holds.
 fn union_entries(
-    clone: &EventStoreClone,
+    clone: &StoreClone,
     mirror: Option<&Oid>,
     own: Option<&Oid>,
 ) -> Result<(Vec<TreeEntry>, usize), String> {
@@ -337,24 +430,19 @@ fn move_ref(
         &ExpectedTip::Oid(next),
         &operation,
     )
-    .map(|_| ())
-    .map_err(|e| format!("mail body ref update: {e:?}"))
-}
-
-/// Pushes the own mail-body ref; `Ok` only when the remote acknowledged it.
-fn push_acknowledged(
-    port: &PublicationPort<'_>,
-    repo: &RepoHandle,
-    remote: &str,
-    reference: &RefName,
-) -> Result<(), String> {
-    let pushed = port
-        .push_refs(repo, remote, &[(reference.clone(), reference.clone())])
-        .map_err(|e| format!("mail body push: {e:?}"))?;
-    match pushed.refs.first() {
-        Some((_, PushOutcome::Accepted)) => Ok(()),
-        other => Err(format!("mail body push not acknowledged: {other:?}")),
-    }
+    .map_err(|e| {
+        // A refusal that names another operation is a record in the way; say how to finish it.
+        let clear = if e.operation_id.as_deref().is_some_and(|id| id != operation) {
+            "; run `fgos internal git drain-ref-chains`, which finishes the record or says why it stays"
+        } else {
+            ""
+        };
+        format!("mail body ref update: {e:?}{clear}")
+    })?;
+    // Compacted at once: a finished record kept under this lock would stop a release that binds another.
+    port.release_pin_and_compact(repo, &operation)
+        .map(|_| ())
+        .map_err(|e| format!("mail body ref update: {e:?}"))
 }
 
 fn now_secs() -> u64 {
@@ -384,6 +472,8 @@ pub enum Rotation {
 struct Staged {
     kept: usize,
     dropped: usize,
+    /// The mirror tip the root was built on, which the push is leased on.
+    lease: Option<Oid>,
 }
 
 /// The age rule of a rotation: `sent` names each body's send time (see
@@ -418,7 +508,7 @@ impl Retention<'_> {
 }
 
 /// The newest commit time among `tips`, in seconds; 0 when there is none.
-fn newest_commit_secs(clone: &EventStoreClone, tips: &[Option<&Oid>]) -> Result<u64, String> {
+fn newest_commit_secs(clone: &StoreClone, tips: &[Option<&Oid>]) -> Result<u64, String> {
     let mut newest = 0;
     for tip in tips.iter().flatten() {
         let time = clone
@@ -432,7 +522,7 @@ fn newest_commit_secs(clone: &EventStoreClone, tips: &[Option<&Oid>]) -> Result<
 
 /// What `retention` keeps of the union of `mirror`'s and `own`'s trees.
 fn retained(
-    clone: &EventStoreClone,
+    clone: &StoreClone,
     mirror: Option<&Oid>,
     own: Option<&Oid>,
     retention: &Retention<'_>,
@@ -454,8 +544,7 @@ fn retained(
 /// the fetch reads the mirrors the sync's own body fetch just filled and takes no lock, so a sync
 /// with nothing to cut costs no network call.
 pub fn rotate(main: &Path, remote: &str, retention: &Retention<'_>) -> Result<Rotation, String> {
-    let clone = open_clone(main)?;
-    let mapping = body_mapping(remote)?;
+    let clone = open_clone(main, Some(PUSH_TIMEOUT))?;
     let resolve = |name: String| {
         clone
             .driver
@@ -463,41 +552,40 @@ pub fn rotate(main: &Path, remote: &str, retention: &Retention<'_>) -> Result<Ro
             .map_err(|e| format!("mail body ref read: {e:?}"))
     };
     let mirror = resolve(mirror_ref(remote, &clone.machine))?;
-    let own = resolve(format!("refs/fgos/mail-bodies/{}", clone.machine))?;
+    let own = resolve(format!("{}{}", FAMILY.prefix, clone.machine))?;
     if retained(&clone, mirror.as_ref(), own.as_ref(), retention)?.1 == 0 {
         return Ok(Rotation::Idle);
     }
-    on_body_ref(
-        &clone,
-        remote,
-        Some(PUSH_TIMEOUT),
-        |port, reference| match stage_rotation(
-            &clone, port, reference, remote, &mapping, retention,
-        )? {
-            None => Ok(Rotation::Idle),
-            Some(staged) => {
-                push_acknowledged(port, &clone.repo, remote, reference)?;
-                Ok(Rotation::Rotated {
-                    kept: staged.kept,
-                    dropped: staged.dropped,
-                })
+    let (reference, grant) = body_remote(&clone, remote)?;
+    mirror_bodies(&clone, &grant)?;
+    let staged = on_body_ref(&clone, &reference, |port| {
+        stage_rotation(&clone, port, &reference, remote, retention)
+    })?;
+    match staged {
+        None => Ok(Rotation::Idle),
+        Some(staged) => {
+            if !push_body_ref(&clone, &grant, &reference, staged.lease.as_ref())? {
+                return Err("mail body push not acknowledged: Rejected".into());
             }
-        },
-    )
+            Ok(Rotation::Rotated {
+                kept: staged.kept,
+                dropped: staged.dropped,
+            })
+        }
+    }
 }
 
-/// Fetches the mirrors, builds the new root from what they hold and sets the own ref to it; `None`
-/// when the fetched state has nothing to cut.
+/// Builds the new root from what the mirrors hold and sets the own ref to it; `None` when the
+/// mirrored state has nothing to cut.
 fn stage_rotation(
-    clone: &EventStoreClone,
+    clone: &StoreClone,
     port: &PublicationPort<'_>,
     reference: &RefName,
     remote: &str,
-    mapping: &str,
     retention: &Retention<'_>,
 ) -> Result<Option<Staged>, String> {
     let repo = &clone.repo;
-    let base = fetch_base(clone, port, reference, remote, mapping)?;
+    let base = read_base(clone, port, reference, remote)?;
     let (kept, dropped) = retained(clone, base.mirror.as_ref(), base.own.as_ref(), retention)?;
     if dropped == 0 {
         return Ok(None);
@@ -510,6 +598,7 @@ fn stage_rotation(
     Ok(Some(Staged {
         kept: kept.len(),
         dropped,
+        lease: base.mirror,
     }))
 }
 
@@ -553,7 +642,7 @@ impl Held {
 
 /// The bodies on this machine's own mail-body ref, dated by `sent`.
 pub fn held(main: &Path, sent: &BTreeMap<String, u64>) -> Result<Held, String> {
-    let clone = open_clone(main)?;
+    let clone = open_clone(main, None)?;
     let tip = clone
         .driver
         .resolve_commit_ref(
@@ -578,7 +667,7 @@ pub fn held(main: &Path, sent: &BTreeMap<String, u64>) -> Result<Held, String> {
 }
 
 /// The blobs of the flat tree of the commit `tip`; an entry that is not a blob is refused.
-fn tree_entries(clone: &EventStoreClone, tip: &Oid) -> Result<Vec<TreeEntry>, String> {
+fn tree_entries(clone: &StoreClone, tip: &Oid) -> Result<Vec<TreeEntry>, String> {
     let failed = |e: &dyn std::fmt::Debug| format!("mail body tree read: {e:?}");
     let mut entries = Vec::new();
     let mut cursor = None;
@@ -613,7 +702,7 @@ pub fn mirror_ref(remote: &str, machine: &str) -> String {
 pub struct BodyMirror<'a> {
     main: &'a Path,
     remote: &'a str,
-    clone: Option<Option<EventStoreClone>>,
+    clone: Option<Option<StoreClone>>,
     tips: BTreeMap<String, Option<Oid>>,
 }
 
@@ -634,8 +723,7 @@ impl<'a> BodyMirror<'a> {
             return Ok(Resolved::Malformed);
         }
         if self.clone.is_none() {
-            let opened = event_store_clone::open(self.main)
-                .map_err(|f| format!("{}: {}", f.reason, f.detail))?;
+            let opened = store_host::clone_at(self.main)?;
             self.clone = Some(opened);
         }
         let clone = self.clone.as_ref().and_then(Option::as_ref);
@@ -748,7 +836,8 @@ mod tests {
 
     #[test]
     fn a_body_is_read_from_the_senders_mirror_and_a_missing_ref_or_blob_is_expired() {
-        let dir = std::env::temp_dir().join(format!("fgos-body-mirror-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-body-mirror-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         git(&dir, &["init", "-q"], None);
@@ -807,19 +896,17 @@ mod tests {
     #[test]
     fn a_rotation_built_before_the_remote_moved_is_refused_and_the_remote_keeps_its_tip() {
         use super::{
-            body_mapping, move_ref, push_acknowledged, stage_rotation, write_root, Retention,
+            body_remote, mirror_bodies, on_body_ref, push_body_ref, stage_body, stage_rotation,
+            Retention, FAMILIES,
         };
-        use fgos_event_store::clone::EventStoreClone;
-        use fgos_event_store::{layout::Layout, registry::Registry};
-        use fgos_git::{
-            ExpectedTip, GitDriver, HolderAuthority, Publication, PublicationPort, RefName,
-            RemoteGrant, ResolveRepo, TreeEntry,
-        };
-        use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
+        use crate::wiring::store_host::StoreClone;
+        use fgos_git::{GitDriver, ResolveRepo};
+        use fgos_store_open::Layout;
         use std::collections::BTreeMap;
         use std::os::unix::fs::PermissionsExt;
 
-        let t = std::env::temp_dir().join(format!("fgos-body-rotate-{}", std::process::id()));
+        let t = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-body-rotate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         std::fs::create_dir_all(&t).unwrap();
         std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -832,7 +919,7 @@ mod tests {
             &["remote", "add", "origin", remote.to_str().unwrap()],
             None,
         );
-        let driver = GitDriver::new(&t).unwrap();
+        let driver = GitDriver::new(&t).unwrap().with_ref_families(FAMILIES);
         let repo = match driver.resolve_repo(&owner, &owner).unwrap() {
             ResolveRepo::Repository(repo) => repo,
             _ => panic!("the owner is a repository"),
@@ -844,50 +931,33 @@ mod tests {
             "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
         )
         .unwrap();
-        let clone = EventStoreClone {
-            layout: Layout::from_common_dir(Some(repo.common_dir())).unwrap(),
-            registry: Registry::shipped().unwrap(),
+        let clone = StoreClone {
+            layout: Layout::new(repo.common_dir()).unwrap(),
             machine: "alpha-abcdef".into(),
             driver,
             repo,
         };
-        let seal = t.join("seal.lock");
-        let mut handle = match acquire(
-            &Resource::new("event-seal", &seal),
-            Mode::Ex,
-            Wait::Ms(5_000),
-            2_000,
-        ) {
-            Acquire::Acquired(handle) => handle,
-            other => panic!("{other:?}"),
-        };
-        let reference = RefName::parse("refs/fgos/mail-bodies/alpha-abcdef").unwrap();
-        let authority =
-            HolderAuthority::new(&clone.repo, &mut handle, &seal, reference.clone(), "test")
-                .unwrap();
-        let port = PublicationPort::new(&clone.driver, authority).with_remote(RemoteGrant {
-            name: "origin".into(),
-            pinned_url: remote.to_str().unwrap().into(),
-        });
-        let repo = &clone.repo;
-        let mapping = body_mapping("origin").unwrap();
+        // The clone approved the remote, as a sync does before its first fetch.
+        fgos_git::RepositoryConfig::ensure_fetch_mapping(
+            &clone.driver,
+            &clone.repo,
+            "origin",
+            &fgos_git::granted_fetch_mappings("origin").unwrap(),
+            "approve",
+        )
+        .unwrap();
+        let (reference, grant) = body_remote(&clone, "origin").unwrap();
 
         // The remote holds one commit with an old and a young body.
-        let (old, young) = (hex(b"old body"), hex(b"young body"));
-        let entry = |name: &str, text: &[u8]| TreeEntry {
-            name: name.as_bytes().to_vec(),
-            mode: 0o100644,
-            oid: port.write_blob(repo, text).unwrap(),
-        };
-        let tree = port
-            .write_tree(
-                repo,
-                &[entry(&old, b"old body"), entry(&young, b"young body")],
-            )
+        for text in ["old body", "young body"] {
+            mirror_bodies(&clone, &grant).unwrap();
+            let lease = on_body_ref(&clone, &reference, |port| {
+                stage_body(&clone, port, &reference, "origin", text)
+            })
             .unwrap();
-        let first = write_root(&port, repo, tree, Vec::new()).unwrap();
-        move_ref(&port, repo, &reference, &ExpectedTip::Absent, first).unwrap();
-        push_acknowledged(&port, repo, "origin", &reference).unwrap();
+            assert!(push_body_ref(&clone, &grant, &reference, lease.as_ref()).unwrap());
+        }
+        let (old, young) = (hex(b"old body"), hex(b"young body"));
 
         let now = super::now_secs();
         let sent = BTreeMap::from([(old, now - 8 * 86_400), (young, now - 86_400)]);
@@ -896,9 +966,12 @@ mod tests {
             now_secs: now,
             lifetime_secs: 7 * 86_400,
         };
-        let staged = stage_rotation(&clone, &port, &reference, "origin", &mapping, &retention)
-            .unwrap()
-            .expect("the old body is due to be cut");
+        mirror_bodies(&clone, &grant).unwrap();
+        let staged = on_body_ref(&clone, &reference, |port| {
+            stage_rotation(&clone, port, &reference, "origin", &retention)
+        })
+        .unwrap()
+        .expect("the old body is due to be cut");
         assert_eq!((staged.kept, staged.dropped), (1, 1));
 
         // Another writer of the ref moves the remote after the rotation's fetch.
@@ -926,8 +999,7 @@ mod tests {
             ],
             None,
         );
-        let refused = push_acknowledged(&port, repo, "origin", &reference).unwrap_err();
-        assert!(refused.contains("RejectedNonFastForward"), "{refused}");
+        assert!(!push_body_ref(&clone, &grant, &reference, staged.lease.as_ref()).unwrap());
         assert_eq!(
             git(
                 &remote,
@@ -936,25 +1008,68 @@ mod tests {
             ),
             moved
         );
-        drop(port);
-        let _ = fgos_holder_lock::release(handle);
         let _ = std::fs::remove_dir_all(&t);
     }
 
-    /// A transfer waits for a seal another process holds and takes it once it is free; a seal held
-    /// past the wait is refused with the seal named.
+    /// A body transfer takes no lock a Store sync holds, and a finished record an earlier release left under
+    /// `event-seal` (it never compacted a body record) does not stop the first body after the upgrade.
     #[test]
-    fn a_seal_is_waited_for_up_to_the_bound_and_refused_past_it() {
-        use super::take_seal;
+    fn a_body_is_published_over_an_earlier_record_and_not_behind_a_held_event_seal() {
+        use super::{publish, write_root, BODY_WRITER, FAMILIES};
+        use fgos_git::{
+            ExpectedTip, GitDriver, HolderAuthority, Publication, PublicationPort, RefFamily,
+            RefName, ResolveRepo,
+        };
         use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
-        use std::os::unix::fs::DirBuilderExt;
-        use std::time::Duration;
+        use std::os::unix::fs::PermissionsExt;
 
-        let t = std::env::temp_dir().join(format!("fgos-body-seal-{}", std::process::id()));
+        const EARLIER: &[RefFamily] = &[RefFamily::local("refs/fgos/mail-bodies/", "event-seal")];
+        let t = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-body-upgrade-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
-        std::fs::DirBuilder::new().mode(0o700).create(&t).unwrap();
-        let seal = t.join("seal.lock");
-        let hold = || match acquire(
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let (remote, owner) = (t.join("remote"), t.join("owner"));
+        git(
+            &t,
+            &["init", "-q", "--bare", remote.to_str().unwrap()],
+            None,
+        );
+        git(&t, &["init", "-q", owner.to_str().unwrap()], None);
+        // Its own machine id: the test must not need one from the machine that runs it.
+        git(&owner, &["config", "fgos.machineid", "body-fixture"], None);
+        git(
+            &owner,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+            None,
+        );
+        let fence = owner.join(".fgos/locks/activation.lock");
+        std::fs::create_dir_all(&fence).unwrap();
+        std::fs::write(
+            fence.join("TOMBSTONE"),
+            "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+        )
+        .unwrap();
+        let driver = GitDriver::new(&t).unwrap().with_ref_families(FAMILIES);
+        let ResolveRepo::Repository(repo) = driver.resolve_repo(&owner, &owner).unwrap() else {
+            panic!("the owner is a repository");
+        };
+        fgos_git::RepositoryConfig::ensure_fetch_mapping(
+            &driver,
+            &repo,
+            "origin",
+            &fgos_git::granted_fetch_mappings("origin").unwrap(),
+            "approve",
+        )
+        .unwrap();
+        let clone = crate::wiring::store_host::clone_at(&owner)
+            .unwrap()
+            .unwrap();
+        fgos_store_open::prepare_directories(&clone.layout).unwrap();
+        let machine = clone.machine.clone();
+        let reference = RefName::parse(&format!("refs/fgos/mail-bodies/{machine}")).unwrap();
+        let seal = fgos_store_open::publication_lock(&clone.layout.common_dir).path;
+        let hold_seal = || match acquire(
             &Resource::new("event-seal", &seal),
             Mode::Ex,
             Wait::Try,
@@ -964,20 +1079,115 @@ mod tests {
             other => panic!("{other:?}"),
         };
 
+        let mut handle = hold_seal();
+        {
+            let authority = HolderAuthority::new(
+                &repo,
+                &mut handle,
+                &seal,
+                EARLIER,
+                reference.clone(),
+                BODY_WRITER,
+            )
+            .unwrap();
+            let port = PublicationPort::new(&driver, authority);
+            let tree = port.write_tree(&repo, &[]).unwrap();
+            let root = write_root(&port, &repo, tree, Vec::new()).unwrap();
+            port.compare_and_swap(
+                &repo,
+                &reference,
+                &ExpectedTip::Absent,
+                &ExpectedTip::Oid(root),
+                "earlier-body",
+            )
+            .unwrap();
+        }
+        let _ = release(handle);
+
+        publish(&owner, "origin", &machine, "first body").unwrap();
+
+        // The earlier record is gone, so a send takes no `event-seal` at all: held, as a sync holds it.
+        let held = hold_seal();
+        let asked = std::time::Instant::now();
+        publish(&owner, "origin", &machine, "second body").unwrap();
+        assert!(
+            asked.elapsed() < std::time::Duration::from_secs(30),
+            "the send waited for the seal"
+        );
+        let _ = release(held);
+
+        // A record of another writer in the way of the ref: the refused send names the command that finishes it.
+        let lock = fgos_git::ref_lock(&repo, FAMILIES, &reference).unwrap();
+        let mut handle = match acquire(&lock, Mode::Ex, Wait::Try, 2_000) {
+            Acquire::Acquired(handle) => handle,
+            other => panic!("{other:?}"),
+        };
+        {
+            let authority = HolderAuthority::new(
+                &repo,
+                &mut handle,
+                &lock.path,
+                FAMILIES,
+                reference.clone(),
+                "another-writer",
+            )
+            .unwrap();
+            let tip = driver
+                .resolve_commit_ref(&repo, reference.as_str())
+                .unwrap()
+                .unwrap();
+            PublicationPort::new(&driver, authority)
+                .compare_and_swap(
+                    &repo,
+                    &reference,
+                    &ExpectedTip::Oid(tip.clone()),
+                    &ExpectedTip::Oid(tip),
+                    "in-the-way",
+                )
+                .unwrap();
+        }
+        let _ = release(handle);
+        let refused = publish(&owner, "origin", &machine, "third body").unwrap_err();
+        assert!(
+            refused.contains("in-the-way") && refused.contains("drain-ref-chains"),
+            "{refused}"
+        );
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// Local body work waits for the lock another process holds and takes it once it is free; a
+    /// lock held past the wait is refused with the lock named.
+    #[test]
+    fn the_body_lock_is_waited_for_up_to_the_bound_and_refused_past_it() {
+        use super::take_lock;
+        use fgos_holder_lock::{acquire, release, Acquire, Mode, Resource, Wait};
+        use std::os::unix::fs::DirBuilderExt;
+        use std::time::Duration;
+
+        let t = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-body-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::DirBuilder::new().mode(0o700).create(&t).unwrap();
+        let lock = Resource::new("mail-body-ref", t.join("body.lock"));
+        let hold = || match acquire(&lock, Mode::Ex, Wait::Try, 2_000) {
+            Acquire::Acquired(handle) => handle,
+            other => panic!("{other:?}"),
+        };
+
         let holder = hold();
         let freed = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(1_500));
             let _ = release(holder);
         });
-        let taken = take_seal(&seal, Duration::from_secs(20));
+        let taken = take_lock(&lock, Duration::from_secs(20));
         freed.join().unwrap();
         let handle = taken.expect("a hold that ends within the wait is waited out");
         let _ = release(handle);
 
         let holder = hold();
-        let why = take_seal(&seal, Duration::from_millis(300)).unwrap_err();
+        let why = take_lock(&lock, Duration::from_millis(300)).unwrap_err();
         let _ = release(holder);
-        assert!(why.starts_with("event-seal not taken: Timeout"), "{why}");
+        assert!(why.starts_with("mail-body-ref not taken: Timeout"), "{why}");
         let _ = std::fs::remove_dir_all(&t);
     }
 

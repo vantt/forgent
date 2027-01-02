@@ -10,7 +10,8 @@ use crate::support::adopt_fixture::{adopt_with, attempt_in, dead_tuple, hold_loc
 const CLOSED: usize = 2_000;
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-adopt-scan-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-adopt-scan-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     root

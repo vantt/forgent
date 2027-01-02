@@ -6,6 +6,7 @@ use crate::wal::{
     PublicationAuthority, Recovery, RecoveryReader, Tip, Wal, WalError,
 };
 use crate::*;
+use crate::{ref_family_of, RefFamily};
 use fgos_holder_lock::Handle;
 use std::collections::BTreeSet;
 use std::fs;
@@ -26,33 +27,18 @@ fn expected(t: &Tip, format: ObjectFormat) -> Result<ExpectedTip> {
         Tip::Oid(s) => ExpectedTip::Oid(Oid::parse(s, format).map_err(|_| failure("invalid-oid"))?),
     })
 }
-fn own_ref(name: &RefName) -> bool {
-    [
-        "refs/fgos/events/",
-        "refs/fgos/local-events/",
-        "refs/fgos/branch-events/",
-        "refs/fgos/mail-bodies/",
-        "refs/fgos/claims/",
-        "refs/fgos/presence/",
-    ]
-    .iter()
-    .any(|p| name.as_str().starts_with(p))
-}
-/// A mail-body ref is reset to a new root by its owner, so its push is a leased
-/// replace; every other granted ref only ever fast-forwards.
-fn is_mail_body_ref(name: &str) -> bool {
-    name.starts_with("refs/fgos/mail-bodies/")
-}
-
-/// Trusted caller binds its acquired event-seal to one stream/ref and writer.
-/// `resource_path` is the Event Store's resolved seal resource, never a worker
-/// request path. No fd or boolean can construct this authority.
+/// Trusted caller binds the lock it holds to one ref and writer. The ref's row in the handed table names the lock;
+/// `resource_path` is the owner's resolved lock resource, never a worker request path. No fd or boolean can construct
+/// this authority.
 pub struct HolderAuthority<'a> {
     handle: &'a mut Handle,
+    families: &'static [RefFamily],
     common: PathBuf,
     repo_identity: String,
     reference: RefName,
     writer: String,
+    /// The lock's name and canonical path, which with the writer and the ref make the binding.
+    lock: (String, std::path::PathBuf),
     binding: String,
     not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
@@ -61,10 +47,40 @@ impl<'a> HolderAuthority<'a> {
         repo: &RepoHandle,
         handle: &'a mut Handle,
         resource_path: &Path,
+        families: &'static [RefFamily],
         reference: RefName,
         writer: &str,
     ) -> Result<Self> {
-        Self::bind(repo, handle, resource_path, reference, writer, false)
+        let lock = ref_family_of(families, reference.as_str()).map(|family| family.lock);
+        Self::bind(
+            repo,
+            handle,
+            resource_path,
+            (families, lock),
+            reference,
+            writer,
+        )
+    }
+    /// The authority an earlier release recorded its operations under: the lock the ref's family has retired. It
+    /// exists to finish those records, so the family's own lock must be held as well.
+    pub(crate) fn retired(
+        repo: &RepoHandle,
+        handle: &'a mut Handle,
+        resource_path: &Path,
+        families: &'static [RefFamily],
+        reference: RefName,
+        writer: &str,
+    ) -> Result<Self> {
+        let lock =
+            ref_family_of(families, reference.as_str()).and_then(|family| family.retired_lock);
+        Self::bind(
+            repo,
+            handle,
+            resource_path,
+            (families, lock),
+            reference,
+            writer,
+        )
     }
     /// Explicit trusted one-time legacy import grant. It does not grant any
     /// mirror, branch or machine ref besides refs/fgos/legacy.
@@ -72,30 +88,30 @@ impl<'a> HolderAuthority<'a> {
         repo: &RepoHandle,
         handle: &'a mut Handle,
         resource_path: &Path,
+        families: &'static [RefFamily],
         writer: &str,
     ) -> Result<Self> {
-        Self::bind(
+        Self::new(
             repo,
             handle,
             resource_path,
+            families,
             RefName::parse("refs/fgos/legacy").expect("literal ref"),
             writer,
-            true,
         )
     }
     fn bind(
         repo: &RepoHandle,
         handle: &'a mut Handle,
         resource_path: &Path,
+        (families, lock): (&'static [RefFamily], Option<&str>),
         reference: RefName,
         writer: &str,
-        legacy: bool,
     ) -> Result<Self> {
         fgos_holder_lock::validate(handle)
             .map_err(|e| failure(format!("publication-borrow-unavailable: {e}")))?;
-        if handle.name() != "event-seal"
+        if lock != Some(handle.name())
             || writer.is_empty()
-            || !(own_ref(&reference) || (legacy && reference.as_str() == "refs/fgos/legacy"))
             || fs::canonicalize(resource_path)
                 .map_err(|_| failure("publication-borrow-unavailable"))?
                 != fs::canonicalize(handle.path())
@@ -104,20 +120,20 @@ impl<'a> HolderAuthority<'a> {
             return Err(failure("publication-borrow-unavailable"));
         }
         let wal = Wal::open(repo)?;
-        let binding = wal::canonical_digest(&(
-            wal.repository_identity(),
-            handle.name(),
+        let lock = (
+            handle.name().to_owned(),
             fs::canonicalize(resource_path)
                 .map_err(|_| failure("publication-borrow-unavailable"))?,
-            reference.as_str(),
-            writer,
-        ))?;
+        );
+        let binding = binding(wal.repository_identity(), &lock, &reference, writer)?;
         Ok(Self {
             handle,
+            families,
             common: repo.common_dir().into(),
             repo_identity: wal.repository_identity().into(),
             reference,
             writer: writer.into(),
+            lock,
             binding,
             not_sync: std::marker::PhantomData,
         })
@@ -134,14 +150,30 @@ impl<'a> HolderAuthority<'a> {
         Ok(())
     }
 }
+/// What a record binds: the repository under the name it was recorded with, the lock, the ref and the writer.
+fn binding(
+    repository: &str,
+    (lock, path): &(String, std::path::PathBuf),
+    reference: &RefName,
+    writer: &str,
+) -> wal::WalResult<String> {
+    wal::canonical_digest(&(repository, lock, path, reference.as_str(), writer))
+}
 impl PublicationAuthority for HolderAuthority<'_> {
     fn validate_publication_borrow(&self, i: &Intent) -> wal::WalResult<()> {
         // Wait for unrelated pre-exec children to close their transient
         // copies, without ever signalling a process during admission.
         fgos_holder_lock::validate_quiescent(self.handle)
             .map_err(|_| WalError::PublicationBorrowUnavailable)?;
-        if i.repo_identity != self.repo_identity
-            || i.authority_binding != self.binding
+        let journal = Wal::open_existing(&self.common, wal::OsFileSystem)?;
+        if journal.repository_identity() != self.repo_identity {
+            return Err(WalError::Untrusted);
+        }
+        // A record made before the repository was renamed (a renumbered disk) keeps the earlier name, and is
+        // judged under it.
+        if !journal.accepts(&i.repo_identity)
+            || i.authority_binding
+                != binding(&i.repo_identity, &self.lock, &self.reference, &self.writer)?
             || i.writer_identity != self.writer
             || i.resource_set.first().map(String::as_str) != Some(self.reference.as_str())
         {
@@ -163,11 +195,6 @@ impl PublicationAuthority for HolderAuthority<'_> {
                 return Err(WalError::PublicationBorrowUnavailable)
             }
             _ => (),
-        }
-        if Wal::open_existing(&self.common, wal::OsFileSystem)?.repository_identity()
-            != self.repo_identity
-        {
-            return Err(WalError::Untrusted);
         }
         Ok(())
     }
@@ -240,6 +267,10 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             .checkpoint(name)
             .map_err(|e| failure(format!("publication-checkpoint {name}: {e}")))
     }
+    fn family(&self) -> Result<&'static RefFamily> {
+        ref_family_of(self.authority.families, self.authority.reference.as_str())
+            .ok_or_else(|| failure("publication-namespace-not-granted"))
+    }
     fn wal(&self, repo: &RepoHandle) -> Result<Wal<&F>> {
         self.authority.validate(repo)?;
         Ok(Wal::open_with(repo, &self.filesystem)?)
@@ -275,12 +306,19 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
                 continue;
             }
             let named = |e: OperationError| settled.attach_for(e, blocking);
-            // Claim objects/local CAS use Publication while their non-force send uses Remote. A completed
-            // Remote push cannot constrain the next local CAS (the sent commit is immutable). Remote retains
-            // its own terminal evidence; never try to borrow it under this ref's publication binding.
-            if crate::remote::transfer_ref(self.authority.reference.as_str())
-                && chain.outcome().is_some()
-                && matches!(chain.intent().kind, wal::OperationKind::RemotePush { .. })
+            // Objects and the local CAS of a Remote family use Publication while its transfers use Remote, and
+            // earlier releases made them under another lock. A transfer never writes the local ref (a push sends an
+            // immutable commit, a fetch installs mirrors), so one this authority cannot borrow cannot constrain a
+            // local CAS, ended or not. Its evidence stays; never try to borrow it under this binding.
+            if self.family()?.remote
+                && matches!(
+                    chain.intent().kind,
+                    wal::OperationKind::RemotePush { .. } | wal::OperationKind::RemoteFetch { .. }
+                )
+                && self
+                    .authority
+                    .validate_publication_borrow(chain.intent())
+                    .is_err()
             {
                 continue;
             }
@@ -401,10 +439,6 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             )))
         }
     }
-    fn oid(&self, repo: &RepoHandle, bytes: &[u8]) -> Result<Oid> {
-        Oid::parse(text(bytes)?.trim_end_matches('\n'), repo.object_format())
-            .map_err(|_| failure("git-protocol-invalid-oid"))
-    }
     fn check_oid(&self, repo: &RepoHandle, oid: &Oid) -> Result<()> {
         Oid::parse(oid.as_str(), repo.object_format())
             .map_err(|_| failure("object-format-mismatch"))?;
@@ -422,13 +456,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
     /// Make the object's loose file and its directory entries durable, unless
     /// this process already did for the same loose file.
     fn sync_object(&self, repo: &RepoHandle, oid: &Oid) -> Result<()> {
-        let synced =
-            crate::objects::sync_loose_objects(repo.common_dir(), std::slice::from_ref(oid), false)
-                .map_err(|e| failure(format!("directory-fsync: {e}")))?;
-        for _ in &synced {
-            self.point("publication-directory-fsync")?;
-        }
-        self.point("object-durable")
+        sync_written(repo, oid, |step| self.point(step))
     }
     /// One existence probe first (`show-ref --exists` reads the ref itself,
     /// so a dangling symbolic ref exists): a missing ref costs one Git child
@@ -492,14 +520,13 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
         }
     }
     fn object_write(&self, repo: &RepoHandle, kind: &str, bytes: &[u8]) -> Result<Oid> {
-        let out = self.call(
+        write_durable_object(
             repo,
-            &durable_args(&["hash-object", "-w", "--stdin", "-t", kind]),
+            kind,
             bytes,
-        )?;
-        let oid = self.oid(repo, &out)?;
-        self.sync_object(repo, &oid)?;
-        Ok(oid)
+            |args, input| self.call(repo, args, input),
+            |step| self.point(step),
+        )
     }
     fn ref_tip(&self, repo: &RepoHandle, reference: &str) -> Result<ExpectedTip> {
         Self::tip_of(self.read_ref(
@@ -873,6 +900,33 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
         }
         Ok(settled)
     }
+    /// Whether this port's authority may act on `chain`.
+    pub(crate) fn owns(&self, repo: &RepoHandle, chain: &wal::Chain) -> bool {
+        self.wal(repo).is_ok()
+            && self
+                .authority
+                .validate_publication_borrow(chain.intent())
+                .is_ok()
+    }
+    /// Closes a chain that never reached its attempt.
+    pub(crate) fn abandon(&self, repo: &RepoHandle, chain: &wal::Chain) -> Result<()> {
+        self.authority.validate_publication_borrow(chain.intent())?;
+        self.wal(repo)?
+            .append(chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt))?;
+        Ok(())
+    }
+    /// Swaps the bound ref for where it already stands: a winning swap closes the earlier attempts of the same ref
+    /// and authority whose outcome cannot be told.
+    pub(crate) fn supersede_in_place(&self, repo: &RepoHandle, id: &str) -> Result<()> {
+        let name = self.authority.reference.clone();
+        let current = self.ref_tip(repo, name.as_str())?;
+        if current == ExpectedTip::Absent {
+            return Err(recovery("operation-recovery-required"));
+        }
+        self.compare_and_swap(repo, &name, &current, &current, id)?;
+        self.release_pin_and_compact(repo, id)?;
+        Ok(())
+    }
     /// Recover retained PublicationCas records for this bound ref. Unknown
     /// attempts remain pending for a fresh-id successor; no CAS is replayed.
     pub fn recover_publications(&self, repo: &RepoHandle) -> Result<Vec<String>> {
@@ -1046,6 +1100,38 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
     }
 }
 
+/// Writes `bytes` as a Git object whose content is on disk before its id is
+/// answered. `git` runs one command under the caller's custody and answers its
+/// output; `point` is reached at each durable step.
+pub(crate) fn write_durable_object(
+    repo: &RepoHandle,
+    kind: &str,
+    bytes: &[u8],
+    git: impl FnOnce(&[&str], &[u8]) -> Result<Vec<u8>>,
+    point: impl Fn(&'static str) -> Result<()>,
+) -> Result<Oid> {
+    let out = git(
+        &durable_args(&["hash-object", "-w", "--stdin", "-t", kind]),
+        bytes,
+    )?;
+    let oid = Oid::parse(text(&out)?.trim_end_matches('\n'), repo.object_format())
+        .map_err(|_| failure("git-protocol-invalid-oid"))?;
+    sync_written(repo, &oid, point)?;
+    Ok(oid)
+}
+fn sync_written(
+    repo: &RepoHandle,
+    oid: &Oid,
+    point: impl Fn(&'static str) -> Result<()>,
+) -> Result<()> {
+    let synced =
+        crate::objects::sync_loose_objects(repo.common_dir(), std::slice::from_ref(oid), false)
+            .map_err(|e| failure(format!("directory-fsync: {e}")))?;
+    for _ in &synced {
+        point("publication-directory-fsync")?;
+    }
+    point("object-durable")
+}
 struct BoundReader<'a, 'b, F> {
     port: &'a PublicationPort<'b, F>,
     repo: &'a RepoHandle,
@@ -1134,7 +1220,7 @@ impl<F: FileSystem> RecoveryReader for BoundReader<'_, '_, F> {
 /// Reads the porcelain result line of one pushed ref. A forced update (`+`) is
 /// the leased replace of a mail-body ref; anywhere else it would mean the
 /// fast-forward guarantee broke, so it is a rejection, never an acknowledgement.
-fn push_outcome(line: Option<&str>, success: bool, mail_body: bool) -> PushOutcome {
+fn push_outcome(line: Option<&str>, success: bool) -> PushOutcome {
     match line {
         Some(l)
             if l.starts_with("!\t")
@@ -1146,14 +1232,13 @@ fn push_outcome(line: Option<&str>, success: bool, mail_body: bool) -> PushOutco
                 advertised_tip: None,
             }
         }
-        Some(l) if l.starts_with("!\t") => PushOutcome::RejectedOther { reason: l.into() },
-        Some(l) if success && l.starts_with("+\t") && !mail_body => {
+        // A publication never forces, so a forced update is not its own effect.
+        Some(l) if l.starts_with("!\t") || (success && l.starts_with("+\t")) => {
             PushOutcome::RejectedOther { reason: l.into() }
         }
         Some(l) if success && matches!(l.as_bytes()[0], b' ' | b'=' | b'*') => {
             PushOutcome::Accepted
         }
-        Some(l) if success && l.starts_with("+\t") => PushOutcome::Accepted,
         _ => PushOutcome::RemoteOutcomeUnknown,
     }
 }
@@ -1349,8 +1434,7 @@ impl<F: FileSystem> Publication for PublicationPort<'_, F> {
             return Err(failure("delete-requires-exact-old-oid"));
         }
         if name != &self.authority.reference
-            || (matches!(next, ExpectedTip::Absent)
-                && !name.as_str().starts_with("refs/fgos/branch-events/"))
+            || (matches!(next, ExpectedTip::Absent) && !self.family()?.local_delete)
         {
             return Err(failure("publication-namespace-not-granted"));
         }
@@ -1581,33 +1665,15 @@ impl<F: FileSystem> PublicationPort<'_, F> {
         if refspecs.is_empty() || refspecs.len() > 4 {
             return Err(failure("invalid-publication-fetch-mapping"));
         }
-        let mut allowed = crate::granted_fetch_mappings(remote)?;
-        // Claims are fetched explicitly; ordinary Event Store sync need not fetch them.
-        allowed.push(format!(
-            "+refs/fgos/claims/*:refs/fgos/remotes/{remote}/claims/*"
-        ));
-        allowed.push(format!(
-            "+refs/fgos/presence/*:refs/fgos/remotes/{remote}/presence/*"
-        ));
-        if refspecs.iter().any(|r| !allowed.contains(r)) {
-            return Err(failure("fetch-destination-not-granted"));
-        }
-        let mut patterns = vec!["refs/fgos/events/*".to_string(), "refs/fgos/legacy".into()];
-        let bodies = refspecs
-            .iter()
-            .any(|r| r.starts_with("+refs/fgos/mail-bodies/"));
-        if bodies {
-            patterns.push("refs/fgos/mail-bodies/*".into());
-        }
-        let claims = refspecs.iter().any(|r| r.starts_with("+refs/fgos/claims/"));
-        if claims {
-            patterns.push("refs/fgos/claims/*".into());
-        }
-        let presence = refspecs
-            .iter()
-            .any(|r| r.starts_with("+refs/fgos/presence/"));
-        if presence {
-            patterns.push("refs/fgos/presence/*".into());
+        let mut wanted = vec![];
+        for refspec in refspecs {
+            let family = self
+                .authority
+                .families
+                .iter()
+                .find(|f| f.published && f.fetch_mapping(remote) == *refspec)
+                .ok_or_else(|| failure("fetch-destination-not-granted"))?;
+            wanted.push(family);
         }
         let mut ls_remote = vec![
             "ls-remote".to_string(),
@@ -1615,7 +1681,13 @@ impl<F: FileSystem> PublicationPort<'_, F> {
             "--".into(),
             url.clone(),
         ];
-        ls_remote.extend(patterns);
+        ls_remote.extend(wanted.iter().map(|f| {
+            if f.prefix.ends_with('/') {
+                format!("{}*", f.prefix)
+            } else {
+                f.prefix.into()
+            }
+        }));
         let advertised = self.remote_call(repo, scheme, &ls_remote)?;
         if !advertised.success {
             return Err(advertised.error("remote-advertisement-failed"));
@@ -1628,35 +1700,10 @@ impl<F: FileSystem> PublicationPort<'_, F> {
             let oid = Oid::parse(oid, repo.object_format())
                 .map_err(|_| failure("remote-object-format-mismatch"))?;
             RefName::parse(source).map_err(|_| failure("invalid-remote-ref"))?;
-            let target = if source.starts_with("refs/fgos/events/")
-                && refspecs.iter().any(|r| r.starts_with("+refs/fgos/events/"))
-            {
-                format!(
-                    "refs/fgos/remotes/{remote}/events/{}",
-                    &source["refs/fgos/events/".len()..]
-                )
-            } else if bodies && source.starts_with("refs/fgos/mail-bodies/") {
-                format!(
-                    "refs/fgos/remotes/{remote}/mail-bodies/{}",
-                    &source["refs/fgos/mail-bodies/".len()..]
-                )
-            } else if claims && crate::remote::claim_ref(source) {
-                format!(
-                    "refs/fgos/remotes/{remote}/claims/{}",
-                    &source["refs/fgos/claims/".len()..]
-                )
-            } else if presence && crate::remote::presence_ref(source) {
-                format!(
-                    "refs/fgos/remotes/{remote}/presence/{}",
-                    &source["refs/fgos/presence/".len()..]
-                )
-            } else if source == "refs/fgos/legacy"
-                && refspecs
-                    .iter()
-                    .any(|r| r.starts_with("+refs/fgos/legacy*:"))
-            {
-                format!("refs/fgos/remotes/{remote}/legacy")
-            } else {
+            if !wanted.iter().any(|f| f.holds(source)) {
+                continue;
+            }
+            let Some(target) = crate::families::mirror_of(remote, source) else {
                 continue;
             };
             RefName::parse(&target).map_err(|_| failure("invalid-mirror-ref"))?;
@@ -1794,56 +1841,39 @@ impl<F: FileSystem> PublicationPort<'_, F> {
         if refs.len() != 1
             || refs[0].0 != self.authority.reference
             || refs[0].1 != self.authority.reference
-            || !(refs[0].0.as_str().starts_with("refs/fgos/events/")
-                || is_mail_body_ref(refs[0].0.as_str())
-                || crate::remote::transfer_ref(refs[0].0.as_str())
-                || refs[0].0.as_str() == "refs/fgos/legacy")
+            || !self.family()?.published
         {
             return Err(failure("push-ref-not-granted"));
         }
         let local = &refs[0].0;
         // transfer_intent reads the local ref (refusing a symbolic one).
         let spec = format!("{}:{}", local.as_str(), refs[0].1.as_str());
-        let mail_body = is_mail_body_ref(local.as_str());
-        let remote_old = if mail_body {
-            // The lease is the mirror tip the new commit was built on, not a fresh read of the
-            // remote: a remote that moved since the last fetch holds bodies that commit lacks,
-            // and replacing it would lose them.
-            let machine = &local.as_str()["refs/fgos/mail-bodies/".len()..];
-            self.ref_tip(
-                repo,
-                &format!("refs/fgos/remotes/{remote}/mail-bodies/{machine}"),
-            )?
-        } else {
-            let advertised = self.remote_call(
-                repo,
-                scheme,
-                &[
-                    "ls-remote".into(),
-                    "--refs".into(),
-                    "--".into(),
-                    url.clone(),
-                    refs[0].1.as_str().into(),
-                ],
-            )?;
-            if !advertised.success {
-                return Err(advertised.error("remote-advertisement-failed"));
+        let advertised = self.remote_call(
+            repo,
+            scheme,
+            &[
+                "ls-remote".into(),
+                "--refs".into(),
+                "--".into(),
+                url.clone(),
+                refs[0].1.as_str().into(),
+            ],
+        )?;
+        if !advertised.success {
+            return Err(advertised.error("remote-advertisement-failed"));
+        }
+        let mut remote_old = ExpectedTip::Absent;
+        for line in text(&advertised.stdout)?.lines() {
+            let (oid, name) = line
+                .split_once('\t')
+                .ok_or_else(|| failure("invalid-remote-advertisement"))?;
+            if name != refs[0].1.as_str() {
+                return Err(failure("unexpected-remote-ref"));
             }
-            let mut tip = ExpectedTip::Absent;
-            for line in text(&advertised.stdout)?.lines() {
-                let (oid, name) = line
-                    .split_once('\t')
-                    .ok_or_else(|| failure("invalid-remote-advertisement"))?;
-                if name != refs[0].1.as_str() {
-                    return Err(failure("unexpected-remote-ref"));
-                }
-                tip = ExpectedTip::Oid(
-                    Oid::parse(oid, repo.object_format())
-                        .map_err(|_| failure("invalid-remote-oid"))?,
-                );
-            }
-            tip
-        };
+            remote_old = ExpectedTip::Oid(
+                Oid::parse(oid, repo.object_format()).map_err(|_| failure("invalid-remote-oid"))?,
+            );
+        }
 
         let (id, intent) = self.transfer_intent(
             repo,
@@ -1869,15 +1899,6 @@ impl<F: FileSystem> PublicationPort<'_, F> {
                 "--no-verify".into(),
                 "--recurse-submodules=no".into(),
             ];
-            if mail_body {
-                // The lease holds the mirror tip read above; an empty value
-                // means the ref must still be absent.
-                let held = match &remote_old {
-                    ExpectedTip::Absent => "",
-                    ExpectedTip::Oid(o) => o.as_str(),
-                };
-                args.push(format!("--force-with-lease={}:{held}", local.as_str()));
-            }
             args.extend(["--".into(), url, spec]);
             let output = self.remote_call(repo, scheme, &args);
             self.point("after-push")?;
@@ -1888,7 +1909,7 @@ impl<F: FileSystem> PublicationPort<'_, F> {
                     // establish a winner or an acknowledgement on their own.
                     let lines = text(&out.stdout)?;
                     let line = lines.lines().find(|l| l.as_bytes().get(1) == Some(&b'\t'));
-                    let outcome = push_outcome(line, out.success, mail_body);
+                    let outcome = push_outcome(line, out.success);
                     if let (Some(l), false) =
                         (line, matches!(outcome, PushOutcome::RemoteOutcomeUnknown))
                     {
@@ -2080,19 +2101,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_forced_update_is_accepted_only_for_a_mail_body_ref() {
+    fn a_publication_never_takes_a_forced_update_as_its_own() {
         let line = Some("+\trefs/fgos/x:refs/fgos/x\ta..b (forced update)");
         assert!(matches!(
-            push_outcome(line, true, true),
-            PushOutcome::Accepted
-        ));
-        assert!(matches!(
-            push_outcome(line, true, false),
+            push_outcome(line, true),
             PushOutcome::RejectedOther { .. }
         ));
         let stale = Some("!\trefs/fgos/x:refs/fgos/x\t[rejected] (stale info)");
         assert!(matches!(
-            push_outcome(stale, true, true),
+            push_outcome(stale, true),
             PushOutcome::RejectedNonFastForward { .. }
         ));
     }

@@ -67,7 +67,8 @@ fn hold(root: &Path, name: &str) -> Handle {
 
 #[test]
 fn a_config_lock_nests_inside_main_checkout_and_never_inside_another_leaf() {
-    let root = std::env::temp_dir().join(format!("fgos-config-lock-rows-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-config-lock-rows-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("temp dir");
     let main_checkout = hold(&root, "main-checkout");
     let install = hold(&root, "install");

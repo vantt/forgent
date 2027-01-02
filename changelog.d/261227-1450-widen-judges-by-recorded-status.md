@@ -1,0 +1,1 @@
+- `fgos supervisor widen` judges a plan by the status the record holds, so a running plan whose `plan.md` still says draft can be widened.

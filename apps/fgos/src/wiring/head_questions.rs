@@ -12,6 +12,9 @@
 //! `answer` is recorded with source `secretary`, or `shaper` for a shaper head; the question use case alone decides
 //! who may use that source (the secretary, or a shaper for a question of its own discussion) and refuses any other
 //! head with `answer-not-owner`.
+//!
+//! `questions click` is the one verb no `fgos` argv sends: the questions hook of a confined head forwards the option the
+//! owner picked in its `AskUserQuestion` prompt (see [`click`]).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -20,7 +23,10 @@ use fgos_identity::directory::{self, NoTerminal};
 use fgos_identity::machine_info;
 use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::store::LogOpener;
+use fgos_questions::usecase::{ClickRoute, Questions};
 use fgos_questions::Refusal;
+use fgos_run_supervisor::head_request_names::CLICK_VERB;
+use fgos_session_host::rotation::last_message::asked_the_owner;
 use serde_json::{json, Value};
 
 use super::questions::{
@@ -40,6 +46,8 @@ pub struct HeadEnvelope {
     pub role: String,
     pub persona: Option<String>,
     pub cwd: PathBuf,
+    /// The folder of the head's own transcripts, when its launch declared one.
+    pub session_dir: Option<PathBuf>,
 }
 
 fn error(code: &str, message: impl Into<String>) -> (i32, Value) {
@@ -68,6 +76,10 @@ pub fn read_envelope(run_dir: &Path) -> Result<HeadEnvelope, Refusal> {
                 .filter(|p| !p.is_empty())
                 .map(str::to_owned),
             cwd: PathBuf::from(cwd),
+            session_dir: fgos_execution::seat_session::seat_session_dir(
+                run_dir,
+                envelope["attemptId"].as_str(),
+            ),
         }),
         _ => Err(invalid("the envelope is not a session attempt")),
     }
@@ -197,6 +209,9 @@ pub fn serve(
 ) -> (i32, Value) {
     let verb = request["verb"].as_str().unwrap_or("");
     let args = request.get("args").cloned().unwrap_or(Value::Null);
+    if verb == CLICK_VERB {
+        return click(envelope, &args, caller, opener);
+    }
     let (verb, stdin) = match verb_of(verb, &args, envelope.persona.as_deref()) {
         Ok(parsed) => parsed,
         Err(r) => return error(&r.code, r.detail),
@@ -208,12 +223,7 @@ pub fn serve(
     };
     let log = match opener(&asker.session_id).open(&envelope.cwd) {
         Ok(Some(log)) => log,
-        Ok(None) => {
-            return error(
-                "event-store-no-repository",
-                "there is no repository to hold the question store",
-            )
-        }
+        Ok(None) => return no_repository(),
         Err(r) => return error(&r.code, r.detail),
     };
     let call = QuestionsRequest {
@@ -233,7 +243,76 @@ pub fn serve(
     }
 }
 
-/// The stable code a refusal message carries in its last `[code]`; `internal` when it holds none (an Event Store failure the contract does not list).
+/// `questions click { id, selected }`: the option the owner picked in the head's own `AskUserQuestion` prompt, which
+/// its confined hook cannot write itself. The asker is the envelope's, never a field of the request. A head whose
+/// launch declared a session folder must show that prompt in its own transcript; this stops a mistaken or careless
+/// sender, not an agent that writes its own transcript. The consent of a merge is therefore never recorded here
+/// (`click-cannot-grant-merge`), and the gate grants no merge from a forwarded `via` either.
+fn click(
+    envelope: &HeadEnvelope,
+    args: &Value,
+    caller: &dyn CallerSource,
+    opener: &dyn Fn(&str) -> Box<dyn LogOpener>,
+) -> (i32, Value) {
+    let (id, selected) = match (required_id(args), text_arg(args, "selected")) {
+        (Ok(id), Some(selected)) => (id, selected),
+        (Err(r), _) => return error(&r.code, r.detail),
+        _ => return error("bad-args", "selected is required and must be a string"),
+    };
+    let checked = match &envelope.session_dir {
+        Some(folder) if !asked_the_owner(folder, &format!("[{id}]"), &selected) => {
+            return error(
+                "click-not-in-transcript",
+                "this head's transcript shows no AskUserQuestion prompt carrying this question id with that answer",
+            )
+        }
+        folder => folder.is_some(),
+    };
+    let asker = match caller.caller() {
+        Ok(asker) => asker,
+        Err(r) => return error(&r.code, r.detail),
+    };
+    let log = match opener(&asker.session_id).open(&envelope.cwd) {
+        Ok(Some(log)) => log,
+        Ok(None) => return no_repository(),
+        Err(r) => return error(&r.code, r.detail),
+    };
+    // A confined head can forge this frame and its transcript, so a land's consent is never taken from it. A read
+    // that fails refuses the click.
+    match super::human_gate::merge_ask(&envelope.cwd, &id) {
+        Ok(None) => {}
+        Ok(Some(option)) => {
+            return error(
+                "click-cannot-grant-merge",
+                format!(
+                    "{id} is the consent of a merge, which a confined head's click never records; the owner answers it on the dashboard or at a terminal: fgos questions answer {id} --option \"{option}\""
+                ),
+            )
+        }
+        Err(r) => return error(&r.code, r.detail),
+    }
+    let cache_dir = envelope.cwd.join(".fgos").join("cache");
+    let questions = Questions {
+        log: log.as_ref(),
+        caller,
+        facts: &questions::HostFacts,
+        checkout: &envelope.cwd,
+        cache_dir: &cache_dir,
+    };
+    match questions.answer_from_tool_result(&id, &selected, ClickRoute::Forwarded { checked }) {
+        Ok(_) => (EXIT_DONE, json!({ "result": "done", "data": { "id": id } })),
+        Err(r) => error(&r.code, r.detail),
+    }
+}
+
+fn no_repository() -> (i32, Value) {
+    error(
+        "store-no-repository",
+        "there is no repository to hold the question store",
+    )
+}
+
+/// The stable code a refusal message carries in its last `[code]`; `internal` when it holds none (a Store failure the contract does not list).
 fn code_of(message: &str) -> String {
     message
         .rsplit_once('[')

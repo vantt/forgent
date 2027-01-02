@@ -1,5 +1,5 @@
-//! A plan's and a discussion's rendered fields: frontmatter lines and the status column of the phase table,
-//! patched in place from the view with every other byte untouched.
+//! A plan's and a discussion's fields: the frontmatter lines and phase statuses a file may carry, and the one line
+//! the door writes back, an end status, patched in place with every other byte untouched.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -194,7 +194,7 @@ pub fn artifact_fields(view: &View, address: &str) -> Fields {
             }
         };
         put("status", a.status.as_deref());
-        if let Some(claim) = &a.claim {
+        if let Some(claim) = view.claim_of(address) {
             put(holder_key(scope), Some(&claim.holder));
             put("host", Some(&claim.host));
             if scope == Scope::Plan {
@@ -216,75 +216,60 @@ pub fn artifact_fields(view: &View, address: &str) -> Fields {
     fields
 }
 
-/// A plan's or discussion's file from the view: the frontmatter lines `status`, `lead`/`planner`, `host`,
-/// `base` and the status column of the plan's phase table are set to the view's values; every other byte
-/// stays. A value the file already carries is left as written; a fact the view does not hold leaves its line
-/// alone. `unknown-item` for an address that is neither a plan nor a discussion.
-pub fn render_artifact(view: &View, address: &str, text: &str) -> Result<String, Refusal> {
-    render_artifact_keeping(view, address, text, false)
+/// The statuses a plan or discussion ends on: the only ones this door writes into an authored file.
+pub const END_STATUSES: [&str; 4] = ["done", "withdrawn", "settled", "paused"];
+
+/// Whether `status` is one a plan or discussion ends on.
+pub fn is_end_status(status: &str) -> bool {
+    END_STATUSES.contains(&status.trim())
 }
 
-/// [`render_artifact`], optionally keeping the claim lines of a file whose claim the record never held
-/// (`keep_unowned_claims`): the record does not own those facts yet, so their lines are not stale.
-pub fn render_artifact_keeping(
-    view: &View,
-    address: &str,
-    text: &str,
-    keep_unowned_claims: bool,
-) -> Result<String, Refusal> {
+/// A plan's or discussion's file from the view: its `status` line is set when the record holds an end status
+/// ([`END_STATUSES`]) the file does not say; every other byte stays. A running status, the holder, the machine,
+/// the base and the phase statuses are facts of the record alone and are never written; a line the file already
+/// carries for one is left as it is. `unknown-item` for an address that is neither a plan nor a discussion.
+pub fn render_artifact(view: &View, address: &str, text: &str) -> Result<String, Refusal> {
     let scope =
         scope_of(address).ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", address))?;
     let wanted = artifact_fields(view, address);
-    let patched = patch_frontmatter(view, address, scope, &wanted, text, keep_unowned_claims);
-    Ok(if scope == Scope::Plan {
-        patch_phase_table(&wanted, &patched)
-    } else {
-        patched
-    })
-}
-
-/// The frontmatter with the view's values set. A fact the view does not hold leaves its line alone, except a
-/// claim fact when the view knows the artifact and holds no claim for it: those lines are stale and go.
-fn patch_frontmatter(
-    view: &View,
-    address: &str,
-    scope: Scope,
-    wanted: &Fields,
-    text: &str,
-    keep_unowned_claims: bool,
-) -> String {
-    let Some(parts) = split(text) else {
-        return text.to_string();
+    let Some(status) = wanted
+        .get("status")
+        .filter(|field| field.text().is_some_and(is_end_status))
+    else {
+        return Ok(text.to_string());
     };
-    // The claim facts are the view's alone once it knows the artifact: one it does not hold has no line.
-    let known = view.artifacts.contains_key(address) && !keep_unowned_claims;
-    let edits: Vec<(&str, Option<&Field>)> = keys_of(scope)
-        .iter()
-        .filter_map(|key| match wanted.get(*key) {
-            Some(field) => Some((*key, Some(field))),
-            None if known && *key != "status" => Some((*key, None)),
-            None => None,
-        })
-        .collect();
-    let front = patch_front(parts.front, keys_of(scope), &edits);
-    format!("{}{front}{}{}", parts.head, parts.close, parts.body)
+    let Some(parts) = split(text) else {
+        return Ok(text.to_string());
+    };
+    let front = patch_front(parts.front, keys_of(scope), &[("status", Some(status))]);
+    Ok(format!(
+        "{}{front}{}{}",
+        parts.head, parts.close, parts.body
+    ))
 }
 
-fn patch_phase_table(wanted: &Fields, text: &str) -> String {
-    let mut out = text.to_string();
+/// What the author of a plan wrote in `text`: the same file without the fields this door writes, the plan's
+/// frontmatter keys and the status of each phase row. A reader that compares two versions of a plan compares these.
+pub fn authored_content(text: &str) -> String {
+    let mut body = text.to_string();
     for row in phase_rows(text).into_iter().rev() {
-        let Some(Field::Str(status)) = wanted.get(&format!("{PHASE_PREFIX}{}", row.id)) else {
-            continue;
-        };
-        if *status == row.status {
-            continue;
-        }
-        // Only the leading status token changes; a note after it, and the cell's padding, stay.
         if row.token.is_empty() {
-            out.replace_range(row.cell, &format!(" {status} "));
+            body.replace_range(row.cell, " - ");
         } else {
-            out.replace_range(row.token, status);
+            body.replace_range(row.token, "-");
         }
     }
-    out
+    let Some(parts) = split(&body) else {
+        return body;
+    };
+    let front: String = parts
+        .front
+        .split_inclusive('\n')
+        .filter(|line| {
+            !PLAN_KEYS
+                .iter()
+                .any(|key| line.strip_prefix(key).is_some_and(|r| r.starts_with(':')))
+        })
+        .collect();
+    format!("{}{front}{}{}", parts.head, parts.close, parts.body)
 }

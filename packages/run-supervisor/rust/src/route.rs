@@ -35,21 +35,48 @@ pub enum CatchUpRefusal {
     Refused(PublishRefusal),
 }
 
+/// Why no head may write a path, as the host says it: the reply's own code and the detail that says what to do
+/// instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathRefusal {
+    pub code: &'static str,
+    pub detail: String,
+}
+
+/// The host's question of [`WritePublisher::refuses_write`].
+pub type RefusesWriteFn = dyn Fn(&Path, &str) -> Option<PathRefusal> + Send + Sync;
 type CatchUpFn = dyn Fn(&Path, &str) -> Result<(), CatchUpRefusal> + Send + Sync;
 type PathCleanFn = dyn Fn(&Path, &str) -> Result<bool, PublishRefusal> + Send + Sync;
 type PathOidFn = dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync;
 type PublishFn = dyn Fn(&Path, &str, &str, &str) -> Result<String, PublishRefusal> + Send + Sync;
-type SaveFn = dyn Fn(&Path, &[String], &str, &str) -> Result<String, PublishRefusal> + Send + Sync;
+type SaveFn = dyn Fn(&Path, &[String], &str, &SaveBy<'_>) -> Result<serde_json::Value, PublishRefusal>
+    + Send
+    + Sync;
+
+/// Who a `session save` commits for.
+pub struct SaveBy<'a> {
+    pub writer: &'a str,
+    /// The head's role.
+    pub role: &'a str,
+    /// The head's writes when its working checkout is its session's own worktree, whose branch the save keeps
+    /// current; `None` for a head that only writes a worktree.
+    pub session_writes: Option<&'a [String]>,
+}
 
 /// The port a head's `session write` is published through, filled by the composition root (`apps/fgos`) with the
 /// paths land and handed to [`main`] as a parameter. This crate commits, fetches and pushes nothing itself.
+/// - `refuses_write(root, path)`: whether the host lets no head write the plain relative `path`, and why. Asked before
+///   the head's grant, so every head gets the same answer.
 /// - `catch_up(root, writer)`: fast-forward the main checkout of `root` to its remote tip, before anything is written.
 /// - `path_clean(root, path)`: `path` has no uncommitted change in that main checkout.
 /// - `path_oid(root, path)`: the git blob id of the content `path` has in that main checkout, read through the Git port.
 /// - `publish(root, path, role, writer)`: commit only `path`, push without force, return the commit.
-/// - `save(checkout, paths, message, writer)`: commit exactly `paths` on the checked-out branch of `checkout` (which must be a linked worktree) with `message`, returning the commit sha.
+/// - `save(checkout, paths, message, by)`: commit exactly `paths` on the checked-out branch of `checkout` (which must
+///   be a linked worktree) with `message`, keep a session worktree's branch current, and return the reply data:
+///   `{commit, paths}`, with `merged` for a merge the save concluded and `refresh` for what the trunk came to.
 #[derive(Clone)]
 pub struct WritePublisher {
+    pub refuses_write: Arc<RefusesWriteFn>,
     pub catch_up: Arc<CatchUpFn>,
     pub path_clean: Arc<PathCleanFn>,
     pub path_oid: Arc<PathOidFn>,
@@ -59,8 +86,8 @@ pub struct WritePublisher {
     pub check_records: Arc<dyn CheckRecords>,
 }
 
-/// The records of green `release check` runs, filled by the composition root (it owns the Event Store): the
-/// original run of exactly `(tip, checks, env)` as its machine and instant, or the write of such a record.
+/// The records of green `release check` runs, filled by the composition root (it owns the Store): the
+/// original run of exactly `(inputs, checks, env)`; the `tip` argument carries the inputs as its machine and instant, or the write of such a record.
 pub trait CheckRecords: Send + Sync {
     fn find(&self, root: &Path, tip: &str, checks: &str, env: &str) -> Option<(String, String)>;
     fn record(&self, root: &Path, tip: &str, checks: &str, env: &str);
@@ -287,6 +314,7 @@ mod tests {
             detail: String::new(),
         };
         let publisher = WritePublisher {
+            refuses_write: Arc::new(|_, _| None),
             catch_up: Arc::new({
                 let unused = unused.clone();
                 move |_, _| Err(CatchUpRefusal::Refused(unused.clone()))

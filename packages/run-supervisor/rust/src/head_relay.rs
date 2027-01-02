@@ -1,12 +1,14 @@
 //! The relay verbs of a head's request socket (`head-request.v1.json`): `land`, `supervisor widen`, `run`,
-//! `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done` and
-//! `session finish`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
+//! `ticket`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done`,
+//! `session finish` and `session hold`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
 //! they come from the sandbox, and turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
-//! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
-//! secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
+//! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, what its branch may land,
+//! the secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
+use fgos_host_runtime::cli_args::reads_as_flag;
 use serde_json::{json, Map, Value};
 
 /// A refused request: a stable code and a plain message.
@@ -26,17 +28,18 @@ impl Refusal {
 }
 
 /// The relay verbs this module answers; every other request verb is not its.
-pub const RELAY_VERBS: [&str; 10] = [
+pub const RELAY_VERBS: [&str; 11] = [
     "land",
     "supervisor widen",
     "run",
-    "request result",
+    "ticket",
     "worktree create",
     "workflow start",
     "workflow gate",
     "metrics record",
     "supervisor done",
     "session finish",
+    "session hold",
 ];
 
 /// Who asks: the envelope's session, never the request.
@@ -54,15 +57,35 @@ pub struct Caller<'a> {
 pub struct CallerPlan {
     pub dir: String,
     pub footprint: Vec<String>,
-    /// The most a case of this plan may be opened with; `None` for a plan with no approved frame (a normal plan).
+    /// The most a case of this plan may be opened with; `None` for a plan with no approved frame on record.
     pub frame_ceiling: Option<FrameCeiling>,
 }
 
-/// The two frame counts a `lane: fast` plan's admission approved, as `supervisor footprint` answers them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl CallerPlan {
+    /// A `lane: fast` plan: the one whose frame came from admission, not from an owner's approval.
+    fn fast_lane(&self) -> bool {
+        self.frame_ceiling
+            .as_ref()
+            .is_some_and(|ceiling| ceiling.approval.is_none())
+    }
+}
+
+/// The case frame approved for a plan, as `supervisor footprint` answers it: by admission for a `lane: fast` plan,
+/// by the owner's approval question for any other.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameCeiling {
     pub dispatches: u64,
     pub mutating_dispatches: u64,
+    /// The owner's approval of a normal plan; `None` for the fast lane's frame.
+    pub approval: Option<FrameApproval>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameApproval {
+    /// The approval question.
+    pub question: String,
+    /// The rigor floors a case may name.
+    pub rigor_floors: Vec<String>,
 }
 
 /// The ceilings of a secretary or supervisor run (`secretary.run.*`).
@@ -84,6 +107,49 @@ pub enum PlanFileLand<'a> {
     Branch { branch: &'a str },
 }
 
+/// What a head's branch may land, as the host reads it: the binding from the head's permission row, the scope from the
+/// workflows of the main checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BranchScope {
+    /// The row declares no worktree, so the head lands no branch.
+    NoBranch,
+    /// Bound to a plan: the branch lands inside the plan's footprint.
+    Plan,
+    /// Bound to a discussion.
+    Discussion(DiscussionScope),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiscussionScope {
+    /// The branches that are the head's own.
+    pub branches: Vec<String>,
+    /// The directory names of the head's own discussions.
+    pub dirs: Vec<String>,
+    /// The head owns a discussion only by its claim (a head on a backlog row): nothing of one is published unless it
+    /// holds that claim while it is published.
+    pub by_claim: bool,
+    /// Set for a head on a backlog row none of whose own discussions on the trunk names that row: its first land.
+    pub first: Option<FirstLand>,
+    /// The branch may change its own directories.
+    pub own: bool,
+    /// The project-relative directories under which the branch may make new directories.
+    pub new_under: Vec<String>,
+    /// The paths the branch changes since its merge base with the target, a rename as both its paths.
+    pub changed: Vec<String>,
+    /// The directories directly under a `new_under` that are not the branch's to make: the merge base or a tip of the
+    /// target known without a fetch (the local branch, the tracking ref) holds them, or another holds their
+    /// discussion's claim.
+    pub held: BTreeSet<String>,
+}
+
+/// What the first land of a head on a row must publish: exactly one new discussion that names the row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FirstLand {
+    pub row: String,
+    /// The new directories (project-relative) whose discussion names the row under `source`.
+    pub naming: Vec<String>,
+}
+
 /// What a head that asks to finish still has to do, as the host reads it.
 pub struct FinishFacts {
     /// What the head worked on (`plan:<dir>`, `discussion:<id>`) and the state the record holds it in.
@@ -97,9 +163,15 @@ pub struct FinishFacts {
 pub trait RelayPorts {
     /// The caller's plan: `plan-not-found` or `plan-ambiguous` when its name resolves to none or several.
     fn plan_of_caller(&self) -> Result<CallerPlan, Refusal>;
-    /// The discussion directory of the calling shaper, read at the tip of `branch`; `land-branch-not-own` when that
-    /// branch holds another head's discussion.
-    fn discussion_of_caller(&self, branch: &str) -> Result<String, Refusal>;
+    /// What the caller's `branch` may land; `land-branch-not-own` when that branch holds another head's discussion.
+    fn land_scope(&self, branch: &str) -> Result<BranchScope, Refusal>;
+    /// Takes for the caller the claim of the discussion in directory `dir`, before anything of it is published; a
+    /// claim it already holds is kept. `Err` is the claim door's refusal.
+    fn claim_discussion(&self, dir: &str) -> Result<(), Refusal>;
+    /// Whether the caller owns a discussion only by its claim, so that it claims each one it publishes.
+    fn publishes_by_claim(&self) -> bool;
+    /// Whether the caller's permission row binds it to a plan.
+    fn plan_bound(&self) -> bool;
     fn secretary_ceilings(&self) -> Result<Ceilings, Refusal>;
     /// Whether `dir` is a linked worktree of the caller's project (absolute, not the project checkout).
     fn linked_worktree(&self, dir: &str) -> bool;
@@ -107,11 +179,14 @@ pub trait RelayPorts {
     fn host_call(&self, argv: &[String], input: Option<&str>) -> Result<Value, Refusal>;
     /// Writes the ticket of the request (`verb`, `argv`), starts its detached runner and answers `{ticket, state}`.
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal>;
-    /// `request result`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
+    /// `ticket`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
     fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal>;
     /// Starts the detached stop of the caller's own session after this request ends, recording `reason`. Whether the
     /// stop started.
     fn stop_self(&self, reason: &str) -> bool;
+    /// Holds the caller's own session against a rotation that can wait, or lets it go (`release`): `{held, until?}`.
+    /// Refused `hold-not-conversation` for a persona no hold would keep.
+    fn hold_session(&self, release: bool) -> Result<Value, Refusal>;
     /// The caller's artifact and everything that still keeps its session open.
     fn finish_facts(&self) -> FinishFacts;
     /// Whether the land may change the plan files it would change: refused by the guard's own code
@@ -120,6 +195,8 @@ pub trait RelayPorts {
     fn plan_file_change(&self, land: &PlanFileLand<'_>) -> Result<(), Refusal>;
 }
 
+/// Where a project keeps its discussions.
+const DISCUSSIONS: &str = "plans/discussions";
 const COORDINATORS: [&str; 2] = ["secretary", "supervisor"];
 const TIERS: [&str; 6] = [
     "nano", "mini", "standard", "advanced", "flagship", "frontier",
@@ -295,13 +372,14 @@ pub fn relay(
         "land" => land(args, caller, ports),
         "supervisor widen" => widen(args, caller, ports),
         "run" => run(args, caller, ports),
-        "request result" => request_result(args, ports),
+        "ticket" => read_ticket(args, ports),
         "worktree create" => worktree_create(args, caller, ports),
         "workflow start" => workflow_start(args, caller, ports),
         "workflow gate" => workflow_gate(args, caller, ports),
         "metrics record" => metrics_record(args, ports),
         "supervisor done" => supervisor_done(args, ports),
         "session finish" => session_finish(args, caller, ports),
+        "session hold" => session_hold(args, ports),
         other => Err(Refusal::new(
             "unknown-verb",
             format!("unknown verb {}", quoted(other)),
@@ -323,12 +401,160 @@ fn footprint_of(ports: &dyn RelayPorts, what: &str) -> Result<Vec<String>, Refus
     Ok(plan.footprint)
 }
 
+/// The footprint of a discussion branch: the head's own directory, and each directory directly under a `new_under`
+/// that the branch makes. Any other directory under a `new_under` is refused by name; a change outside them is left
+/// to the land's own footprint check.
+fn discussion_footprint(
+    branch: &str,
+    scope: &DiscussionScope,
+    writes: &[String],
+) -> Result<Vec<String>, Refusal> {
+    if !scope.branches.iter().any(|own| own == branch) {
+        return Err(Refusal::new(
+            "land-branch-not-own",
+            format!(
+                "branch {} is not this head's own discussion branch ({})",
+                quoted(branch),
+                scope.branches.join(", ")
+            ),
+        ));
+    }
+    if let Some(entry) = scope.new_under.iter().find(|d| !in_grant(d, writes)) {
+        return Err(Refusal::new(
+            "land-scope-over-ceiling",
+            format!(
+                "the workflow lets this branch make directories under {}, outside the paths this role may write",
+                quoted(entry)
+            ),
+        ));
+    }
+    let own: Vec<String> = scope
+        .dirs
+        .iter()
+        .map(|dir| format!("{DISCUSSIONS}/{dir}"))
+        .collect();
+    let under = |path: &str, dir: &str| {
+        path.strip_prefix(dir)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .map(str::to_owned)
+    };
+    let not_own = |what: &str| {
+        Refusal::new(
+            "land-branch-not-own",
+            format!(
+                "the branch changes {}, which is neither its own discussion nor a directory it makes",
+                quoted(what)
+            ),
+        )
+    };
+    let mut footprint = BTreeSet::new();
+    if scope.own {
+        footprint.extend(own.iter().cloned());
+    }
+    for path in &scope.changed {
+        if scope.own && own.iter().any(|dir| under(path, dir).is_some()) {
+            continue;
+        }
+        let Some((parent, rest)) = scope
+            .new_under
+            .iter()
+            .filter_map(|parent| Some((parent, under(path, parent)?)))
+            .max_by_key(|(parent, _)| parent.len())
+        else {
+            continue;
+        };
+        // A file directly under the parent makes no directory; a name the footprint would read as a list or a
+        // pattern would widen it.
+        let child = rest
+            .split_once('/')
+            .map(|(child, _)| child)
+            .ok_or_else(|| not_own(path))?;
+        let dir = format!("{parent}/{child}");
+        if child.contains([',', '*', '?', '[', ']', '{', '}', '\\']) || scope.held.contains(&dir) {
+            return Err(not_own(&dir));
+        }
+        footprint.insert(dir);
+    }
+    // Judged after the changed paths: a directory another holds is the cause to name, not the missing first land.
+    if let Some(first) = &scope.first {
+        match first.naming.as_slice() {
+            [_] => {}
+            [] => {
+                return Err(Refusal::new(
+                    "land-row-discussion-missing",
+                    format!(
+                        "the branch makes no new discussion that names row {} under source",
+                        first.row
+                    ),
+                ))
+            }
+            many => {
+                return Err(Refusal::new(
+                    "land-row-discussion-several",
+                    format!(
+                        "the branch makes {} new discussions that name row {} under source, and only one may: {}",
+                        many.len(),
+                        first.row,
+                        many.join(", ")
+                    ),
+                ))
+            }
+        }
+    }
+    // An empty footprint would hold the land to nothing.
+    if footprint.is_empty() {
+        return Err(not_own(own.first().map_or(branch, String::as_str)));
+    }
+    Ok(footprint.into_iter().collect())
+}
+
+/// The discussion directory names a branch of a head that owns by claim publishes something of: each own one it
+/// changes, and the one its first land makes.
+fn published_by_claim(scope: &DiscussionScope) -> BTreeSet<String> {
+    let changed = |dir: &&String| {
+        let prefix = format!("{DISCUSSIONS}/{dir}/");
+        scope.by_claim && scope.changed.iter().any(|path| path.starts_with(&prefix))
+    };
+    let own = scope.dirs.iter().filter(changed).cloned();
+    let made = scope
+        .first
+        .iter()
+        .flat_map(|first| &first.naming)
+        .filter_map(|dir| dir.rsplit('/').next().map(str::to_owned));
+    own.chain(made).collect()
+}
+
+/// The discussion directory of each listed path that holds something of one; a path that names every discussion at
+/// once names none to claim, and is refused.
+fn discussions_of_paths(paths: &[String]) -> Result<BTreeSet<String>, Refusal> {
+    let mut dirs = BTreeSet::new();
+    for path in paths {
+        let path = path.trim_end_matches('/');
+        if format!("{DISCUSSIONS}/").starts_with(&format!("{path}/")) {
+            return Err(Refusal::new(
+                "land-branch-not-own",
+                format!(
+                    "{} names every discussion, not only this head's own",
+                    quoted(path)
+                ),
+            ));
+        }
+        let under = path
+            .strip_prefix(DISCUSSIONS)
+            .and_then(|rest| rest.strip_prefix('/'));
+        if let Some(rest) = under {
+            dirs.insert(rest.split('/').next().unwrap_or(rest).to_owned());
+        }
+    }
+    Ok(dirs)
+}
+
 fn land(
     args: &Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["branch", "paths", "message"])?;
+    exact_keys(args, &["branch", "paths", "message", "note"])?;
     let (branch, paths, message) = (args.get("branch"), args.get("paths"), args.get("message"));
     if branch.is_none() == paths.is_none() {
         return Err(bad_args("exactly one of branch and paths"));
@@ -338,45 +564,58 @@ fn land(
     }
     no_dash("branch", branch)?;
     no_dash("message", message)?;
+    // A note is prose and may open with a list dash; only `--` would be read as a flag instead of the value.
+    let note = match args.get("note") {
+        None => None,
+        Some(note) => Some(
+            non_empty_str(Some(note))
+                .filter(|n| !reads_as_flag(n) && !n.contains('\0'))
+                .ok_or_else(|| {
+                    bad_args("note must be a non-empty string that does not start with \"--\"")
+                })?,
+        ),
+    };
+    if note.is_some() && branch.is_none() {
+        return Err(bad_args("note goes with a branch"));
+    }
     for p in paths.and_then(Value::as_array).into_iter().flatten() {
         no_dash("paths", Some(p))?;
     }
     let mut argv: Vec<String> = vec!["land".into(), "--json".into()];
-    let (lead, shaper) = (caller.persona == "lead", caller.persona == "shaper");
     if let Some(branch) = branch {
         let branch = branch
             .as_str()
             .filter(|b| is_ref(b))
             .ok_or_else(|| bad_args("branch must be a branch name"))?;
-        if !lead && !shaper {
-            return Err(Refusal::new(
-                "land-branch-lead-only",
-                "only a lead lands a branch",
-            ));
-        }
-        let footprint = if shaper {
-            let dir = ports.discussion_of_caller(branch)?;
-            let own = format!("discussion/{dir}");
-            if branch != own {
+        let mut claims = BTreeSet::new();
+        let footprint = match ports.land_scope(branch)? {
+            BranchScope::NoBranch => {
                 return Err(Refusal::new(
-                    "land-branch-not-own",
-                    format!(
-                        "branch {} is not this shaper's own discussion branch ({own})",
-                        quoted(branch)
-                    ),
-                ));
+                    "land-branch-lead-only",
+                    "this head lands no branch: its permission row declares no worktree",
+                ))
             }
-            format!("plans/discussions/{dir}")
-        } else {
-            footprint_of(ports, "a branch")?.join(",")
+            BranchScope::Plan => footprint_of(ports, "a branch")?.join(","),
+            BranchScope::Discussion(scope) => {
+                let footprint = discussion_footprint(branch, &scope, caller.writes)?.join(",");
+                claims = published_by_claim(&scope);
+                footprint
+            }
         };
         ports.plan_file_change(&PlanFileLand::Branch { branch })?;
+        // Every refusal of the arguments and the branch is behind: the claim comes before anything is published.
+        for dir in &claims {
+            ports.claim_discussion(dir)?;
+        }
         argv.extend([
             "--branch".into(),
             branch.into(),
             "--footprint".into(),
             footprint,
         ]);
+        if let Some(note) = note {
+            argv.extend(["--note".into(), note.into()]);
+        }
     } else {
         let paths = paths
             .and_then(string_array)
@@ -393,8 +632,13 @@ fn land(
         // The plan-file guards run here, before any ticket: land itself reads no plan file.
         ports.plan_file_change(&PlanFileLand::Paths {
             paths: &paths,
-            footprint: lead,
+            footprint: ports.plan_bound(),
         })?;
+        if ports.publishes_by_claim() {
+            for dir in discussions_of_paths(&paths)? {
+                ports.claim_discussion(&dir)?;
+            }
+        }
         argv.extend([
             "--paths".into(),
             paths.join(","),
@@ -682,6 +926,9 @@ fn run(
     if COORDINATORS.contains(&caller.persona) {
         return ports.start_ticket("run", coordinator_run_argv(args, ports)?);
     }
+    if caller.persona == "lead" && args.contains_key("abortSync") {
+        return abort_sync(args, caller, ports);
+    }
     let mut allowed = vec!["prompt", "writes", "input"];
     allowed.extend(LEAD_RUN_TEXT_KEYS);
     allowed.extend(RUN_PASSTHROUGH_KEYS);
@@ -692,8 +939,9 @@ fn run(
             "only a lead, the secretary or the supervisor runs",
         ));
     }
-    if !args.contains_key("prompt") {
-        return Err(bad_args("prompt is required"));
+    // A run with a `sync` and no prompt is sync-only; one with neither has nothing to do.
+    if !args.contains_key("prompt") && !args.contains_key("sync") {
+        return Err(bad_args("prompt is required unless the run only syncs"));
     }
     for key in std::iter::once("prompt").chain(LEAD_RUN_TEXT_KEYS) {
         if args.contains_key(key) && non_empty_str(args.get(key)).is_none() {
@@ -729,8 +977,19 @@ fn run(
     for p in &writes {
         no_dash("writes", Some(&json!(p)))?;
     }
-    // One harness (OS-D21): a lead's phase work is a case's activity, never a bare run that writes.
-    if !writes.is_empty() && !in_case {
+    // One harness (OS-D21): a lead's phase work is a case's activity, never a bare run that writes. A fast-lane plan
+    // opens no case, so its lead's one writing run outside a case is a sync (no prompt) of its own plan worktree.
+    let fast_sync = !writes.is_empty()
+        && !in_case
+        && args.contains_key("sync")
+        && !args.contains_key("prompt")
+        && own_plan_worktree(args, caller, ports).is_ok_and(|(worktree, plan)| {
+            plan.fast_lane()
+                && worktree
+                    .trim_end_matches('/')
+                    .ends_with(&format!("{}-plan", plan.dir))
+        });
+    if !writes.is_empty() && !in_case && !fast_sync {
         return Err(Refusal::new(
             "lead-run-outside-case",
             "a lead's run that writes runs inside a workflow case: propose the slices with `fgos workflow propose --slices <file> --plan plans/<dir>/plan.md`, open the case with the `workflow start` line it prints, then run with --case <caseId> --activity <activity>",
@@ -738,7 +997,8 @@ fn run(
     }
     // The prompt leads: the CLI parser reads a value after `--flag` as that flag's value, so `--json` goes last.
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
-    let mut argv: Vec<String> = vec!["run".into(), text("prompt").unwrap_or_default()];
+    let mut argv: Vec<String> = vec!["run".into()];
+    argv.extend(text("prompt"));
     let mut plan_dir = None;
     if !writes.is_empty() {
         let plan = ports.plan_of_caller()?;
@@ -773,6 +1033,33 @@ fn run(
     }
     argv.push("--json".into());
     ports.start_ticket("run", argv)
+}
+
+/// `run --resume <id> --abort-sync --worktree <w>`: aborts the merge one unit run left open in the lead's own plan
+/// worktree. The host refuses a unit run of another worktree. A plain resume is not this door's.
+fn abort_sync(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["abortSync", "resume", "worktree"])?;
+    if args.get("abortSync") != Some(&Value::Bool(true)) {
+        return Err(bad_args("abortSync is true or absent"));
+    }
+    let id = non_empty_str(args.get("resume"))
+        .ok_or_else(|| bad_args("resume is required: the unit run that left the merge open"))?;
+    no_dash("resume", args.get("resume"))?;
+    let (worktree, _) = own_plan_worktree(args, caller, ports)?;
+    let argv = [
+        "run",
+        "--resume",
+        id,
+        "--abort-sync",
+        "--worktree",
+        worktree,
+        "--json",
+    ];
+    ports.start_ticket("run", argv.map(str::to_owned).to_vec())
 }
 
 /// The worktree a lead's case runs in: a linked worktree of the project whose last segment is the lead's plan
@@ -814,16 +1101,19 @@ fn own_plan_worktree<'a>(
     Ok((worktree, plan))
 }
 
-/// `workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <w>`: opens a conductor case in the
-/// lead's own plan worktree. It answers at once (a guide with activities has no process), so it is no ticket.
+/// `workflow start <guide> --request <r> --frame <f> [--inherit <case>] [--plan plans/<dir>] --worktree <w>`: opens a
+/// conductor case of the lead's own plan in its worktree; the host is always given that plan. It answers at once (a guide with activities has no process), so it is no ticket.
 fn workflow_start(
     args: &Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["guide", "request", "frame", "inherit", "worktree"])?;
-    for key in ["guide", "request", "frame", "inherit"] {
-        let required = key != "inherit";
+    exact_keys(
+        args,
+        &["guide", "request", "frame", "inherit", "plan", "worktree"],
+    )?;
+    for key in ["guide", "request", "frame", "inherit", "plan"] {
+        let required = !matches!(key, "inherit" | "plan");
         if (required || args.contains_key(key)) && non_empty_str(args.get(key)).is_none() {
             return Err(bad_args(format!("{key} must be a non-empty string")));
         }
@@ -831,8 +1121,12 @@ fn workflow_start(
     }
     let (worktree, plan) = own_plan_worktree(args, caller, ports)?;
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+    let own = format!("plans/{}", plan.dir);
+    if args.contains_key("plan") && text("plan").trim_end_matches('/') != own {
+        return Err(bad_args(format!("plan must be the lead's own plan {own}")));
+    }
     if let Some(ceiling) = plan.frame_ceiling {
-        within_ceiling(&text("frame"), ceiling)?;
+        within_ceiling(&text("frame"), &ceiling)?;
     }
     let mut argv: Vec<String> = vec![
         "workflow".into(),
@@ -842,6 +1136,8 @@ fn workflow_start(
         text("request"),
         "--frame".into(),
         text("frame"),
+        "--plan".into(),
+        own,
     ];
     if args.contains_key("inherit") {
         argv.extend(["--inherit".into(), text("inherit")]);
@@ -850,19 +1146,32 @@ fn workflow_start(
     ports.host_call(&argv, None)
 }
 
-/// The frame of a fast-lane case, read strictly: each of the two counts exactly once, a plain integer not above the
-/// ceiling. The workflow parser trims its keys and lets the last duplicate win, so a text with any other character, a
+/// The frame of a case under an approved ceiling, read strictly: each of the two counts exactly once, a plain integer
+/// not above the ceiling, and under an owner's approval one `rigorFloor` not below the approved one. The workflow parser trims its keys and lets the last duplicate win, so a text with any other character, a
 /// repeated key or a form this cannot read is refused with the same code as a count over the ceiling.
-fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
+fn within_ceiling(frame: &str, ceiling: &FrameCeiling) -> Result<(), Refusal> {
     let refused = |why: String| {
-        Refusal::new(
+        match &ceiling.approval {
+        None => Refusal::new(
             "frame-over-fast-lane",
             format!(
                 "a fast-lane plan opens its case with dispatches={} or less and mutatingDispatches={} or less, \
                  each named once: {why}",
                 ceiling.dispatches, ceiling.mutating_dispatches
             ),
-        )
+        ),
+        Some(approval) => Refusal::new(
+            "frame-over-approved",
+            format!(
+                "the owner approved ({}) cases of dispatches={} or less and mutatingDispatches={} or less at \
+                 rigorFloor {}, each named once; a case that needs more is a new approval question: {why}",
+                approval.question,
+                ceiling.dispatches,
+                ceiling.mutating_dispatches,
+                approval.rigor_floors.join("|")
+            ),
+        ),
+    }
     };
     if !frame
         .chars()
@@ -872,19 +1181,29 @@ fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
             "the frame holds a space or another character".into(),
         ));
     }
-    for (key, most) in [
-        ("dispatches", ceiling.dispatches),
-        ("mutatingDispatches", ceiling.mutating_dispatches),
-    ] {
+    let once = |key: &str| {
         let values: Vec<&str> = frame
             .split(',')
             .filter_map(|pair| pair.split_once('='))
             .filter(|(k, _)| *k == key)
             .map(|(_, v)| v)
             .collect();
-        let [value] = values.as_slice() else {
-            return Err(refused(format!("{key} is named {} times", values.len())));
-        };
+        match values.as_slice() {
+            [value] => Ok(*value),
+            _ => Err(refused(format!("{key} is named {} times", values.len()))),
+        }
+    };
+    if let Some(approval) = &ceiling.approval {
+        let floor = once("rigorFloor")?;
+        if !approval.rigor_floors.iter().any(|r| r == floor) {
+            return Err(refused(format!("rigorFloor={floor}")));
+        }
+    }
+    for (key, most) in [
+        ("dispatches", ceiling.dispatches),
+        ("mutatingDispatches", ceiling.mutating_dispatches),
+    ] {
+        let value = once(key)?;
         let count = value
             .bytes()
             .all(|b| b.is_ascii_digit())
@@ -897,20 +1216,18 @@ fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// `workflow gate <case> --worktree <w> --writes <paths> --capability <c>`: the runner's whole-worktree check of a case
+/// `workflow gate <case> --worktree <w> --writes <paths>`: the runner's whole-worktree check of a case
 /// in the lead's own plan worktree, settled as a receipt. The check may run long, so it is a ticket.
 fn workflow_gate(
     args: &Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["case", "worktree", "writes", "capability"])?;
-    for key in ["case", "capability"] {
-        if non_empty_str(args.get(key)).is_none() {
-            return Err(bad_args(format!("{key} must be a non-empty string")));
-        }
-        no_dash(key, args.get(key))?;
+    exact_keys(args, &["case", "worktree", "writes"])?;
+    if non_empty_str(args.get("case")).is_none() {
+        return Err(bad_args("case must be a non-empty string"));
     }
+    no_dash("case", args.get("case"))?;
     let writes = args
         .get("writes")
         .and_then(string_array)
@@ -935,14 +1252,12 @@ fn workflow_gate(
         worktree.into(),
         "--writes".into(),
         writes.join(","),
-        "--capability".into(),
-        text("capability"),
         "--json".into(),
     ];
     ports.start_ticket("workflow gate", argv)
 }
 
-fn request_result(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
+fn read_ticket(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
     exact_keys(args, &["id", "wait"])?;
     let wait = match args.get("wait") {
         None => 0.0,
@@ -1079,6 +1394,17 @@ fn supervisor_done(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<
         data["stopping"] = json!(true);
     }
     Ok(data)
+}
+
+/// `session hold [--release]`: a head keeps, or lets go of, its own session. The caller names no session.
+fn session_hold(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
+    exact_keys(args, &["release"])?;
+    let release = match args.get("release") {
+        None => false,
+        Some(Value::Bool(release)) => *release,
+        Some(_) => return Err(bad_args("release must be true or false")),
+    };
+    ports.hold_session(release)
 }
 
 /// `session finish`: a planner or shaper ends its own session, and only its own, when nothing is outstanding.

@@ -19,3 +19,5 @@ A checkpoint asked for by a confined supervisor or secretary either finishes or 
 # Notes
 
 The 3-minute run used about 24 s of its own CPU time at 2 min 40 s, not counting finished child processes, and ran git children; where the rest went was not measured. It also held the work-item-record lock, so `fgos backlog add` answered lock-busy after 10 s. Speed of the checkpoint itself belongs to goal p-y62qg6h6ql.
+
+Seen again (coach, 2026-12-29, plans/reports/coach-261229-0023-portfolio-read-refused-and-owner-ids-unexplained.md Problem 3): 39 of 48 unsettled verb-timeout friction records name this verb, 2026-12-11 to 2026-12-28. The refusal has an empty detail and no ticket, so a caller cannot tell slow from stuck; `fgos coding verify` already answers a ticket for the same kind of wait. The coach reads the wait as the merge slot and the checkpoint mutex, from the code and records, not from a timing.

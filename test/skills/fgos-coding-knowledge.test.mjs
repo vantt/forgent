@@ -11,7 +11,7 @@ import { macosGap } from '../helpers/macos-gaps.mjs';
 
 function setupGitRepoWithStore() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-knowledge-skill-test-'));
-  // The registry opens only in a repository the Event Store can use: a machine id and the activation fence.
+  // The registry opens only in a repository the Store can use: a machine id and the activation fence.
   initializeWorkRepository(tmpDir);
 
   const readme = path.join(tmpDir, 'README.md');
@@ -27,7 +27,7 @@ function setupGitRepoWithStore() {
 // the fold of an attestation into the unit's capture ids is the documentation
 // crate's (packages/documentation/rust/src/knowledge/fold.rs); here the counts
 // `fgos knowledge status` reads show the writer opened nothing new.
-test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', { skip: macosGap('event-store') }, async () => {
+test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', { skip: macosGap('store') }, async () => {
   const { tmpDir } = setupGitRepoWithStore();
 
   // The existing unit that already carries the claim.
@@ -56,4 +56,16 @@ test('fgos-coding-knowledge grows an existing unit with an evidence line and att
   assert.equal(after.totalDocs, before.totalDocs);
   const committed = execSync(`git show HEAD:${docPath}`, { cwd: tmpDir, encoding: 'utf8' });
   assert.match(committed, /^## Evidence\n\n- 2026-11-13 tsk-skill-flow: /m);
+});
+
+// The host window refuses a named file under `.fgos`, so neither the shared door procedure nor the skill may tell
+// an agent to pass one: every file the procedure names sits in the slip directory.
+test('the doc-writer-door fragment and the knowledge skill name no file under .fgos for a verb to read', () => {
+  const root = path.resolve(import.meta.dirname, '../..');
+  for (const file of ['core/skills/_shared/doc-writer-door.md', 'domains/coding/skills/fgos-coding-knowledge/SKILL.md']) {
+    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    const named = text.match(/--(?:draft|locate|material|input|answer)-?(?:file)?\s+["']?\S*\.fgos\/\S*/g) ?? [];
+    assert.deepEqual(named, [], `${file} passes a file under .fgos`);
+    assert.doesNotMatch(text, /`\.fgos\/runtime\/tmp\/<id>-/, `${file} writes a draft under .fgos`);
+  }
 });

@@ -2,10 +2,12 @@
   "contract": { "id": "lock-registry", "version": 1 },
   "description": "One row per lock. Rust and Node read this file; it is the only list of which locks exist and in which order they may be taken. v3Path is relative to <fgosDir>/locks/, <lockRoot>/ or <runDir>/ as written.",
   "ranks": {
+    "5": { "kinds": ["mutex"], "note": "session-start: held by one start of a head role around everything it claims and places" },
     "10": { "kinds": ["lease"], "note": "runner, gateway" },
     "15": { "kinds": ["lease"], "note": "attempt" },
+    "17": { "kinds": ["mutex"], "note": "work-item-print: one backlog print at a time, held across its land" },
     "20": { "kinds": ["mutex"], "note": "merge-slot--<target>" },
-    "25": { "kinds": ["mutex"], "note": "work-item-checkpoint: one portfolio publish at a time, taken under the merge slot" },
+    "25": { "kinds": ["mutex"], "note": "retired: work-item-checkpoint, no release takes it any more" },
     "30": { "kinds": ["lease"], "note": "dispatch cwd" },
     "40": { "kinds": ["mutex"], "note": "worktree-admin" },
     "50": { "kinds": ["mutex"], "note": "main checkout" },
@@ -13,6 +15,7 @@
     "56": { "kinds": ["mutex"], "note": "work-item-effect--<key>: one verb whose slow part runs outside work-item-record" },
     "57": { "kinds": ["mutex"], "note": "work-item-record: serialises the checks and the append of one work-item write before event-seal; never held across git, network or a merge slot" },
     "58": { "kinds": ["mutex"], "note": "event-seal" },
+    "59": { "kinds": ["mutex"], "note": "claim-ref, presence-ref, mail-body-ref, allocator-seat-ref: local writes of one ref family outside the Store, never held across git transport; taken after event-seal only to finish records made under it, and never two of them" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
     "75": { "kinds": ["mutex"], "note": "lane-door: the machine's seat decision, taken before a seat" },
@@ -72,6 +75,15 @@
       "v3Path": "<lockRoot>/full-suite.lock",
       "owner": "4.2",
       "note": "v1 source: scripts/lib/full-suite-queue.mjs DEFAULT_LOCK_PATH"
+    },
+    {
+      "name": "test-seat",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/test-seat-<seat>.lock",
+      "owner": "4.2",
+      "note": "One seat per test at once on the machine (verify.machine.testsAtOnce), taken after the full-suite seat; the seat `wait` is held shared by a run that waits for one"
     },
     {
       "name": "provider-account",
@@ -162,7 +174,16 @@
       "v3Path": "<fgosDir>/locks/work-item-checkpoint.lock",
       "owner": "work-item",
       "recordHolds": true,
-      "note": "one checkpoint or reverse-loaded session write at a time, from its snapshot to its settle, and no `supervisor widen --withdraw` meanwhile (apps/fgos/src/wiring/backlog_checkpoint.rs); held across git and network on purpose, which work-item-record never is"
+      "note": "retired: no release takes it; the row stays so a hold an older release left is still listed and can be fenced"
+    },
+    {
+      "name": "work-item-print",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 17,
+      "v3Path": "<fgosDir>/locks/work-item-print.lock",
+      "owner": "work-item",
+      "note": "one backlog print at a time, from its fetch to the removal of its worktree; a second one answers busy. Ranks below merge-slot because it is held across the print's land (apps/fgos/src/wiring/backlog_print.rs)"
     },
     {
       "name": "work-item-effect",
@@ -172,7 +193,7 @@
       "v3Path": "<fgosDir>/locks/work-item-effect--<key>.lock",
       "owner": "work-item",
       "recordHolds": true,
-      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
+      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication, and a status write while it is claimed) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
     },
     {
       "name": "work-item-record",
@@ -210,6 +231,24 @@
       "v3Path": "<lockRoot>/fgosd-install.lock",
       "owner": "fgosd",
       "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); serialises installing, replacing and removing the fgosd binary and its OS entry; no process domain is ever declared on it"
+    },
+    {
+      "name": "message-bus",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/message-bus.lock",
+      "owner": "message-bus",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, as for fgosd; held by the fgos-message-bus process for its whole life, so a second one exits; no process domain is ever declared on it"
+    },
+    {
+      "name": "message-bus-open",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/message-bus-open.lock",
+      "owner": "message-bus",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, as for fgosd; held by fgos-message-bus only while it accepts items; a sender probes it and writes nothing while it is free (packages/message-bus/rust/service/src/outbox.rs)"
     },
     {
       "name": "identity-pins",
@@ -316,7 +355,43 @@
       "scope": "repo",
       "rank": 58,
       "v3Path": "<eventOpenRoot>/locks/event-seal.lock",
-      "owner": "event-store"
+      "owner": "store"
+    },
+    {
+      "name": "claim-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/claim-ref.lock",
+      "owner": "work-item",
+      "note": "local writes of the claim refs (apps/fgos/src/wiring/backlog_door.rs)"
+    },
+    {
+      "name": "presence-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/presence-ref.lock",
+      "owner": "identity",
+      "note": "local writes of the presence refs (apps/fgos/src/wiring/presence.rs)"
+    },
+    {
+      "name": "mail-body-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/mail-body-ref.lock",
+      "owner": "mailbox",
+      "note": "local writes of the mail-body ref (apps/fgos/src/wiring/mailbox_body.rs)"
+    },
+    {
+      "name": "allocator-seat-ref",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 59,
+      "v3Path": "<common>/fgos/git/locks/allocator-seat-ref.lock",
+      "owner": "supervision",
+      "note": "local writes of the allocator's seat ref (apps/fgos/src/wiring/allocator_seat.rs)"
     },
     {
       "name": "event-append",
@@ -324,7 +399,7 @@
       "scope": "repo",
       "rank": 70,
       "v3Path": "<eventOpenRoot>/locks/event-append.lock",
-      "owner": "event-store"
+      "owner": "store"
     },
     {
       "name": "repo-config",
@@ -369,6 +444,15 @@
       "note": "new lock, no v1 predecessor; serializes writes to the three global files: ~/.fgos/config.yaml, ~/.fgos/private/accounts.yaml and ~/.fgos/private/gateway-token"
     },
     {
+      "name": "session-start",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 5,
+      "v3Path": "<fgosDir>/locks/session-start--<id>.lock",
+      "owner": "session-host",
+      "note": "new lock, no v1 predecessor; one start at a time per head lineage, <id> is <persona>-<name> (Rust owner apps/fgos/src/wiring/head_session/start.rs)"
+    },
+    {
       "name": "session-rotation",
       "kind": "mutex",
       "scope": "repo",
@@ -384,7 +468,7 @@
       "rank": 80,
       "v3Path": "<fgosDir>/locks/test-deps-map.lock",
       "owner": "coding-pack",
-      "note": "replaced the pid file <map>.lock of the retired Node selector; one writer of the main checkout's .fgos/runtime/test-deps.json at a time (Rust owner domains/coding/rust/src/test/depmap.rs)"
+      "note": "one writer of the main checkout's .fgos/runtime/test-deps.json at a time (Rust owner domains/coding/rust/src/test/depmap.rs)"
     }
   ]
 }

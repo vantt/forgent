@@ -83,7 +83,7 @@ fn write(project: &Path, file: &str, text: &str) {
 /// A project that is not fgOS: authority `active` through `authority.modelDir`, one commit holding an old
 /// violation (`src/adapter/fs.mjs` reaches use-case through no port), a second one adding a new violating edge on that file.
 fn project() -> PathBuf {
-    let project = std::env::temp_dir().join(format!(
+    let project = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-check-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)
@@ -127,7 +127,17 @@ fn project() -> PathBuf {
 }
 
 fn run(project: &Path, args: &[&str], stdin: Option<&str>) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
+    run_on(project, args, stdin, None)
+}
+
+/// [`run`] in a project whose fgOS host is `host`; `None` is a project with no host.
+fn run_on(project: &Path, args: &[&str], stdin: Option<&str>, host: Option<&Path>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+    command.env_remove("FGOS_HOST_BIN");
+    if let Some(host) = host {
+        command.env("FGOS_HOST_BIN", host);
+    }
+    let mut child = command
         .arg("authority")
         .arg("check")
         .args(args)
@@ -263,6 +273,27 @@ fn a_new_exception_line_without_a_backlog_row_fails_and_with_one_passes_and_prin
         "exception-row-unknown"
     );
 
+    // A row the record holds counts with no file on the branch.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let host = project.with_extension("host.sh");
+        write(
+            &project,
+            host.to_str().unwrap(),
+            "#!/bin/sh\n[ \"$3\" = p-aaaaaaaaaa ] && { printf '%s' '{\"id\":\"p-aaaaaaaaaa\",\"status\":\"todo\"}'; exit 0; }\necho 'backlog: unknown-item' >&2\nexit 1\n",
+        );
+        fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+        let output = run_on(&project, &["--diff", "HEAD", "--json"], None, Some(&host));
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let _ = fs::remove_file(&host);
+    }
+
     write(
         &project,
         "plans/backlog/p-aaaaaaaaaa-drop-the-exception.md",
@@ -314,7 +345,7 @@ fn a_plan_read_from_stdin_is_judged_and_a_project_without_a_model_has_nothing_to
         "hexagon/port-wiring src/adapter/new.mjs -> src/core/rule.mjs"
     );
 
-    let none = std::env::temp_dir().join(format!(
+    let none = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-check-none-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)
@@ -365,7 +396,7 @@ fn a_linked_worktree_without_a_fgos_directory_reads_the_configured_model_from_th
     );
 }
 
-/// The event store of a repository: a directory beside its objects, named by the store layout.
+/// The store of a repository: a directory beside its objects, named by the store layout.
 #[test]
 fn a_whole_tree_run_fails_naming_a_status_the_code_contradicts_and_a_consumer_with_no_edge() {
     let project = project();

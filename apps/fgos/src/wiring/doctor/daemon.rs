@@ -497,6 +497,7 @@ mod tests {
                         memory_bytes: None,
                         projects,
                         running: Vec::new(),
+                        parts: Default::default(),
                         problems: Vec::new(),
                     },
                 )

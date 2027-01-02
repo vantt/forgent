@@ -232,8 +232,12 @@ struct Heads {
     activity: BTreeMap<String, Activity>,
     idle: BTreeMap<String, i64>,
     slept: RefCell<Vec<keeper::SleepOrder>>,
+    held: std::collections::BTreeSet<String>,
 }
 impl keeper::Sleepers for Heads {
+    fn may_retire(&self, role: &str) -> bool {
+        !self.held.contains(role)
+    }
     fn activity(&self, role: &str) -> Activity {
         self.activity
             .get(role)
@@ -437,6 +441,24 @@ fn a_head_on_an_old_release_is_rotated_once_when_idle_never_mid_turn_and_a_curre
         .borrow()
         .iter()
         .all(|o| o.role != "head:lead-stale-idle"));
+    // A head held by its talk is neither rotated nor marked ordered, so a later tick asks again.
+    let holding = Heads {
+        held: ["head:lead-stale-idle".to_owned()].into(),
+        activity: heads.activity.clone(),
+        ..Heads::default()
+    };
+    let again = Releases {
+        active: Some("act-b".into()),
+        started: started.clone(),
+        ..Releases::default()
+    };
+    keeper::run_release_rotations(&keeper::record_heads(&records), &none, &holding, &again);
+    assert!(again
+        .rotated
+        .borrow()
+        .iter()
+        .all(|o| o.role != "head:lead-stale-idle"));
+    assert!(!again.ordered.borrow().contains_key("head:lead-stale-idle"));
     let unreadable = Releases {
         started,
         ..Releases::default()
@@ -903,8 +925,8 @@ impl Portfolio for Fake {
                 source: vec!["p-a".into()],
                 lead: None,
                 host: None,
-                prefer_host: None,
                 lane: None,
+                halt: None,
                 phases: vec![],
             }],
             vec![],
@@ -912,6 +934,12 @@ impl Portfolio for Fake {
     }
 }
 impl Admission for Fake {
+    fn list(&self) -> Result<fgos_supervision::wake::MachineList, String> {
+        Ok(fgos_supervision::wake::MachineList {
+            plans: vec!["plan-a".to_owned()],
+            unlisted: "held-not-listed".to_owned(),
+        })
+    }
     fn machine(&self) -> Result<String, String> {
         Ok("m1".to_owned())
     }
@@ -980,46 +1008,10 @@ impl Telemetry for Fake {
     fn emit(&self, _: &WakeSpan) {}
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn the_queue_adapter_encodes_logical_ids_stably_without_colliding_domain_keys() {
     // Queue boundary proof: use the real raise door, including deduplication after handling.
-    use fgos_event_store::layout::Layout;
-    use fgos_supervision::queue::Queue;
-    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
-    let root = std::env::temp_dir().join(format!("keeper-queue-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    struct Fixture(std::path::PathBuf);
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let fixture = Fixture(root);
-    let output = Command::new("git")
-        .args(["init", "-q"])
-        .arg(&fixture.0)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let layout = Layout::from_common_dir(Some(&fixture.0.join(".git"))).unwrap();
-    let fence = fixture.0.join(".fgos/locks/activation.lock");
-    fs::create_dir_all(&fence).unwrap();
-    fs::write(
-        fence.join("TOMBSTONE"),
-        "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
-    )
-    .unwrap();
-    fs::create_dir_all(layout.root.join("locks")).unwrap();
-    for path in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let queue = Queue::open(&layout, "keeper-test", "keeper-test").unwrap();
+    let queue = crate::memory_clone::MemoryClone::new("keeper-test", 1).queue();
     let mut decision = Decision {
         item: "a:b".into(),
         step: "c".into(),
@@ -1083,6 +1075,7 @@ fn the_wake_door_admits_then_runs_keeper_ports_and_only_then_considers_superviso
     let ports = wake::ScheduledPorts {
         admission: &admission,
         keeper: f.ports(),
+        moot: &|| {},
     };
     assert_eq!(
         wake::wake(
@@ -1336,8 +1329,10 @@ mod event_rules {
         mailed: RefCell<Vec<(String, String)>>,
         /// The personas with no head to mail.
         headless: RefCell<Vec<String>>,
-        /// This project has a head waiting marker; `admissions` counts the runs of admission without a wake.
+        /// This project has a head waiting marker, and this machine's list holds an entry not started;
+        /// `admissions` counts the runs of admission without a wake.
         head_waits: RefCell<bool>,
+        listed: RefCell<bool>,
         admissions: RefCell<u32>,
     }
 
@@ -1428,8 +1423,8 @@ mod event_rules {
         }
     }
     impl Wake for World {
-        fn head_waits(&self) -> bool {
-            *self.head_waits.borrow()
+        fn awaits_admission(&self) -> bool {
+            *self.head_waits.borrow() || *self.listed.borrow()
         }
         fn admit_waiting(&self) {
             *self.admissions.borrow_mut() += 1;
@@ -1626,6 +1621,19 @@ mod event_rules {
         let gone = run(&w, &s);
         assert_eq!((gone.cleaned, gone.errors, gone.kept.len()), (0, 0, 0));
         assert_eq!(w.handled.borrow().len(), 3);
+    }
+
+    #[test]
+    fn a_release_request_is_left_to_the_release_job_while_a_failed_release_wakes_the_supervisor() {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "release-requested", "release", "t1");
+        let s = settings(Action::WakeSupervisor);
+        let quiet = run(&w, &s);
+        assert_eq!((quiet.woke, quiet.notified), (0, 0));
+        assert!(w.wakes.borrow().is_empty() && w.handled.borrow().is_empty());
+        open(&w, "release-failed", "keeper-release-1", "t2");
+        assert_eq!(run(&w, &s).woke, 1);
     }
 
     #[test]
@@ -1862,6 +1870,23 @@ mod event_rules {
         assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (0, 1));
     }
 
+    // The waiting head's test proves no start for an entry of the list, which raises no event and has no marker.
+    #[test]
+    fn a_run_that_woke_nobody_runs_admission_once_for_a_listed_entry_not_started() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        *w.listed.borrow_mut() = true;
+        *w.head_waits.borrow_mut() = true;
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 1, "one for both reasons");
+        *w.head_waits.borrow_mut() = false;
+        run(&w, &s);
+        assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (2, 0));
+        *w.listed.borrow_mut() = false;
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 2, "an empty list costs none");
+    }
+
     #[test]
     fn a_review_starts_at_once_stays_single_while_in_flight_and_settles_once_with_done_recorded() {
         let (w, s) = review_world();
@@ -2092,7 +2117,6 @@ mod event_rules {
             holder: "lead".into(),
             host: "m2".into(),
             pin: None,
-            prefer: None,
         });
         open(&w, "claim-holder-stale", "plan:a", "2026-12-21T01:00:00Z");
         (w, settings(Action::WakeSupervisor))

@@ -1,0 +1,1 @@
+- Fixed: a store sync no longer starts one git process per commit of an event ref's whole history when the own ref is ahead of the remote, which made a sync take many minutes, hold the publication lock and fail other syncs with `store-lock-timeout`.

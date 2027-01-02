@@ -13,9 +13,6 @@ footprint:
   - domains/coding/AGENTS.md
   - domains/coding/task-specs/implement-item.md
   - changelog.d/261216-1419-land-never-drops-conflicting-edits.md
-lead: head:lead-forgent-261216-1419-land-n-f0961
-host: fg-server2-jdp2bv
-base: 1a6b851bdbfae8e5be3da596b8932485e04d60fb
 source:
   - p-2sckfs43kh
 created: 2026-12-16

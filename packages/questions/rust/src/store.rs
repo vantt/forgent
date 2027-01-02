@@ -4,7 +4,7 @@ use crate::record::{
     Acked, Answered, Asked, Cancelled, Defaulted, DeliveryPending, Event, DELIVERY_PENDING,
 };
 use crate::refusal::Refusal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,13 +16,22 @@ pub struct LoggedEvent {
     pub payload: Value,
 }
 
-/// The stream of one clone. The host implements it over the Event Store; a refusal of the store passes
-/// through with its own code (`event-store-*`).
+/// The stream of one clone. The host implements it over the Store; a refusal of the store passes
+/// through with its own code (`store-*`).
 pub trait QuestionLog {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal>;
     /// Every event of the stream the clone holds, in the store's order (never by timestamp).
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal>;
-    /// Whether the store behind the log runs on this platform; a host over the Event Store answers for it.
+    /// The fold of the stream. A log that keeps it answers without reading the events.
+    fn folded(&self) -> Result<Fold, Refusal> {
+        Ok(fold(&self.read()?))
+    }
+    /// At least the questions in one of `states`, in the order they were asked. A log that keeps the fold reads
+    /// only those.
+    fn folded_in(&self, _states: &[State]) -> Result<Fold, Refusal> {
+        self.folded()
+    }
+    /// Whether the store behind the log runs on this platform; a host over the Store answers for it.
     fn platform_supported(&self) -> bool {
         true
     }
@@ -33,7 +42,7 @@ pub trait LogOpener: Send + Sync {
     fn open(&self, dir: &Path) -> Result<Option<Box<dyn QuestionLog>>, Refusal>;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
     Open,
@@ -44,7 +53,7 @@ pub enum State {
 }
 
 /// One question as the fold knows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     pub state: State,
@@ -58,7 +67,7 @@ pub struct Question {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answered>,
     /// Answers that lost to `answer` (two machines answered before they synced).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Answered>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acked: Option<Acked>,
@@ -78,6 +87,17 @@ impl Fold {
         self.by_id.get(id)
     }
 
+    /// The fold holding `questions`, given in the order they were asked.
+    pub fn from_questions(questions: impl IntoIterator<Item = Question>) -> Self {
+        let mut fold = Self::default();
+        for question in questions {
+            let id = question.asked.id.clone();
+            fold.order.push(id.clone());
+            fold.by_id.insert(id, question);
+        }
+        fold
+    }
+
     /// In the order they were asked.
     pub fn questions(&self) -> impl Iterator<Item = &Question> {
         self.order.iter().filter_map(|id| self.by_id.get(id))
@@ -91,6 +111,15 @@ impl Fold {
 pub fn fold(events: &[LoggedEvent]) -> Fold {
     let mut out = Fold::default();
     for event in events {
+        out.apply(event);
+    }
+    out
+}
+
+impl Fold {
+    /// One more event, under the rules of [`fold`].
+    pub fn apply(&mut self, event: &LoggedEvent) {
+        let out = self;
         // Delivery metadata is not a lifecycle transition or an Observe kind.
         if event.event_type == DELIVERY_PENDING {
             if let Ok(pending) = serde_json::from_value::<DeliveryPending>(event.payload.clone()) {
@@ -100,10 +129,10 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
                     }
                 }
             }
-            continue;
+            return;
         }
         let Some(event) = Event::parse(&event.event_type, &event.payload) else {
-            continue;
+            return;
         };
         match event {
             Event::Asked(asked) => {
@@ -126,7 +155,7 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
             }
             Event::Answered(answered) => {
                 let Some(question) = out.by_id.get_mut(&answered.id) else {
-                    continue;
+                    return;
                 };
                 match question.state {
                     State::Open | State::Defaulted => {
@@ -175,5 +204,4 @@ pub fn fold(events: &[LoggedEvent]) -> Fold {
             }
         }
     }
-    out
 }

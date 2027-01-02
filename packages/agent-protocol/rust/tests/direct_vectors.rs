@@ -275,3 +275,18 @@ fn a_402_error_status_is_usage_limit_and_a_recovered_turn_hides_an_earlier_error
     );
     assert_eq!(adapter.provider_signal("", recovered), None);
 }
+
+#[test]
+fn a_last_error_event_with_no_status_is_the_providers_fault_even_on_exit_0() {
+    let adapter = adapter_for("pi");
+    let dropped = concat!(
+        r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"Decode transfer failed: NIXL_ERR_REMOTE_DISCONNECT"}}"#,
+        "\n",
+        r#"{"type":"agent_settled","aborted":false}"#,
+        "\n"
+    );
+    assert_eq!(
+        adapter.stdout_stop(dropped),
+        Some(BlockedReason::ProviderError)
+    );
+}

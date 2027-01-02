@@ -119,7 +119,7 @@ verbs:
       - fgos coding authority render --preview-holder .fgos/runtime/tmp/holder-preview.md
     check:
       effect: write
-      description: 'Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project''s event store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.'
+      description: 'Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project''s store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.'
       parameters:
         type: object
         properties:
@@ -128,7 +128,7 @@ verbs:
             description: Judge every covered file of the working tree.
           record:
             type: boolean
-            description: 'With --all: append the score to the project event store and compare it with the previous one; exits 0 whatever the counts.'
+            description: 'With --all: append the score to the project store and compare it with the previous one; exits 0 whatever the counts.'
           diff:
             type: string
             description: Judge the working tree against the tree at this commit (any revision git resolves).
@@ -145,7 +145,7 @@ verbs:
       - fgos coding authority check --diff origin/main
       - fgos coding authority check --plan --input plan-rows.json --json
   guide:
-    changes: locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing, except that --all --record appends one authority.score-measured event to the project's event store.
+    changes: locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing, except that --all --record appends one authority.score-measured event to the project's store.
     prerequisites: 'None: where the project has no model, locate and model answer authority: inactive. render needs a checkout that holds the component authority model.'
     exitCodes:
     - 0 answered, with zero or more matches, or inactive where there is no model; declare wrote its row; render wrote the views or found no drift
@@ -216,8 +216,8 @@ verbs:
   externalEffect: false
   paginated: false
 - name: test
-  invoke: fgos coding test <plan [--base <ref>] [--defer-over <s>]|run [--base <ref>] [--only node|rust] [--defer-over <s>] [--record] [-- <runner args>]|refresh [-- <runner args>]|report>
-  description: 'Select and run the tests a change can reach. plan answers which test files the dependency map ties to the changed paths (each with its reason), which heavy ones wait for the full run, and which Rust crates the change reaches; a base that does not resolve, no change at all or no map answers the whole suite. run runs the project''s declared Node runner over the chosen files (the runner arguments after -- pass unchanged) and cargo test over the reached crates, inside the machine-wide full-suite queue when the job is suite-sized (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and through a local sccache when the global-only verify.compileCache is sccache), and runs at most ten failing files once more (a pass then is green but flaky). refresh runs the whole suite recording what each test file reads and rebuilds the map; report summarises the recorded runs.'
+  invoke: fgos coding test <plan [--base <ref>] [--scope own|affected|all] [--defer-over <s>]|run [--base <ref>] [--only <adapter>] [--scope own|affected|all] [--compile-cache] [--defer-over <s>] [-- <runner args>]|report>
+  description: 'Select and run the tests a change can reach. plan answers, per adapter, which units are chosen (each with its reason), which heavy ones wait for the full run, and which changed paths nothing lists. A unit is chosen when a list kept of it names a changed path or when its adapter reaches it: Rust by the crate graph (a changed lock whose links alone moved, or a file of no crate, leaves a crate out only where its lists hold), Node when it has no complete list, a declared adapter when no complete list of it holds; a base that does not resolve or no change at all answers the whole suite. run runs each adapter''s runner over its chosen units (the runner arguments after -- pass unchanged), inside the machine-wide full-suite queue when the job is suite-sized, never running more tests at once than the test seats it holds (verify.machine.testsAtOnce for all runs together) (else its cargo child takes one of the queue''s build seats; every cargo child builds with a bounded job count, and, when asked with --compile-cache and the machine allows it, through a local sccache), runs at most ten failing files once more (a pass then is green but flaky), and keeps every run''s results in the result store, with the lists of what its tests read when --record asks for them. report summarises the recorded runs.'
   parameters:
     type: object
     properties:
@@ -227,7 +227,6 @@ verbs:
         enum:
         - plan
         - run
-        - refresh
         - report
     positional:
     - sub
@@ -236,18 +235,24 @@ verbs:
   examples:
   - fgos coding test plan --base origin/main
   - fgos coding test run --base origin/main -- --test-concurrency=4
-  - fgos coding test refresh
   - fgos coding test report --json
   subcommands:
     plan:
       effect: read
-      description: 'Print what a change selects against the base: the changed paths, each selected test file with its reason, the heavy files deferred, and the Rust crates reached; --json answers the same in an envelope.'
+      description: 'Print what a change selects against the base: the changed paths, per adapter the chosen units with their reasons and the heavy ones deferred, and the paths nothing lists; --json answers the same in an envelope.'
       parameters:
         type: object
         properties:
           base:
             type: string
             description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
+          scope:
+            type: string
+            description: 'How widely tests are chosen: own is the changed tests and the tests of the package a changed file is in (as affected where no package is known), affected (the default) is everything the change can reach, all is everything.'
+            enum:
+            - own
+            - affected
+            - all
           defer-over:
             type: number
             description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).
@@ -256,7 +261,7 @@ verbs:
       - fgos coding test plan --base origin/main --json
     run:
       effect: write
-      description: Run the plan. The Node runner gets the chosen files then the arguments after --; cargo test gets the reached crates. --record also records what each chosen file reads and replaces the map entries of the files that passed.
+      description: 'Run the plan. Each adapters runner gets its chosen units then the arguments after --. Every run keeps how each unit answered; only a run with --record records what each unit read.'
       parameters:
         type: object
         properties:
@@ -265,32 +270,31 @@ verbs:
             description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
           only:
             type: string
-            description: Run only the node or the rust side.
+            description: 'Run only the adapter of this name: a language of the project, or a name under verify.tests.adapters.'
+          scope:
+            type: string
+            description: 'How widely tests are chosen: own is the changed tests and the tests of the package a changed file is in (as affected where no package is known), affected (the default) is everything the change can reach, all is everything.'
             enum:
-            - node
-            - rust
+            - own
+            - affected
+            - all
+          record:
+            type: boolean
+            description: 'Record what each test reads and keep it as the list later runs select by: Rust test binaries are traced and Node tests record, which costs time, so the nightly full run asks for it and no other run does. Without it a test is chosen by the crate graph (Rust) or by the lists already kept, and one with none runs (Node).'
+          compile-cache:
+            type: boolean
+            description: 'Build this run through the local sccache when the machine allows it (verify.compileCache is not off); without a usable sccache the run goes on and says why.'
           defer-over:
             type: number
             description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).
-          record:
-            type: boolean
-            description: Record what each chosen file reads and update the map entries of the files that passed.
         required: []
       examples:
       - fgos coding test run --base origin/main
+      - fgos coding test run --base HEAD --record
       - fgos coding test run --only node -- --test-name-pattern=parser
-    refresh:
-      effect: write
-      description: Run the whole Node suite with every file recording what it reads, audit the old map against the record, and rebuild the map at HEAD. Waits for the machine-wide full-suite queue.
-      parameters:
-        type: object
-        properties: {}
-        required: []
-      examples:
-      - fgos coding test refresh
     report:
       effect: read
-      description: 'Summarise the recorded runs: how often the whole suite ran and why, wall time per run, the selected share of the suite and the heavy files deferred.'
+      description: 'Summarise the recorded runs: how often the whole suite ran and why, wall time per run, the selected share of the suite, the heavy files deferred, the share of time skipping would save, the median unit time, reruns of the same inputs and contradictions between them, and what a fingerprint does not see.'
       parameters:
         type: object
         properties: {}
@@ -298,38 +302,45 @@ verbs:
       examples:
       - fgos coding test report --json
   guide:
-    changes: plan and report write nothing. run and refresh write the run metrics line and, when recording, the dependency map under the main checkout's .fgos/runtime; the test runner and cargo write what they write.
-    prerequisites: The project declares its Node runner in verify.tests.node.run when it has Node test files (else run refuses node-runner-undeclared), and verify.tests.rust.artifacts in a Cargo workspace before recording (else artifacts-undeclared).
+    changes: plan and report write nothing. run writes the run metrics line and the result store under the main checkout's .fgos/runtime; the test runner and cargo write what they write.
+    prerequisites: The project declares its Node runner in verify.tests.node.run when it has Node test files (else run refuses node-runner-undeclared).
     exitCodes:
     - 0 answered, or every test run passed (a file that passed only on its rerun counts as passed)
     - '1 a test failed (or the exit of the runner or cargo); 128+n when signal n ended the run'
     - '4 refused: unknown sub-command or option, or a bad flag value'
-    - '2 refused by code: settings-invalid, node-runner-undeclared, artifacts-undeclared, no-tests, queue-unavailable'
-    next: Run the deferred heavy files in the full run; refresh the map when report shows many unmapped files.
+    - '2 refused by code: settings-invalid, node-runner-undeclared, no-tests, queue-unavailable'
+    next: Run the deferred heavy files in the full run; read the reasons of a unit that runs more often than expected.
   touchesState: false
   externalEffect: true
   paginated: false
 - name: verify
   effect: write
-  invoke: fgos coding verify [--base <ref>]
-  description: 'Run the project''s declared checks (verify.checks) in this worktree, in order, with no shell, stopping at the first that fails, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos request result reads.'
+  invoke: fgos coding verify [--base <ref>] [--moment <name>] [--dirty]
+  description: 'The one command before a land. Run the checks of one moment (--moment, default before-land: verify.moments.before-land, else verify.moments.land (its old name, said in the answer), else verify.checks, else the pack''s defaults; after-unit, after-phase and before-release have pack defaults too) in this worktree, group by group, with no shell: every check of a group runs, a new red ends the run after its group and the answer names what did not start. A red check runs again in a clean checkout of the merge base (only red checks do): red there too with the same failing test names is trunk red and does not fail the branch; green there, a further failing name, or a red that names no failing test fails it. Record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence; after a unit or a phase (--moment after-unit or after-phase) --dirty verifies the uncommitted tree instead, which must end as it started, with evidence named by its content, and evidence that cannot be written is then a note, not a refusal. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos ticket reads; --base and --moment go with it.'
   parameters:
     type: object
     properties:
       base:
         type: string
-        description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
+        description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main). Its merge base with HEAD is the branch point red checks are compared with.'
+      moment:
+        type: string
+        description: 'The moment whose groups run, from verify.moments (default: before-land; land is its old name). The pack has a default order for after-unit, after-phase, before-land and before-release; any other name must be written.'
+      dirty:
+        type: boolean
+        description: 'Verify the uncommitted tree as it stands; only with --moment after-unit or after-phase, and only in this process: a lead''s ticket does not carry it.'
     required: []
   examples:
   - fgos coding verify --base origin/main --json
+  - fgos coding verify --moment after-unit --dirty
   guide:
     changes: Writes one evidence file under the main checkout's .fgos/runtime/coding/verify/<tree>/; the checks write what they write.
-    prerequisites: The project declares verify.checks; the worktree is clean (committed).
+    prerequisites: The project declares verify.checks, or uses a language the pack has default checks for (Rust); the worktree is clean (committed), unless --dirty is asked after a unit or a phase.
     exitCodes:
-    - 0 every check passed; the evidence records passed
-    - 1 a check failed; the evidence records failed
+    - 0 every check passed, or each red one is trunk red; the evidence records passed
+    - 1 a check has a new red, or a red that could not be compared; the evidence records failed
     - '4 refused: unknown option'
-    - '2 refused by code: verify-checks-undeclared, verify-base-unresolvable, verify-tree-dirty, verify-tree-changed, verify-nested, verify-interrupted, verify-evidence-unwritable, settings-invalid'
+    - '2 refused by code: verify-checks-undeclared, verify-base-unresolvable, verify-tree-dirty, verify-tree-changed, verify-nested, verify-interrupted, verify-evidence-unwritable, verify-moment-unknown, verify-dirty-moment, settings-invalid'
     next: Land the branch when the evidence records passed for its tree.
   touchesState: false
   externalEffect: true
@@ -344,4 +355,4 @@ permissions:
   - prefix: coding verify
     decision: allow
     ticket:
-      flags: [base]
+      flags: [base, moment]

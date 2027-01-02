@@ -1,0 +1,86 @@
+# Project configuration to apply AFTER every machine that shares this origin has activated the release of plan
+# 261229-2303 (follow-up step 2). Only the keys that change are listed; every other key of .fgos/config.yaml stays.
+# An older release refuses these keys or flags, so nothing here may land before step 1 is confirmed.
+#
+# Removed: verify.moments.land (now before-land) and the `tests` entry of verify.checks (the pack's own `tests`
+# check runs the same command with --compile-cache).
+# Not a config change: the nightly full run already passes --record (scripts/nightly-full-suite.mjs).
+# After editing run `fgos config refresh-docs`: test/config/committed-config-render.test.mjs refuses stale doc lines.
+runner:
+  capabilities:
+    # The same line for each capability that has `unitVerify` today.
+    fgos-coding-implement:
+      unitVerify: fgos coding verify --moment after-unit --dirty
+    code:implement:
+      unitVerify: fgos coding verify --moment after-unit --dirty
+    code:test:
+      unitVerify: fgos coding verify --moment after-unit --dirty
+    code:refactor:
+      unitVerify: fgos coding verify --moment after-unit --dirty
+    coding:implement:
+      unitVerify: fgos coding verify --moment after-unit --dirty
+verify:
+  checks:
+    - name: plan-contract
+      run: [fgos, coding, plan, check, --diff, "{base}"]
+    - name: authority
+      run: [fgos, coding, authority, check, --diff, "{base}"]
+    - name: fmt
+      run: [cargo, fmt, --all, --check]
+    - name: citations
+      run: [node, scripts/check-decision-citation-drift.mjs]
+  moments:
+    after-unit:
+      - [tests-own]
+    after-phase:
+      - [plan-contract, authority, fmt, citations]
+      - [tests-affected]
+    before-land:
+      - [plan-contract, authority, fmt, citations, clippy]
+      - [tests]
+    before-release:
+      - [tests-all]
+  tests:
+    adapters:
+      rust:
+        # The number of the nextest runner today; without it the default is three quarters of the cores (18 of 24).
+        parallel: 24
+    rust:
+      # From reports/tracing/result.md: red only when traced, or much slower traced.
+      untraced:
+        - "fgos-checkout::test::all"
+        - "fgos-coding::test::all"
+        - "fgos-execution-engine::test::confinement_cleanup"
+        - "fgos-execution-engine::test::unit_run"
+        - "fgos-git::test::all"
+        - "fgos-git::test::land"
+        - "fgos-git::test::publication"
+        - "fgos-git::test::worktree"
+        - "fgos-holder-lock::lib::fgos_holder_lock"
+        - "fgos-holder-lock::test::all"
+        - "fgos-land::test::land"
+        - "fgos-process::test::all"
+        - "fgos-run-supervisor::test::all"
+        - "fgos-store-git::test::checkpoint"
+        - "fgos-store-open::test::conversion"
+        - "fgos-store-open::test::git_pace"
+        - "fgos-store-open::test::lost_writer"
+        - "fgos-store-open::test::window"
+        - "fgos-supervision::test::all"
+        - "fgos::bin::fgos"
+        - "fgos::test::all"
+        - "fgos::test::allocator_two_machines"
+        - "fgos::test::backlog_checkpoint"
+        - "fgos::test::backlog_door"
+        - "fgos::test::message_bus"
+        - "fgos::test::message_bus_notice"
+        - "fgos::test::session_write_publish"
+        - "fgos::test::store_link"
+        - "fgos::test::supervision_verbs"
+release:
+  # The two `coding test run` checks become one verify at the release moment; fmt and the authority score stay as their
+  # own checks (test/config/verify-regenerate-formats-rust.test.mjs names the fmt one).
+  checks:
+    - [env, -u, FGOS_STATE_ROOT, TMPDIR=/var/tmp/r, fgos, coding, verify, --moment, before-release, --base, HEAD]
+    - [fgos, coding, authority, check, --all, --record]
+    - [cargo, fmt, --all, --check]

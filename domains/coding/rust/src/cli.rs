@@ -2,8 +2,14 @@
 //! host's doors read one flag table), the verb a call names and the flags that verb's sub-command declares. The host
 //! refuses a call outside the table before the pack runs; the pack checks again for a direct run.
 
+use fgos_host_runtime::child_env::{ONLY_TESTS_VAR, ONLY_TEST_IDS_VAR};
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
+use fgos_host_runtime::verify_contract::{
+    TestIdentity, BASE_ENV, BRANCH_SCOPE, CHANGED_FILES_ENV, ENV_NAMES, MOMENT_ENV, REPORT_ENV,
+    SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
+};
+use fgos_run_supervisor::ticket_progress::HEAD_TICKET_PROGRESS_ENV;
 use std::ffi::OsString;
 
 /// The pack's name: the host's selector and the `domains/<name>/` directory.
@@ -68,14 +74,17 @@ pub fn run_pack_verb(args: &[OsString], root: Result<std::path::PathBuf, String>
     let outcome = (|| -> Result<i32, Failure> {
         let base = base_of(
             call.value("base").map_err(Failure::Usage)?,
-            std::env::var("FGOS_RELEASE_BASE").ok(),
+            std::env::var(BASE_ENV)
+                .ok()
+                .filter(|b| !b.is_empty())
+                .or_else(|| std::env::var("FGOS_RELEASE_BASE").ok()),
         );
         let json = call.switch("json").map_err(Failure::Usage)?;
         let root = root.map_err(Failure::Unexpected)?;
         let main =
             crate::authority::model_dir::main_checkout(&root).map_err(Failure::Unexpected)?;
         match (args[0].to_string_lossy().as_ref(), call.sub_word()) {
-            ("verify", _) => verify_verb(&root, &main, &base, json),
+            ("verify", _) => verify_verb(&call, &root, &main, &base, json),
             ("test", Some("report")) => {
                 let (text, summary) = crate::test::run::report(&main);
                 print_answer(json, &summary, &text)
@@ -227,11 +236,22 @@ fn test_verb(
     base: String,
     json: bool,
 ) -> Result<i32, Failure> {
-    use crate::test::{depmap, plan, run, select, toolchain};
+    use crate::test::{adapter, plan, run};
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
-    let languages = toolchain::project_languages(root).map_err(settings_refusal)?;
-    let toolchains = toolchain::toolchains(&languages);
-    let all_tests = toolchain::discover_tests(&toolchains, root, &settings);
+    let languages = adapter::project_languages(root).map_err(settings_refusal)?;
+    let adapters = adapter::registry(&languages, &settings);
+    let mut listed = std::collections::BTreeMap::new();
+    for one in &adapters {
+        let units = adapter::listed_units(one.as_ref(), root, &settings).map_err(|detail| {
+            Failure::Refused(crate::test::run::Refusal {
+                code: "tests-not-listed",
+                detail,
+            })
+        })?;
+        if let Some(units) = units {
+            listed.insert(one.name().to_owned(), units);
+        }
+    }
     // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
     let before = call.flags().positional.len().saturating_sub(1);
     if before > 0 {
@@ -240,25 +260,42 @@ fn test_verb(
         )));
     }
     let rest = call.arguments();
-    let graph = |root: &std::path::Path| toolchain::workspace_crates(root);
+    // Read before the contract is scrubbed. A unit's verify names the file; a gate under a ticket inherits it.
+    let wait_file = [WAIT_FILE_ENV, HEAD_TICKET_PROGRESS_ENV]
+        .iter()
+        .find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()))
+        .map(std::path::PathBuf::from);
+    let machine = crate::settings::machine_settings(main).map_err(settings_refusal)?;
+    let seats = crate::test::seats::TestSeats::of_env(&machine, wait_file.as_deref());
+    let queue = |seat| run::full_suite_queue(seat, machine.compiles_at_once, wait_file.as_deref());
+    // The cache is the check's choice (`--compile-cache`), within what the machine allows.
+    let cached = sub == "run" && call.switch("compile-cache").map_err(Failure::Usage)?;
+    let compile_cache =
+        || cached.then(|| crate::test::adapters::compile_cache(root, main, &machine))?;
     let ports = run::RunPorts {
         spawn: &run::spawn_child,
-        queue: &run::full_suite_queue,
+        queue: &queue,
         pressure: &run::pressure_now,
         agents: &run::agents_now,
         root: root.to_path_buf(),
         main: main.to_path_buf(),
-        compile_cache: &|| run::compile_cache(root, main),
-        toolchains: &toolchains,
+        compile_cache: &compile_cache,
+        adapters: &adapters,
+        seats: &seats,
     };
     let caught = || fgos_process::interrupt::catch();
-    if sub == "refresh" {
-        let _caught = caught();
-        return run::refresh(&rest, &all_tests, &settings, &ports, &graph)
-            .map_err(Failure::Refused);
-    }
+    let scope = match call.value("scope").map_err(Failure::Usage)?.as_deref() {
+        None | Some("affected") => plan::Scope::Affected,
+        Some("own") => plan::Scope::Own,
+        Some("all") => plan::Scope::All,
+        Some(other) => {
+            return Err(Failure::Usage(format!(
+                "--scope takes own, affected or all, got \"{other}\""
+            )))
+        }
+    };
     let defer_over = match call.value("defer-over").map_err(Failure::Usage)? {
-        None => select::DEFER_OVER_SECONDS,
+        None => settings.defer_over_seconds as f64,
         Some(raw) => raw
             .parse::<f64>()
             .ok()
@@ -266,69 +303,225 @@ fn test_verb(
             .ok_or_else(|| Failure::Usage(format!("--defer-over takes seconds, got \"{raw}\"")))?,
     };
     let weights = crate::settings::weights(main, &settings).map_err(settings_refusal)?;
+    // The names a comparison narrows to, and the changed paths of the branch it compares, when it gives both.
+    let only_tests = std::env::var(ONLY_TESTS_VAR)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default();
+    let only_ids = std::env::var(ONLY_TEST_IDS_VAR)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<TestIdentity>>(&text).ok())
+        .unwrap_or_default();
+    let named_paths = std::env::var_os(CHANGED_FILES_ENV)
+        .filter(|_| !only_tests.is_empty())
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|list| {
+            list.lines()
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect()
+        });
     let outcome = plan::plan(&plan::PlanInput {
         root,
+        main,
         base: &base,
+        scope,
         defer_over,
-        all_tests,
         weights: &weights,
-        map_path: main.join(depmap::DEP_MAP_PATH),
-        graph: &graph,
-        toolchains: &toolchains,
+        adapters: &adapters,
+        settings: &settings,
+        listed: &listed,
+        named_paths,
+        only_names: &only_tests,
+        only_ids: &only_ids,
     });
     if sub == "plan" {
         return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));
     }
     let only = call.value("only").map_err(Failure::Usage)?;
-    if let Some(only) = only.as_deref().filter(|o| *o != "node" && *o != "rust") {
+    let known = adapter::names(&adapters);
+    if let Some(only) = only.as_deref().filter(|o| !known.contains(o)) {
         return Err(Failure::Usage(format!(
-            "--only takes node or rust, got \"{only}\""
+            "--only takes the name of an adapter ({}), got \"{only}\"",
+            known.join(", ")
         )));
     }
+    let record = call.switch("record").map_err(Failure::Usage)?;
+    // Read above and removed, so no test this run starts narrows its own nested runs.
+    std::env::remove_var(ONLY_TESTS_VAR);
+    std::env::remove_var(ONLY_TEST_IDS_VAR);
+    // The verify contract is this run's: the tests it starts neither narrow by it nor report into it.
+    let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
+    // Either names a verify: an older harness sets the scope only.
+    let shared = std::env::var(SCOPE_ENV)
+        .is_ok_and(|scope| scope == UNIT_SCOPE || scope == BRANCH_SCOPE)
+        || std::env::var_os(MOMENT_ENV).is_some();
+    for name in ENV_NAMES {
+        std::env::remove_var(name);
+    }
     let args = run::RunArgs {
+        record,
+        shared,
+        only_tests,
         base,
         only,
-        record: call.switch("record").map_err(Failure::Usage)?,
         rest,
+        report,
     };
     let _caught = caught();
     run::run(&outcome, &args, &settings, &ports).map_err(Failure::Refused)
 }
 
+/// The order of the moment the caller names (`before-land` when none is); a name nobody writes is refused. The old
+/// name `land`, from a caller or a configuration, is read as `before-land`, and the note says so.
+fn moments_of<'a>(
+    root: &std::path::Path,
+    asked: &'a str,
+) -> Result<(crate::checks::Moments<'a>, Option<String>), Failure> {
+    use crate::settings::{declared_moments, moment, BEFORE_LAND, LAND, MOMENTS};
+    let declared = declared_moments(root).map_err(settings_refusal)?;
+    let name = if asked == LAND { BEFORE_LAND } else { asked };
+    if !MOMENTS.contains(&name) && !declared.iter().any(|known| known == name) {
+        let own = declared
+            .iter()
+            .map(String::as_str)
+            .filter(|known| *known != LAND && !MOMENTS.contains(known));
+        let known: Vec<&str> = MOMENTS.into_iter().chain(own).collect();
+        return Err(Failure::Refused(crate::test::run::Refusal {
+            code: "verify-moment-unknown",
+            detail: format!(
+                "no moment is named \"{asked}\"; verify.moments has: {}",
+                known.join(", ")
+            ),
+        }));
+    }
+    let mut order = moment(root, name).map_err(settings_refusal)?;
+    let mut old_key = false;
+    if name == BEFORE_LAND && order.is_none() {
+        order = moment(root, LAND).map_err(settings_refusal)?;
+        old_key = order.is_some();
+    }
+    let note = (old_key || asked == LAND).then(|| {
+        format!("\"{LAND}\" is the old name of the moment {BEFORE_LAND}; write {BEFORE_LAND}")
+    });
+    let moments = crate::checks::Moments {
+        name,
+        order,
+        old_key,
+        others: declared
+            .iter()
+            .filter(|other| *other != name && !(name == BEFORE_LAND && *other == LAND))
+            .filter_map(|other| moment(root, other).ok().flatten())
+            .collect(),
+    };
+    Ok((moments, note))
+}
+
+/// One host call for the branch-point checkout, on the project's activated host.
+fn host_call(main: &std::path::Path, words: &[&str]) -> Result<(), String> {
+    let host = crate::host::host_bin(main, &fgos_holder_lock::state_root::release_root())?;
+    let output = crate::host::ask(&host, words, main)?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+    .trim()
+    .to_owned())
+}
+
+/// The build variables the branch-point run of the project at `root` overrides.
+fn branch_point_env(
+    root: &std::path::Path,
+    main: &std::path::Path,
+) -> Result<crate::branch_point::BuildEnv, Failure> {
+    let languages = crate::test::adapter::project_languages(root).map_err(settings_refusal)?;
+    let toolchain: Vec<&str> = crate::test::adapter::registry(&languages, &Default::default())
+        .iter()
+        .flat_map(|a| a.cache_env().iter().copied())
+        .collect();
+    crate::branch_point::BuildEnv::new(
+        crate::settings::branch_point_cache_env(root).map_err(settings_refusal)?,
+        &toolchain,
+        crate::settings::gate_build_env(main).map_err(settings_refusal)?,
+    )
+    .map_err(|why| settings_refusal(format!("verify.branchPoint.cacheEnv: {why}")))
+}
+
 fn verify_verb(
+    call: &Call,
     root: &std::path::Path,
     main: &std::path::Path,
     base: &str,
     json: bool,
 ) -> Result<i32, Failure> {
     use crate::verify::{render_text, verify, VerifyInput, VerifyPorts, DEPTH_ENV};
+    let moment = call.value("moment").map_err(Failure::Usage)?;
+    let asked = moment.as_deref().unwrap_or(crate::settings::BEFORE_LAND);
+    let (moments, old_name) = moments_of(root, asked)?;
+    let moment = moments.name;
+    let dirty = call.switch("dirty").map_err(Failure::Usage)?;
     let declared = crate::settings::verify_checks(root).map_err(settings_refusal)?;
-    let ladder = crate::verify::ladder(root, declared).map_err(settings_refusal)?;
+    let mut ladder = crate::checks::ladder(root, declared, moments).map_err(settings_refusal)?;
+    ladder.warnings.extend(old_name);
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let tests_digest = crate::settings::tests_digest(&settings);
     let now =
         || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
     let _caught = fgos_process::interrupt::catch();
+    let build_env = branch_point_env(root, main)?;
+    let checkout = |path: &std::path::Path, tip: &str| {
+        fgos_session_host::check_checkout::make_check_checkout(
+            &|words| host_call(main, words),
+            path,
+            tip,
+        )
+    };
+    let remove_checkout = |path: &std::path::Path, tip: &str| {
+        fgos_session_host::check_checkout::remove_check_checkout(
+            &|words| host_call(main, words),
+            path,
+            tip,
+        )
+    };
+    let report = std::env::var_os(REPORT_ENV).map(std::path::PathBuf::from);
     let verified = verify(
         &VerifyInput {
             root,
             main,
             base,
-            checks: &ladder.checks,
-            proposals: &ladder.proposals,
+            moment,
+            dirty,
+            ladder: &ladder,
             tests_digest: &tests_digest,
+            build_env: &build_env,
+            report: report.as_deref(),
         },
         &VerifyPorts {
             spawn: &crate::test::run::spawn_child,
             now: &now,
             nested: std::env::var_os(DEPTH_ENV).is_some(),
             checks_to_stderr: json,
+            checkout: &checkout,
+            remove_checkout: &remove_checkout,
         },
     )
     .map_err(Failure::Refused)?;
     let mut data = verified.evidence.clone();
     if !verified.proposals.is_empty() {
         data["proposals"] = serde_json::json!(verified.proposals);
+    }
+    if !verified.notes.is_empty() {
+        data["notes"] = serde_json::json!(verified.notes);
+    }
+    if !verified.not_started.is_empty() {
+        data["notStarted"] = serde_json::json!(verified.not_started);
+    }
+    if !verified.warnings.is_empty() {
+        data["warnings"] = serde_json::json!(verified.warnings);
     }
     // The answer names the file; the evidence file itself does not.
     data["evidencePath"] = serde_json::json!(verified.path);

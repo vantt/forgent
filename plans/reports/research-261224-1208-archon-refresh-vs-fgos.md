@@ -7,6 +7,8 @@ phía fgOS: `domains/coding/workflows/{deliver,review,plan}.yaml` và `domains/c
 Chưa đọc mã engine Archon, và chưa đọc `drain`, `split`, `land`, `landed`, `plan`, `link`, `triage` của gói mới.
 Điểm số là phán đoán, không đo chạy thật.
 
+> **Cập nhật 2026-12-25:** đã đọc đủ 36 workflow của gói mới (kể cả `drain`, `split`, `land`, `landed`, `landgate`, `link`, `triage`, `plan`) và ghi vào kho distill; xem §9. Câu "chưa đọc" ở trên và ở §5 là của ngày 12-24.
+
 ## 1. Điều đã đổi so với báo cáo cũ
 
 | Báo cáo cũ nói | Hiện tại (đã kiểm) |
@@ -113,7 +115,7 @@ Luồng: `check-plan` → `implement-item` (reviewed) → `verify` → `integrat
 |---|---|---|---|---|
 | 1 | Bảng finding có phân xử | `review.yaml`, `verdict.yaml` | Đã có `{id, severity, route, evidence, disposition}` (commit `229a9b8f74`) | **Đã nhận phần lớn.** Còn thiếu `if_wrong`, `met_in`, `cost_to_leave`, `evidence_kind: ran|read` |
 | 2 | `item_lines`: mỗi dòng nghiệm thu có verdict + bằng chứng `ran|read` | `review.yaml` | Thêm vào output của `review-item`; khớp tiêu chí `[core]`/`[debt-ok]` của plan | **Chưa có.** Độ tin cậy cao |
-| 3 | Tách `findings` / `noticed` / `notes` và `inside` / `caused_by` | `review.yaml`, `verdict.yaml` | Thêm trường `noticed` vào review; `noticed` đã khớp với `discoveredFrom` | Chưa có |
+| 3 | Tách `findings` / `noticed` / `notes` và `inside` / `caused_by` | `review.yaml`, `verdict.yaml` | Thêm trường `noticed` vào review; kênh sẵn có cho việc phát hiện thêm là RUL45 (báo cáo việc worker phát hiện: một lần mỗi run, an toàn khi lỗi, không tin cậy, có trần và khử trùng); fgOS **không** có cửa `discoveredFrom` (đã sửa ngày 2026-12-25) | Chưa có |
 | 4 | Vòng sửa đếm được và hết vòng thì hỏi theo mẫu | `limit: {starts, reset_on}` | Khóa `maxFixRounds`/`reset_on` ở `deliver.yaml`; hết thì admission hỏi owner theo mẫu 5 phần | Có **ngân sách phê duyệt trước** (`fix_per_slice` theo rigor trong `propose/frame.rs`: high/critical 1, còn lại 0, cộng vào trần `dispatches`); chưa có bộ đếm lúc chạy và chưa có `reset_on` |
 | 5 | Vòng sau chỉ đọc phần đổi, bỏ kiểm tra không liên quan | nút `scope` | Một check máy trong `fgos coding test run --base`/review scope; không dùng LLM | Chưa kiểm fgOS có làm chưa |
 | 6 | Ask có lựa chọn `{id, does, cost}` và id chọn quyết bước kế | `returns.options` | Mẫu câu hỏi 5 phần đã có chi phí; thiếu việc **gắn mỗi lựa chọn với một hành động có tên** | Một phần |
@@ -222,3 +224,74 @@ Chưa đọc `domain-pack.v1.json`, chưa kiểm chỉ mục plugin công khai c
 | Trần chi tiêu theo workflow (`max_spend_usd`) bên cạnh `frameDefaults` | Archon từ chối trước khi chạy, và từ chối provider không báo được chi phí | Chạy domain phi-code mà không sợ chi phí ngoài khung đã duyệt |
 | Khai công cụ được phép theo bước | `allowed_tools` của Archon; fgOS chỉ cách ly theo `effects` | Bước chỉ đọc (review, nghiên cứu) bị khóa công cụ ghi bằng khai báo |
 | Kênh cài domain của bên thứ ba | Archon dùng GitHub topic làm chỉ mục | Chỉ cần nếu chủ muốn người khác dựng domain; hiện trái quyết định 79 Q4 a |
+
+## 9. Cập nhật 2026-12-25: phần đã đọc thêm, các điều sửa lại và việc đã mở
+
+Mục này gom những gì có trong cuộc thảo luận nhưng chưa ghi vào báo cáo. Nguồn đã đọc: bản git của `dynamous-community/archon-software-factory` tại commit `97958297ad02` (36 thư mục workflow, `.pack`, `.shared`, `policy`, `skill`, README của các bộ eval; chưa đọc `build/` vì hook cục bộ chặn đường dẫn, và chưa đọc dữ liệu ca eval).
+
+### 9.1 Land: bốn việc tách riêng mà fgOS có thể đang gộp
+
+1. **Phê duyệt còn hiệu lực khi chỉ nhánh đích di chuyển?** `landgate` tính các commit trên head mà chưa check phê duyệt nào đọc, với kết quả `none`, `unrecorded`, `same`, `moved`; với `moved` nó báo thêm `own_unchanged` (các dòng của chính change so với nhánh đích giống lúc được duyệt) hay `own_differs` (`landgate/landgate.yaml#L95-L109`). Quyết định `land` trước đó của operator chỉ được thực hiện lại khi head vẫn được phủ: cùng change, cùng head hoặc chỉ có merge sạch từ nhánh đích, diff riêng không đổi; bị vô hiệu khi nhánh bị viết lại hoặc có commit không phải merge nhánh đích; chỉ thực hiện một lần cho mỗi head (`landgate/scripts/ruling.ts#L5-L25`, `#L90-L111`).
+2. **Chính sách đọc từ cây nào.** Chính sách land được đọc từ nhánh đích như hiện tại, không từ checkout của change, để một change không bị phán xét bằng chính bản sửa chính sách của nó (`.shared/scripts/policy.ts#L1-L12`, `land/land.yaml#L106-L110`). Đã tự đọc lại các dòng này.
+3. **Cổng chạy `shadow` trước.** Mặc định cổng vẫn hỏi operator mỗi lần và ghi điều chính sách *sẽ* làm; chỉ khi đặt `policy` mới tự land. Không có chính sách thì luôn hỏi (`.shared/scripts/landing.ts#L26-L42`, `.pack/pack.yaml#L80-L90`). Mỗi dòng chính sách không chứng minh được thì thành "hỏi".
+4. **Giữ landing khi nhánh đỏ, kiểm cây đã gộp, merge đúng base đã kiểm.** Khi nhánh đích đỏ chỉ bản sửa của nó được land (`land/scripts/hold.ts#L1-L8`, `#L56-L57`; không biết trạng thái thì cho đi, `#L47-L49`); cây đã gộp được dựng trong worktree tạm rồi chạy một lệnh khai báo (`.shared/scripts/combined.ts#L1-L24`); trước khi merge đọc lại đầu nhánh đích và chỉ merge lên base đã kiểm, kết quả merge không rõ thì không thử lại (`land/scripts/merge.ts#L1-L8`, `#L64-L77`).
+
+**`landed` (sau merge):** trả lời "nhánh còn lành không và lỗi của ai": `clear`, `broken_here`, `broken_before`, `unclear`, `waiting`, `not_landed`, `none`, `fix`. Lỗi do change tạo ra thành item `<key>-fix-<n>` phụ thuộc item cũ; đỏ không phải do change, hoặc không rõ, thì mở đúng một issue `factory-repair` (khử trùng bằng marker); trong lúc đỏ, stage land không land gì khác. Check còn chạy thì kết thúc `waiting` và engine gọi lại khi xong, không có agent hỏi vòng CI (`landed/landed.yaml#L1-L42`, `.shared/repair.ts#L36-L75`).
+
+### 9.2 Drain và split
+
+- **Drain** có bốn chế độ `off`, `shadow`, `ask`, `auto`; việc chọn giống nhau ở mọi chế độ; chính sách admit trống nghĩa là không gì được tự bắt đầu; kết quả đo bằng backtest với điều người bảo trì thực sự đã xếp trong ba ngày sau, chỉ đọc dữ kiện (`drain/commands/drain.md#L17-L35`, `.pack/pack.yaml#L61-L70`, `evals/drain/README.md#L3-L14`).
+- **Split** mặc định giữ nguyên; mỗi mảnh phải ghi lý do không thể nằm trong cùng một change; độ dài, danh sách nghiệm thu dài, kích cỡ lớn, mơ hồ và tựa đề "PRD" không phải lý do (`policy/split.md#L7-L33`, `split/commands/cut.md#L13`, `#L34`). Điều này **ngược** với quy tắc cỡ trong `plan-contract.md` ("tách theo ranh giới file trước"); cần so sánh trước khi chép bên nào.
+
+### 9.3 Vòng lặp và `when:` (đã trả lời)
+
+- **Vòng lặp:** không nên thêm cấu trúc vòng lặp mới. Gói software factory không dùng nút `loop` nào (không có `until_bash`, `until_field` hay `max_iterations`); nó giới hạn bằng `limit: {starts, reset_on: plan}` ở từng binding (`.pack/pack.yaml#L614-L623`) và biến việc hết vòng thành câu hỏi. Hai ý nhỏ đã nằm trong các row: một vòng thu hẹp duy nhất trước khi hỏi, và hiện số vòng còn lại.
+- **`when:`:** không nhận ngôn ngữ biểu thức, vì RUL-WF-25 cấm các khóa `when/if/unless/expr/condition/predicate`, và lý do nằm ở `docs/platform/workflow/spec.md` §1 ("Vì sao không DSL"). Nếu cần điều kiện mới, cách đúng là thêm tối đa một guard có tên vào danh mục đóng, và dùng điều kiện đảo ngược N3 (đo số lần độ lệch bị từ chối lặp lại) làm cổng.
+
+### 9.4 Các điều đã sửa so với bản đầu
+
+1. Archon **không** chỉ ghim hạ tầng: nó cho phép cả literal lẫn tầng di động (`@alias`, `small|medium|large`). Đã sửa trong báo cáo cấu hình.
+2. `if_unanswered` và `would_change` không có trong gói hiện tại ("Không thấy trong gói hiện tại").
+3. `noticed` không khớp `discoveredFrom`: fgOS không có cửa đó; kênh thật là RUL45 (đã sửa trong row `p-dwkqrwng6e` và bảng §4 dòng 3).
+4. fgOS **có** phân biệt vòng sinh lại: `verify.regenerate` ở bước kiểm trước land.
+
+### 9.5 Quyết định của chủ trong cuộc thảo luận
+
+- Chọn cả ba nhóm: hợp đồng review, ngân sách khung, mẫu câu hỏi.
+- Chọn ghi chi tiết nghiên cứu vào row (phương án A) và mở rộng cửa work-item để có thể thêm chi tiết vào row đã tạo (`p-qzfomblmjj`).
+- Làm cả hai việc cuối: land các file distill, và dẫn bằng chứng vào hai row land gate và đo reviewer.
+- Chủ không chọn gom thành một plan lớn: tách plan theo từng row, trừ cặp `p-xq3shspjlt` và `p-qzfomblmjj` dùng chung một plan.
+
+### 9.6 Bảy việc, theo thứ tự giá trị (tất cả đang `proposed`, chưa có plan nào)
+
+| # | Row | Nội dung | Ghi chú |
+|---|---|---|---|
+| 1 | `p-dwkqrwng6e` | Hợp đồng review: `item_lines`, `evidenceKind`, `ifWrong`, `noticed` | Nên mở plan draft đầu tiên |
+| 2 | `p-xq3shspjlt` cùng `p-qzfomblmjj` | `checkpoint` từ chối render khi một row được trích dẫn chưa có file, và cho thêm chi tiết vào row | Không từ Archon: là nguyên nhân gốc của lỗi `unknown-source` đã chặn checkpoint; một plan chung |
+| 3 | `p-anc7nt2uxd` | Lựa chọn của câu hỏi gắn với route có tên, kèm độ tin cậy | |
+| 4 | `p-juwcwjf7gz` | Ngân sách khung: vòng hạ tầng không tính, một vòng thu hẹp, hiện số vòng còn lại | Kiểm hai điều chưa rõ trước; câu trả lời của chủ ở bước duyệt |
+| 5 | `p-ch3ylgdvwj` | Lỗi đỏ trên trunk được phát hiện và có chủ | Đã thêm mục "Archon evidence" |
+| 6 | `p-mg6mwbg2z4` | Land gate: phê duyệt có còn khi chỉ nhánh đích đổi, và đọc công thức từ cây nào | Kiểm trước; nếu cả hai đã an toàn thì đóng (có thể là lỗi bảo mật) |
+| 7 | `p-yry3lqb2qi` | Đo chính reviewer: phát lại một vòng check đã ghi, ghi lại mọi lần operator bác | Cổng: đếm tỷ lệ bị lật trước |
+
+Row `p-7d3bxwnsxr` (`fgos land --paths` bị `git-timeout` khi tải cao) là vấn đề nền của việc land các file này, chưa ai làm.
+
+### 9.7 Kho distill và fgOPC
+
+- Archon đã vào kho distill làm nguồn `archon-software-factory` (cursor `97958297ad02`): 39 bài học trong chín file `docs/distillery/lessons/`, đã land ở commit `bdc0e08210`. Skill dùng là `distill-repo` v0.2 của skillstation (forgent không còn skill `distill` riêng).
+- Dữ liệu từ fgOPC gần như không dùng được: fgOPC chỉ có một dòng nhắc `coleam00/Archon` (khác repo), và kho distill của fgOPC dùng cùng cấu trúc lessons nhưng cho mục tiêu OPC.
+- Chưa đưa vào row `p-dwkqrwng6e` các bài học `review-finding-carries-evidence-kind-cost-to-leave-and-if-wrong` và `verdict-sorts-each-finding-inside-caused-or-beside-the-item`.
+
+### 9.8 Chưa kiểm chứng
+
+- Chưa đọc mã engine Archon; chưa đọc `build/`.
+- Số "363 trên 524 PR" là lời của Archon.
+- Nhiều dòng bằng chứng ở §9.1 và §9.2 do các agent kiểm kê báo cáo; đã tự đọc lại chính sách đọc từ nhánh đích, giữ landing khi nhánh đỏ, không thử lại merge không rõ kết quả, vòng "behind" không tốn vòng và cây đã gộp. Script distill chỉ kiểm dòng bằng chứng tồn tại, không kiểm nội dung đúng.
+- Phần chữ thêm vào các row có sống sót qua lần render sau không: chưa biết.
+- Gói còn ít lịch sử; độ bền chưa rõ.
+
+### 9.9 Câu hỏi còn mở cho chủ
+
+- Mở plan draft cho row 1 (`p-dwkqrwng6e`) không? Plan giữ ở draft, không đặt `ready`.
+- Đưa hai bài học review (§9.7) vào row 1 không?
+- Có cho `p-xq3shspjlt` và `p-7d3bxwnsxr` lên hàng đầu không, vì lỗi nền này còn lặp lại?

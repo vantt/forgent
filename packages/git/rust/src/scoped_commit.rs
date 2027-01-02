@@ -168,7 +168,7 @@ struct RawEntry {
     path: String,
 }
 const TREE_MODE: u32 = 0o040000;
-const GITLINK_MODE: u32 = 0o160000;
+pub(crate) const GITLINK_MODE: u32 = 0o160000;
 impl RawEntry {
     /// A path that is (or was) not a directory: what `--name-only` lists.
     fn is_file(&self) -> bool {
@@ -182,45 +182,72 @@ impl RawEntry {
         (self.new_mode != 0 && self.new_mode != GITLINK_MODE).then_some(self.new_oid.as_str())
     }
 }
-fn raw_entries(bytes: &[u8]) -> Result<Vec<RawEntry>> {
+/// One `--raw -z --no-abbrev --no-renames` record, its path as the bytes Git printed.
+pub(crate) struct RawRecord<'a> {
+    pub(crate) old_mode: u32,
+    pub(crate) new_mode: u32,
+    pub(crate) new_oid: &'a str,
+    pub(crate) path: &'a [u8],
+}
+/// The one reader of raw diff records. After a record of any other shape it yields nothing more.
+pub(crate) fn raw_records(bytes: &[u8]) -> impl Iterator<Item = Result<RawRecord<'_>>> {
     let invalid = || recovery("commit-header-invalid");
     let mut rest = bytes;
-    let mut entries = Vec::new();
-    while !rest.is_empty() {
-        let mut field = || -> Result<&[u8]> {
-            let end = rest.iter().position(|b| *b == 0).ok_or_else(invalid)?;
-            let (head, tail) = (&rest[..end], &rest[end + 1..]);
-            rest = tail;
-            Ok(head)
-        };
-        let meta = std::str::from_utf8(field()?)
-            .map_err(|_| invalid())?
-            .strip_prefix(':')
-            .ok_or_else(invalid)?
-            .to_owned();
-        let path = fgos_write_scope::path_text(field()?)
-            .map(str::to_owned)
-            .map_err(failure)?;
-        let [old_mode, new_mode, _old_oid, new_oid, status]: [&str; 5] = meta
-            .split(' ')
-            .collect::<Vec<_>>()
-            .try_into()
-            .map_err(|_| invalid())?;
-        if status.len() != 1
-            || new_oid.is_empty()
-            || !new_oid.bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            return Err(invalid());
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
         }
-        let mode = |m: &str| u32::from_str_radix(m, 8).map_err(|_| invalid());
-        entries.push(RawEntry {
-            old_mode: mode(old_mode)?,
-            new_mode: mode(new_mode)?,
-            new_oid: new_oid.to_owned(),
-            path,
-        });
-    }
-    Ok(entries)
+        let record = (|| {
+            let mut field = || -> Result<&[u8]> {
+                let end = rest.iter().position(|b| *b == 0).ok_or_else(invalid)?;
+                let (head, tail) = (&rest[..end], &rest[end + 1..]);
+                rest = tail;
+                Ok(head)
+            };
+            let meta = std::str::from_utf8(field()?)
+                .map_err(|_| invalid())?
+                .strip_prefix(':')
+                .ok_or_else(invalid)?;
+            let path = field()?;
+            let [old_mode, new_mode, _old_oid, new_oid, status]: [&str; 5] = meta
+                .split(' ')
+                .collect::<Vec<_>>()
+                .try_into()
+                .map_err(|_| invalid())?;
+            if status.len() != 1
+                || new_oid.is_empty()
+                || !new_oid.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(invalid());
+            }
+            let mode = |m: &str| u32::from_str_radix(m, 8).map_err(|_| invalid());
+            Ok(RawRecord {
+                old_mode: mode(old_mode)?,
+                new_mode: mode(new_mode)?,
+                new_oid,
+                path,
+            })
+        })();
+        if record.is_err() {
+            rest = &[];
+        }
+        Some(record)
+    })
+}
+fn raw_entries(bytes: &[u8]) -> Result<Vec<RawEntry>> {
+    raw_records(bytes)
+        .map(|record| {
+            let record = record?;
+            Ok(RawEntry {
+                old_mode: record.old_mode,
+                new_mode: record.new_mode,
+                new_oid: record.new_oid.to_owned(),
+                path: fgos_write_scope::path_text(record.path)
+                    .map(str::to_owned)
+                    .map_err(failure)?,
+            })
+        })
+        .collect()
 }
 /// Makes the commit's new loose objects and its ref's directory chain durable
 /// in one concurrent batch; packed objects need nothing. Called before the
@@ -596,6 +623,7 @@ impl GitDriver {
                 }
                 if let Err(error) = (|| -> Result<()> {
                     if matches!(chain.intent().kind, OperationKind::Sync(_)) {
+                        crate::refs::release_state_pin(self, repo, handle(scope, repo)?, &chain)?;
                         crate::refs::release_pin(self, repo, handle(scope, repo)?, wal, &chain)?;
                         chain = wal.inspect(&chain.last().operation_id)?;
                     }
@@ -674,6 +702,7 @@ impl GitDriver {
             if self.merge_head(repo, scope)?.is_some() {
                 return Err(recovery("sync-rejected-merge-recovery-required"));
             }
+            crate::refs::release_state_pin(self, repo, handle(scope, repo)?, &terminal)?;
             crate::refs::release_pin(self, repo, handle(scope, repo)?, wal, &terminal)?;
             terminal = wal.inspect(&chain.last().operation_id)?;
         }
@@ -993,6 +1022,18 @@ impl GitDriver {
         input: &[u8],
         hooks: bool,
     ) -> Result<Output> {
+        self.checkout_call_within(repo, scope, args, input, hooks, crate::driver::PATH_LIMIT)
+    }
+    /// [`Self::checkout_call`] accepting `limit` bytes of stdout.
+    pub(crate) fn checkout_call_within(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        args: &[&str],
+        input: &[u8],
+        hooks: bool,
+        limit: usize,
+    ) -> Result<Output> {
         let h = handle(scope, repo)?;
         #[cfg(unix)]
         if h.name() == "dispatch-cwd"
@@ -1000,7 +1041,7 @@ impl GitDriver {
         {
             return Err(failure("checkout-custody-stale"));
         }
-        self.checkout_call_borrowed(repo, h, args, input, hooks)
+        self.checkout_call_borrowed_within(repo, h, args, input, hooks, limit)
     }
     pub(crate) fn checkout_bytes(
         &self,
@@ -1415,10 +1456,8 @@ impl GitDriver {
             if state.state == "in-progress" || state.state == "rejected-open" {
                 own.extend(state.resolver_grant);
                 let chain = wal.inspect(id)?;
-                for record in chain.records() {
-                    if let Phase::SyncState { staged, .. } = &record.phase {
-                        own.extend(staged.iter().cloned());
-                    }
+                if let Some(lists) = self.sync_lists(repo, &scope, &chain)? {
+                    own.extend(lists.staged);
                 }
             }
         }
@@ -1482,25 +1521,27 @@ impl GitDriver {
         )
     }
     /// The ignored paths Git names under the declared writes. Each write's literal prefix bounds the
-    /// read, the store is excluded, and the prefixes go in bounded groups so a very large write list
-    /// stays under the argument limit.
+    /// read, a prefix in the store is dropped, and the prefixes go in bounded groups so a very large
+    /// write list stays under the argument limit.
     fn written_ignored_paths(
         &self,
         repo: &RepoHandle,
         scope: &LockScope<'_>,
         writes: &[String],
     ) -> Result<Vec<String>> {
+        // The scope accepts a store path only when it is declared literally, and the caller saves it
+        // by that name, so this read never has to name one.
         let roots: BTreeSet<String> = writes
             .iter()
             .map(|write| fgos_write_scope::prefix(write))
+            .filter(|root| !is_store_path(root))
             .collect();
-        if roots.is_empty() {
-            return Ok(vec![]);
-        }
-        // No write scope entry accepts a store path, so leaving the store out loses nothing.
-        let store = ":(top,exclude,literal).fgos";
         let mut pathspecs = Vec::new();
-        if !roots.contains("") {
+        // An exclusion must not travel with the prefixes: with one, Git no longer prunes its walk by
+        // them and reads the whole checkout, the store included. Only a read of the root carries it.
+        if roots.contains("") {
+            pathspecs.push(":(top,exclude,literal).fgos".to_owned());
+        } else {
             for root in &roots {
                 // A prefix that lies under another is already named by it.
                 if !roots
@@ -1511,13 +1552,9 @@ impl GitDriver {
                 }
             }
         }
-        // One group that passes only the store exclusion covers a prefix that names the root.
-        let groups = match pathspecs.is_empty() {
-            true => vec![&pathspecs[..]],
-            false => pathspecs.chunks(256).collect(),
-        };
+        // No prefix left means no group, so no Git runs.
         let mut listed = BTreeSet::new();
-        for group in groups {
+        for group in pathspecs.chunks(256) {
             let mut args = vec![
                 "ls-files",
                 "--others",
@@ -1525,12 +1562,20 @@ impl GitDriver {
                 "--exclude-standard",
                 "-z",
                 "--",
-                store,
             ];
             args.extend(group.iter().map(String::as_str));
             listed.extend(paths(&self.checkout_bytes(repo, scope, &args)?)?);
         }
-        Ok(listed.into_iter().collect())
+        // Git reports a nested repository with a trailing slash; it is named as `dirty_paths` names it.
+        Ok(listed
+            .into_iter()
+            .map(|mut path| {
+                if path.ends_with('/') {
+                    path.pop();
+                }
+                path
+            })
+            .collect())
     }
     #[allow(clippy::too_many_arguments)]
     fn commit_scoped(
@@ -1951,7 +1996,6 @@ impl GitDriver {
                 .into_iter()
                 .chain(self.written_ignored_paths(repo, scope, &writes)?)
             {
-                let p = p.strip_suffix('/').unwrap_or(&p).to_owned();
                 if !gitlinks.contains(&p)
                     && fgos_write_scope::matches(p.as_bytes(), &writes).map_err(failure)?
                 {
@@ -2306,7 +2350,8 @@ mod pinned_content_tests {
 
     #[test]
     fn a_file_is_pinned_only_while_it_holds_the_bytes_settlement_judged() {
-        let dir = std::env::temp_dir().join(format!("fgos-pinned-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-pinned-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.rs"), "judged").unwrap();
         let judged = format!("{:x}", Sha256::digest(b"judged"));
@@ -2340,7 +2385,8 @@ mod native_state_tests {
                 "BISECT_START",
             ]
         );
-        let dir = std::env::temp_dir().join(format!("fgos-native-state-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-native-state-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(native_state_probe(&dir, &[]).unwrap(), None);
         for name in NATIVE_STATE {

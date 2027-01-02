@@ -55,8 +55,27 @@ pub enum SearchError {
     /// index with its meaning vector, or some notes of the corpus failed to index. The index would answer with
     /// fewer hits or none, which reads as "nothing is the same", so the call refuses instead.
     Incomplete(String),
+    /// A read-only open ([`crate::open_reader`], or [`crate::open`] on a space directory that cannot be written)
+    /// found no index it can read, and it writes nothing to make one.
+    Unreadable {
+        /// The space asked.
+        space: SpaceId,
+        /// Why there is nothing to read.
+        why: Unreadable,
+    },
     /// The machinery failed: the reason, in words.
     Failed(String),
+}
+
+/// Why a read-only open has no index to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unreadable {
+    /// The space directory holds no profile, digest or index yet: no process that may write it has built one.
+    NotBuilt,
+    /// The index on disk was built for another declaration or another corpus directory; the reason, in words.
+    OtherDeclaration(String),
+    /// A process is writing the graph index at this moment, so a private copy of it could be torn.
+    Busy,
 }
 
 impl SearchError {
@@ -114,6 +133,20 @@ impl fmt::Display for SearchError {
                 f,
                 "search space {space} runs its index worker as a thread of its caller; it has no worker process [not-external]"
             ),
+            SearchError::Unreadable { space, why } => match why {
+                Unreadable::NotBuilt => write!(
+                    f,
+                    "search space {space} has no index here yet, and this call may not write one [not-built]"
+                ),
+                Unreadable::OtherDeclaration(reason) => write!(
+                    f,
+                    "the index of search space {space} cannot be read as it is: {reason} [other-declaration]"
+                ),
+                Unreadable::Busy => write!(
+                    f,
+                    "the graph index of search space {space} is being written right now [index-busy]"
+                ),
+            },
             SearchError::NeverOpened(space) => write!(
                 f,
                 "search space {space} has never been opened in this project [never-opened]"

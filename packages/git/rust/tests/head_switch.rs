@@ -16,7 +16,8 @@ fn git(p: &Path, args: &[&str]) -> String {
 
 #[test]
 fn a_head_switched_between_the_two_reads_is_refused_not_paired() {
-    let root = std::env::temp_dir().join(format!("fgos-head-switch-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-switch-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();

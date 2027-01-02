@@ -20,3 +20,5 @@ Eval scores are a declared kind written through the record door (deterministic i
 # Notes
 
 Migrated from the legacy backlog table. Original status: proposed.
+
+Related unlanded code (checked 2026-12-29): branch verification-eval-engine/p01 on origin (53ac506e54) adds the eval-suite schema of plan 261201-2353; it does not move the eval journal. See p-wrohrsasnp.

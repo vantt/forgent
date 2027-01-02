@@ -1,0 +1,1 @@
+- Fixed: the free-disk floors (`cleanup.diskFreeFloorGb`, `supervisor.diskFreeFloorGb`) are judged on every filesystem that holds the project, its worktrees or a build directory, not only on the disk of the main checkout. A filesystem under the cleanup floor has the idle build caches on it trimmed, lane, head and worktree builds first, the longest unbuilt first.

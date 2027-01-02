@@ -35,14 +35,5 @@ names no candidate diff and verify result (RUL-WF-43, `docs/platform/workflow/sp
 - N/A — this task judges an existing verify result, it does not design a
   new one.
 
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A pattern/precedent in the diff needs a fact this reviewer cannot resolve from context in hand | consult (sync) | researcher | consult | finding |
-| A finding touches product scope, not implementation correctness | advise (async) | advisor | advise | answer, folded into the review verdict |
-| No trigger matches | — render the verdict — | | | |
-
-Multiple executors may claim this task-spec (a human at the merge
-consent gate, `/code-review`, or a future reviewer-agent whose `claims` names it)
-— the contract above is what all of them owe, regardless of who holds it.
+Multiple executors may claim this task-spec (a human at the merge consent gate, `/code-review`, or a reviewer
+agent): the contract above is what all of them owe.

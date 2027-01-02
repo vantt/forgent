@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde_json::Value;
 
+use super::lifts::{lift_conditions, LIFTS_ACCEPTED};
 use super::refusal::{code, Refusal};
 use super::view::View;
 use super::vocabulary::{vocabulary, Condition};
@@ -62,8 +63,9 @@ fn refuse(from: &str, to: &str) -> Refusal {
 /// Write-time check of an artifact status change. `reason` and `lifts` are what the writer gave. A status the
 /// kind does not declare is refused; between declared statuses any move is allowed (an artifact enters the store
 /// at whatever status its file already has). A plan goes `running` only with a claim fact in the view; `parked`
-/// needs a reason and a lifter, and an unmet one is refused with the `reason-required` condition. Both conditions
-/// are about a move: the artifact's first status is the fact its file already carries, so it is not checked
+/// needs a reason and a lifter, and an unmet one is refused with the `reason-required` condition. A lifter the
+/// writer gives that nothing can check ([`lift_conditions`]) is refused `lifts-not-checkable`, on the first status
+/// too. The other conditions are about a move: the artifact's first status is the fact its file already carries, so it is not checked
 /// against the claim or the park facts the record does not hold yet.
 pub fn check_artifact_status(
     view: &View,
@@ -79,6 +81,13 @@ pub fn check_artifact_status(
     let from = current.and_then(|a| a.status.as_deref()).unwrap_or("");
     if !spec.statuses.iter().any(|s| s == to) {
         return Err(refuse(from, to));
+    }
+    if let Some(free) = lifts.filter(|l| to == "parked" && !l.trim().is_empty()) {
+        if lift_conditions(free).is_none() {
+            return Err(Refusal::new(code::LIFTS_NOT_CHECKABLE)
+                .with("lifts", free)
+                .with("accepted", LIFTS_ACCEPTED));
+        }
     }
     if from.is_empty() {
         return Ok(());

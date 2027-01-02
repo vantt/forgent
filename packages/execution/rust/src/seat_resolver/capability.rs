@@ -73,6 +73,14 @@ pub fn own_min_checkers_of<'a>(cfg: &'a Value, name: Option<&str>) -> Option<&'a
     exact_entry(cfg, name)?.get("minCheckers")
 }
 
+/// The exact entry's `unitVerify`, raw: the narrower check of one Unit.
+pub fn capability_unit_verify_of<'a>(
+    cfg: &'a Value,
+    capability: Option<&str>,
+) -> Option<&'a Value> {
+    exact_entry(cfg, capability)?.get("unitVerify")
+}
+
 /// The exact entry's `verify`, raw.
 pub fn capability_verify_of<'a>(cfg: &'a Value, capability: Option<&str>) -> Option<&'a Value> {
     exact_entry(cfg, capability)?.get("verify")

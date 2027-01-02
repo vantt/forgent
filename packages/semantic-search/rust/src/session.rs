@@ -16,6 +16,7 @@ use crate::layout::SpaceDir;
 use crate::lifecycle::holds_worker;
 use crate::options::{database_only, index_options, search_options, Role};
 use crate::prepare::{prepare, Prepared};
+use crate::reader::{self, PrivateCopy};
 use crate::space::{Granularity, SpaceId, Threshold, WorkerKind};
 use crate::status::{wait_for, IndexState, IndexStatus};
 
@@ -75,8 +76,11 @@ pub struct Session {
     space: SpaceId,
     pub(crate) index: ClosingIndex,
     pub(crate) graph_db: std::path::PathBuf,
+    search_db: std::path::PathBuf,
     worker: WorkerStart,
     with_search: bool,
+    /// The private copy of the graph database a read-only session works on; dropped after the index closes.
+    _private: Option<PrivateCopy>,
 }
 
 /// The index session, closed within a bound.
@@ -157,47 +161,99 @@ pub fn open_graph(space: &SpaceId, inputs: &SpaceInputs<'_>) -> Result<Session, 
     open_with(space, inputs, false)
 }
 
+/// Opens `space` for questions without writing anything in its space directory: the profile, packs, digest and
+/// databases stay as the process that owns the index left them, no worker starts and the index is never started
+/// over. The session works on a private copy of the graph database (see the `reader` module), removed when it
+/// closes. Only an `external` space has such a reader.
+///
+/// An index that is not there is [`SearchError::Unreadable`] with [`Unreadable::NotBuilt`]; one built from another
+/// declaration or corpus directory is [`Unreadable::OtherDeclaration`]; a graph index being written at this
+/// moment is [`Unreadable::Busy`].
+///
+/// [`Unreadable`]: crate::Unreadable
+/// [`Unreadable::NotBuilt`]: crate::Unreadable::NotBuilt
+/// [`Unreadable::OtherDeclaration`]: crate::Unreadable::OtherDeclaration
+/// [`Unreadable::Busy`]: crate::Unreadable::Busy
+pub fn open_reader(space: &SpaceId, inputs: &SpaceInputs<'_>) -> Result<Session, SearchError> {
+    let (dir, corpus_root) = reader::check(space, inputs)?;
+    let copy = reader::private_graph(space, &dir, inputs.read_lock)?;
+    Ok(assemble(
+        space,
+        inputs,
+        &dir,
+        &corpus_root,
+        WorkerStart::NoLauncher,
+        true,
+        Some(copy),
+    ))
+}
+
 fn open_with(
     space: &SpaceId,
     inputs: &SpaceInputs<'_>,
     with_search: bool,
 ) -> Result<Session, SearchError> {
+    let dir = SpaceDir::of(inputs.project_root, space);
+    if with_search && reader::readable_without_writing(space, &dir) {
+        return open_reader(space, inputs);
+    }
     let Prepared { dir, corpus_root } = prepare(space, inputs)?;
-    let options = index_options(space);
-    let worker = match options.worker {
+    let worker = match index_options(space).worker {
         WorkerKind::Thread => WorkerStart::InProcess,
         WorkerKind::External if !with_search => WorkerStart::NoLauncher,
         WorkerKind::External => start_external(space, inputs.project_root, inputs.launcher),
     };
-    let mut config = SessionConfig::new(&corpus_root);
-    config.db = Some(dir.graph_db());
+    Ok(assemble(
+        space,
+        inputs,
+        &dir,
+        &corpus_root,
+        worker,
+        with_search,
+        None,
+    ))
+}
+
+/// Opens the index of a prepared (or checked) space directory.
+fn assemble(
+    space: &SpaceId,
+    inputs: &SpaceInputs<'_>,
+    dir: &SpaceDir,
+    corpus_root: &Path,
+    worker: WorkerStart,
+    with_search: bool,
+    private: Option<PrivateCopy>,
+) -> Session {
+    let options = index_options(space);
+    let graph_db = private
+        .as_ref()
+        .map_or_else(|| dir.graph_db(), PrivateCopy::graph_db);
+    let mut config = SessionConfig::new(corpus_root);
+    config.db = Some(graph_db.clone());
     config.profile = Some(dir.profile());
     if options.check_before_each_question {
         config.refresh_every = Some(0.0);
     }
     let index = if with_search {
-        config.search = search_options(
-            space,
-            &dir,
-            inputs.model_dir,
-            inputs.embedder,
-            Role::Session,
-        );
+        config.search =
+            search_options(space, dir, inputs.model_dir, inputs.embedder, Role::Session);
         IndexSession::open(config)
     } else {
         IndexSession::start(config, installed(), None)
     };
     let own_worker = (with_search && options.worker == WorkerKind::Thread).then(|| dir.clone());
-    Ok(Session {
+    Session {
         space: space.clone(),
         index: ClosingIndex {
             index: Some(index),
             own_worker,
         },
-        graph_db: dir.graph_db(),
+        graph_db,
+        search_db: dir.search_db(),
         worker,
         with_search,
-    })
+        _private: private,
+    }
 }
 
 /// Starts the worker process of an `external` space through `launcher` when none holds the index, and gives a new
@@ -239,6 +295,17 @@ impl Session {
     /// with. `None` for a space that only ranks.
     pub fn threshold(&self) -> Option<&'static Threshold> {
         self.space.space().threshold.as_ref()
+    }
+
+    /// When the search index was last written: the later of its database and its write-ahead log. `None` when
+    /// neither can be read.
+    pub fn index_updated_at(&self) -> Option<std::time::SystemTime> {
+        let mut wal = self.search_db.as_os_str().to_owned();
+        wal.push("-wal");
+        [self.search_db.clone(), wal.into()]
+            .iter()
+            .filter_map(|file| std::fs::metadata(file).and_then(|m| m.modified()).ok())
+            .max()
     }
 
     /// What opening did about the index worker; an `external` space whose launcher refused says so here, and the

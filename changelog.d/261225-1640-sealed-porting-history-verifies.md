@@ -1,0 +1,1 @@
+- Fixed: `fgos doctor` no longer reports `event-store-legacy-layout` on a project whose sealed legacy history holds the retired porting events, so an upgrade is not rolled back over it.

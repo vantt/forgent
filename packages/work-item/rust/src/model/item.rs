@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::event::{Links, Origin};
+use super::event::{Intent, Links, Origin};
 use super::value::ValueRecord;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +53,9 @@ pub struct Item {
         skip_serializing_if = "Option::is_none"
     )]
     pub prefer_host: Option<String>,
+    /// What the owner wants done with the item, in the owner's own word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<Intent>,
 }
 
 /// The priority an item holds (VO-D10): `P0` or none. P1-P3 are retired; an old event or file that names one folds to
@@ -102,6 +105,7 @@ impl Item {
             value: ValueRecord::default(),
             host: None,
             prefer_host: None,
+            intent: None,
         }
     }
 
@@ -124,6 +128,9 @@ pub struct Claim {
     /// The claim's generation; a claim recorded before epochs reads as 0.
     #[serde(default)]
     pub epoch: u64,
+    /// The claim's own id, the commit that made it: the epoch restarts at 1 when an address is claimed again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,4 +150,15 @@ pub struct Artifact {
         skip_serializing_if = "Option::is_none"
     )]
     pub prefer_host: Option<String>,
+    /// The paths a plan's phases hold beyond their footprint: every add not withdrawn since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widens: Vec<LiveWiden>,
+}
+
+/// One live widened path of a phase.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveWiden {
+    pub phase: String,
+    pub path: String,
+    pub reason: String,
 }

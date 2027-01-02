@@ -1,6 +1,6 @@
 //! The composition root of the `land` component: `fgos land [<branch>|--paths ...]` and `fgos land --catch-up`. It
 //! reads the verb, builds the ports of the `fgos-land` crate (the Git door, the writer identity, the human gate's merge
-//! consent, the worktree removal, the machine's capacity floor) and calls it, then shapes the answer and records the
+//! consent, the machine's capacity floor) and calls it, then shapes the answer and records the
 //! attempt in Observe.
 //!
 //! Land is a trunk transaction only: it runs no command and reads no rendered file. At its consent step it reads the
@@ -73,7 +73,7 @@ pub enum LandVerb {
 // ---------------------------------------------------------------------------------------------
 // Reading a call
 
-/// `fgos land [<branch>|--branch b] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]` or
+/// `fgos land [<branch>|--branch b [--note n]] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]` or
 /// `fgos land --catch-up`, read with the shared parser. A flag the verb does not take was
 /// refused before this runs; the retired `--test` reaches here and is refused with its hint.
 pub fn project_request(
@@ -125,14 +125,27 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
     if paths.is_some() && message.is_none() {
         return Err(validation("land --paths needs --message"));
     }
+    // The note is the body of the landing commit, byte for byte; only a branch land has one to add.
+    let note = call.value("note").map_err(validation)?;
+    if paths.is_some() && note.is_some() {
+        return Err(validation(
+            "land --note goes with a branch land; a paths land says it in --message",
+        ));
+    }
+    let mut message =
+        message.unwrap_or_else(|| format!("land {}", branch.as_deref().unwrap_or("")));
+    if let Some(note) = note.filter(|note| !note.is_empty()) {
+        message = format!("{message}\n\n{note}");
+    }
     Ok(LandCommand {
-        message: message.unwrap_or_else(|| format!("land {}", branch.as_deref().unwrap_or(""))),
+        message,
         branch,
         paths,
         footprint: (!footprint.is_empty()).then_some(footprint),
         derived: Vec::new(),
         target: call.value("target").map_err(validation)?,
         squash: call.switch("squash").map_err(validation)?,
+        leave_local_behind: false,
     })
 }
 
@@ -247,6 +260,14 @@ pub(crate) struct Reached {
     pub refusal: Option<LandRefusal>,
 }
 
+/// The consent a land onto the trunk asks for.
+pub(crate) enum Consent<'a> {
+    /// The plan-file guard, then the Iron Law and the human gate's merge consent.
+    Merge,
+    /// The caller's own fixed check of the diff, in their place (the backlog print's).
+    Check(&'a fgos_land::land::ConsentFn<'a>),
+}
+
 /// Runs the land. `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that
 /// holds an uncommitted edit in the main checkout must not sit on a held slot while that edit waits. `reached` receives
 /// what the land reached, whether it was delivered or refused, so the caller's record carries it even when the answer
@@ -255,6 +276,7 @@ pub(crate) fn run_land(
     root: &Path,
     command: &LandCommand,
     slot_wait_ms: u64,
+    consent: Consent<'_>,
     reached: &mut Reached,
 ) -> Result<Value, CategorisedRefusal> {
     // Below the machine's free-disk floor a land is refused before anything is made, and asked again before each
@@ -281,7 +303,7 @@ pub(crate) fn run_land(
     // The trunk boundary: the plan files the branch changes keep their marker and claim lines (the plan-file guard
     // under the plan models the shipped packs declare, the same port a head's land frame asks), then the Iron Law
     // and the human gate door's merge consent, on the branch's own diff.
-    let consent = |change: &TrunkChange| {
+    let merge_consent = |change: &TrunkChange| {
         if change
             .writes
             .iter()
@@ -313,10 +335,28 @@ pub(crate) fn run_land(
             detail: refusal.detail,
         })
     };
+    let consent: &fgos_land::land::ConsentFn<'_> = match consent {
+        Consent::Merge => &merge_consent,
+        Consent::Check(check) => check,
+    };
     let writer = writer();
     // Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
     // its agent head and CLI process are judged gone.
     let writer_is_dead = super::git_incidents::writer_is_dead(&state);
+    // The other branch names that serve the plan of a branch land, by the one rule `land_plan`. A land that serves
+    // no plan gets no port, so it reads no branch list.
+    let running: Vec<String> = running_plans(&main).into_iter().map(|p| p.dir).collect();
+    let served = command
+        .branch
+        .as_ref()
+        .and_then(|_| land_plan(&command, &|| running.clone()));
+    let sibling = |name: &str| {
+        let other = LandCommand {
+            branch: Some(name.to_owned()),
+            ..LandCommand::default()
+        };
+        land_plan(&other, &|| running.clone()) == served
+    };
     // Outside text that changed or is not held is a warning, read before the land: it never changes the outcome.
     let warnings = super::outside_text::check_lines(root);
     let ports = LandPorts {
@@ -330,7 +370,10 @@ pub(crate) fn run_land(
         slot_wait_ms,
         load_1m: Some(&fgos_process::facts::load_average_1m),
         capacity: Some(&capacity),
-        consent: Some(&consent),
+        consent: Some(consent),
+        sibling: served
+            .is_some()
+            .then_some(&sibling as &fgos_land::land::SiblingFn<'_>),
     };
     let run = land_with(
         &command,
@@ -351,11 +394,17 @@ pub(crate) fn run_land(
         reached.refusal = Some(why);
         answer
     })?;
+    // The owner's other machines hear that main moved; git carries it to them either way. A land with nothing to
+    // land delivered nothing, so it sends no notice.
+    if !landed.nothing_to_land {
+        super::message_bus::send::notify(&main, "main-moved");
+    }
     // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
     let returned = Instant::now();
     let mut answer = json!({
         "mainSha": landed.main_sha,
         "landedPaths": landed.landed_paths,
+        "landed": !landed.nothing_to_land,
         "retries": landed.retries,
         "outsideSteps": steps_json(&landed.outside_steps),
         "slotHeldMs": landed.slot_held_ms,
@@ -424,6 +473,7 @@ pub(crate) fn run_catch_up(root: &Path) -> Result<(), CategorisedRefusal> {
         load_1m: None,
         capacity: None,
         consent: None,
+        sibling: None,
     };
     let command = LandCommand {
         target: Some(target),
@@ -587,7 +637,10 @@ fn admitted_scope(
 /// segment is a plan slug (`<slug>/plan`, a lead's plan branch): the one plan of `running` (the running plans'
 /// directories, read only for this case) whose directory is `<YYMMDD-HHMM>-<slug>`. None when it names none, or when
 /// no or several running plans carry the slug.
-fn land_plan(command: &LandCommand, running: &dyn Fn() -> Vec<String>) -> Option<String> {
+pub(super) fn land_plan(
+    command: &LandCommand,
+    running: &dyn Fn() -> Vec<String>,
+) -> Option<String> {
     let is_plan_dir = |name: &str| {
         let bytes = name.as_bytes();
         bytes.len() > 12
@@ -634,6 +687,8 @@ fn record_land_attempt(
     elapsed: std::time::Duration,
 ) {
     let outcome = match result {
+        Ok(data) if data["landed"] == json!(false) => "nothing-to-land".to_owned(),
+        Ok(data) if data.get("checkoutWarning").is_some() => "landed-checkout-warning".to_owned(),
         Ok(_) => "landed".to_owned(),
         Err(refusal) => refusal::code_of(refusal),
     };
@@ -706,8 +761,8 @@ fn record_land_attempt(
     }
 }
 
-/// The root the land's records are kept under: the project's main checkout, found before the land runs because a
-/// delivered branch land removes the worktree it was called from, and a record kept there would go with it.
+/// The root the land's records are kept under: the project's main checkout, so records from a land called in a
+/// linked worktree stay with the main checkout alongside every other attempt.
 fn record_root(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()
@@ -738,6 +793,7 @@ pub fn answer(
                 root,
                 command,
                 fgos_holder_lock::BUSY_CEILING_MS,
+                Consent::Merge,
                 &mut reached,
             );
             let elapsed = started.elapsed();
@@ -751,7 +807,12 @@ pub fn answer(
                 reached.refusal.as_ref(),
             );
             let data = result?;
-            let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
+            let main_sha = data["mainSha"].as_str().unwrap_or("");
+            let mut text = if data["landed"] == json!(false) {
+                format!("nothing to land: main {main_sha} already holds the named paths")
+            } else {
+                format!("landed {main_sha}")
+            };
             let warnings = data["checkoutWarning"].as_str().into_iter().chain(
                 data["warnings"]
                     .as_array()
@@ -821,8 +882,8 @@ mod tests {
     use fgos_observe::record::types::AttrValue;
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-land-wiring-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-land-wiring-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -879,6 +940,10 @@ mod tests {
                 && retired.message.contains("verify the change before landing"),
             "{}",
             retired.message
+        );
+        assert!(
+            call(&["land", "--paths", "a.md", "--message", "m", "--note", "n"]).is_err(),
+            "a paths land takes no note"
         );
         assert!(
             call(&["land", "--paths", "a.md"]).is_err(),
@@ -1000,6 +1065,19 @@ mod tests {
         assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
         assert_eq!(ok.measures["fgos.land.slot_wait"].as_u64(), Some(250));
         assert_eq!(ok.measures["fgos.land.tail"].as_u64(), Some(90));
+        record_land_attempt(
+            &root,
+            no_payload,
+            &command,
+            &Ok(json!({ "checkoutWarning": "the local branch did not move" })),
+            std::time::Duration::from_millis(2),
+        );
+        let warned = fgos_observe::record::store::RecordStoreSource
+            .records(&root, &fgos_observe::Window::default())
+            .unwrap();
+        assert!(warned.iter().any(|r| r.kind == "fgos.land.attempt"
+            && r.attrs["fgos.land.outcome"]
+                == AttrValue::Str("landed-checkout-warning".to_owned())));
         record_land_attempt(
             &root,
             no_payload,

@@ -11,8 +11,6 @@ scripts/check-locked-decisions-heading-drift.mjs
 scripts/check-undefined-names.mjs
 scripts/ci-asset-server.mjs
 scripts/convention-conformance.mjs
-scripts/doc-health.mjs
-scripts/event-store/power-loss-driver.mjs
 scripts/explain-command-route.mjs
 scripts/fgos-session-start-hook.mjs
 scripts/git-addon.mjs
@@ -25,7 +23,6 @@ scripts/identity-ids-unique.mjs
 scripts/install-git-hooks.mjs
 scripts/lib/dev-host-manifest.mjs
 scripts/lib/domain-dirs.mjs
-scripts/lib/doc-links.mjs
 scripts/lib/fgos-write-witness.mjs
 scripts/lib/fs-safe.mjs # reason: moved from src/util/refuse-symlink.mjs and copied from src/util/unique-tmp-tag.mjs (HARDEN 5o), not new logic; repository tooling stops importing src/
 scripts/lib/full-suite-queue.mjs
@@ -54,6 +51,7 @@ scripts/lib/test-shards.mjs
 scripts/lib/yaml.mjs # reason: the repo-tooling YAML door of D-R10 (HARDEN 5o), moved from src/config/yaml.mjs
 scripts/list-doc-anchors.mjs
 scripts/merge-test-shards.mjs
+scripts/nightly-full-suite.mjs # reason: a scheduler job over fgos verbs, like the other recurring scripts
 scripts/ort-static.mjs
 scripts/package-release-assets.mjs
 scripts/prepare-release.mjs

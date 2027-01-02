@@ -6,7 +6,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::text::{CreatedText, Section, SectionChange};
 use super::value::ValueFacts;
+
+/// The base version no target ever holds: an append and a text copy carry it, so they compete with no write. A fold
+/// that does not know them drops them; this one adds them and leaves the version where it is.
+pub const NEVER_BASE: &str = "never";
 
 pub(crate) fn nullable<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
 where
@@ -178,6 +183,9 @@ pub struct Created {
     pub created: String,
     #[serde(default, rename = "createdBy", skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
+    /// The row's text as it is created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<CreatedText>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }
@@ -323,6 +331,14 @@ pub struct CeilingSet {
     pub envelope: Envelope,
 }
 
+/// What the owner wants done with an item: a word of the vocabulary's `intents` and whose word it is (`owner`). When
+/// it was said and who wrote it down are the event's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Intent {
+    pub word: String,
+    pub by: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FactsSet {
     pub id: String,
@@ -374,11 +390,47 @@ pub struct FactsSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub prefer_host: Option<Option<String>>,
+    /// The owner's intent on the row: `Some(None)` clears it.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub intent: Option<Option<Intent>>,
+    /// Whole sections of the row's text, each with the text it replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<BTreeMap<Section, SectionChange>>,
+    /// A note added after the notes the row holds.
+    #[serde(
+        default,
+        rename = "noteAppend",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub note_append: Option<String>,
+    /// `text` is the one-time copy of a row's old file: it applies only where the row has no text yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copied: bool,
     #[serde(flatten)]
     pub envelope: Envelope,
 }
 
-/// The pin and the preference of a plan or discussion, set or cleared (`Some(None)`).
+/// Paths a plan's phase may write beyond its footprint, added or taken back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Widen {
+    pub op: WidenOp,
+    pub phase: String,
+    pub paths: Vec<String>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WidenOp {
+    Add,
+    Withdraw,
+}
+
+/// The pin and the preference of a plan or discussion, set or cleared (`Some(None)`), and the widens of a plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactHostSet {
     #[serde(rename = "ref")]
@@ -396,6 +448,8 @@ pub struct ArtifactHostSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub prefer_host: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widen: Option<Widen>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }
@@ -450,6 +504,9 @@ pub struct ArtifactClaimSet {
     /// The claim ref's epoch when the take was recorded; absent on a fact recorded before epochs (reads as 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<u64>,
+    /// The claim's own id, the commit that made it; absent on a fact recorded before claim ids.
+    #[serde(default, rename = "claimId", skip_serializing_if = "Option::is_none")]
+    pub claim_id: Option<String>,
     /// Set only when the take differs from the owner lens's advice; `--advance` and `--release` record none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deviation: Option<Deviation>,
@@ -520,6 +577,12 @@ impl Event {
             Event::ArtifactClaimReleased(e) => &e.artifact,
             Event::ArtifactHostSet(e) => &e.artifact,
         }
+    }
+
+    /// Whether the event is a note append or a text copy: outside the version chain of its target.
+    pub fn is_append(&self) -> bool {
+        matches!(self, Event::FactsSet(e) if e.envelope.base_version == NEVER_BASE
+            && (e.note_append.is_some() || (e.copied && e.text.is_some())))
     }
 
     pub fn envelope(&self) -> &Envelope {

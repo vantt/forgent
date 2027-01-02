@@ -310,21 +310,10 @@ pub fn window(defs: &mut [Definition], since: Option<&str>, until: Option<&str>)
     }
 }
 
-/// Every definition's answer, in the order given. They run at the same time and share their source reads: a source
-/// is read once per window however many definitions ask it, and the slowest source sets the run's time, not the sum.
+/// Every definition's answer, in the order given. They share their source reads: a source is read once per window
+/// however many definitions ask it. One is answered at a time, because each builds its own working set over the
+/// shared records (its items, and what its joins match): all at once, a watcher tick held some 100 MB more.
 pub fn run_definitions(defs: &[Definition], env: &Environment<'_>) -> Vec<DefinitionResult> {
     let reads = SourceReads::default();
-    std::thread::scope(|scope| {
-        let running: Vec<_> = defs
-            .iter()
-            .map(|def| scope.spawn(|| answer(def, env, &reads)))
-            .collect();
-        running
-            .into_iter()
-            .map(|run| {
-                run.join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
-            .collect()
-    })
+    defs.iter().map(|def| answer(def, env, &reads)).collect()
 }

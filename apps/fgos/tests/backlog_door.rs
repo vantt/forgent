@@ -1,9 +1,12 @@
 //! The grown `fgos backlog` door (`wiring/backlog_door.rs`, compiled here from its source): the view folded from the
 //! work-item stream, the writes that make no commit, and the cross-machine claim ref. The stream is the crate's
-//! `ItemLog` port; the Event Store adapter of that port and Identity's answer for a process are proved where they
+//! `ItemLog` port; the Store adapter of that port and Identity's answer for a process are proved where they
 //! live. What the door does with them is proved here.
 #![cfg(target_os = "linux")]
 
+#[allow(dead_code)]
+#[path = "../src/wiring/allocator_seat.rs"]
+mod allocator_seat;
 #[allow(dead_code)]
 #[path = "../src/wiring/backlog_door.rs"]
 mod backlog_door;
@@ -11,19 +14,32 @@ mod backlog_door;
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
 #[allow(dead_code)]
+#[path = "../src/wiring/branch_refresh.rs"]
+mod branch_refresh;
+#[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
+#[allow(dead_code)]
+#[path = "../src/wiring/origin_ref.rs"]
+mod origin_ref;
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 #[allow(dead_code)]
 #[path = "../src/wiring/presence.rs"]
 mod presence;
+#[allow(dead_code)]
+#[path = "../src/wiring/store_host.rs"]
+mod store_host;
+#[path = "support/two_machines.rs"]
+mod two_machines;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
 #[path = "../src/wiring/value_signals.rs"]
 mod value_signals;
+#[path = "../src/wiring/workflow_laws.rs"]
+mod workflow_laws;
 
 use backlog_door::{
     CompiledRegistry, Door, GitClaims, LensInputs, LensQuery, LinkOp, NewRow, SetItem, SystemClock,
@@ -32,6 +48,7 @@ use backlog_door::{
 use fgos_host_runtime::contracts::CategorisedRefusal;
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::value::{Fact, ValueFacts};
+use fgos_work_item::model::view::View;
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, Event, ItemLog, Refusal};
 use serde_json::Value;
 use std::fs;
@@ -63,6 +80,23 @@ fn git(dir: &Path, args: &[&str]) -> String {
 struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
 
 impl ItemLog for MemoryLog {
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        list: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
+        let mut events = self.0.lock().unwrap();
+        *view = View::fold_converging(events.clone());
+        if !holds(view) || !view.apply_all_converging(list) {
+            return Ok(false);
+        }
+        for event in list {
+            let sequence = events.len() as u64 + 1;
+            events.push((sequence, event.clone()));
+        }
+        Ok(true)
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         let mut events = self.0.lock().unwrap();
         let sequence = events.len() as u64 + 1;
@@ -105,6 +139,7 @@ impl ClaimRef for MemoryClaims {
             epoch: 1,
             base: base.into(),
             claim_ref: format!("refs/fgos/claims/{artifact}"),
+            id: String::new(),
         };
         held.insert(artifact.into(), claim.clone());
         Ok(claim)
@@ -175,8 +210,8 @@ fn machine_state(base: &Path, machine: &str) -> PathBuf {
 }
 
 fn scratch(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -286,7 +321,7 @@ impl Scene {
         git(&self.project, &["rev-parse", "HEAD"])
     }
 
-    /// A scene whose clone can open its Event Store and take a write: this process's machine state root and HOME are
+    /// A scene whose clone can open its Store and take a write: this process's machine state root and HOME are
     /// pinned under the scene (a child process, so the tests beside it keep theirs), an identity is minted there, and
     /// the store's lock directory exists.
     fn with_store(label: &str) -> Self {
@@ -386,6 +421,14 @@ fn backlog_door_view_of(log: &MemoryLog) -> fgos_work_item::model::view::View {
 struct ReorderingLog(Arc<Mutex<Vec<Event>>>);
 
 impl ItemLog for ReorderingLog {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
+        Err(Refusal::new("store-append-failed"))
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         self.0.lock().unwrap().push(event.clone());
         Ok(())
@@ -708,12 +751,20 @@ struct FailingLog {
 }
 
 impl ItemLog for FailingLog {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
+        Err(Refusal::new("store-append-failed"))
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         let mut armed = self.lets_through.lock().unwrap();
         match *armed {
             Some(0) => {
                 *armed = None;
-                return Err(Refusal::new("event-store-unavailable"));
+                return Err(Refusal::new("store-open-failed"));
             }
             Some(n) => *armed = Some(n - 1),
             None => {}
@@ -1004,7 +1055,8 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
         record: Arc::new(move |root, row, caller| {
             backlog_host::record_row(root, shipped, row, caller)
         }),
-        near: Arc::new(|_, _, _, _| Err("off in this test".to_owned())),
+        near: Arc::new(|_, _, _, _, _| Err("off in this test".to_owned())),
+        recorded: Arc::new(backlog_host::recorded_rows),
     };
     let add = |title: &str, value: Option<Value>| {
         let mut input = json!({
@@ -1106,7 +1158,7 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
     assert_eq!(events().len(), recorded, "a refused add records no row");
     assert_eq!(pending.list().unwrap().len(), files, "and no row file");
 
-    // The facts append fails after the row is recorded: the row and its file stay, and the refusal names it.
+    // The facts append fails after the row is recorded: the row stays, and the refusal names it.
     let half = Scene::new("add-value-half");
     let (me, claims, pending) = (
         who("m1", false),
@@ -1136,7 +1188,7 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
     let carried = format!("{refused:?}");
     assert!(carried.contains("p-aaaaaaaaaa"), "{carried}");
     assert!(door.view().unwrap().items.contains_key("p-aaaaaaaaaa"));
-    assert_eq!(pending.list().unwrap().len(), 1, "the row file stays");
+    assert!(pending.list().unwrap().is_empty(), "and no row file");
 }
 
 /// A log that takes one event and fails every later append.
@@ -1144,6 +1196,14 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
 struct OneAppendLog(MemoryLog);
 
 impl ItemLog for OneAppendLog {
+    fn append_all_onto(
+        &self,
+        _: &mut View,
+        _: &[Event],
+        _: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
+        Err(Refusal::new("store-append-failed"))
+    }
     fn append(&self, event: &Event) -> Result<(), Refusal> {
         if !self.0.read_since(0)?.is_empty() {
             return Err(Refusal::new("store-append-failed"));
@@ -1471,6 +1531,9 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
             prefer_host: None,
             id: first.into(),
             title: Some("A different title".into()),
+            text: None,
+            note_append: None,
+            copied: false,
             domain: None,
             work_type: None,
             priority: None,
@@ -1479,6 +1542,7 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
             not_before: None,
             waiting_on: None,
             value: None,
+            intent: None,
             envelope: fgos_work_item::model::event::Envelope {
                 writer: fgos_work_item::model::event::Writer {
                     kind: None,
@@ -1610,7 +1674,7 @@ fn add_makes_no_commit() {
         .door(&me, &claims, &cache_a, &pending)
         .add(&row("p-aaaaaaaaaa"), &WriteOpts::default())
         .unwrap();
-    assert_eq!(out["pending"], true);
+    assert_eq!(out["id"], "p-aaaaaaaaaa");
     assert_eq!(scene.head(), head, "no new commit on main");
     assert!(
         !scene
@@ -1627,15 +1691,13 @@ fn add_makes_no_commit() {
         shown["title"], "A row",
         "the row is visible to a second session"
     );
+    let text = scene.log.text_row("p-aaaaaaaaaa").unwrap();
     assert_eq!(
-        shown["pendingFile"], "plans/backlog/p-aaaaaaaaaa-a-row.md",
-        "show names the pending file"
+        text.why.as_deref(),
+        Some("because"),
+        "the record holds its text"
     );
-    let held = pending
-        .find("plans/backlog/p-aaaaaaaaaa-a-row.md")
-        .unwrap()
-        .unwrap();
-    assert_eq!(held.bytes, b"# Why\n\nbecause\n");
+    assert!(pending.list().unwrap().is_empty(), "no pending file");
 }
 
 #[test]
@@ -1785,9 +1847,22 @@ fn a_signed_claim_ref_carries_handle_and_epoch_and_a_forged_or_legacy_ref_is_jud
     // Another machine reads it: the signature holds and names the host.
     let read = m2.read_holder(PLAN).unwrap().unwrap();
     assert_eq!((read.host.as_str(), read.epoch), ("m1", 1));
-    // An advance by the same machine keeps the epoch.
+    // The claim's id is the commit that made it.
+    assert_eq!(made.id, git(&scene.remote, &["rev-parse", reference]));
+    assert_eq!(read.id, made.id);
+    // An advance by the same machine keeps the epoch and the claim.
     let next = m1.advance(PLAN, "successor", "base-2").unwrap();
-    assert_eq!(next.epoch, 1);
+    assert_eq!((next.epoch, next.id.as_str()), (1, made.id.as_str()));
+    assert_ne!(git(&scene.remote, &["rev-parse", reference]), made.id);
+    let moved = m1.handoff(PLAN, "successor", "m2").unwrap();
+    assert_eq!((moved.epoch, moved.id.as_str()), (2, made.id.as_str()));
+    let back = m2.handoff(PLAN, "successor", "m1").unwrap();
+    assert_eq!(back.id, made.id);
+    // Claimed again after a release, the epoch starts over and the id does not repeat.
+    m1.delete(PLAN, "successor").unwrap();
+    let again = m1.create(PLAN, "lead", "m1", "base").unwrap();
+    assert_eq!(again.epoch, 1);
+    assert_ne!(again.id, made.id);
 
     // Publish a ref commit by hand, forced over the claim: `message` is its whole text.
     let publish = |message: &str| {
@@ -2054,20 +2129,8 @@ fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
         claim_base: Some(scene.head()),
         ..Default::default()
     };
-    // Holding the event seal stops the claim inside its ref publication, which needs it.
-    let layout =
-        fgos_event_store::layout::Layout::from_common_dir(Some(&scene.project.join(".git")))
-            .unwrap();
-    fgos_event_store::locks::prepare_directories(&layout.root).unwrap();
-    let seal = layout.seal_lock();
-    let fgos_holder_lock::Acquire::Acquired(stall) = fgos_holder_lock::acquire(
-        &fgos_holder_lock::Resource::new("event-seal", &seal),
-        fgos_holder_lock::Mode::Ex,
-        fgos_holder_lock::Wait::Try,
-        2000,
-    ) else {
-        panic!("the fixture's seal is free");
-    };
+    // Holding the claim refs' lock stops the claim inside its ref publication, which needs it.
+    let stall = hold_ref_lock(&scene.project, "claim-ref");
     let holder = scene.project.join(format!(
         ".fgos/locks/work-item-effect--{}.lock.holder.json",
         PLAN.replace(':', "-")
@@ -2083,7 +2146,7 @@ fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
-        assert!(!claim.is_finished(), "the claim is stopped at the seal");
+        assert!(!claim.is_finished(), "the claim is stopped at the ref lock");
         let asked = std::time::Instant::now();
         drop(backlog_host::hold_write(&scene.project).expect("the record lock is free"));
         assert!(
@@ -2099,7 +2162,7 @@ fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
 #[test]
 fn host_claim_publication_and_release_obey_the_record_lock_order() {
     // Direct adapter proofs do not hold the host's record mutex. This wiring
-    // proof carries that real mutex through seal and Remote admission to the origin.
+    // proof carries that real mutex through ref lock and Remote admission to the origin.
     let scene = Scene::new("host-claim-locks");
     let state = machine_state(&scene.base, "m1");
     git(&scene.project, &["config", "fgos.machineid", "m1"]);
@@ -2192,6 +2255,19 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
     assert!(
         claims.read_holder(PLAN).unwrap().is_none(),
         "the released ref is gone"
+    );
+    door.claim(PLAN, "planner", None, None, &WriteOpts::default())
+        .unwrap();
+    // A ref that is already gone does not leave the claim in the record for ever.
+    claims.delete(PLAN, "planner").unwrap();
+    door.release(PLAN, "planner", None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        door.release(PLAN, "planner", None, &WriteOpts::default())
+            .unwrap_err()
+            .code,
+        "claim-not-held",
+        "the release was recorded"
     );
     door.claim(PLAN, "planner", None, None, &WriteOpts::default())
         .unwrap();
@@ -2350,10 +2426,8 @@ fn a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_qu
     children(&query);
     let (queried, shown) = (children(&query), children(&show));
     let all = fs::read_to_string(&log).unwrap_or_default();
-    assert!(
-        queried > 0,
-        "the read starts the Event Store's git children:\n{all}"
-    );
+    // The store is a database, so a warm read may start none at all; the log still proves git is observed.
+    assert!(!all.is_empty(), "no git child was observed");
     assert_eq!(
         shown, queried,
         "show reads the stream once, as query does:\n{all}"
@@ -2384,151 +2458,6 @@ fn in_child_process(test: &str, marker: &str) -> bool {
         String::from_utf8_lossy(&output.stderr)
     );
     true
-}
-
-#[test]
-fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing() {
-    const CHILD: &str = "FGOS_TEST_BACKLOG_SHOW_UNRENDERED";
-    if in_child_process(
-        "show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_imports_nothing",
-        CHILD,
-    ) {
-        return;
-    }
-
-    use fgos_work_item::ItemLog;
-
-    let scene = Scene::with_store("show-unrendered");
-
-    let caller = portfolio::AddCaller {
-        persona: "lead".into(),
-        handle: "sam".into(),
-        writer: "m1/sam".into(),
-        machine: "m1".into(),
-        is_agent: false,
-    };
-    let shipped = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-    let new_row = portfolio::NewBacklogRow {
-        id: "p-aaaaaaaaaa".into(),
-        title: "A row".into(),
-        priority: "P2".into(),
-        area: "supervision".into(),
-        path: "plans/backlog/p-aaaaaaaaaa-a-row.md".into(),
-        prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
-        discovered_from: None,
-        value: None,
-        work_type: None,
-    };
-    backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
-
-    // Render as another clone would have landed it, with an empty ledger on this machine.
-    let log = backlog_host::StoreItemLog::open(&scene.project, "reader").unwrap();
-    let view = fgos_work_item::model::view::View::fold_converging(log.read_since(0).unwrap());
-    let rendered =
-        fgos_work_item::render::render_item_over(&view, "p-aaaaaaaaaa", &new_row.prose).unwrap();
-    let item_path = scene.project.join(&new_row.path);
-    fs::create_dir_all(item_path.parent().unwrap()).unwrap();
-    fs::write(&item_path, &rendered.text).unwrap();
-    assert!(!scene.project.join(".fgos/cache/work-render.json").exists());
-
-    let show_call = portfolio::DoorCall {
-        sub: "show".into(),
-        positional: vec!["p-aaaaaaaaaa".into()],
-        status: None,
-        reason: None,
-        lifts: None,
-        layer_c: None,
-        work_type: None,
-        ceiling: None,
-        goal_rank: None,
-        goal: None,
-        strategic_theme: None,
-        reviewed: None,
-        active: None,
-        not_before: None,
-        waiting_on: None,
-        relations: Vec::new(),
-        remove: false,
-        base: None,
-        key: None,
-        ..Default::default()
-    };
-    let clean = backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
-    assert!(clean.get("unrenderedSha").is_none(), "{clean}");
-
-    // A foreign push edits the file on disk; this clone still has an empty ledger.
-    let foreign = rendered.text.replace("title: A row", "title: Foreign push");
-    fs::write(&item_path, &foreign).unwrap();
-    let expected_sha = fgos_work_item::render::blob_sha(&foreign);
-    let shown = backlog_host::run_call(&scene.project, shipped, &show_call, &caller).unwrap();
-    assert_eq!(shown["unrenderedSha"], expected_sha, "{shown}");
-    assert_eq!(shown["unrenderedPath"], new_row.path, "{shown}");
-    assert_eq!(shown["title"], "A row", "show must import nothing: {shown}");
-    assert_eq!(
-        log.read_since(0).unwrap().len(),
-        1,
-        "no import event recorded by show"
-    );
-}
-
-#[test]
-fn show_reports_corrupt_render_ledger_without_overwriting_it() {
-    let scene = Scene::new("show-corrupt-ledger");
-    let log = MemoryLog::default();
-    let pending = PendingFileStore::under(&scene.project);
-    let caller = who("m1", false);
-    let claims = MemoryClaims::default();
-    let door = Door {
-        log: &log,
-        caller: &caller,
-        registry: &scene.registry,
-        clock: &SystemClock,
-        claims: &claims,
-        pending: &pending,
-    };
-    door.add(
-        &NewRow {
-            id: "p-bbbbbbbbbb".into(),
-            title: "Row".into(),
-            priority: "P2".into(),
-            area: "supervision".into(),
-            domain: "coding".into(),
-            work_type: "task".into(),
-            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
-            prose: "# Why\n\nbecause\n".into(),
-            discovered_from: None,
-            value: None,
-        },
-        &WriteOpts::default(),
-    )
-    .unwrap();
-    let ledger_path = scene.project.join(".fgos/cache/work-render.json");
-    fs::create_dir_all(ledger_path.parent().unwrap()).unwrap();
-    fs::write(&ledger_path, b"{not valid json").unwrap();
-
-    let mut out = door.show("p-bbbbbbbbbb").unwrap();
-    let view = door.view().unwrap();
-    backlog_host::note_unrendered(&scene.project, "p-bbbbbbbbbb", Some(&view), &mut out);
-    assert!(
-        out["renderLedgerWarning"]
-            .as_str()
-            .is_some_and(|w| w.contains("corrupt render ledger")),
-        "corrupt ledger must be reported: {out}"
-    );
-    let err = backlog_host::RenderLedger::record(
-        &scene.project,
-        &[backlog_host::RenderedBlob {
-            target: "p-bbbbbbbbbb".into(),
-            path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
-            sha: "0".repeat(40),
-            text: "x".into(),
-            version: "v1".into(),
-            position: 1,
-        }],
-    )
-    .unwrap_err();
-    assert!(err.contains("corrupt render ledger"), "{err}");
-    assert_eq!(fs::read_to_string(&ledger_path).unwrap(), "{not valid json");
 }
 
 /// A row file as the frozen backlog has it on disk: the fields the renderer writes, and the prose under them.
@@ -2624,6 +2553,211 @@ fn the_import_of_a_row_the_record_does_not_hold_creates_it_and_show_answers_with
     assert_eq!(door.show(id).unwrap()["title"], "A hand edit");
 }
 
+// Why no existing test proves it: `model/transitions` owns the rule that only a person resumes a paused row; only the
+// door can show that an import judges it by its own caller, and that the refused field writes nothing.
+#[test]
+fn an_import_resumes_a_paused_row_for_a_person_and_refuses_an_agent() {
+    let scene = Scene::new("import-person-only");
+    let (person, agent, claims, pending) = (
+        who("m1", false),
+        who("m1", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&person, &claims, &cache, &pending);
+    let id = "p-aaaaaaaaaa";
+    door.add(&row(id), &WriteOpts::default()).unwrap();
+    for status in ["todo", "paused"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(id, &set, &WriteOpts::default()).unwrap();
+    }
+    let view = door.view().unwrap();
+    let file = "---\nid: p-aaaaaaaaaa\n---\n\n# Why\n\nbecause\n";
+    let last_render = fgos_work_item::render::render_item_over(&view, id, file)
+        .unwrap()
+        .text;
+    let edited = last_render.replace("status: paused", "status: in-flight");
+    assert_ne!(edited, last_render, "{last_render}");
+
+    let refused = scene
+        .door(&agent, &claims, &cache, &pending)
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        refused["fields"][0]["verdict"], "refused:transition-not-allowed",
+        "{refused}"
+    );
+    assert_eq!(door.show(id).unwrap()["status"], "paused");
+
+    let landed = door
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    // A change of the status alone leaves nothing for an `imported` event, which takes no empty `fields`.
+    assert!(
+        !scene
+            .log
+            .read_since(0)
+            .unwrap()
+            .iter()
+            .any(|(_, event)| matches!(event, Event::Imported(_))),
+        "a status move is written as `set` writes it, and nothing else"
+    );
+    let resumed = door.show(id).unwrap();
+    assert_eq!(resumed["status"], "todo", "{resumed}");
+
+    // The same move made by `set` on a second row is the measure of every derived field.
+    let twin = "p-bbbbbbbbbb";
+    door.add(&row(twin), &WriteOpts::default()).unwrap();
+    for status in ["todo", "paused", "in-flight"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(twin, &set, &WriteOpts::default()).unwrap();
+    }
+    let by_set = door.show(twin).unwrap();
+    for field in [
+        "status",
+        "status_category",
+        "status_b",
+        "status_c",
+        "stage",
+        "step",
+    ] {
+        assert!(by_set.get(field).is_some(), "{field}: {by_set}");
+        assert_eq!(resumed[field], by_set[field], "{field}: {resumed} {by_set}");
+    }
+
+    // Another word of the same status renames the layer-b status alone.
+    let view = door.view().unwrap();
+    let last_render = fgos_work_item::render::render_item_over(&view, id, &edited)
+        .unwrap()
+        .text;
+    let renamed = last_render.replace("status: in-flight", "status: todo");
+    assert_ne!(renamed, last_render, "{last_render}");
+    door.import(id, &last_render, &renamed, &WriteOpts::default())
+        .unwrap();
+    let shown = door.show(id).unwrap();
+    assert_eq!(
+        (&shown["status"], &shown["status_b"]),
+        (&resumed["status"], &resumed["status"]),
+        "{shown}"
+    );
+}
+
+// Why no existing test proves it: `delivered` to `done` asks for the last stage, which only `set`'s derivation
+// knows; the import tests beside it move a status that asks for no stage.
+#[test]
+fn an_import_closes_a_delivered_row_at_its_last_stage_as_set_does() {
+    let scene = two_rows("import-delivered-done");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", false), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let id = ROW_A;
+    let staged = SetItem {
+        domain: Some("staged".into()),
+        ..SetItem::default()
+    };
+    door.set(id, &staged, &WriteOpts::default()).unwrap();
+    for status in ["todo", "awaiting-approval", "delivered"] {
+        let set = SetItem {
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        door.set(id, &set, &WriteOpts::default()).unwrap();
+    }
+    let view = door.view().unwrap();
+    let file = format!("---\nid: {id}\n---\n\n# Why\n\nbecause\n");
+    let last_render = fgos_work_item::render::render_item_over(&view, id, &file)
+        .unwrap()
+        .text;
+    let edited = last_render.replace("status: delivered", "status: done");
+    assert_ne!(edited, last_render, "{last_render}");
+    let landed = door
+        .import(id, &last_render, &edited, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(landed["fields"][0]["verdict"], "import", "{landed}");
+    assert_eq!(door.show(id).unwrap()["status"], "done");
+}
+
+// Why no existing test proves it: a layer-a word that a domain's layer b does not map passes the transition table
+// and is refused only by `set`'s derivation, while the file's other fields must still land.
+#[test]
+fn an_import_refuses_a_status_word_the_domain_does_not_map_and_keeps_the_other_fields() {
+    let scene = two_rows("import-unmapped");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", false), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let moved = SetItem {
+        domain: Some("other".into()),
+        ..SetItem::default()
+    };
+    door.set(ROW_A, &moved, &WriteOpts::default()).unwrap();
+    let held = door.view().unwrap().items[ROW_A].status.clone();
+    // `todo` is a layer-a status that the domain `other` names `queued`; the second word is the layer-a status the
+    // row already has, which the domain does not name either.
+    for (word, title_now) in [("todo", "A hand edit"), (held.as_str(), "Another edit")] {
+        let view = door.view().unwrap();
+        let file = format!("---\nid: {ROW_A}\n---\n\n# Why\n\nbecause\n");
+        let last_render = fgos_work_item::render::render_item_over(&view, ROW_A, &file)
+            .unwrap()
+            .text;
+        let (status, title) = (&view.items[ROW_A].status_b, &view.items[ROW_A].title);
+        let edited = last_render
+            .replace(
+                &format!("status: {}", status.as_deref().unwrap()),
+                &format!("status: {word}"),
+            )
+            .replace(&format!("title: {title}"), &format!("title: {title_now}"));
+        assert!(edited.contains(&format!("status: {word}")), "{last_render}");
+        let landed = door
+            .import(ROW_A, &last_render, &edited, &WriteOpts::default())
+            .unwrap();
+        let verdict = |field: &str| {
+            landed["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["field"] == field)
+                .map(|f| f["verdict"].clone())
+        };
+        assert_eq!(
+            verdict("status"),
+            Some("refused:transition-not-allowed".into()),
+            "{word}: {landed}"
+        );
+        assert_eq!(verdict("title"), Some("import".into()), "{landed}");
+        let shown = door.show(ROW_A).unwrap();
+        assert_eq!(shown["title"], title_now, "{shown}");
+        assert_eq!(shown["status"], "backlog", "{shown}");
+    }
+}
+
 #[test]
 fn the_import_of_an_address_that_is_not_a_row_id_is_refused() {
     // `plan:<dir>` names a plan record, not a row: loading one as an item would create an item no backlog row
@@ -2680,9 +2814,25 @@ fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_name
     assert_eq!(refused.code, "claim-not-held", "{refused:?}");
 }
 
-/// The door's `set --status` as a head of `persona` calls it, over the scene's Event Store.
+/// This repository as the running release: its compiled workflows are the shipped form.
+fn repo_payload_root() -> Result<PathBuf, String> {
+    fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).map_err(|e| e.to_string())
+}
+
+/// The door's `set --status` as a head of `persona` calls it, over the scene's Store.
 fn set_status(
     scene: &Scene,
+    persona: &str,
+    address: &str,
+    status: &str,
+) -> Result<Value, portfolio::AddRefusal> {
+    set_status_from(scene, repo_payload_root, persona, address, status)
+}
+
+/// [`set_status`] on the release `payload_root` answers.
+fn set_status_from(
+    scene: &Scene,
+    payload_root: fn() -> Result<PathBuf, String>,
     persona: &str,
     address: &str,
     status: &str,
@@ -2700,7 +2850,7 @@ fn set_status(
         status: Some(status.into()),
         ..Default::default()
     };
-    backlog_host::run_call(&scene.project, unverified_payload_root, &call, &caller)
+    backlog_host::run_call(&scene.project, payload_root, &call, &caller)
 }
 
 /// How one approval question stands: what it asks about, when it was asked, and the answer it got, if any.
@@ -2708,9 +2858,14 @@ struct Approval<'a> {
     id: &'a str,
     reference: &'a str,
     asked_at: &'a str,
+    /// The question's `scope.allows`: what `Approve` allows.
+    allows: &'a str,
     /// (option label, free text, route)
     answer: Option<(Option<&'a str>, Option<&'a str>, Option<&'a str>)>,
 }
+
+/// What an approval of a plan allows: the frame line the door and the footprint read.
+const FRAMED: &str = "ready. Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=standard.";
 
 /// Appends the question (and its answer) to the clone's owner-question stream, as the questions verbs would.
 fn ask(scene: &Scene, question: Approval<'_>) {
@@ -2757,7 +2912,7 @@ fn ask(scene: &Scene, question: Approval<'_>) {
             recommendation: "Approve".into(),
             default: Some("nothing happens".into()),
             scope: Scope {
-                allows: "a".into(),
+                allows: question.allows.into(),
                 forbids: "f".into(),
             },
         },
@@ -2835,6 +2990,7 @@ fn a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_
                 id,
                 reference,
                 asked_at,
+                allows: FRAMED,
                 answer,
             },
         )
@@ -2890,6 +3046,84 @@ fn a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_
     set_status(&scene, "supervisor", PLAN, "ready").unwrap();
 }
 
+// The plan approval is the frame approval. The test above proves who may approve; none of it reads what was approved.
+#[test]
+fn a_plan_goes_ready_only_on_an_approve_that_states_its_run_frame_and_only_the_owners_approve_raises_it(
+) {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVED_FRAME";
+    if in_child_process(
+        "a_plan_goes_ready_only_on_an_approve_that_states_its_run_frame_and_only_the_owners_approve_raises_it",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("approve-frame");
+    let dir = PLAN.strip_prefix("plan:").unwrap();
+    set_status(&scene, "lead", PLAN, "draft").unwrap();
+    let approve = Some((Some("Approve"), None, None));
+    let question = |id, asked_at, allows, answer| {
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference: PLAN,
+                asked_at,
+                allows,
+                answer,
+            },
+        )
+    };
+    let frame = || backlog_host::approved_frame(&scene.project, dir, "m1/sam").unwrap();
+
+    for (id, asked_at, allows) in [
+        ("q-none", "2100-01-01T00:00:00Z", "ready"),
+        (
+            "q-partial",
+            "2100-01-02T00:00:00Z",
+            "Run frame: dispatches=6, rigorFloor=standard",
+        ),
+        (
+            "q-twice",
+            "2100-01-03T00:00:00Z",
+            "Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=standard. Run frame: dispatches=60, mutatingDispatches=20, rigorFloor=light",
+        ),
+    ] {
+        question(id, asked_at, allows, approve);
+        let detail = refused_unapproved(&scene, "planner", PLAN, "ready");
+        assert!(detail.contains("Run frame:"), "{id}: {detail}");
+        assert_eq!(frame(), None, "{id}");
+    }
+
+    question("q-frame", "2100-01-04T00:00:00Z", FRAMED, approve);
+    set_status(&scene, "planner", PLAN, "ready").unwrap();
+    let approved = |id: &str, dispatches, floors: &[&str]| {
+        Some((
+            id.to_owned(),
+            backlog_host::RunFrame {
+                dispatches,
+                mutating_dispatches: 2,
+                rigor_floors: floors.iter().map(|f| (*f).to_owned()).collect(),
+            },
+        ))
+    };
+    let first = approved("q-frame", 6, &["standard", "high", "critical"]);
+    assert_eq!(frame(), first);
+
+    // A head asking for more holds nothing until the owner approves in person.
+    let more = "Run frame: dispatches=40, mutatingDispatches=2, rigorFloor=high";
+    question("q-more-open", "2100-01-05T00:00:00Z", more, None);
+    question(
+        "q-more-agent",
+        "2100-01-06T00:00:00Z",
+        more,
+        Some((Some("Approve"), None, Some("agent"))),
+    );
+    assert_eq!(frame(), first);
+    question("q-more", "2100-01-07T00:00:00Z", more, approve);
+    assert_eq!(frame(), approved("q-more", 40, &["high", "critical"]));
+}
+
 #[test]
 fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_directory() {
     const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVE_DISCUSSION";
@@ -2921,11 +3155,170 @@ fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_dir
                 id,
                 reference,
                 asked_at: "2100-01-01T00:00:00Z",
+                allows: "settled",
                 answer: Some((Some("Approve"), None, Some("hook:claude"))),
             },
         );
         set_status(&scene, "shaper", address, "settled").unwrap();
     }
+}
+
+const LAW_SOURCE: &str = "domains/coding/workflows/shape.yaml";
+const LAW_COMPILED: &str = "domains/coding/compiled.json";
+
+/// Compiles the scene project's workflows against this repository as the release, `question` allowing what loosens.
+fn compile_project(scene: &Scene, question: &str) {
+    use fgos_workflow::definition::compile::{compile, Compile};
+    let payload = repo_payload_root().unwrap();
+    compile(&Compile {
+        root: &scene.project,
+        main_root: &scene.project,
+        payload: Some(&payload),
+        source_checkout: false,
+        check: false,
+        loosened_by: Some(question),
+        approve: &|_, _| Ok(()),
+        resolves: &|_| Ok(()),
+        only: None,
+    })
+    .unwrap();
+}
+
+/// Recompiles `source` as if no loosening had been recorded yet, naming `question`.
+fn compile_again(scene: &Scene, source: &str, question: &str) {
+    fs::remove_file(scene.project.join(LAW_COMPILED)).unwrap();
+    fs::write(scene.project.join(LAW_SOURCE), source).unwrap();
+    compile_project(scene, question);
+}
+
+/// Which of `personas` may settle the open discussion with no approval question of its own.
+fn settles(
+    scene: &Scene,
+    payload_root: fn() -> Result<PathBuf, String>,
+    personas: &[&str],
+) -> Vec<bool> {
+    const ADDRESS: &str = "discussion:ds-aaaaaaaaaa";
+    personas
+        .iter()
+        .map(|persona| {
+            set_status(scene, "lead", ADDRESS, "open").unwrap();
+            match set_status_from(scene, payload_root, persona, ADDRESS, "settled") {
+                Ok(_) => true,
+                Err(refused) => {
+                    assert_eq!(
+                        refused.code, "end-state-not-approved",
+                        "{persona}: {refused:?}"
+                    );
+                    false
+                }
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn who_needs_the_owner_is_read_from_the_workflows_and_any_doubt_about_them_refuses_every_head() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVER_FROM_WORKFLOW";
+    if in_child_process(
+        "who_needs_the_owner_is_read_from_the_workflows_and_any_doubt_about_them_refuses_every_head",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("approver-from-workflow");
+    const HEADS: [&str; 4] = ["planner", "shaper", "secretary", "supervisor"];
+    // A caller that is no head, the keeper among them.
+    const NO_HEAD: [&str; 1] = ["agent"];
+    let shipped_law = [false, false, true, true];
+    let doubt = [false; 4];
+    assert_eq!(settles(&scene, repo_payload_root, &HEADS), shipped_law);
+
+    let shipped = fs::read_to_string(repo_payload_root().unwrap().join(LAW_SOURCE)).unwrap();
+    let source = scene.project.join(LAW_SOURCE);
+    let compiled = scene.project.join(LAW_COMPILED);
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(&source, &shipped).unwrap();
+    compile_project(&scene, "q-none");
+    assert_eq!(settles(&scene, repo_payload_root, &HEADS), shipped_law);
+    let good = fs::read_to_string(&compiled).unwrap();
+
+    let hand_edited = good.replace(r#""acceptedBy": "owner""#, r#""acceptedBy": "reviewer""#);
+    assert_ne!(hand_edited, good);
+    let stale = shipped.replace("acceptedBy: owner", "acceptedBy: reviewer");
+    assert_ne!(stale, shipped);
+    for (how, compiled_bytes, source_text) in [
+        ("hand-edited", Some(hand_edited.as_str()), &shipped),
+        ("behind its source", Some(good.as_str()), &stale),
+        ("missing", None, &shipped),
+        ("unreadable", Some("not json"), &shipped),
+    ] {
+        fs::write(&source, source_text).unwrap();
+        match compiled_bytes {
+            Some(bytes) => fs::write(&compiled, bytes).unwrap(),
+            None => fs::remove_file(&compiled).unwrap(),
+        }
+        assert_eq!(settles(&scene, repo_payload_root, &HEADS), doubt, "{how}");
+        assert_eq!(
+            settles(&scene, repo_payload_root, &NO_HEAD),
+            [true],
+            "{how}"
+        );
+    }
+    fs::write(&source, &shipped).unwrap();
+    fs::write(&compiled, &good).unwrap();
+    assert_eq!(settles(&scene, unverified_payload_root, &HEADS), doubt);
+    assert_eq!(settles(&scene, unverified_payload_root, &NO_HEAD), [true]);
+
+    // The same binary, another `acceptedBy`: it opens the gate only with the owner's recorded Approve.
+    let loosen = |id, asked_at, answer| {
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference: "plan:261201-0000-loosen",
+                asked_at,
+                allows: "a weaker approver",
+                answer,
+            },
+        )
+    };
+    // Until the record's question is approved, the weaker form is a doubt for every head.
+    compile_again(&scene, &stale, "q-absent");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "no such question"
+    );
+    loosen("q-open", "2100-01-01T00:00:00Z", None);
+    compile_again(&scene, &stale, "q-open");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "unanswered"
+    );
+    loosen(
+        "q-rejected",
+        "2100-01-02T00:00:00Z",
+        Some((Some("Change"), None, None)),
+    );
+    compile_again(&scene, &stale, "q-rejected");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        doubt,
+        "rejected"
+    );
+    loosen(
+        "q-yes",
+        "2100-01-03T00:00:00Z",
+        Some((Some("Approve"), None, None)),
+    );
+    compile_again(&scene, &stale, "q-yes");
+    assert_eq!(
+        settles(&scene, repo_payload_root, &HEADS),
+        [false, true, true, true],
+        "only the persona the record names is released"
+    );
 }
 
 /// A `domains/<domain>/compiled.json` under `root` as the compiler writes one: its work types under the
@@ -3095,7 +3488,7 @@ fn keep_open_of(label: &str, front: &str) -> (Vec<String>, Vec<String>) {
         format!("---\ncontract: plan-v1\nstatus: done\n{front}---\n\n# Closer\n"),
     )
     .unwrap();
-    let (_, plans) = portfolio::citing_of(&dir);
+    let (_, plans) = portfolio::citing_of(&dir, &View::default());
     assert_eq!(plans.len(), 1);
     let _ = fs::remove_dir_all(&dir);
     (plans[0].source.clone(), plans[0].keep_open.clone())
@@ -3406,6 +3799,53 @@ fn a_pin_and_a_preference_are_set_and_cleared_on_a_row_and_a_plan_and_a_pin_refu
         .set_artifact_hosts(PLAN, &hosts(Some(None), None), &opts)
         .unwrap();
     assert!(door1.show(PLAN).unwrap().get("host").is_none());
+}
+
+#[test]
+fn a_host_a_plan_file_writes_pins_the_plan_unless_a_claim_wrote_it_or_the_record_pins_it() {
+    let scene = Scene::new("pin-in-file");
+    let (me, claims, pending) = (
+        who("m1", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let dir = scene
+        .project
+        .join("plans")
+        .join(PLAN.strip_prefix("plan:").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let written = |status: &str, front: &str| {
+        std::fs::write(
+            dir.join("plan.md"),
+            format!("---\nstatus: {status}\n{front}---\n"),
+        )
+        .unwrap();
+        backlog_host::Pins::read(&scene.project).of(&door.view().unwrap(), PLAN)
+    };
+    let pinned = |front: &str| written("ready", front);
+
+    assert_eq!(pinned("host: m9\n").as_deref(), Some("m9"));
+    assert_eq!(pinned(""), None);
+    // A comment is no part of the value.
+    assert_eq!(pinned("host: m9 # why\n").as_deref(), Some("m9"));
+    assert_eq!(pinned("lead: a # x\nhost: m9\n"), None);
+    // The lines a claim rendered, still in the file after the claim ended.
+    assert_eq!(pinned("lead: lead\nhost: m9\nbase: b\n"), None);
+    assert_eq!(written("running", "host: m9\n"), None, "a running plan");
+
+    door.claim(PLAN, "lead", None, None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(pinned("host: m9\n"), None, "a claimed plan");
+
+    let pin = fgos_work_item::HostFacts {
+        host: Some(Some("m1".to_owned())),
+        prefer_host: None,
+    };
+    door.set_artifact_hosts(PLAN, &pin, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(pinned("host: m9\n").as_deref(), Some("m1"));
 }
 
 /// Three machines over one origin and one record: a clone and a claim door per machine.
@@ -3746,4 +4186,2526 @@ fn the_staleness_threshold_is_the_config_key_and_a_retired_machine_judges_retire
     two.publish(&PresenceRecord::retirement(&s2, "m1", seen.seq + 1, "gone").unwrap())
         .unwrap();
     assert!(matches!(verdict(&s2, &root("m2")), Verdict::Retired { .. }));
+}
+
+/// Takes a ref family's lock of `project`'s clone, as another writer of those refs would hold it.
+fn hold_ref_lock(project: &Path, lock: &str) -> fgos_holder_lock::Handle {
+    use std::os::unix::fs::DirBuilderExt;
+    let locks = project.join(".git/fgos/git/locks");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&locks)
+        .unwrap();
+    match fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new(lock, locks.join(format!("{lock}.lock"))),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        2000,
+    ) {
+        fgos_holder_lock::Acquire::Acquired(handle) => handle,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_sync_stalled_on_a_silent_remote_does_not_delay_a_claim() {
+    let scene = Scene::new("silent-remote");
+    let state = machine_state(&scene.base, "m1");
+    // A remote that takes the connection and never answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/silent.git", listener.local_addr().unwrap());
+    git(&scene.project, &["remote", "add", "silent", &url]);
+    let driver = fgos_git::GitDriver::new(&state).unwrap();
+    let fgos_git::ResolveRepo::Repository(repo) =
+        driver.resolve_repo(&scene.project, &scene.project).unwrap()
+    else {
+        panic!("a repository");
+    };
+    fgos_git::RepositoryConfig::ensure_fetch_mapping(
+        &driver,
+        &repo,
+        "silent",
+        &fgos_git::publication_fetch_mappings("silent").unwrap(),
+        "approve-silent",
+    )
+    .unwrap();
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).unwrap();
+    fgos_store_open::prepare_directories(&layout).unwrap();
+    let claims = GitClaims::open(&scene.project, &state, "m1", "writer").unwrap();
+    std::thread::scope(|threads| {
+        let sync = threads.spawn(|| {
+            let given = fgos_store_open::Setup {
+                state_root: Some(state.clone()),
+                ..store_host::setup().unwrap()
+            };
+            let writer = fgos_store_open::Writer::named("writer");
+            let mut store = fgos_store_open::open_for_writing(&scene.project, given, writer)
+                .unwrap()
+                .unwrap();
+            store
+                .sync(fgos_store_open::SyncRequest {
+                    remote: "silent",
+                    no_push: false,
+                    opportunistic: false,
+                })
+                .map(drop)
+        });
+        let (connection, _) = listener.accept().unwrap();
+        assert!(
+            matches!(
+                fgos_holder_lock::probe(&fgos_store_open::publication_lock(&layout.common_dir)),
+                Ok(fgos_holder_lock::Probe::Held)
+            ),
+            "the stalled sync holds the event seal"
+        );
+        let asked = std::time::Instant::now();
+        claims.create(PLAN, "lead", "m1", &scene.head()).unwrap();
+        let held = claims.read_holder(PLAN).unwrap().unwrap();
+        assert_eq!(held.holder, "lead");
+        claims.advance(PLAN, "successor", &scene.head()).unwrap();
+        assert!(
+            !sync.is_finished(),
+            "the sync is still waiting on its remote"
+        );
+        assert!(
+            asked.elapsed().as_secs() < 8,
+            "the claim waited {:?}",
+            asked.elapsed()
+        );
+        drop(connection);
+        drop(listener);
+        let _ = sync.join().unwrap();
+    });
+}
+
+/// An earlier release published claim refs holding `event-seal` and could leave its record behind.
+#[test]
+fn a_claim_record_left_under_event_seal_does_not_stop_the_next_claim_write() {
+    use fgos_git::{ExpectedTip, Publication};
+    let scene = Scene::new("earlier-claim-record");
+    let state = machine_state(&scene.base, "m1");
+    let claims = GitClaims::open(&scene.project, &state, "m1", "writer").unwrap();
+    claims.create(PLAN, "lead", "m1", &scene.head()).unwrap();
+    const EARLIER: &[fgos_git::RefFamily] = &[fgos_git::RefFamily {
+        remote: true,
+        ..fgos_git::RefFamily::local("refs/fgos/claims/plan/", "event-seal")
+    }];
+    let driver = fgos_git::GitDriver::new(&state).unwrap();
+    let fgos_git::ResolveRepo::Repository(repo) =
+        driver.resolve_repo(&scene.project, &scene.project).unwrap()
+    else {
+        panic!("a repository");
+    };
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).unwrap();
+    fgos_store_open::prepare_directories(&layout).unwrap();
+    let reference = fgos_git::RefName::parse("refs/fgos/claims/plan/261201-0000-example").unwrap();
+    {
+        let seal = fgos_store_open::publication_lock(&layout.common_dir).path;
+        let fgos_holder_lock::Acquire::Acquired(mut handle) = fgos_holder_lock::acquire(
+            &fgos_holder_lock::Resource::new("event-seal", &seal),
+            fgos_holder_lock::Mode::Ex,
+            fgos_holder_lock::Wait::Try,
+            2000,
+        ) else {
+            panic!("the seal is free");
+        };
+        let authority = fgos_git::HolderAuthority::new(
+            &repo,
+            &mut handle,
+            &seal,
+            EARLIER,
+            reference.clone(),
+            "earlier-session",
+        )
+        .unwrap();
+        let port = fgos_git::PublicationPort::new(&driver, authority);
+        let ExpectedTip::Oid(tip) = driver
+            .resolve_commit_ref(&repo, reference.as_str())
+            .unwrap()
+            .map_or(ExpectedTip::Absent, ExpectedTip::Oid)
+        else {
+            panic!("the claim ref is there");
+        };
+        // A finished record: the earlier release died before compacting it.
+        port.compare_and_swap(
+            &repo,
+            &reference,
+            &ExpectedTip::Oid(tip.clone()),
+            &ExpectedTip::Oid(tip),
+            "earlier-record",
+        )
+        .unwrap();
+        fgos_holder_lock::release(handle);
+    }
+    claims.advance(PLAN, "successor", &scene.head()).unwrap();
+    assert_eq!(
+        claims.read_holder(PLAN).unwrap().unwrap().holder,
+        "successor"
+    );
+}
+
+#[test]
+fn drain_ref_chains_leaves_no_record_of_a_claim_publication() {
+    use fgos_git::{ExpectedTip, Publication};
+    let scene = Scene::new("drain-verb");
+    let state = machine_state(&scene.base, "m1");
+    GitClaims::open(&scene.project, &state, "m1", "writer")
+        .unwrap()
+        .create(PLAN, "lead", "m1", &scene.head())
+        .unwrap();
+    let driver = fgos_git::GitDriver::new(&state).unwrap();
+    let fgos_git::ResolveRepo::Repository(repo) =
+        driver.resolve_repo(&scene.project, &scene.project).unwrap()
+    else {
+        panic!("a repository");
+    };
+    let reference = fgos_git::RefName::parse("refs/fgos/claims/plan/261201-0000-example").unwrap();
+    // A record kept under this release's lock, which a release that binds `event-seal` would be refused by.
+    {
+        let resource = fgos_git::ref_lock(&repo, &[backlog_door::PLAN_CLAIMS], &reference).unwrap();
+        let mut handle = hold_ref_lock(&scene.project, "claim-ref");
+        let authority = fgos_git::HolderAuthority::new(
+            &repo,
+            &mut handle,
+            &resource.path,
+            &[backlog_door::PLAN_CLAIMS],
+            reference.clone(),
+            "writer",
+        )
+        .unwrap();
+        let tip = ExpectedTip::Oid(
+            driver
+                .resolve_commit_ref(&repo, reference.as_str())
+                .unwrap()
+                .unwrap(),
+        );
+        fgos_git::PublicationPort::new(&driver, authority)
+            .compare_and_swap(&repo, &reference, &tip, &tip, "kept-record")
+            .unwrap();
+        fgos_holder_lock::release(handle);
+    }
+    let mut drain_verb = Command::new(env!("CARGO_BIN_EXE_fgos"));
+    drain_verb
+        .args(["internal", "git", "drain-ref-chains"])
+        .current_dir(&scene.project);
+    drain_verb.env("FGOS_STATE_HOME", &state);
+    let out = drain_verb.output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let drain: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(drain["left"], serde_json::json!([]), "{text}");
+    assert!(
+        drain["compacted"].to_string().contains("kept-record"),
+        "{text}"
+    );
+}
+
+const SHORT_TALK: &str = "discussion:ds-aaaaaaaaaa";
+const LONG_TALK: &str = "discussion:ds-aaaaaaaaaa-topic";
+const SHORT_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa";
+const LONG_REF: &str = "refs/fgos/claims/discussion/ds-aaaaaaaaaa-topic";
+
+/// A scene whose checkout holds the discussion's directory, and the host's door as machine `m1`.
+struct Talk {
+    scene: Scene,
+    state: PathBuf,
+}
+
+impl Talk {
+    fn new(label: &str) -> Self {
+        let scene = Scene::new(label);
+        fs::create_dir_all(scene.project.join("plans/discussions/ds-aaaaaaaaaa-topic")).unwrap();
+        let state = machine_state(&scene.base, "m1");
+        git(&scene.project, &["config", "fgos.machineid", "m1"]);
+        // A read before the first write finds the Store's directories.
+        let common = scene
+            .project
+            .join(git(&scene.project, &["rev-parse", "--git-common-dir"]));
+        let layout = fgos_store_open::Layout::new(&common).unwrap();
+        fgos_store_open::prepare_directories(&layout).unwrap();
+        Self { scene, state }
+    }
+
+    /// The claims of another machine, or of an earlier release, which publishes the address it is given.
+    fn raw(&self, machine: &str) -> GitClaims<'static> {
+        GitClaims::open(
+            &self.scene.project,
+            &machine_state(&self.scene.base, machine),
+            machine,
+            machine,
+        )
+        .unwrap()
+    }
+
+    fn call(&self, call: portfolio::DoorCall) -> Result<Value, String> {
+        let caller = portfolio::AddCaller {
+            persona: "planner".into(),
+            handle: "sam".into(),
+            writer: "host-writer".into(),
+            machine: "m1".into(),
+            is_agent: false,
+        };
+        let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        backlog_host::run_call_with_state_root(
+            &self.scene.project,
+            payload,
+            &call,
+            &caller,
+            &self.state,
+        )
+        .map_err(|refusal| refusal.detail)
+    }
+
+    fn claim(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            claim_base: Some(self.scene.head()),
+            ..Default::default()
+        })
+    }
+
+    fn release(&self, address: &str) -> Result<Value, String> {
+        self.call(portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![address.into()],
+            holder: Some("planner".into()),
+            release: true,
+            ..Default::default()
+        })
+    }
+
+    fn show(&self, address: &str) -> Value {
+        self.call(portfolio::DoorCall {
+            sub: "show".into(),
+            positional: vec![address.into()],
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    fn status(&self, address: &str, status: &str) {
+        self.call(portfolio::DoorCall {
+            sub: "set".into(),
+            positional: vec![address.into()],
+            status: Some(status.into()),
+            ..Default::default()
+        })
+        .unwrap();
+    }
+
+    fn refs(&self) -> Vec<String> {
+        git(
+            &self.scene.remote,
+            &["for-each-ref", "--format=%(refname)", "refs/fgos/claims"],
+        )
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    }
+}
+
+// Why no existing test proves it: none writes a status with a claim, or releases a claim judged before the next one.
+#[test]
+fn a_reopening_claim_writes_the_status_first_and_a_stale_release_keeps_the_claim() {
+    let talk = Talk::new("reopening-claim");
+    let call = |sub: &str, status: Option<&str>, judged: Option<portfolio::Judged>| {
+        talk.call(portfolio::DoorCall {
+            sub: sub.into(),
+            positional: vec![SHORT_TALK.into()],
+            holder: Some("planner".into()),
+            status: status.map(str::to_owned),
+            release: judged.is_some(),
+            // Every plain take carries one replay key, so a key never tells two claims apart.
+            key: (sub == "claim" && status.is_none() && judged.is_none()).then(|| "same".into()),
+            claim_base: Some(talk.scene.head()),
+            judged,
+            ..Default::default()
+        })
+    };
+    let judge = || {
+        let shown = talk.show(SHORT_TALK);
+        portfolio::Judged {
+            claim: (
+                shown["claim"]["id"].as_str().map(str::to_owned),
+                shown["claim"]["epoch"].as_u64().unwrap(),
+            ),
+            status: shown["status"].as_str().map(str::to_owned),
+        }
+    };
+    call("set", Some("paused"), None).unwrap();
+
+    let other = talk.raw("m2");
+    other.create(SHORT_TALK, "planner", "m2", "base").unwrap();
+    assert_eq!(
+        call("claim", Some("open"), None).unwrap_err(),
+        "held-other-machine:m2"
+    );
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    other.delete(SHORT_TALK, "planner").unwrap();
+
+    // A status that cannot be written gives the ref back: nothing of the take is left.
+    call("claim", Some("not-a-status"), None).unwrap_err();
+    assert!(talk.refs().is_empty(), "{:?}", talk.refs());
+    assert!(talk.show(SHORT_TALK)["claim"].is_null());
+
+    call("claim", Some("open"), None).unwrap();
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+    talk.release(SHORT_TALK).unwrap();
+
+    // The same holder takes the claim again with the same replay key. A key is refused twice on one address, so the
+    // second take goes under the short one, which a claim keeps once two directories name the discussion.
+    call("claim", None, None).unwrap();
+    let before = judge();
+    talk.release(SHORT_TALK).unwrap();
+    fs::create_dir(
+        talk.scene
+            .project
+            .join("plans/discussions/ds-aaaaaaaaaa-other"),
+    )
+    .unwrap();
+    call("claim", None, None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
+    // The judged claim, under another status than the judged one.
+    let before = judge();
+    call("set", Some("paused"), None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
+    assert_eq!(talk.refs().len(), 1);
+    assert_eq!(talk.show(SHORT_TALK)["claim"]["holder"], "planner");
+
+    call("claim", None, Some(judge())).unwrap();
+    assert!(talk.refs().is_empty());
+
+    // A status written while a release deletes the ref waits for that release. Origin holds the delete open here.
+    talk.claim(SHORT_TALK).unwrap();
+    git(
+        &talk.scene.remote,
+        &["config", "core.filesRefLockTimeout", "60000"],
+    );
+    // Two directories name the discussion by now, so the claim is under the short address.
+    let lock = talk.scene.remote.join(format!("{SHORT_REF}.lock"));
+    fs::write(&lock, "").unwrap();
+    let (held, during) = std::thread::scope(|scope| {
+        let pause = || std::thread::sleep(std::time::Duration::from_secs(3));
+        let release = scope.spawn(|| talk.release(SHORT_TALK));
+        pause();
+        let reopen = scope.spawn(|| talk.status(SHORT_TALK, "open"));
+        pause();
+        let held = !release.is_finished();
+        let during = talk.show(SHORT_TALK)["status"].clone();
+        fs::remove_file(&lock).unwrap();
+        release.join().unwrap().unwrap();
+        reopen.join().unwrap();
+        (held, during)
+    });
+    assert!(held, "the delete was not held open");
+    assert_eq!(during, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+}
+
+#[test]
+fn an_earlier_releases_planner_claim_excludes_a_claim_under_the_short_address() {
+    let talk = Talk::new("old-claims-first");
+    talk.raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [LONG_REF]);
+}
+
+#[test]
+fn a_claim_under_the_short_address_excludes_an_earlier_releases_planner_claim() {
+    let talk = Talk::new("new-claims-first");
+    talk.claim(SHORT_TALK).unwrap();
+    // The ref keeps the directory form, the one an earlier release writes.
+    assert_eq!(talk.refs(), [LONG_REF]);
+    let lost = talk
+        .raw("m2")
+        .create(LONG_TALK, "planner", "m2", "base")
+        .unwrap_err();
+    assert_eq!(backlog_door::refusal_text(&lost), "held-other-machine:m1");
+    // One claim, read and released under either form; its id is recorded with its epoch.
+    let made = git(&talk.scene.remote, &["rev-parse", LONG_REF]);
+    for address in [SHORT_TALK, LONG_TALK] {
+        let shown = talk.show(address);
+        assert_eq!(shown["claim"]["id"], made.as_str(), "{address}");
+        assert_eq!(shown["claim"]["epoch"], 1, "{address}");
+    }
+    assert_eq!(talk.claim(LONG_TALK).unwrap_err(), "held-claimed:planner");
+    talk.release(SHORT_TALK).unwrap();
+    assert!(talk.refs().is_empty());
+    assert_eq!(talk.show(LONG_TALK)["claim"], Value::Null);
+}
+
+#[test]
+fn a_claim_left_under_the_short_ref_is_honoured_and_released_under_its_own_name() {
+    let talk = Talk::new("short-ref");
+    talk.raw("m2")
+        .create(SHORT_TALK, "planner", "m2", "base")
+        .unwrap();
+    for address in [SHORT_TALK, LONG_TALK] {
+        assert_eq!(
+            talk.claim(address).unwrap_err(),
+            "held-other-machine:m2",
+            "{address}"
+        );
+    }
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    // Its holder, asked under the directory form, moves and releases that same ref.
+    let holder = talk.raw("m2");
+    assert_eq!(
+        holder.read_holder(LONG_TALK).unwrap().unwrap().claim_ref,
+        SHORT_REF
+    );
+    holder.advance(LONG_TALK, "planner", "next").unwrap();
+    assert_eq!(talk.refs(), [SHORT_REF]);
+    holder.delete(LONG_TALK, "planner").unwrap();
+    assert!(talk.refs().is_empty());
+}
+
+#[test]
+fn the_latest_status_of_a_discussion_reads_under_both_address_forms() {
+    let talk = Talk::new("latest-status");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
+    talk.status(LONG_TALK, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    talk.status(SHORT_TALK, "open");
+    assert_eq!(talk.show(LONG_TALK)["status"], "open");
+}
+
+/// The seat as one machine reaches it from its own clone at `now`.
+fn seat_of(scene: &Scene, machine: &str, now: u64) -> allocator_seat::OriginSeat {
+    let clone = scene.base.join(format!("clone-{machine}"));
+    if !clone.exists() {
+        git(
+            &scene.base,
+            &[
+                "clone",
+                "-q",
+                scene.remote.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        fixture_fence(&clone);
+    }
+    let state = machine_state(&scene.base, machine);
+    allocator_seat::OriginSeat::new(&clone, &state, machine, machine, now)
+}
+
+const SEAT_REF: &str = "refs/fgos/allocator/seat";
+/// The default of `supervisor.claimTakeoverAfterSec`.
+const TAKEOVER: u64 = 1800;
+
+fn seat_tip(scene: &Scene) -> String {
+    git(&scene.remote, &["rev-parse", SEAT_REF])
+}
+
+fn holder(seat: &fgos_supervision::allocator::snapshot::SeatState) -> (&str, u64) {
+    (seat.holder.as_deref().unwrap_or(""), seat.epoch)
+}
+
+#[test]
+fn two_machines_racing_for_an_absent_seat_leave_one_holder_above_the_ledger() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-race");
+    let seats = [seat_of(&scene, "m1", 100), seat_of(&scene, "m2", 100)];
+    let barrier = std::sync::Barrier::new(2);
+    let held: Vec<_> = std::thread::scope(|threads| {
+        let running: Vec<_> = seats
+            .iter()
+            .map(|seat| {
+                let barrier = &barrier;
+                threads.spawn(move || {
+                    barrier.wait();
+                    seat.hold(7).unwrap()
+                })
+            })
+            .collect();
+        running.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(holder(&held[0]), holder(&held[1]), "{held:?}");
+    assert_eq!(held[0].epoch, 8);
+    let doc: Value = serde_json::from_str(&git(
+        &scene.remote,
+        &["show", "-s", "--format=%B", SEAT_REF],
+    ))
+    .unwrap();
+    assert_eq!(doc["host"], holder(&held[0]).0);
+    assert_eq!(doc["sig"]["machineId"], doc["host"]);
+}
+
+#[test]
+fn a_seat_that_stands_past_the_limit_is_taken_once_even_from_a_present_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-stale");
+    let first = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    assert_eq!(holder(&first), ("m1", 1));
+    // The holder is alive (its presence is fresh), its runs just never succeed.
+    presence::OriginPresence::at(
+        scene.base.join("clone-m1"),
+        machine_state(&scene.base, "m1"),
+    )
+    .heartbeat("one", None)
+    .unwrap();
+    // The other machine counts on its own clock, from when it first saw the value.
+    for now in [50_000, 50_000 + TAKEOVER] {
+        assert_eq!(
+            holder(&seat_of(&scene, "m2", now).hold(0).unwrap()),
+            ("m1", 1),
+            "{now}"
+        );
+    }
+    let taken = seat_of(&scene, "m2", 50_001 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&taken), ("m2", 2));
+    let tip = seat_tip(&scene);
+    // The old holder sees the new one, can no longer renew, and does not take the seat straight back.
+    let late = seat_of(&scene, "m1", 50_002 + TAKEOVER);
+    assert_eq!(holder(&late.hold(0).unwrap()), ("m2", 2));
+    assert!(late.succeeded(&first).is_err());
+    assert_eq!(seat_tip(&scene), tip);
+}
+
+#[test]
+fn a_successful_run_renews_the_seat_at_most_every_sixth_of_the_limit_and_keeps_it() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-renew");
+    let seat = seat_of(&scene, "m1", 100).hold(0).unwrap();
+    seat_of(&scene, "m1", 100).succeeded(&seat).unwrap();
+    let renewed = seat_tip(&scene);
+    assert_eq!(
+        seat_of(&scene, "m2", 100).hold(0).unwrap().succeeded_at,
+        Some(100)
+    );
+    seat_of(&scene, "m1", 99 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_eq!(seat_tip(&scene), renewed, "too soon to write again");
+    seat_of(&scene, "m1", 100 + TAKEOVER / 6)
+        .succeeded(&seat)
+        .unwrap();
+    assert_ne!(seat_tip(&scene), renewed);
+    // The other machine saw the older value long ago; the renewed one starts its count again.
+    let other = seat_of(&scene, "m2", 101 + TAKEOVER).hold(0).unwrap();
+    assert_eq!(holder(&other), ("m1", 1));
+}
+
+#[test]
+fn a_given_up_seat_is_kept_without_a_holder_and_taken_at_once_above_both_epochs() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-given-up");
+    seat_of(&scene, "m1", 100).hold(3).unwrap();
+    // Only the holder gives it up.
+    let tip = seat_tip(&scene);
+    seat_of(&scene, "m2", 100).give_up().unwrap();
+    assert_eq!(seat_tip(&scene), tip);
+    seat_of(&scene, "m1", 101).give_up().unwrap();
+    assert_ne!(seat_tip(&scene), tip, "the ref stays, rewritten");
+    let taken = seat_of(&scene, "m2", 102).hold(2).unwrap();
+    assert_eq!(holder(&taken), ("m2", 5));
+}
+
+#[test]
+fn a_busy_seat_lock_skips_the_run_instead_of_finding_no_holder() {
+    use fgos_supervision::allocator::ports::Seat;
+    let scene = Scene::new("seat-busy");
+    seat_of(&scene, "m1", 100).hold(0).unwrap();
+    let tip = seat_tip(&scene);
+    let other = seat_of(&scene, "m2", 100);
+    let clone = scene.base.join("clone-m2");
+    // The claim refs' lock is another family's: it does not stop the seat.
+    let claims = hold_ref_lock(&clone, "claim-ref");
+    assert_eq!(holder(&other.hold(0).unwrap()), ("m1", 1));
+    fgos_holder_lock::release(claims);
+    let busy = hold_ref_lock(&clone, "allocator-seat-ref");
+    let asked = std::time::Instant::now();
+    let refused = other.hold(0).unwrap_err();
+    assert!(refused.detail.starts_with("lock-busy"), "{refused}");
+    assert!(asked.elapsed().as_secs() < 8, "{:?}", asked.elapsed());
+    fgos_holder_lock::release(busy);
+    assert_eq!(seat_tip(&scene), tip);
+}
+
+#[test]
+fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
+    let scene = Scene::new("claims-batch");
+    let writer_state = machine_state(&scene.base, "m2");
+    let writer = GitClaims::open(&scene.project, &writer_state, "m2", "writer").unwrap();
+    let real = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let (log, wrapper) = (scene.base.join("git.log"), scene.base.join("git-logged"));
+    fgos_process::test_support::install_script(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.trim()
+        )
+        .as_bytes(),
+    );
+    let driver = fgos_git::GitDriver::new(&scene.base)
+        .unwrap()
+        .with_git_program(&wrapper)
+        .unwrap();
+    let reader = GitClaims::open_with_driver(
+        &scene.project,
+        driver,
+        &machine_state(&scene.base, "m1"),
+        "m1",
+        "reader",
+    )
+    .unwrap();
+    let read = |wanted: &dyn Fn(&str) -> bool| {
+        fs::write(&log, "").unwrap();
+        let mut found: Vec<String> = reader
+            .claims_on_origin(wanted)
+            .unwrap()
+            .into_iter()
+            .map(|(address, held)| format!("{address} {} {}", held.holder, held.host))
+            .collect();
+        found.sort();
+        let remote = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains(" ls-remote ") || l.contains(" fetch "))
+            .count();
+        (found, remote)
+    };
+    let claim = |id: &str| {
+        writer
+            .create(&format!("discussion:{id}"), "lead", "m2", "base")
+            .unwrap();
+    };
+    claim("ds-0");
+    let (found, one) = read(&|_| true);
+    assert_eq!(found, ["discussion:ds-0 lead m2"]);
+    for n in 1..6 {
+        claim(&format!("ds-{n}"));
+    }
+    // A ref whose document no longer matches its signature answers for itself alone.
+    let signed = "refs/fgos/claims/discussion/ds-0";
+    let commit = git(&scene.remote, &["cat-file", "commit", signed]);
+    let forged = commit
+        .split_once("\n\n")
+        .unwrap()
+        .1
+        .replace("\"lead\"", "\"reviewer\"");
+    let tree = format!("{signed}^{{tree}}");
+    let forged = git(
+        &scene.remote,
+        &[
+            "-c",
+            "user.name=x",
+            "-c",
+            "user.email=x@x",
+            "commit-tree",
+            &tree,
+            "-m",
+            &forged,
+        ],
+    );
+    git(
+        &scene.remote,
+        &["update-ref", "refs/fgos/claims/discussion/forged", &forged],
+    );
+    let (found, six) = read(&|_| true);
+    assert_eq!(
+        found,
+        (0..6)
+            .map(|n| format!("discussion:ds-{n} lead m2"))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!((one, six), (2, 2), "one listing and one fetch");
+    let (found, _) = read(&|address| address == "discussion:ds-3");
+    assert_eq!(found, ["discussion:ds-3 lead m2"]);
+    assert_eq!(
+        read(&|_| false),
+        (vec![], 1),
+        "nothing wanted is not fetched"
+    );
+    let refused = reader.read_holder("discussion:forged").unwrap_err();
+    assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
+    let unreadable: Vec<String> = reader
+        .claim_refs_on_origin(|_| true)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(address, held)| held.is_none().then_some(address))
+        .collect();
+    assert_eq!(unreadable, ["discussion:forged"]);
+}
+
+/// The built binary over two machines and one origin: how a machine is named, and what a pin answers.
+mod pins_in_words {
+    use super::two_machines::{data, git, said, Machine, World};
+    use serde_json::Value;
+
+    fn alias(machine: &Machine, name: &str) {
+        data(&machine.run(&["identity", "machine", "--alias", name, "--json"]));
+    }
+
+    fn set(machine: &Machine, address: &str, flags: &[&str]) -> Value {
+        data(&machine.run(&[&["backlog", "set", address], flags, &["--json"]].concat()))
+    }
+
+    fn show(machine: &Machine, address: &str) -> Value {
+        data(&machine.run(&["backlog", "show", address, "--json"]))
+    }
+
+    fn placement(answer: &Value) -> &str {
+        answer["placement"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{answer}"))
+    }
+
+    /// Both machines named, `b` published on origin, `a` a project the allocator's view can be read in.
+    fn world(tag: &str) -> World {
+        let world = World::new(tag);
+        alias(&world.a, "alpha");
+        alias(&world.b, "beta");
+        data(&world.b.run(&["presence", "heartbeat", "--json"]));
+        world.a.knows(&world.b, &world.b.id);
+        world.a.watch();
+        world
+    }
+
+    #[test]
+    fn a_machine_is_named_by_its_short_name_or_id_and_an_unknown_or_shared_name_writes_nothing() {
+        let world = world("named");
+        let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+        assert!(show(a, item).get("placement").is_none());
+
+        set(a, item, &["--host", "beta"]);
+        assert_eq!(show(a, item)["host"], b.id.as_str());
+        set(a, item, &["--prefer-host", &a.id]);
+        assert_eq!(show(a, item)["preferHost"], a.id.as_str());
+        set(a, item, &["--prefer-host", "alpha"]);
+        assert_eq!(show(a, item)["preferHost"], a.id.as_str());
+
+        let refused = |flags: &[&str], code: &str, carries: &[&str]| {
+            let before = show(a, item)["version"].clone();
+            let out = a.run(&[&["backlog", "set", item], flags, &["--json"]].concat());
+            assert!(!out.status.success(), "{}", said(&out));
+            for part in [code].iter().chain(carries) {
+                assert!(said(&out).contains(part), "{part}: {}", said(&out));
+            }
+            assert_eq!(show(a, item)["version"], before, "nothing is written");
+        };
+        refused(
+            &["--host", "gamma"],
+            "host-unknown",
+            &["alpha", "beta", &a.id, &b.id],
+        );
+        refused(&["--prefer-host", "fg-gone-000000"], "host-unknown", &[]);
+        alias(a, "beta");
+        refused(&["--host", "beta"], "host-ambiguous", &[&a.id, &b.id]);
+    }
+
+    #[test]
+    fn a_pin_answers_in_words_the_machine_the_items_ahead_what_runs_elsewhere_and_the_undo() {
+        let world = world("words");
+        let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+        let row = a.root.join("second.json");
+        std::fs::write(
+            &row,
+            serde_json::json!({ "title": "Paint the door", "why": "It peels.",
+                "doneWhen": "It is painted.", "notes": "fixture", "area": "workflow" })
+            .to_string(),
+        )
+        .unwrap();
+        let added = data(&a.run(&["backlog", "add", "--input", row.to_str().unwrap(), "--json"]));
+        let second = added["id"].as_str().unwrap();
+        for id in [item, second] {
+            set(a, id, &["--ceiling", "execute"]);
+        }
+
+        // A discovery runs here while the owner sends the item to the other machine.
+        let mut running = a.discover_slowly(item, 20);
+        let answer = set(a, item, &["--host", "beta"]);
+        let words = placement(&answer);
+        for part in [
+            format!("{item} is pinned to beta ({}).", b.id),
+            "No item is ahead of it there.".to_owned(),
+            format!(
+                "discussion:{item} still runs on alpha ({}) and ends there.",
+                a.id
+            ),
+            format!("To undo: fgos backlog set {item} --no-host"),
+        ] {
+            assert!(words.contains(&part), "{part}: {words}");
+        }
+        running.wait().unwrap();
+
+        set(a, second, &["--host", "beta"]);
+        let shown = show(a, second);
+        let words = placement(&shown);
+        let behind = placement(&show(a, item)).contains("1 item is ahead of it there.");
+        assert!(
+            behind || words.contains("1 item is ahead of it there."),
+            "one of the two waits behind the other: {words}"
+        );
+
+        // A machine known by its key and never heard from.
+        let silent = "fg-silent-abc123";
+        a.knows(b, silent);
+        let answer = set(a, second, &["--host", silent]);
+        let words = placement(&answer);
+        assert!(
+            words.contains(&format!("{silent} has not been heard from.")),
+            "{words}"
+        );
+
+        // A pin only the plan's file writes: the record's command clears nothing, so the line is named.
+        set(a, second, &["--no-host"]);
+        let dir = "261227-0000-paint";
+        std::fs::create_dir_all(a.root.join("plans").join(dir)).unwrap();
+        std::fs::write(
+            a.root.join("plans").join(dir).join("plan.md"),
+            format!("---\ncontract: plan-v1\ntitle: paint\nstatus: draft\npriority: P2\nhost: {silent}\nsource:\n  - {second}\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Paint\n"),
+        )
+        .unwrap();
+        // The allocator reads the plans trunk holds.
+        git(&a.root, &["add", "plans"]);
+        git(&a.root, &["commit", "-q", "-m", "plan"]);
+        git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+        git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+        let answer = set(a, &format!("plan:{dir}"), &["--no-host"]);
+        let words = placement(&answer);
+        assert!(
+            words.contains(&format!("remove the `host:` line of plans/{dir}/plan.md")),
+            "{words}"
+        );
+        assert!(!words.contains("--no-host"), "{words}");
+    }
+}
+
+#[test]
+fn an_owners_intent_is_recorded_first_and_raises_the_ceiling_to_its_stage_but_never_lowers_it() {
+    let scene = Scene::new("intent-ceiling");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let id = "p-aaaaaaaaaa";
+    door.add(&row(id), &WriteOpts::default()).unwrap();
+    let intend = |word: &str, ceiling: Option<&str>| {
+        door.set(
+            id,
+            &SetItem {
+                intent: Some(word.into()),
+                intent_by_owner: true,
+                ceiling: ceiling.map(str::to_owned),
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+    };
+    let held = || {
+        let view = door.view().unwrap();
+        let item = &view.items[id];
+        (
+            item.intent.as_ref().map(|i| format!("{} {}", i.word, i.by)),
+            item.ceiling.clone(),
+        )
+    };
+    let expect = |word: &str, ceiling: &str| (Some(format!("{word} owner")), Some(ceiling.into()));
+
+    // Absent: raised to the word's stage, after the intent is written.
+    let answer = intend("discuss", None).unwrap();
+    assert_eq!(answer["versions"].as_array().unwrap().len(), 2, "{answer}");
+    assert_eq!(held(), expect("discuss", "shape"));
+    let events = scene.log.0.lock().unwrap().clone();
+    assert!(
+        matches!(&events[events.len() - 2].1, Event::FactsSet(f) if f.intent.is_some())
+            && matches!(&events[events.len() - 1].1, Event::CeilingSet(_))
+    );
+    // Lower: raised. Higher: kept.
+    intend("plan", None).unwrap();
+    assert_eq!(held(), expect("plan", "plan"));
+    let answer = intend("investigate", None).unwrap();
+    assert_eq!(answer["versions"].as_array().unwrap().len(), 1, "{answer}");
+    assert_eq!(held(), expect("investigate", "plan"));
+    // A lower ceiling named in the same call does not undercut the word's stage.
+    intend("plan", Some("discover")).unwrap();
+    assert_eq!(held(), expect("plan", "plan"));
+    // Nor does it lower a higher ceiling already held, even when it names the word's own stage.
+    intend("discuss", Some("shape")).unwrap();
+    assert_eq!(held(), expect("discuss", "plan"));
+    // A ceiling that names no stage is refused, never replaced by the word's stage.
+    let before = door.view().unwrap().version(id).to_owned();
+    assert_eq!(
+        intend("plan", Some("nowhere")).unwrap_err().code,
+        "invalid-ceiling"
+    );
+    assert_eq!(door.view().unwrap().version(id), before);
+    intend("plan", None).unwrap();
+    // An empty word clears the intent and leaves the ceiling.
+    intend("", None).unwrap();
+    assert_eq!(held(), (None, Some("plan".into())));
+
+    let before = door.view().unwrap().version(id).to_owned();
+    assert_eq!(intend("ship", None).unwrap_err().code, "intent-unknown");
+    let refused = door
+        .set(
+            id,
+            &SetItem {
+                intent: Some("plan".into()),
+                intent_by_owner: true,
+                intent_input_missing: true,
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, "intent-needs-done-when");
+    assert_eq!(door.view().unwrap().version(id), before);
+}
+
+#[test]
+fn only_a_person_or_the_secretary_writes_an_intent_and_a_refused_call_writes_nothing() {
+    const NAME: &str =
+        "only_a_person_or_the_secretary_writes_an_intent_and_a_refused_call_writes_nothing";
+    if in_child_process(NAME, "FGOS_TEST_INTENT_CALLERS") {
+        return;
+    }
+    // A person's terminal has no head behind it, whatever started this test run.
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let talk = Talk::new("intent-callers");
+    let id = "p-aaaaaaaaaa";
+    let bare = "p-bbbbbbbbbb";
+    let file = |id: &str, body: &str| {
+        let path = format!("plans/backlog/{id}-a-row.md");
+        let text = format!(
+            "---\nid: {id}\ntitle: Row {id}\nstatus: proposed\narea: platform\ncreated: 2026-11-20\n---\n\n{body}"
+        );
+        fs::create_dir_all(talk.scene.project.join("plans/backlog")).unwrap();
+        fs::write(talk.scene.project.join(&path), text).unwrap();
+        path
+    };
+    let paths = [
+        file(id, "# Why\n\nbecause\n\n# Done when\n\ndone\n"),
+        file(bare, "# Why\n\nbecause\n"),
+    ];
+    let call = |persona: &str, is_agent: bool, call: portfolio::DoorCall| {
+        let caller = portfolio::AddCaller {
+            persona: persona.into(),
+            handle: "sam".into(),
+            writer: "host-writer".into(),
+            machine: "m1".into(),
+            is_agent,
+        };
+        let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        backlog_host::run_call_with_state_root(
+            &talk.scene.project,
+            payload,
+            &call,
+            &caller,
+            &talk.state,
+        )
+        .map_err(|refusal| refusal.code)
+    };
+    for path in paths {
+        let import = portfolio::DoorCall {
+            sub: "import".into(),
+            positional: vec![path],
+            ..Default::default()
+        };
+        call("secretary", true, import).unwrap();
+    }
+    let set = |target: &str, word: &str| portfolio::DoorCall {
+        sub: "set".into(),
+        positional: vec![target.into()],
+        intent: Some(word.into()),
+        ..Default::default()
+    };
+    let show = |target: &str| {
+        let show = portfolio::DoorCall {
+            sub: "show".into(),
+            positional: vec![target.into()],
+            ..Default::default()
+        };
+        call("reader", false, show).unwrap()
+    };
+
+    let untouched = show(id)["version"].clone();
+    for (persona, is_agent) in [
+        ("lead", true),
+        ("planner", true),
+        ("shaper", true),
+        ("supervisor", true),
+        ("agent", true),
+        ("planner", false),
+    ] {
+        assert_eq!(
+            call(persona, is_agent, set(id, "discuss")).unwrap_err(),
+            "intent-owner-only",
+            "{persona}"
+        );
+    }
+    let shown = show(id);
+    assert_eq!(shown["version"], untouched, "nothing is written: {shown}");
+    assert_eq!(shown.get("intent"), None, "{shown}");
+
+    call("agent", false, set(id, "discuss")).unwrap();
+    assert_eq!(show(id)["intent"]["word"], "discuss");
+    call("secretary", true, set(id, "plan")).unwrap();
+    let shown = show(id);
+    assert_eq!(shown["intent"]["word"], "plan", "{shown}");
+    assert_eq!(shown["intent"]["by"], "owner", "{shown}");
+    assert_eq!(shown["ceiling"], "plan", "{shown}");
+
+    assert_eq!(
+        call("secretary", true, set(bare, "plan")).unwrap_err(),
+        "intent-needs-done-when"
+    );
+    assert_eq!(show(bare).get("intent"), None);
+    assert_eq!(
+        call("secretary", true, set(SHORT_TALK, "discuss")).unwrap_err(),
+        "intent-item-only"
+    );
+}
+
+// ---- closing a plan with its rows ------------------------------------------------------------------------------
+// Why no existing test proves these: the single row's `done` is proved above; no test wrote a plan's end with its rows.
+
+const CLOSING: &str = "261231-0000-closing";
+const ROW_A: &str = "p-aaaaaaaaaa";
+const ROW_B: &str = "p-bbbbbbbbbb";
+
+/// The caller of a close on the scene's machine: the lead that holds the plan.
+fn closer() -> portfolio::AddCaller {
+    portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: true,
+    }
+}
+
+/// A scene with a Store, a shipped payload and the backlog rows `rows`.
+fn closing_scene(label: &str, rows: &[&str]) -> Scene {
+    let scene = Scene::with_store(label);
+    SHIPPED_PAYLOAD
+        .set(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .unwrap();
+    for id in rows {
+        let row = portfolio::NewBacklogRow {
+            id: (*id).into(),
+            title: format!("Row {id}"),
+            priority: "P2".into(),
+            area: "supervision".into(),
+            path: format!("plans/backlog/{id}-row.md"),
+            prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+            discovered_from: None,
+            value: None,
+            work_type: None,
+        };
+        backlog_host::record_row(&scene.project, shipped_payload_root, &row, &closer()).unwrap();
+    }
+    scene
+}
+
+/// Writes `plans/<CLOSING>/plan.md` with `front` and publishes it on origin's trunk.
+fn publish_plan(scene: &Scene, front: &str) {
+    publish_plan_at(scene, CLOSING, front);
+}
+
+fn publish_plan_at(scene: &Scene, plan: &str, front: &str) {
+    let dir = scene.project.join("plans").join(plan);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("plan.md"),
+        format!("---\ncontract: plan-v1\nstatus: running\n{front}---\n\n# Closing\n"),
+    )
+    .unwrap();
+    git(&scene.project, &["add", "plans"]);
+    git(&scene.project, &["commit", "-qm", "plan"]);
+    git(&scene.project, &["push", "-q", "origin", "trunk"]);
+}
+
+fn door_call(scene: &Scene, call: portfolio::DoorCall) -> Result<Value, portfolio::AddRefusal> {
+    backlog_host::run_call_with_state_root(
+        &scene.project,
+        shipped_payload_root,
+        &call,
+        &closer(),
+        &machine_state(&scene.base, "m1"),
+    )
+}
+
+fn set_call(address: &str, status: &str) -> portfolio::DoorCall {
+    portfolio::DoorCall {
+        sub: "set".into(),
+        positional: vec![address.into()],
+        status: Some(status.into()),
+        ..Default::default()
+    }
+}
+
+fn close(scene: &Scene) -> Result<Value, portfolio::AddRefusal> {
+    door_call(scene, set_call(&format!("plan:{CLOSING}"), "done"))
+}
+
+fn claim_closing(scene: &Scene) {
+    door_call(
+        scene,
+        portfolio::DoorCall {
+            sub: "claim".into(),
+            positional: vec![format!("plan:{CLOSING}")],
+            holder: Some("lead:S1".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+}
+
+/// Origin's claim ref of the closing plan, empty when there is none.
+fn closing_ref(scene: &Scene) -> String {
+    git(
+        &scene.remote,
+        &["for-each-ref", &format!("refs/fgos/claims/plan/{CLOSING}")],
+    )
+}
+
+fn record_view(scene: &Scene) -> View {
+    backlog_host::view(&scene.project, "reader").unwrap()
+}
+
+fn row_status(scene: &Scene, id: &str) -> String {
+    record_view(scene).items[id].status.clone()
+}
+
+fn plan_on(view: &View) -> Option<String> {
+    view.artifacts
+        .get(&format!("plan:{CLOSING}"))
+        .and_then(|a| a.status.clone())
+}
+
+#[test]
+fn close_plan_writes_the_status_every_cited_row_and_the_claim_release_together() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_ALL";
+    if in_child_process(
+        "close_plan_writes_the_status_every_cited_row_and_the_claim_release_together",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-all", &[ROW_A, ROW_B]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n  - {ROW_B}\n"));
+    claim_closing(&scene);
+
+    let answer = close(&scene).unwrap();
+
+    assert_eq!(
+        answer["closed"],
+        serde_json::json!([ROW_A, ROW_B]),
+        "{answer}"
+    );
+    assert_eq!(
+        answer.get("planRead"),
+        None,
+        "read at origin's tip: {answer}"
+    );
+    assert_eq!(answer.get("claimRefLeft"), None, "{answer}");
+    let view = record_view(&scene);
+    assert_eq!(plan_on(&view).as_deref(), Some("done"));
+    assert!(view.claim_of(&format!("plan:{CLOSING}")).is_none());
+    for id in [ROW_A, ROW_B] {
+        assert_eq!(view.items[id].status, "done");
+        assert_eq!(
+            view.items[id].reason.as_deref(),
+            Some(format!("closed by plan:{CLOSING}").as_str())
+        );
+    }
+    assert_eq!(closing_ref(&scene), "", "the ref goes after the append");
+    let again = close(&scene).unwrap_err();
+    assert_eq!(again.code, "nothing-to-set", "{again:?}");
+}
+
+#[test]
+fn close_plan_one_row_that_cannot_close_refuses_every_row_and_writes_nothing() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_REFUSED";
+    if in_child_process(
+        "close_plan_one_row_that_cannot_close_refuses_every_row_and_writes_nothing",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-refused", &[ROW_A, ROW_B]);
+    for status in ["todo", "blocked"] {
+        door_call(&scene, set_call(ROW_B, status)).unwrap();
+    }
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_A}\n  - {ROW_B}\n  - p-cccccccccc\n"),
+    );
+    let before = recorded(&scene);
+
+    let refused = close(&scene).unwrap_err();
+
+    assert_eq!(refused.code, "plan-rows-not-closable", "{refused:?}");
+    for named in [
+        ROW_B,
+        &format!("fgos backlog set {ROW_B} --status todo"),
+        "p-cccccccccc",
+        "keepOpen",
+    ] {
+        assert!(
+            refused.detail.contains(named),
+            "{named}: {}",
+            refused.detail
+        );
+    }
+    assert_eq!(recorded(&scene), before, "nothing is written");
+    assert_eq!(row_status(&scene, ROW_A), "backlog");
+    assert_eq!(plan_on(&record_view(&scene)), None);
+}
+
+#[test]
+fn close_plan_refused_leaves_the_claim_and_its_ref_on_origin() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_REFUSED_CLAIM";
+    if in_child_process(
+        "close_plan_refused_leaves_the_claim_and_its_ref_on_origin",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-refused-claim", &[ROW_A]);
+    for status in ["todo", "blocked"] {
+        door_call(&scene, set_call(ROW_A, status)).unwrap();
+    }
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    claim_closing(&scene);
+    let held = closing_ref(&scene);
+    assert!(!held.is_empty());
+
+    close(&scene).unwrap_err();
+
+    assert_eq!(closing_ref(&scene), held);
+    assert!(record_view(&scene)
+        .claim_of(&format!("plan:{CLOSING}"))
+        .is_some());
+}
+
+#[test]
+fn close_plan_leaves_a_keep_open_row_open() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_KEEP_OPEN";
+    if in_child_process("close_plan_leaves_a_keep_open_row_open", CHILD) {
+        return;
+    }
+    let scene = closing_scene("close-keep", &[ROW_A, ROW_B]);
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_A}\n  - {ROW_B}\nkeepOpen:\n  - {ROW_B}\n"),
+    );
+
+    let answer = close(&scene).unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A]), "{answer}");
+    assert_eq!(row_status(&scene, ROW_B), "backlog");
+}
+
+#[test]
+fn close_plan_reads_origins_tip_and_no_working_file_of_main() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_TIP";
+    if in_child_process(
+        "close_plan_reads_origins_tip_and_no_working_file_of_main",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-tip", &[ROW_A, ROW_B]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    // An uncommitted edit of the working file, which still says `running`, is no part of the plan.
+    fs::write(
+        scene.project.join(format!("plans/{CLOSING}/plan.md")),
+        format!("---\nstatus: running\nsource:\n  - {ROW_B}\n---\n"),
+    )
+    .unwrap();
+
+    let answer = close(&scene).unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A]), "{answer}");
+    assert_eq!(row_status(&scene, ROW_B), "backlog");
+}
+
+#[test]
+fn close_plan_without_origin_reads_the_last_fetched_tip_and_says_so() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_OFFLINE";
+    if in_child_process(
+        "close_plan_without_origin_reads_the_last_fetched_tip_and_says_so",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-offline", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    git(&scene.project, &["fetch", "-q", "origin"]);
+    fs::rename(&scene.remote, scene.base.join("gone.git")).unwrap();
+
+    let answer = close(&scene).unwrap();
+
+    assert!(
+        answer["planRead"]
+            .as_str()
+            .is_some_and(|note| note.contains("last fetched tip")),
+        "{answer}"
+    );
+    assert_eq!(row_status(&scene, ROW_A), "done");
+}
+
+#[test]
+fn close_plan_refuses_a_plan_the_trunk_does_not_hold() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_ABSENT";
+    if in_child_process("close_plan_refuses_a_plan_the_trunk_does_not_hold", CHILD) {
+        return;
+    }
+    let scene = closing_scene("close-absent", &[]);
+    let before = recorded(&scene);
+    let refused = close(&scene).unwrap_err();
+    assert_eq!(refused.code, "plan-not-on-trunk", "{refused:?}");
+    assert_eq!(recorded(&scene), before);
+}
+
+#[test]
+fn close_plan_repeated_under_one_key_answers_the_first_result() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_KEY";
+    if in_child_process(
+        "close_plan_repeated_under_one_key_answers_the_first_result",
+        CHILD,
+    ) {
+        return;
+    }
+    const OTHER: &str = "261231-0002-other";
+    let scene = closing_scene("close-key", &[ROW_A, ROW_B]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    publish_plan_at(&scene, OTHER, &format!("source:\n  - {ROW_B}\n"));
+    claim_closing(&scene);
+    let keyed = |plan: &str, key: &str| portfolio::DoorCall {
+        key: Some(key.into()),
+        ..set_call(&format!("plan:{plan}"), "done")
+    };
+
+    let first = door_call(&scene, keyed(CLOSING, "close-1")).unwrap();
+    let written = recorded(&scene);
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+    assert_eq!(recorded(&scene), written);
+
+    // The same key on another plan is that plan's own close.
+    let other = door_call(&scene, keyed(OTHER, "close-1")).unwrap();
+    assert_eq!(other["closed"], serde_json::json!([ROW_B]), "{other}");
+    assert_eq!(row_status(&scene, ROW_B), "done");
+    assert_eq!(door_call(&scene, keyed(OTHER, "close-1")).unwrap(), other);
+
+    // A close that only releases a claim is found by its key too.
+    claim_closing(&scene);
+    let released = door_call(&scene, keyed(CLOSING, "close-2")).unwrap();
+    assert_eq!(released["closed"], serde_json::json!([]), "{released}");
+    assert_eq!(
+        door_call(&scene, keyed(CLOSING, "close-2")).unwrap(),
+        released
+    );
+
+    // What the plan's file became afterwards does not change the answer.
+    publish_plan(&scene, "source: [\n");
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+    git(&scene.project, &["rm", "-qr", &format!("plans/{CLOSING}")]);
+    git(&scene.project, &["commit", "-qm", "plan removed"]);
+    git(&scene.project, &["push", "-q", "origin", "trunk"]);
+    assert_eq!(door_call(&scene, keyed(CLOSING, "close-1")).unwrap(), first);
+}
+
+// Why no existing test proves it: the offline test above has a fetched tip to fall back on.
+#[test]
+fn close_plan_refuses_where_a_remote_is_configured_and_no_tip_of_origin_is_known() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_NO_TIP";
+    if in_child_process(
+        "close_plan_refuses_where_a_remote_is_configured_and_no_tip_of_origin_is_known",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-no-tip", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    claim_closing(&scene);
+    git(
+        &scene.project,
+        &["update-ref", "-d", "refs/remotes/origin/trunk"],
+    );
+    fs::rename(&scene.remote, scene.base.join("gone.git")).unwrap();
+    let before = recorded(&scene);
+
+    // Whatever the remote is called, its tip is what counts, and none is known.
+    for (from, to) in [("origin", "upstream"), ("upstream", "origin")] {
+        let refused = close(&scene).unwrap_err();
+        assert_eq!(refused.code, "trunk-unreadable", "{refused:?}");
+        assert!(refused.detail.contains("is not known"), "{refused:?}");
+        git(&scene.project, &["remote", "rename", from, to]);
+    }
+    assert_eq!(recorded(&scene), before, "nothing is written");
+    assert!(record_view(&scene)
+        .claim_of(&format!("plan:{CLOSING}"))
+        .is_some());
+}
+
+#[test]
+fn close_plan_reads_the_local_trunk_of_a_repository_with_no_remote() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_NO_REMOTE";
+    if in_child_process(
+        "close_plan_reads_the_local_trunk_of_a_repository_with_no_remote",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-no-remote", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    git(&scene.project, &["remote", "remove", "origin"]);
+
+    let answer = close(&scene).unwrap();
+
+    assert!(
+        answer["planRead"]
+            .as_str()
+            .is_some_and(|note| note.contains("local trunk")),
+        "{answer}"
+    );
+    assert_eq!(row_status(&scene, ROW_A), "done");
+}
+
+#[test]
+fn close_plan_refuses_a_malformed_source_and_closes_no_row_the_other_shapes_name() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_SOURCES";
+    if in_child_process(
+        "close_plan_refuses_a_malformed_source_and_closes_no_row_the_other_shapes_name",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-sources", &[ROW_A, ROW_B]);
+    door_call(&scene, set_call(ROW_A, "wontfix")).unwrap();
+    let before = recorded(&scene);
+    publish_plan(&scene, &format!("source:\n  - {ROW_B}\n  - p-short\n"));
+    let refused = close(&scene).unwrap_err();
+    assert_eq!(refused.code, "plan-source-invalid", "{refused:?}");
+    assert!(refused.detail.contains("p-short"), "{refused:?}");
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_B}\nkeepOpen:\n  - p-cccccccccc\n"),
+    );
+    let refused = close(&scene).unwrap_err();
+    assert_eq!(refused.code, "plan-keep-open-invalid", "{refused:?}");
+
+    // A legacy id the record lacks but the trunk has a file of must be imported first.
+    fs::create_dir_all(scene.project.join("plans/backlog")).unwrap();
+    let legacy = "plans/backlog/p-0123abcd-legacy.md";
+    fs::write(
+        scene.project.join(legacy),
+        "---\nid: p-0123abcd\nstatus: proposed\n---\n",
+    )
+    .unwrap();
+    publish_plan(&scene, &format!("source:\n  - {ROW_B}\n  - p-0123abcd\n"));
+    let refused = close(&scene).unwrap_err();
+    assert!(
+        refused
+            .detail
+            .contains(&format!("fgos backlog import {legacy}")),
+        "{refused:?}"
+    );
+    assert_eq!(recorded(&scene), before);
+
+    // `p-aaaaaaaa` is a legacy shape that prefixes row A's file: with no file of its own it names nothing.
+    publish_plan(
+        &scene,
+        &format!("source:\n  - {ROW_A}\n  - {ROW_B}\n  - pbi-12\n  - p-aaaaaaaa\n"),
+    );
+    let answer = close(&scene).unwrap();
+    assert_eq!(answer["closed"], serde_json::json!([ROW_B]), "{answer}");
+    assert_eq!(row_status(&scene, ROW_A), "wontfix");
+}
+
+// Why no existing test proves it: the plan-closed tests above have only the file's word for the plan's status.
+#[test]
+fn close_plan_status_in_the_record_wins_over_the_file_for_a_single_rows_done() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_RECORD_WINS";
+    if in_child_process(
+        "close_plan_status_in_the_record_wins_over_the_file_for_a_single_rows_done",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-record", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    let file = scene.project.join(format!("plans/{CLOSING}/plan.md"));
+    let says_done = fs::read_to_string(&file)
+        .unwrap()
+        .replace("status: running", "status: done");
+    fs::write(&file, &says_done).unwrap();
+    door_call(&scene, set_call(&format!("plan:{CLOSING}"), "draft")).unwrap();
+
+    let refused = door_call(&scene, set_call(ROW_A, "done")).unwrap_err();
+
+    assert!(refused.detail.contains("plan-closed"), "{refused:?}");
+}
+
+// Step 7 of the phase: what the next one reaches the record through.
+#[test]
+fn close_plan_leftovers_and_widens_are_listed_for_a_done_plan() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_DOORS";
+    if in_child_process(
+        "close_plan_leftovers_and_widens_are_listed_for_a_done_plan",
+        CHILD,
+    ) {
+        return;
+    }
+    use fgos_work_item::model::event::{Widen, WidenOp};
+    let scene = closing_scene("close-doors", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    let address = format!("plan:{CLOSING}");
+    let widen = |op, paths: &[&str]| {
+        backlog_host::record_widen(
+            &scene.project,
+            shipped_payload_root,
+            &closer(),
+            &address,
+            Widen {
+                op,
+                phase: "1".into(),
+                paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+                reason: "needed".into(),
+            },
+            None,
+        )
+        .unwrap();
+    };
+    widen(WidenOp::Add, &["a.rs", "b.rs"]);
+    widen(WidenOp::Withdraw, &["a.rs"]);
+    let live = backlog_host::live_widens(&scene.project, "reader", &address).unwrap();
+    assert_eq!(
+        live.iter().map(|w| w.path.as_str()).collect::<Vec<_>>(),
+        ["b.rs"]
+    );
+
+    let left = || backlog_host::rows_left_open(&scene.project, "m1/sam", CLOSING).unwrap();
+    assert!(left().is_empty(), "a plan that is not done leaves nothing");
+    // A `done` written with no row of it, as a landed file's import writes it.
+    let log = backlog_host::StoreItemLog::open(&scene.project, "m1/sam").unwrap();
+    let envelope = fgos_work_item::model::event::Envelope {
+        writer: fgos_work_item::model::event::Writer {
+            kind: Some("agent".into()),
+            session_id: None,
+            handle: "sam".into(),
+            roles: vec!["lead".into()],
+            persona: None,
+            pane: None,
+            machine: "m1".into(),
+            author: None,
+            commit: None,
+        },
+        base_version: record_view(&scene).version(&address).to_owned(),
+        idempotency_key: "bare-done".into(),
+        at: SystemClock.now(),
+        claim_epoch: None,
+    };
+    log.append(&Event::ArtifactStatusSet(
+        fgos_work_item::model::event::ArtifactStatusSet {
+            artifact: address.clone(),
+            status: "done".into(),
+            reason: None,
+            lifts: None,
+            envelope,
+        },
+    ))
+    .unwrap();
+    assert_eq!(left(), [ROW_A]);
+    let answer = close(&scene).unwrap();
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A]), "{answer}");
+    assert_eq!(answer["versions"], serde_json::json!([]), "{answer}");
+    assert!(left().is_empty());
+}
+
+// ---- the races of a close, over the crate's own port ------------------------------------------------------------
+
+type Write = Box<dyn FnOnce(&MemoryLog) + Send>;
+
+/// A log where another writer's `before` lands between the judge and the append, once.
+struct RacingLog {
+    log: MemoryLog,
+    before: Mutex<Option<Write>>,
+}
+
+impl ItemLog for RacingLog {
+    fn append(&self, event: &Event) -> Result<(), Refusal> {
+        self.log.append(event)
+    }
+    fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal> {
+        self.log.read_since(sequence)
+    }
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        events: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
+        if let Some(write) = self.before.lock().unwrap().take() {
+            write(&self.log);
+        }
+        self.log.append_all_onto(view, events, holds)
+    }
+}
+
+/// Runs `serve` with the door of `scene` over `log`.
+fn with_log_door<T>(scene: &Scene, log: &dyn ItemLog, serve: impl FnOnce(&Door) -> T) -> T {
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", true), scene.claims());
+    serve(&Door {
+        log,
+        caller: &caller,
+        registry: &scene.registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    })
+}
+
+fn close_over(scene: &Scene, log: &dyn ItemLog) -> Result<Value, Refusal> {
+    close_over_with(scene, log, &WriteOpts::default())
+}
+
+fn close_over_with(scene: &Scene, log: &dyn ItemLog, opts: &WriteOpts) -> Result<Value, Refusal> {
+    let cited = [ROW_A, ROW_B].map(|id| backlog_door::CitedRow {
+        id: id.into(),
+        minted: true,
+        file: None,
+    });
+    let address = format!("plan:{CLOSING}");
+    with_log_door(scene, log, |door| {
+        door.close_plan(&address, &cited, None, opts)
+    })
+}
+
+fn two_rows(label: &str) -> Scene {
+    let scene = Scene::new(label);
+    with_log_door(&scene, &scene.log, |door| {
+        for id in [ROW_A, ROW_B] {
+            door.add(&row(id), &WriteOpts::default()).unwrap();
+        }
+    });
+    scene
+}
+
+fn move_row(scene: &Scene, log: &dyn ItemLog, id: &str, status: &str) {
+    let what = SetItem {
+        status: Some(status.into()),
+        ..SetItem::default()
+    };
+    with_log_door(scene, log, |door| {
+        door.set(id, &what, &WriteOpts::default()).unwrap();
+    });
+}
+
+/// The rows of `scene` with a write of row A's status landing between the close's check and its append.
+fn racing(scene: &Scene, statuses: &'static [&'static str]) -> RacingLog {
+    let root = scene.project.clone();
+    let write: Write = Box::new(move |log| {
+        let pending = PendingFileStore::under(&root);
+        let (caller, claims) = (who("m2", false), MemoryClaims::default());
+        let registry = CompiledRegistry {
+            root: Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        };
+        let other = Door {
+            log,
+            caller: &caller,
+            registry: &registry,
+            clock: &SystemClock,
+            claims: &claims,
+            pending: &pending,
+        };
+        for status in statuses {
+            let what = SetItem {
+                status: Some((*status).into()),
+                ..SetItem::default()
+            };
+            other.set(ROW_A, &what, &WriteOpts::default()).unwrap();
+        }
+    });
+    RacingLog {
+        log: scene.log.clone(),
+        before: Mutex::new(Some(write)),
+    }
+}
+
+#[test]
+fn close_plan_judges_again_when_another_write_lands_between_its_check_and_its_append() {
+    let scene = two_rows("close-race");
+    let answer = close_over(&scene, &racing(&scene, &["todo"])).unwrap();
+    assert_eq!(answer["closed"], serde_json::json!([ROW_A, ROW_B]));
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_A].status, "done");
+    assert_eq!(view.items[ROW_B].status, "done");
+}
+
+#[test]
+fn close_plan_writes_nothing_when_the_other_write_left_a_row_unclosable() {
+    let scene = two_rows("close-race-blocked");
+    let refused = close_over(&scene, &racing(&scene, &["todo", "blocked"])).unwrap_err();
+    assert_eq!(refused.code, "plan-rows-not-closable");
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_B].status, "backlog");
+    assert_eq!(plan_on(&view), None);
+}
+
+// A plan already `done` gets no status event from the close, so no version of the plan guards the rows' append.
+#[test]
+fn close_plan_leftover_writes_nothing_when_a_reopen_lands_between_its_check_and_its_append() {
+    let scene = two_rows("close-reopen-race");
+    let address = format!("plan:{CLOSING}");
+    let set_plan = |log: &dyn ItemLog, status: &str| {
+        with_log_door(&scene, log, |door| {
+            door.set_artifact(&address, status, None, None, &WriteOpts::default())
+                .unwrap();
+        });
+    };
+    set_plan(&scene.log, "draft");
+    let mut done = scene.log.read_since(0).unwrap().pop().unwrap().1;
+    if let Event::ArtifactStatusSet(e) = &mut done {
+        e.status = "done".into();
+        e.envelope.base_version = e.envelope.idempotency_key.clone();
+        e.envelope.idempotency_key = "bare-done".into();
+    }
+    scene.log.append(&done).unwrap();
+    let reopened = {
+        let mut reopened = done.clone();
+        if let Event::ArtifactStatusSet(e) = &mut reopened {
+            e.status = "draft".into();
+            e.envelope.base_version = "bare-done".into();
+            e.envelope.idempotency_key = "reopened".into();
+        }
+        reopened
+    };
+    let racing = RacingLog {
+        log: scene.log.clone(),
+        before: Mutex::new(Some(Box::new(move |log: &MemoryLog| {
+            log.append(&reopened).unwrap();
+        }))),
+    };
+    let before = scene.log.read_since(0).unwrap().len();
+    let cited = [ROW_A, ROW_B].map(|id| backlog_door::CitedRow {
+        id: id.into(),
+        minted: true,
+        file: None,
+    });
+
+    let answer = with_log_door(&scene, &racing, |door| {
+        door.close_rows_of_done_plan(&address, &cited)
+    })
+    .unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([]), "{answer}");
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(plan_on(&view).as_deref(), Some("draft"));
+    assert_eq!(view.items[ROW_A].status, "backlog");
+    assert_eq!(view.items[ROW_B].status, "backlog");
+    assert_eq!(scene.log.read_since(0).unwrap().len(), before + 1);
+}
+
+// The other machine wrote before our append and its event arrives after it: it sorts first, so the fold drops our
+// row's `done` while the plan's stands.
+#[test]
+fn close_plan_repeated_closes_the_row_whose_done_lost_to_the_other_machine() {
+    let scene = two_rows("close-lost");
+    let theirs = MemoryLog(Arc::new(Mutex::new(scene.log.0.lock().unwrap().clone())));
+    let known = theirs.read_since(0).unwrap().len();
+    move_row(&scene, &theirs, ROW_B, "todo");
+    close_over(&scene, &scene.log).unwrap();
+    {
+        let arrived = theirs.read_since(known as u64).unwrap();
+        let mut ours = scene.log.0.lock().unwrap();
+        for (at, entry) in arrived.into_iter().enumerate() {
+            ours.insert(known + at, entry);
+        }
+        for (at, entry) in ours.iter_mut().enumerate() {
+            entry.0 = at as u64 + 1;
+        }
+    }
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_B].status, "todo", "our done lost");
+    assert_eq!(plan_on(&view).as_deref(), Some("done"));
+
+    let keyed = WriteOpts {
+        key: Some("repair".into()),
+        ..WriteOpts::default()
+    };
+    let answer = close_over_with(&scene, &scene.log, &keyed).unwrap();
+
+    assert_eq!(answer["closed"], serde_json::json!([ROW_B]), "{answer}");
+    assert_eq!(backlog_door_view_of(&scene.log).items[ROW_B].status, "done");
+    let again = close_over_with(&scene, &scene.log, &keyed).unwrap();
+    assert_eq!(again, answer, "a repeat of the repair finds it");
+}
+
+// ---- the text of a row: two clones of one remote, each with its own Store, through the host's door ---------------
+
+mod text {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    const ROW: &str = "p-aaaaaaaaaa";
+    /// What a shell or a renderer would mangle: it reads back as written.
+    const HARD: &str =
+        "Run `git log` for $HOME.\n\n| a | b |\n|---|---|\n| 1 | $(x) |\n\n```sh\n# not a heading\necho \"$1\"\n```";
+
+    /// Two clones of one remote, `m1` and `m2`, each with its own Store.
+    struct Two {
+        scene: Scene,
+        other: PathBuf,
+    }
+
+    fn admit(state: &Path, clone: &Path, machine: &str) {
+        git(clone, &["config", "user.name", "Fixture"]);
+        git(clone, &["config", "user.email", "fixture@example.invalid"]);
+        git(clone, &["config", "fgos.machineid", machine]);
+        fs::write(clone.join(".git/info/exclude"), ".fgos/\n").unwrap();
+        fixture_fence(clone);
+        fs::create_dir_all(clone.join(".git/fgos/events/locks")).unwrap();
+        for dir in [
+            ".git",
+            ".git/fgos",
+            ".git/fgos/events",
+            ".git/fgos/events/locks",
+        ] {
+            fs::set_permissions(clone.join(dir), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        use fgos_git::RepositoryConfig;
+        let driver = fgos_git::GitDriver::new(state).unwrap();
+        let fgos_git::ResolveRepo::Repository(repo) = driver.resolve_repo(clone, clone).unwrap()
+        else {
+            panic!("a repository")
+        };
+        let mappings = fgos_git::publication_fetch_mappings("origin").unwrap();
+        driver
+            .ensure_fetch_mapping(&repo, "origin", &mappings, "test-mapping")
+            .unwrap();
+    }
+
+    fn two(label: &str) -> Two {
+        let scene = Scene::with_store(label);
+        let state = scene.base.join("state");
+        fgos_identity::signing::mint_key(&state).unwrap();
+        admit(&state, &scene.project, "m1");
+        git(&scene.base, &["clone", "-q", "remote.git", "other"]);
+        let other = scene.base.join("other");
+        admit(&state, &other, "m2");
+        Two { scene, other }
+    }
+
+    fn caller(machine: &str) -> portfolio::AddCaller {
+        portfolio::AddCaller {
+            persona: "lead".into(),
+            handle: "sam".into(),
+            writer: format!("att-{machine}"),
+            machine: machine.into(),
+            is_agent: true,
+        }
+    }
+
+    impl Two {
+        fn clone_of(&self, machine: &str) -> &Path {
+            if machine == "m1" {
+                &self.scene.project
+            } else {
+                &self.other
+            }
+        }
+
+        /// Both clones hold every event either wrote.
+        fn sync(&self) {
+            for clone in ["m1", "m2", "m1"] {
+                identity_log::sync_events(self.clone_of(clone), "origin", false, false).unwrap();
+            }
+        }
+
+        fn add(&self, id: &str, body: &str) {
+            let row = portfolio::NewBacklogRow {
+                id: id.into(),
+                title: format!("row {id}"),
+                priority: String::new(),
+                area: "supervision".into(),
+                path: format!("plans/backlog/{id}-a.md"),
+                prose: format!("---\nid: {id}\n---\n{body}"),
+                discovered_from: None,
+                value: None,
+                work_type: None,
+            };
+            backlog_host::record_row(&self.scene.project, repo_payload_root, &row, &caller("m1"))
+                .unwrap();
+        }
+
+        /// One `fgos backlog` call on `machine`, read by the verb's own projector.
+        fn run(
+            &self,
+            machine: &str,
+            words: &[&str],
+            stdin: &str,
+        ) -> Result<Value, portfolio::AddRefusal> {
+            let args: Vec<std::ffi::OsString> = std::iter::once("backlog")
+                .chain(words.iter().copied())
+                .map(std::ffi::OsString::from)
+                .collect();
+            let request = portfolio::project_backlog_request(
+                &args,
+                self.clone_of(machine).to_path_buf(),
+                Some(stdin.as_bytes().to_vec()),
+            )
+            .unwrap();
+            backlog_host::run_call(
+                self.clone_of(machine),
+                repo_payload_root,
+                &request.door.unwrap(),
+                &caller(machine),
+            )
+        }
+
+        fn ok(&self, machine: &str, words: &[&str], stdin: &str) -> Value {
+            self.run(machine, words, stdin)
+                .unwrap_or_else(|e| panic!("{words:?}: {e:?}"))
+        }
+
+        fn section(&self, machine: &str, id: &str, section: &str) -> String {
+            let shown = self.ok(machine, &["show", id, "--section", section], "");
+            shown["text"].as_str().unwrap_or_default().to_owned()
+        }
+
+        fn replace(
+            &self,
+            machine: &str,
+            section: &str,
+            old: &str,
+            new: &str,
+        ) -> Result<Value, portfolio::AddRefusal> {
+            let stdin = serde_json::json!({ "old": old, "new": new }).to_string();
+            self.run(machine, &["set", ROW, "--replace", section], &stdin)
+        }
+
+        fn events(&self) -> usize {
+            backlog_host::StoreItemLog::open(&self.scene.project, "reader")
+                .unwrap()
+                .read_since(0)
+                .unwrap()
+                .len()
+        }
+
+        fn row_file(&self, id: &str, body: &str) {
+            let dir = self.scene.project.join("plans/backlog");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join(format!("{id}-a.md")),
+                format!("---\nid: {id}\ntitle: row\nstatus: proposed\narea: supervision\ncreated: 2026-12-01\n---\n{body}"),
+            )
+            .unwrap();
+        }
+    }
+
+    const BODY: &str = "\n# Why\n\nbecause\n\n# Done when\n\nit works\n\n# Notes\n\nfirst\n";
+
+    /// `import <path>` judges its fields and its text before it writes either.
+    #[test]
+    fn text_import_refusals_write_nothing() {
+        if in_child_process(
+            "text::text_import_refusals_write_nothing",
+            "FGOS_TEST_TEXT_IMPORT_ATOMIC",
+        ) {
+            return;
+        }
+        let uncopied = "p-bbbbbbbbbb";
+        let two = two("text-import-atomic");
+        two.add(ROW, BODY);
+        two.add(uncopied, "");
+        let open = "\n# Why\n\n```\nopen\n";
+        for id in [ROW, uncopied] {
+            two.row_file(id, open);
+            let before = two.events();
+            let file = format!("plans/backlog/{id}-a.md");
+            let refused = two.run("m1", &["import", &file], "").unwrap_err();
+            assert_eq!(refused.code, "text-unclosed-fence", "{id}: {refused:?}");
+            assert_eq!(two.events(), before, "{id}");
+        }
+        // The row as the record renders it, with one sentence edited: only its text differs from the record.
+        let file = format!("plans/backlog/{ROW}-a.md");
+        let recorded = backlog_host::recorded_rows(&two.scene.project).unwrap();
+        let held = recorded.rows.into_iter().find(|row| row.id == ROW).unwrap();
+        let edited = String::from_utf8(held.text.unwrap())
+            .unwrap()
+            .replace("because", "edited");
+        fs::write(two.scene.project.join(&file), edited).unwrap();
+        let before = two.events();
+        let refused = two
+            .run("m1", &["import", &file, "--base", "stale"], "")
+            .unwrap_err();
+        assert_eq!(refused.code, "stale-base-version", "{refused:?}");
+        assert_eq!(two.events(), before);
+    }
+
+    #[test]
+    fn text_copy_of_one_row_ignores_a_broken_file_of_a_longer_id() {
+        if in_child_process(
+            "text::text_copy_of_one_row_ignores_a_broken_file_of_a_longer_id",
+            "FGOS_TEST_TEXT_LONGER_ID",
+        ) {
+            return;
+        }
+        let two = two("text-longer-id");
+        two.add(ROW, "");
+        two.row_file(ROW, BODY);
+        fs::write(
+            two.scene.project.join(format!("plans/backlog/{ROW}a-a.md")),
+            "no frontmatter\n",
+        )
+        .unwrap();
+        two.ok("m1", &["set", ROW, "--append-note"], "appended");
+        assert_eq!(two.section("m1", ROW, "why"), "because");
+    }
+
+    #[test]
+    fn text_on_the_other_machine_shows_in_full_with_no_file() {
+        if in_child_process(
+            "text::text_on_the_other_machine_shows_in_full_with_no_file",
+            "FGOS_TEST_TEXT_OTHER_MACHINE",
+        ) {
+            return;
+        }
+        let two = two("text-other");
+        two.add(ROW, BODY);
+        two.sync();
+        let shown = two.ok("m2", &["show", ROW], "");
+        assert_eq!(shown["textSource"], "record", "{shown}");
+        assert_eq!(
+            shown["text"],
+            serde_json::json!({ "why": "because", "doneWhen": "it works", "notes": "first" })
+        );
+        assert!(!two.other.join("plans/backlog").exists(), "no row file");
+    }
+
+    #[test]
+    fn text_commands_write_each_section_and_read_it_back_unchanged() {
+        if in_child_process(
+            "text::text_commands_write_each_section_and_read_it_back_unchanged",
+            "FGOS_TEST_TEXT_COMMANDS",
+        ) {
+            return;
+        }
+        let two = two("text-commands");
+        two.add(ROW, BODY);
+        two.ok(
+            "m1",
+            &["set", ROW, "--rewrite", "why"],
+            &format!("{HARD}\n"),
+        );
+        assert_eq!(two.section("m1", ROW, "why"), HARD);
+        two.replace("m1", "done-when", "it works", HARD).unwrap();
+        assert_eq!(two.section("m1", ROW, "done-when"), HARD);
+        two.ok("m1", &["set", ROW, "--append-note"], HARD);
+        assert_eq!(two.section("m1", ROW, "notes"), format!("first\n\n{HARD}"));
+        // A notes change stands for the appended notes it read: none is repeated after it.
+        two.replace("m1", "notes", "first", "second").unwrap();
+        assert_eq!(two.section("m1", ROW, "notes"), format!("second\n\n{HARD}"));
+        two.ok("m1", &["set", ROW, "--rewrite", "notes"], "# Heading\n");
+        assert_eq!(two.section("m1", ROW, "notes"), "## Heading");
+
+        let shown = two.ok("m1", &["show", ROW, "--section", "why", "--history"], "");
+        assert_eq!(shown["history"]["why"][0]["was"], "because", "{shown}");
+
+        let before = two.events();
+        for (words, stdin, code) in [
+            (
+                &["set", ROW, "--rewrite", "why"][..],
+                "```\nopen",
+                "text-unclosed-fence",
+            ),
+            (&["set", ROW, "--append-note"][..], "  \n", "text-empty"),
+            (
+                &["set", ROW, "--replace", "why"][..],
+                "not json",
+                "input-invalid",
+            ),
+        ] {
+            assert_eq!(two.run("m1", words, stdin).unwrap_err().code, code);
+        }
+        assert_eq!(two.events(), before, "a refused command writes nothing");
+        // Text never comes as an argument, and a text command is alone in its call.
+        for words in [
+            &["backlog", "set", ROW, "--append-note", "a note"][..],
+            &["backlog", "set", ROW, "--append-note", "--rewrite", "why"][..],
+            &["backlog", "set", ROW, "--append-note", "--status", "done"][..],
+            &["backlog", "set", ROW, "--append-note", "--base", "k"][..],
+        ] {
+            let args: Vec<std::ffi::OsString> =
+                words.iter().map(std::ffi::OsString::from).collect();
+            assert!(
+                portfolio::project_backlog_request(&args, two.scene.project.clone(), None).is_err(),
+                "{words:?}"
+            );
+        }
+        let facts = ["set", ROW, "--title", "A new title", "--area", "work-item"];
+        two.ok("m1", &facts, "");
+        let shown = two.ok("m1", &["show", ROW], "");
+        assert_eq!(shown["title"], "A new title");
+        assert_eq!(shown["area"], "work-item");
+    }
+
+    #[test]
+    fn sentence_moved_on_the_other_machine_refuses_the_replace_and_shows_the_section() {
+        if in_child_process(
+            "text::sentence_moved_on_the_other_machine_refuses_the_replace_and_shows_the_section",
+            "FGOS_TEST_TEXT_MOVED",
+        ) {
+            return;
+        }
+        let two = two("text-moved");
+        two.add(ROW, BODY);
+        two.sync();
+        two.replace("m2", "why", "because", "since `then`").unwrap();
+        two.sync();
+        let before = two.events();
+        let refused = two.replace("m1", "why", "because", "as").unwrap_err();
+        assert_eq!(refused.code, "text-moved");
+        assert!(refused.detail.ends_with("\nsince `then`"), "{refused:?}");
+        two.ok("m1", &["set", ROW, "--rewrite", "why"], "twice twice");
+        let refused = two.replace("m1", "why", "twice", "once").unwrap_err();
+        assert_eq!(refused.code, "text-ambiguous");
+        assert!(refused.detail.ends_with("\ntwice twice"), "{refused:?}");
+        assert_eq!(two.events(), before + 1, "only the rewrite was written");
+
+        // Both machines rewrite one section before either hears of the other: one wins, the other is shown.
+        two.sync();
+        two.ok("m1", &["set", ROW, "--rewrite", "done-when"], "from m1");
+        two.ok("m2", &["set", ROW, "--rewrite", "done-when"], "from m2");
+        two.sync();
+        let shown = two.ok("m1", &["show", ROW], "");
+        let mut both = [
+            shown["text"]["doneWhen"].as_str().unwrap(),
+            shown["notApplied"][0]["now"].as_str().unwrap(),
+        ];
+        both.sort_unstable();
+        assert_eq!(both, ["from m1", "from m2"], "{shown}");
+    }
+
+    /// Why the fold's own proof does not cover it: the door is what names the notes a rewrite saw.
+    #[test]
+    fn text_on_the_other_machine_keeps_a_note_appended_while_the_notes_are_rewritten() {
+        if in_child_process(
+            "text::text_on_the_other_machine_keeps_a_note_appended_while_the_notes_are_rewritten",
+            "FGOS_TEST_TEXT_SEEN",
+        ) {
+            return;
+        }
+        let two = two("text-seen");
+        two.add(ROW, BODY);
+        two.ok("m1", &["set", ROW, "--append-note"], "from m1");
+        two.sync();
+        two.ok("m2", &["set", ROW, "--append-note"], "from m2");
+        two.ok("m1", &["set", ROW, "--rewrite", "notes"], "rewritten");
+        two.sync();
+        for machine in ["m1", "m2"] {
+            assert_eq!(two.section(machine, ROW, "notes"), "rewritten\n\nfrom m2");
+        }
+    }
+
+    #[test]
+    fn long_row_is_written_with_a_reminder_and_one_section_reads_alone() {
+        if in_child_process(
+            "text::long_row_is_written_with_a_reminder_and_one_section_reads_alone",
+            "FGOS_TEST_TEXT_LONG",
+        ) {
+            return;
+        }
+        let two = two("text-long");
+        two.add(ROW, BODY);
+        let long = "n".repeat(11 * 1024);
+        let answer = two.ok("m1", &["set", ROW, "--append-note"], &long);
+        assert!(
+            answer["warnings"][0]
+                .as_str()
+                .unwrap()
+                .starts_with("text-large: "),
+            "{answer}"
+        );
+        let shown = two.ok("m1", &["show", ROW, "--section", "why"], "");
+        assert_eq!(shown["text"], "because");
+        assert!(shown.get("title").is_none(), "one section alone: {shown}");
+        assert!(two.section("m1", ROW, "notes").ends_with(&long));
+    }
+
+    #[test]
+    fn text_copy_takes_each_row_file_once_and_replaces_no_text_the_record_holds() {
+        if in_child_process(
+            "text::text_copy_takes_each_row_file_once_and_replaces_no_text_the_record_holds",
+            "FGOS_TEST_TEXT_COPY",
+        ) {
+            return;
+        }
+        let (second, third, broken) = ("p-bbbbbbbbbb", "p-cccccccccc", "p-dddddddddd");
+        let two = two("text-copy");
+        for id in [ROW, second, third, broken] {
+            two.add(id, "");
+        }
+        two.row_file(
+            ROW,
+            "\n# Why\n\nbecause\n\n# Extra\n\nmore\n\n# Done when\n\nit works\n\n# Notes\n",
+        );
+        two.row_file(second, BODY);
+        let pending = format!("---\nid: {third}\n---\n{BODY}");
+        // A pending row file as an earlier release left it.
+        let left = two.scene.project.join(".fgos/runtime/pending-files");
+        fs::create_dir_all(&left).unwrap();
+        let entry = serde_json::json!({
+            "path": format!("plans/backlog/{third}-a.md"),
+            "bytes": pending.into_bytes(),
+        });
+        fs::write(left.join("1.json"), entry.to_string()).unwrap();
+        fs::write(
+            two.scene
+                .project
+                .join(format!("plans/backlog/{broken}-a.md")),
+            "no frontmatter\n",
+        )
+        .unwrap();
+        let version = |id: &str| two.ok("m1", &["show", id], "")["version"].clone();
+        let versions = [version(ROW), version(second)];
+
+        let before = two.events();
+        let checked = two.ok("m1", &["import", "--text", "--check"], "");
+        assert_eq!(
+            checked["counts"],
+            serde_json::json!({ "copied": 3, "already": 0, "unmatched": 0, "broken": 1 }),
+            "{checked}"
+        );
+        assert_eq!(two.events(), before, "--check writes nothing");
+
+        let copied = two.ok("m1", &["import", "--text"], "");
+        assert_eq!(copied["counts"], checked["counts"], "{copied}");
+        assert_eq!(two.events(), before + 3, "one event per row");
+        assert_eq!(two.section("m1", ROW, "why"), "because\n\n## Extra\n\nmore");
+        assert_eq!(two.section("m1", third, "done-when"), "it works");
+        assert_eq!(
+            [version(ROW), version(second)],
+            versions,
+            "no version moved"
+        );
+
+        // A note appended after the copy leaves the row holding all its file says.
+        two.ok("m1", &["set", second, "--append-note"], "later");
+        two.row_file(ROW, "\n# Why\n\nedited\n");
+        let again = two.ok("m1", &["import", "--text"], "");
+        assert_eq!(
+            again["counts"],
+            serde_json::json!({ "copied": 0, "already": 2, "unmatched": 1, "broken": 1 }),
+            "{again}"
+        );
+        let unmatched = again["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["verdict"] == "unmatched")
+            .unwrap();
+        assert_eq!(
+            (unmatched["id"].as_str(), unmatched["line"].as_str()),
+            (Some(ROW), Some("edited"))
+        );
+        assert_eq!(two.section("m1", ROW, "why"), "because\n\n## Extra\n\nmore");
+    }
+
+    #[test]
+    fn text_commands_copy_a_row_not_copied_yet_and_import_takes_a_hand_edit() {
+        if in_child_process(
+            "text::text_commands_copy_a_row_not_copied_yet_and_import_takes_a_hand_edit",
+            "FGOS_TEST_TEXT_FIRST",
+        ) {
+            return;
+        }
+        let two = two("text-first");
+        two.add(ROW, "");
+        two.row_file(ROW, BODY);
+        let shown = two.ok("m1", &["show", ROW], "");
+        assert_eq!(shown["textSource"], "file", "{shown}");
+        let before = two.events();
+        assert_eq!(
+            two.replace("m1", "why", "absent", "x").unwrap_err().code,
+            "text-moved"
+        );
+        assert_eq!(two.events(), before, "a refused replace copies nothing");
+        let answer = two.ok("m1", &["set", ROW, "--append-note"], "appended");
+        assert_eq!(answer["copied"], true, "{answer}");
+        assert_eq!(two.events(), before + 2, "the copy and the note, together");
+        assert_eq!(two.section("m1", ROW, "why"), "because");
+        assert_eq!(two.section("m1", ROW, "notes"), "first\n\nappended");
+
+        // The file, edited by hand, never saw the appended note: the note stays after the file's notes.
+        two.row_file(
+            ROW,
+            "\n# Why\n\nedited\n\n# Done when\n\nit works\n\n# Notes\n\nfirst, edited\n",
+        );
+        let file = format!("plans/backlog/{ROW}-a.md");
+        let imported = two.ok("m1", &["import", &file], "");
+        assert_eq!(
+            imported["text"],
+            serde_json::json!([
+                { "section": "why", "verdict": "import" },
+                { "section": "done-when", "verdict": "same" },
+                { "section": "notes", "verdict": "import" },
+            ]),
+            "{imported}"
+        );
+        assert_eq!(two.section("m1", ROW, "notes"), "first, edited\n\nappended");
+
+        // A file that holds a text the record has since changed does not bring it back.
+        two.replace("m1", "why", "edited", "newer").unwrap();
+        let stale = two.ok("m1", &["import", &file], "");
+        assert_eq!(
+            stale["text"][0]["verdict"], "refused:text-behind-record",
+            "{stale}"
+        );
+        assert_eq!(two.section("m1", ROW, "why"), "newer");
+    }
+}
+
+// ---- which record a decision is read from ----------------------------------------------------------------------
+
+/// A head may admit a `lane: fast` plan on an approval with no run frame, whatever status its file prints.
+#[test]
+fn a_fast_plan_keeps_its_lane_when_its_file_prints_an_unknown_status() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_FAST_UNKNOWN_STATUS";
+    if in_child_process(
+        "a_fast_plan_keeps_its_lane_when_its_file_prints_an_unknown_status",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("fast-unknown-status");
+    let dir = PLAN.strip_prefix("plan:").unwrap();
+    let dir = scene.project.join("plans").join(dir);
+    fs::create_dir_all(&dir).unwrap();
+    let plan = "---\ncontract: plan-v1\nstatus: not-a-status\nlane: fast\n---\n";
+    fs::write(dir.join("plan.md"), plan).unwrap();
+    set_status(&scene, "lead", PLAN, "draft").unwrap();
+    ask(
+        &scene,
+        Approval {
+            id: "q-fast",
+            reference: PLAN,
+            asked_at: "2100-01-01T00:00:00Z",
+            allows: "ready.",
+            answer: Some((Some("Approve"), None, None)),
+        },
+    );
+    let answer = set_status(&scene, "planner", PLAN, "ready");
+    assert!(
+        !matches!(&answer, Err(refused) if refused.code == "end-state-not-approved"),
+        "{answer:?}"
+    );
+}
+
+/// The keeper lists the rows of a done plan, then closes them: a reopen in between leaves them alone.
+#[test]
+fn close_plan_leftover_of_a_reopened_plan_writes_nothing() {
+    const CHILD: &str = "FGOS_TEST_CLOSE_PLAN_REOPENED";
+    if in_child_process(
+        "close_plan_leftover_of_a_reopened_plan_writes_nothing",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = closing_scene("close-reopened", &[ROW_A]);
+    publish_plan(&scene, &format!("source:\n  - {ROW_A}\n"));
+    let address = format!("plan:{CLOSING}");
+    door_call(&scene, set_call(&address, "draft")).unwrap();
+    let plans = backlog_host::recorded_rows(&scene.project).unwrap().plans;
+    assert_eq!(
+        plans.get(&address).map(String::as_str),
+        Some("draft"),
+        "the row search reads the recorded plan status"
+    );
+    let before = recorded(&scene);
+    backlog_host::close_row_left_open(
+        &scene.project,
+        shipped_payload_root,
+        &closer(),
+        CLOSING,
+        ROW_A,
+    )
+    .unwrap();
+    assert_eq!(recorded(&scene), before);
+    assert_eq!(plan_on(&record_view(&scene)).as_deref(), Some("draft"));
+}
+
+/// Domain `coding` as shipped, and `other`, which alone names `todo` `queued`.
+struct TwoDomains(CompiledRegistry);
+
+impl fgos_work_item::Registry for TwoDomains {
+    fn domain(&self, domain: &str) -> Option<fgos_work_item::DomainSpec> {
+        let mut spec = fgos_work_item::Registry::domain(&self.0, "coding")?;
+        match domain {
+            "coding" => {}
+            // A workflow that declares its stages, so a delivered row reaches its last one.
+            "staged" => {
+                spec.workflows.clear();
+                spec.default_workflow = ["execute", "retrospective"]
+                    .map(|stage| fgos_work_item::model::stage::StageDecl::new(stage, &[]))
+                    .into();
+            }
+            "other" => {
+                spec.layer_b = [("queued".to_owned(), "todo".to_owned())].into();
+                spec.layer_c.clear();
+                spec.default_c.clear();
+            }
+            _ => return None,
+        }
+        Some(spec)
+    }
+}
+
+#[test]
+fn set_domain_with_a_status_judges_the_status_against_the_new_domain() {
+    let scene = two_rows("set-domain");
+    let pending = PendingFileStore::under(&scene.project);
+    let (caller, claims) = (who("m1", true), scene.claims());
+    let registry = TwoDomains(CompiledRegistry {
+        root: scene.registry.root.clone(),
+    });
+    let door = Door {
+        log: &scene.log,
+        caller: &caller,
+        registry: &registry,
+        clock: &SystemClock,
+        claims: &claims,
+        pending: &pending,
+    };
+    let what = SetItem {
+        domain: Some("other".into()),
+        status: Some("queued".into()),
+        ..SetItem::default()
+    };
+    door.set(ROW_A, &what, &WriteOpts::default()).unwrap();
+    let view = backlog_door_view_of(&scene.log);
+    assert_eq!(view.items[ROW_A].domain, "other");
+    assert_eq!(view.items[ROW_A].status, "todo");
 }

@@ -1,6 +1,6 @@
 //! The machine id: validity, read, atomic mint, alias, and the handle derived
 //! from it. This file owns the machine-id rule; owners of other formats
-//! (Event Store refs) call it and test only their own mapping.
+//! (Store refs) call it and test only their own mapping.
 
 use fgos_identity::machine::{self, valid_machine_id};
 use fgos_identity::text::{base32_prefix, iso_utc, slug};
@@ -13,7 +13,7 @@ use std::sync::{Arc, Barrier};
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn state_root() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-identity-machine-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)

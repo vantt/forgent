@@ -9,14 +9,17 @@
 //! - `path_oid` is the git blob id of the file as the main checkout holds it, hashed by the Git door (never written).
 //! - `publish` lands the path: only that path is committed with the subject `docs(<role>): write <path>` and the
 //!   head's writer key, and the checked-out branch is pushed without force; a land refusal comes back by its own
-//!   name. A portfolio file's hand edit is first reverse-loaded into the work-item record (attributed to the writer,
-//!   applied once the land is published); its render and the index wait for the next `fgos backlog checkpoint`.
+//!   name. A plan's or a discussion's file is landed as any other.
+//! - `refuses_write` answers which paths no head may write: a file `fgos backlog print` writes (the index and the row
+//!   files) is refused `write-file-printed`, naming the command that changes the record instead.
 //!
 //! The composition root hands it to the supervisor route as a parameter (`fgos_run_supervisor::route::main`).
 // The land refusal is the land door's by-value error and a few publisher entry points are wired by a later step;
 // boxing the refusal or removing the entry points here would change callers outside this file.
 #![allow(clippy::result_large_err, clippy::large_enum_variant, dead_code)]
 
+use fgos_supervision::kept::CHECKS_LEDGER;
+use fgos_supervision::release_check::{CheckGreen, ReleaseChecks};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -26,9 +29,11 @@ use fgos_git::{
     ResolveRepo, ResultCode, Submodules, Untracked,
 };
 use fgos_land::land::{catch_up, catch_up_if_behind, LandCommand, LandPorts};
-use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
+use fgos_run_supervisor::route::{
+    CatchUpRefusal, PathRefusal, PublishRefusal, SaveBy, WritePublisher,
+};
 
-use super::backlog_checkpoint::{self, SupervisionEdit};
+use super::branch_refresh;
 
 /// The remote a land publishes to; the same one the sequence counters use.
 const REMOTE: &str = "origin";
@@ -39,9 +44,6 @@ const WAIT_MS: u64 = 30_000;
 /// `lock-busy`: brief contention still answers synchronously (the head's client gives up after 70 s), and the head's
 /// ticket owns the long wait.
 const CATCH_UP_SLOT_WAIT_MS: u64 = 5_000;
-/// How long the best-effort pull after a failed publish waits for the merge slot: it only freshens the checkout, so a
-/// busy slot is not worth a long wait.
-const PULL_AFTER_FAILURE_SLOT_WAIT_MS: u64 = 5_000;
 /// Status entries per page (the Git door's own bound) and pages read at most: a checkout with more changed paths than
 /// this is not a checkout to write into.
 const STATUS_PAGE: usize = 4096;
@@ -57,6 +59,7 @@ pub fn publisher() -> WritePublisher {
 /// ceiling, so it is not refused for contention a running land would wait out.
 pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
     WritePublisher {
+        refuses_write: std::sync::Arc::new(printed_refusal),
         catch_up: std::sync::Arc::new(move |root, writer| {
             catch_up_main_within(root, writer, catch_up_slot_wait_ms)
         }),
@@ -68,32 +71,31 @@ pub fn publisher_waiting(catch_up_slot_wait_ms: u64) -> WritePublisher {
     }
 }
 
-/// The green `release check` records of this project, kept in its Event Store so a peer machine that synced it
+/// The green `release check` records of this project, kept in its Store so a peer machine that synced it
 /// finds them. A store that cannot be opened or read answers no record, so the check simply runs.
 struct StoreCheckRecords;
 
 impl StoreCheckRecords {
-    fn queue(root: &Path) -> Option<(fgos_supervision::queue::Queue, String)> {
-        let clone = fgos_event_store::clone::open(root).ok()??;
+    fn open(root: &Path) -> Option<(ReleaseChecks, String)> {
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        let queue =
-            fgos_supervision::queue::Queue::open(&clone.layout, &clone.machine, &writer).ok()?;
-        Some((queue, clone.machine))
+        let ledger = super::store_host::split_ledger(root, CHECKS_LEDGER, &writer).ok()??;
+        let machine = super::store_host::clone_at(root).ok()??.machine;
+        Some((ReleaseChecks::new(Box::new(ledger)), machine))
     }
 }
 
 impl fgos_run_supervisor::route::CheckRecords for StoreCheckRecords {
     fn find(&self, root: &Path, tip: &str, checks: &str, env: &str) -> Option<(String, String)> {
-        let (queue, _) = Self::queue(root)?;
-        let green = queue.check_green(tip, checks, env).ok()??;
+        let (records, _) = Self::open(root)?;
+        let green = records.find(tip, checks, env).ok()??;
         Some((green.machine, green.at))
     }
 
     fn record(&self, root: &Path, tip: &str, checks: &str, env: &str) {
-        let Some((queue, machine)) = Self::queue(root) else {
+        let Some((records, machine)) = Self::open(root) else {
             return;
         };
-        let _ = queue.record_check_green(&fgos_supervision::queue::CheckGreen {
+        let _ = records.record(&CheckGreen {
             tip: tip.to_owned(),
             checks: checks.to_owned(),
             env: env.to_owned(),
@@ -103,119 +105,86 @@ impl fgos_run_supervisor::route::CheckRecords for StoreCheckRecords {
     }
 }
 
-/// Edits one tracked file of the main checkout and publishes it to origin, or undoes the edit: catch up under the
-/// merge slot (30 s, because a confined caller's request is killed after 60 s), refuse a dirty path or a symlink
-/// anywhere along it, read the file, let `edit` turn what it holds into the bytes to publish, write them durably,
-/// land that one path as `role`, and on a refusal restore the original bytes (only while they are still our
-/// uncommitted edit) and catch up again so this checkout reads the winner of a lost race. Every refusal is one code.
-///
-/// `wait_ms` bounds every lock wait of the edit (the catch-up's merge slot and checkout waits, the land's, and the
-/// catch-up after a refusal), so a caller whose request is killed at a deadline sizes the budget to fit. A wait that
-/// runs out is an ordinary refusal and takes the same restore path. `edit` answers `Ok(None)` when the file already
-/// says what it should: nothing is written or published and the call returns `Ok(false)`; `Ok(true)` means the edit
-/// reached origin.
-pub fn publish_edit(
-    main: &Path,
-    path: &str,
-    role: &str,
-    actor: &str,
-    wait_ms: u64,
-    edit: impl FnOnce(&str) -> Result<Option<String>, String>,
-) -> Result<bool, EditRefusal> {
-    catch_up_within(main, actor, wait_ms, wait_ms).map_err(|e| match e {
-        CatchUpRefusal::BranchAhead(_) => "write-branch-ahead".to_owned(),
-        CatchUpRefusal::Busy { code, .. } => code,
-        CatchUpRefusal::Refused(why) => why.code,
-    })?;
-    if !path_clean(main, path).map_err(|e| e.code)? {
-        return Err("admission-path-dirty".into());
-    }
-    // A git tree may name symlinks; never follow one into a different directory at write time.
-    let mut walked = main.to_path_buf();
-    for part in path.split('/') {
-        walked.push(part);
-        if std::fs::symlink_metadata(&walked)
-            .map_err(|_| "admission-path-unreadable")?
-            .file_type()
-            .is_symlink()
-        {
-            return Err("admission-path-symlink".into());
-        }
-    }
-    let original =
-        std::fs::read_to_string(&walked).map_err(|_| "admission-path-unreadable".to_owned())?;
-    let Some(edited) = edit(&original)? else {
-        return Ok(false);
-    };
-    let dir = walked.parent().ok_or("admission-path-unreadable")?;
-    let name = walked
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or("admission-path-unreadable")?;
-    fgos_durable_file::replace_durably(dir, name, edited.as_bytes())
-        .map_err(|_| "admission-write-failed")?;
-    let edit = SupervisionEdit {
-        path,
-        original: &original,
-        edited: &edited,
-    };
-    if let Err(why) = publish_with_edit(main, path, role, actor, wait_ms, Some(&edit)) {
-        if path_clean(main, path).is_ok_and(|clean| !clean)
-            && std::fs::read_to_string(&walked).is_ok_and(|text| text == edited)
-        {
-            fgos_durable_file::replace_durably(dir, name, original.as_bytes()).map_err(|_| {
-                EditRefusal {
-                    code: format!("{}:admission-restore-failed", why.code),
-                }
-            })?;
-        }
-        // A push that lost the race leaves this trunk behind origin: pull it now, so this checkout reads the
-        // winner's bytes. Best effort; the next catch-up retries a failure.
-        let _ = catch_up_within(main, actor, wait_ms, PULL_AFTER_FAILURE_SLOT_WAIT_MS);
-        return Err(EditRefusal { code: why.code });
-    }
-    Ok(true)
-}
-
-/// Why `publish_edit` refused: the one code.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EditRefusal {
-    pub code: String,
-}
-
-impl From<String> for EditRefusal {
-    fn from(code: String) -> Self {
-        Self { code }
-    }
-}
-
-impl From<&str> for EditRefusal {
-    fn from(code: &str) -> Self {
-        code.to_owned().into()
-    }
-}
-
-/// Commits exactly `paths` of the linked worktree `checkout` on its checked-out branch with `message`, as `writer`:
-/// one ScopedCommit over the literal paths. Nothing is fetched or pushed and no merge slot is taken. A commit that
-/// changes nothing is refused `save-nothing-to-commit`.
+/// A head's `session save`: commits exactly `paths` of the linked worktree `checkout`. For a session worktree it
+/// first commits the merge this role left open there, and afterwards merges the trunk when the trunk changed a path the
+/// branch also changed. Nothing is pushed and no merge slot is taken. The save stands whatever the refresh came to:
+/// `refresh` says it. A save that changes nothing and concludes no merge is refused `save-nothing-to-commit`.
+/// What can be judged without Git is refused before the merge is concluded; a commit of the named paths that fails
+/// after it is `save-paths-not-committed`, naming the merge commit.
 fn save(
     checkout: &Path,
     paths: &[String],
     message: &str,
-    writer: &str,
-) -> Result<String, PublishRefusal> {
+    by: &SaveBy<'_>,
+) -> Result<serde_json::Value, PublishRefusal> {
     let (state, _) = fgos_holder_lock::state_root();
-    save_in(&state, checkout, paths, message, writer)
+    let head = by.session_writes.map(|writes| branch_refresh::Head {
+        role: by.role,
+        commit_for: by.writer,
+        writes,
+    });
+    judge_save(paths, message)?;
+    let merged = match &head {
+        Some(head) => branch_refresh::conclude(checkout, head, paths)
+            .map_err(|why| refusal(&why.code, why.detail))?,
+        None => None,
+    };
+    let (commit, committed) = match save_in(&state, checkout, paths, message, by.writer) {
+        Ok(saved) => saved,
+        Err(why) if why.code == "save-nothing-to-commit" => match &merged {
+            Some(merged) => (merged.commit.clone(), Vec::new()),
+            None => return Err(why),
+        },
+        Err(why) => {
+            return Err(match &merged {
+                Some(merged) => refusal(
+                    "save-paths-not-committed",
+                    format!(
+                        "the merge is committed as {} ({}); the other named paths are not: {}: {}",
+                        merged.commit,
+                        merged.paths.join(", "),
+                        why.code,
+                        why.detail
+                    ),
+                ),
+                None => why,
+            })
+        }
+    };
+    let mut reply = serde_json::json!({"commit": commit, "paths": committed});
+    if let Some(merged) = merged {
+        reply["merged"] = serde_json::json!({"commit": merged.commit, "paths": merged.paths});
+    }
+    if let Some(head) = &head {
+        reply["refresh"] =
+            branch_refresh::refresh(checkout, head, branch_refresh::When::Overlap).reply();
+    }
+    Ok(reply)
 }
 
+/// The refusals of the commit that the request alone decides, by the Git door's own rules for a message and for
+/// write entries: judged first, so that none of them arrives after a merge commit was made.
+fn judge_save(paths: &[String], message: &str) -> Result<(), PublishRefusal> {
+    if message.is_empty() || message.contains('\0') || message.len() > 1024 * 1024 {
+        return Err(refusal("save-commit-refused", "invalid-commit-message"));
+    }
+    fgos_write_scope::canonicalize_all(paths)
+        .map(drop)
+        .map_err(|e| refusal("save-commit-refused", e.to_string()))
+}
+
+/// One ScopedCommit of the literal `paths` as `writer`: the commit and the files it holds.
 fn save_in(
     state: &Path,
     checkout: &Path,
     paths: &[String],
     message: &str,
     writer: &str,
-) -> Result<String, PublishRefusal> {
-    let driver = GitDriver::new(state).map_err(|e| refusal("save-git-unavailable", e.cause))?;
+) -> Result<(String, Vec<String>), PublishRefusal> {
+    // `session save` commits a head's edits: an agent's commit, named by the writer id the save already carries.
+    let driver = GitDriver::new(state)
+        .map(|driver| driver.with_commit_for(writer))
+        .map_err(|e| refusal("save-git-unavailable", e.cause))?;
     let repo = match driver
         .resolve_repo(checkout, checkout)
         .map_err(|e| refusal("save-git-unavailable", e.cause))?
@@ -261,7 +230,7 @@ fn save_in(
             "save-nothing-to-commit",
             format!("{} has no change to commit", paths.join(", ")),
         )),
-        (ResultCode::Committed, Some(oid)) => Ok(oid.as_str().to_owned()),
+        (ResultCode::Committed, Some(oid)) => Ok((oid.as_str().to_owned(), result.files)),
         (status, _) => Err(refusal(
             "save-commit-refused",
             format!("the commit answered {status:?}"),
@@ -565,6 +534,7 @@ pub(super) fn with_land_ports<T>(
         load_1m: None,
         capacity: None,
         consent: None,
+        sibling: None,
     };
     Ok(run(&ports))
 }
@@ -596,51 +566,34 @@ fn catch_up_within(
     })
 }
 
-/// The item contract and the backlog index generator live in the sibling `portfolio` module.
+/// The names and ids of the backlog files are read by the sibling `portfolio` module.
 use super::portfolio;
 
-/// Before a backlog item file is committed: it must hold the item frontmatter contract and sit at its convention path
-/// `plans/backlog/<id>-<slug>.md` (`write-item-invalid` otherwise; the request takes back a file it created), a
-/// file Git does not track yet takes a minted id, and no other tracked file holds its id. The generated index is not written here: the next
-/// `fgos backlog checkpoint` renders it.
-fn check_backlog_item(checkout: &Checkout, path: &str) -> Result<(), PublishRefusal> {
-    let invalid = |detail: String| refusal("write-item-invalid", detail);
-    let text = std::fs::read_to_string(checkout.main.join(path))
-        .map_err(|e| refusal("write-path-unreadable", format!("{path}: {e}")))?;
-    let item =
-        portfolio::read_backlog_item(Path::new(path), &text).map_err(|e| invalid(e.to_string()))?;
-    let slug = item
-        .filename
-        .strip_prefix(&format!("{}-", item.id))
-        .and_then(|rest| rest.strip_suffix(".md"))
-        .filter(|slug| !slug.is_empty());
-    if slug.is_none() {
-        return Err(invalid(format!(
-            "{path}: the file name must be {}-<slug>.md",
-            item.id
-        )));
-    }
-    let tracked = portfolio::tracked_item_paths(&checkout.driver, &checkout.repo)
-        .map_err(|cause| refusal("write-status-unreadable", cause))?;
-    // A file Git does not track yet is a new item: it takes a minted id, never a pre-minting shape.
-    if !tracked.contains(path) && !portfolio::is_valid_backlog_id(&item.id) {
-        return Err(invalid(format!(
-            "{path}: a new item takes a minted id (fgos identity mint backlog), not '{}'",
-            item.id
-        )));
-    }
-    // One file per id: another tracked file of the same id would make the index the checkpoint renders invalid.
-    let prefix = format!("{}-", item.id);
-    if let Some(other) = tracked.iter().find(|other| {
-        other.as_str() != path
-            && portfolio::backlog_item_name(other).is_some_and(|name| name.starts_with(&prefix))
-    }) {
-        return Err(invalid(format!(
-            "{path}: id '{}' is already the item {other}",
-            item.id
-        )));
-    }
-    Ok(())
+/// Why `path` is not a head's to write: `fgos backlog print` writes it from the record. Names the command that changes
+/// what the file shows: the file's own row's, or `backlog add` where the record holds no such row.
+fn printed_refusal(root: &Path, path: &str) -> Option<PathRefusal> {
+    const ADD: &str = "a new row is opened with `fgos backlog add --input <file|->`";
+    let change = if path == "plans/backlog.md" {
+        format!("change a row with `fgos backlog set <id>`; {ADD}")
+    } else {
+        portfolio::backlog_item_name(path)?;
+        match super::backlog_host::view(root, "printed-refusal") {
+            Ok(view) => match portfolio::row_id_of_name(path, |id| view.items.contains_key(id)) {
+                Some(id) => format!(
+                    "change it with `fgos backlog set {id}` (`--status`, `--title`, `--replace` or `--rewrite` of why, done-when or notes)"
+                ),
+                None => format!("the record holds no row of this name; {ADD}"),
+            },
+            Err(why) => format!(
+                "the record cannot be read ({}), so change a recorded row with `fgos backlog set <id>`; {ADD}",
+                why.code
+            ),
+        }
+    };
+    Some(PathRefusal {
+        code: "write-file-printed",
+        detail: format!("{path} is printed from the record: {change}"),
+    })
 }
 
 /// Lands `path` from the main checkout of `root` for the head holding `role`, written as `writer`. Returns the commit.
@@ -656,52 +609,17 @@ pub fn publish_within(
     writer: &str,
     wait_ms: u64,
 ) -> Result<String, PublishRefusal> {
-    publish_with_edit(root, path, role, writer, wait_ms, None)
-}
-
-fn publish_with_edit(
-    root: &Path,
-    path: &str,
-    role: &str,
-    writer: &str,
-    wait_ms: u64,
-    edit: Option<&SupervisionEdit<'_>>,
-) -> Result<String, PublishRefusal> {
     let checkout = open_main(root)?;
-    if portfolio::backlog_item_name(path).is_some() {
-        check_backlog_item(&checkout, path)?;
-    }
     let command = LandCommand {
         target: Some(checked_out_branch(&checkout)?),
         paths: Some(vec![path.to_owned()]),
         message: format!("docs({role}): write {path}"),
         ..LandCommand::default()
     };
-    let refused = |why: backlog_checkpoint::CheckpointRefusal| refusal(&why.code, why.detail);
     with_land_ports(&checkout, writer, (wait_ms, wait_ms), |ports| {
-        if !backlog_checkpoint::is_rendered_file(path) {
-            return fgos_land::land::land(&command, ports)
-                .map(|landed| landed.main_sha)
-                .map_err(|why| refusal(&why.code, why.detail_with_note()));
-        }
-        let index = |at: &Path, committing: &[String]| {
-            let (order, store) = super::backlog_host::index_inputs(&checkout.main);
-            let lens = portfolio::IndexLens {
-                order: &order,
-                store: &store,
-            };
-            portfolio::backlog_index(&checkout.driver, &checkout.repo, at, committing, &lens)
-        };
-        backlog_checkpoint::with_record_port(
-            &checkout.main,
-            writer,
-            backlog_checkpoint::resolve_checkpoint_caller(writer),
-            &index,
-            edit,
-            |port, _| backlog_checkpoint::land_reverse_loaded(ports, port, &command, path),
-        )
-        .map_err(refused)?
-        .map_err(refused)
+        fgos_land::land::land(&command, ports)
+            .map(|landed| landed.main_sha)
+            .map_err(|why| refusal(&why.code, why.detail_with_note()))
     })?
 }
 
@@ -736,7 +654,8 @@ mod tests {
     )]
     #[test]
     fn without_a_tracking_ref_only_a_tip_origin_holds_counts_as_nothing_to_push() {
-        let root = std::env::temp_dir().join(format!("fgos-push-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-push-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (main, state) = (root.join("main"), root.join("state"));
         std::fs::create_dir_all(&main).unwrap();
@@ -776,7 +695,8 @@ mod tests {
     )]
     #[test]
     fn save_commits_only_the_requested_changed_paths_on_the_worktree_branch_and_never_moves_main() {
-        let root = std::env::temp_dir().join(format!("fgos-save-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         let work = root.join("work");
@@ -816,7 +736,7 @@ mod tests {
         std::fs::write(work.join("a.md"), "a edited\n").unwrap();
         std::fs::write(work.join("b.md"), "b edited\n").unwrap();
         let paths = vec!["a.md".to_owned()];
-        let oid = save_in(&state, &work, &paths, "docs: save a", "head:x").expect("saved");
+        let (oid, _) = save_in(&state, &work, &paths, "docs: save a", "head:x").expect("saved");
 
         assert_eq!(git(&work, &["rev-parse", "head/x"]), oid);
         assert_eq!(
@@ -841,6 +761,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // Why no existing test proves it: the hook of a commit can tell an agent's from a person's only when the commit
+    // door names the agent, and `session save` is one of the two routes that must (the runner is the other).
+    #[cfg(unix)]
+    #[test]
+    fn save_names_the_writer_it_commits_for_to_the_commit_hook() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-for-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (main, work, state) = (root.join("main"), root.join("work"), root.join("state"));
+        std::fs::create_dir_all(&main).unwrap();
+        fgos_holder_lock::state_root::create_state_root(&state).unwrap();
+        let fence = main.join(".fgos/locks/activation.lock");
+        std::fs::create_dir_all(&fence).unwrap();
+        std::fs::write(
+            fence.join("TOMBSTONE"),
+            r#"{"lock":"activation","by":"fgos git","at":"fixture"}"#,
+        )
+        .unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["config", "user.name", "t"]);
+        git(&main, &["config", "user.email", "t@example.test"]);
+        std::fs::write(main.join("a.md"), "a\n").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-q", "-m", "base"]);
+        let log = root.join("hook-for.log");
+        std::fs::create_dir(main.join("hooks")).unwrap();
+        fgos_process::test_support::install_script(
+            &main.join("hooks/pre-commit"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"${{FGOS_COMMIT_FOR-unset}}\" >> '{}'\n",
+                log.display()
+            )
+            .as_bytes(),
+        );
+        git(&main, &["config", "core.hooksPath", "hooks"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "head/x",
+                work.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(work.join("a.md"), "a edited\n").unwrap();
+        save_in(
+            &state,
+            &work,
+            &["a.md".to_owned()],
+            "docs: save a",
+            "head:x",
+        )
+        .expect("saved");
+        let logged = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            logged.lines().count() >= 1 && logged.lines().all(|line| line == "head:x"),
+            "the hook of the save names the writer it commits for: {logged:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[cfg_attr(
         windows,
         ignore = "the borrow helper role is served by the fgos binary, which the unit-test binary is not"
@@ -848,7 +831,8 @@ mod tests {
     #[test]
     fn save_commits_a_new_discussion_file_each_round_so_the_discussion_branch_is_clean_and_lands_as_is(
     ) {
-        let root = std::env::temp_dir().join(format!("fgos-save-disc-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-disc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         let work = root.join("work");
@@ -956,6 +940,7 @@ mod tests {
             load_1m: None,
             capacity: None,
             consent: None,
+            sibling: None,
         };
         let command = LandCommand {
             branch: Some("discussion/topic".to_owned()),

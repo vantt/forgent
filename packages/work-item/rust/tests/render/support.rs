@@ -56,6 +56,7 @@ pub fn created(id: &str, title: &str, status: &str) -> Created {
         origin: None,
         created: "2026-12-10".into(),
         created_by: None,
+        text: None,
         envelope: envelope(&format!("create-{id}")),
     }
 }
@@ -91,6 +92,7 @@ pub fn claim(address: &str, holder: &str, host: &str, base: Option<&str>, key: &
         base: base.map(str::to_string),
         claim_ref: None,
         epoch: None,
+        claim_id: None,
         deviation: None,
         envelope: envelope(key),
     })

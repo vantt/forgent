@@ -1,0 +1,1 @@
+- Fixed: a Codex seat stopped by `Codex error: The usage limit has been reached` is recorded as a used-up quota, not as a missing report.

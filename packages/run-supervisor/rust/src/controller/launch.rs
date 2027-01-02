@@ -631,12 +631,56 @@ pub fn read_capacity_floors(project_root: &Path) -> Result<(u64, u64), ConfigRea
     ))
 }
 
-/// Why a worker seat must not start now: this machine's free memory or free disk is below its floor, naming the
-/// measured value and the floor. `None` when both floors are met, a fact is unknown, or the config cannot be
-/// read (a missing fact never holds a start).
+/// The directories a start in `project_root` writes: that root, the main checkout and every declared build directory
+/// below it or beside the worktrees. A directory need not exist yet. Another linked worktree is not among them.
+pub fn start_write_dirs(project_root: &Path) -> Vec<PathBuf> {
+    let main = fgos_git::main_checkout_root(project_root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| project_root.to_path_buf());
+    let declared = fgos_convention::packaged_rules()
+        .build_directories
+        .iter()
+        .filter_map(|directory| {
+            Some(fgos_git::root_dir(&directory.root, &main)?.join(directory.fixed_path()))
+        });
+    let mut dirs = vec![project_root.to_path_buf(), main.clone()];
+    dirs.extend(declared);
+    dirs
+}
+
+/// The directories whose filesystems the trim floor protects: [`start_write_dirs`] and each linked worktree, which
+/// holds its own build output.
+pub fn disk_protected_dirs(project_root: &Path) -> Vec<PathBuf> {
+    let mut dirs = start_write_dirs(project_root);
+    let main = dirs[1].clone();
+    dirs.extend(crate::head_request::linked_worktree_roots(&main));
+    dirs
+}
+
+/// Why a worker seat must not start now: this machine's free memory, or the free disk of a filesystem holding one of
+/// [`start_write_dirs`], is below its floor, naming the measured value and the floor. `None` when both floors are
+/// met, a fact is unknown, or the config cannot be read (a missing fact never holds a start).
 pub fn worker_start_hold(project_root: &Path) -> Option<String> {
+    start_hold(project_root, None)
+}
+
+/// [`worker_start_hold`], also judging the filesystem of `cwd`, the checkout the started agent works in.
+fn start_hold(project_root: &Path, cwd: Option<&Path>) -> Option<String> {
     let (memory_mb, disk_gb) = read_capacity_floors(project_root).ok()?;
-    fgos_process::facts::capacity_hold(project_root, memory_mb, disk_gb)
+    let disk_free = (disk_gb > 0)
+        .then(|| {
+            let mut dirs = start_write_dirs(project_root);
+            dirs.extend(cwd.map(Path::to_path_buf));
+            fgos_process::facts::lowest_free_bytes(&dirs, &fgos_process::facts::volume_of)
+        })
+        .flatten();
+    fgos_process::facts::capacity_hold_from(
+        fgos_process::facts::memory_available_bytes(),
+        memory_mb,
+        disk_free,
+        disk_gb,
+    )
 }
 
 /// Who the seat of a launch is for.
@@ -770,7 +814,10 @@ pub fn acquire_attempt_locks(request: AttemptLockRequest) -> Result<AttemptLocks
         capability,
     } = request;
     // Nothing is held yet, so a hold leaves nothing behind. The count of lanes stays the upper bound.
-    if let Some(hold) = fgos_dir.parent().and_then(worker_start_hold) {
+    if let Some(hold) = fgos_dir
+        .parent()
+        .and_then(|root| start_hold(root, Some(cwd)))
+    {
         return Err(DispatchError::new("capacity-held", hold)
             .with("assignmentDir", json!(text(assignment_dir)))
             .with("attemptStr", json!(attempt_str)));

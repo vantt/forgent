@@ -1,0 +1,1 @@
+- Changed: parking a phase needs a `lifts` the keeper can check (owner question ids, plan directories, backlog rows). `backlog set --status parked` refuses free text (`lifts-not-checkable`). A wait with no plan or row to name asks an owner question and names it.

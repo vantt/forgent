@@ -14,8 +14,12 @@ scheduler:
       intervalSec: 60
     - name: mailbox-sync
       argv: [fgos, hook, mailbox-sync]
-      intervalKey: eventStore.sync.intervalSec
+      intervalKey: store.sync.intervalSec
       switchKey: mailbox.crossMachine.enabled
+    - name: store-pace
+      argv: [fgos, events, sync, --opportunistic]
+      intervalSec: 60
+      switchKey: store.sync.paceByCopies
     - name: account-probe
       argv: [fgos, dispatch, probe-account]
       intervalKey: dispatch.probeAccount.intervalSec
@@ -29,6 +33,15 @@ scheduler:
       intervalKey: watcher.activeIntervalSec
       switchKey: watcher.enabled
       leavesProcessesRunning: true
+    - name: release
+      argv: [fgos, keeper, release]
+      intervalKey: watcher.activeIntervalSec
+      switchKey: watcher.enabled
+      leavesProcessesRunning: true
+    - name: backlog-print
+      argv: [fgos, backlog, print]
+      intervalKey: backlog.print.intervalSec
+      switchKey: backlog.print.enabled
     - name: cleanup-digest
       argv: [fgos, keeper, digest]
       intervalSec: 86400

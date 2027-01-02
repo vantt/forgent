@@ -1,0 +1,1 @@
+- Changed: `fgos coding test run` now runs each failed Rust test target once more, alone, as it already does for failed Node files; a run that is green the second time counts as green and records the targets as flaky (`cargoRerun`). At most 10 targets are rerun.

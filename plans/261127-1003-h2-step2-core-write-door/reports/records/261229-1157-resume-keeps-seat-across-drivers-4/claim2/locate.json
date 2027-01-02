@@ -1,0 +1,470 @@
+{
+ "query": "A `--resume` of a blocked Unit run does not still hold what its blocked round released: the settle ended the case reservation and unbound the worktree, so a resume must go through `admit` for a new reservation before its first write, else a full producer round ends in `reservation-not-live` with no commit; fixing only the visible seat refusal would have hidden this second fault.",
+ "candidates": [
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "6. Business Rules, RUL-WF-47"
+   ],
+   "why_not": "Carrier: already states this claim since the plan's land; no text added."
+  },
+  {
+   "path": "docs/platform/runner/contracts/unit-run-result.md",
+   "section": [
+    "Unit Run Result Contract — Execution to Workflow",
+    "4. Attempt shape fields (RunResult version 3, optional fields)",
+    "Output"
+   ],
+   "why_not": "Result shape contract; does not state this claim."
+  },
+  {
+   "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+   "section": [
+    "Runner Business Rules",
+    "Business Rules"
+   ],
+   "why_not": "Runner rules on resume, commit and seats; does not state this claim."
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "1. Overview and boundaries",
+    "1.2 Admission, the keeper and the periodic review"
+   ],
+   "why_not": "Keeper admission and case closing; not the resume reservation."
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+    "9.1 Controller death"
+   ],
+   "why_not": "Controller death and adoption; says nothing about this claim."
+  },
+  {
+   "path": "docs/platform/git/spec.md",
+   "section": [
+    "Git Component Specification",
+    "17. Acceptance, remaining uncertainty, prohibited claims"
+   ],
+   "why_not": "Git component limits; unrelated."
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/runtime-recovery/p01.md",
+   "section": [
+    "P01 — Run Admission And Fencing — Cell Trace",
+    "Fix rounds (4 total, across 2 sessions)"
+   ],
+   "why_not": "Past proof trace; unrelated."
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P06.3.md",
+   "section": [
+    "P06.3 — Proof And Promotion (closes Phase 06 / MVP6)",
+    "Fix Round",
+    "Item 4, in detail (the consolidated one)"
+   ],
+   "why_not": "Past proof report; unrelated."
+  },
+  {
+   "path": "docs/platform/runner/architecture/h-69197b459754.md",
+   "section": [
+    "Runner Dispatch operability implementation slice (2026-09-16)",
+    "Custody lease extension (2026-10-18, Git phase 04)"
+   ],
+   "why_not": "Custody lease and dispatch slice; not case reservation on resume."
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp6-to-mvp9/P06.2.md",
+   "section": [
+    "P06.2 — Visibility Runtime, Grant Enforcement, And Replay",
+    "Fix Round 3",
+    "Item 2 — every existing test re-verified, and the three adjustments justified"
+   ],
+   "why_not": "Past proof report; unrelated."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/decisions/index.md",
+   "section": [
+    "Decisions index"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/compare-discussion-setups-with-metrics-eval.md",
+   "section": [
+    "Compare discussion setups with metrics eval",
+    "2. Blind the judge; distinguish data blindness from isolation"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-group-thinking-mvp1-mvp2/thin-launcher-surface-readiness.md",
+   "section": [
+    "Thin Launcher Surface Readiness (Phase 03 R7)",
+    "What a launcher would still be missing"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+   "section": [
+    "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+    "2. Design Decisions"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+   "section": [
+    "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+    "3. Proof Matrix"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+   "section": [
+    "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+    "Review (Reviewer)",
+    "What was checked"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/step-09-mvp3-to-mvp5/P02.2.md",
+   "section": [
+    "P02.2 — MVP4 Thin Surface Launcher Show/Resume + Setup (R5-R6, closes Phase 02)",
+    "Red-Team (Independent)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-mailbox/spec.md",
+   "section": [
+    "Agent Mailbox Component Specification",
+    "5. Core model",
+    "5.1 Address and envelope"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-mailbox/spec.md",
+   "section": [
+    "Agent Mailbox Component Specification",
+    "15. Later parts, deliberately not in the first slice",
+    "15.5 Durable sessions (not done; may be done later)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/agent-start-context/spec.md",
+   "section": [
+    "Agent Start Context Component Specification",
+    "1. Purpose and scope"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/intent-preservation-ledger.md",
+   "section": [
+    "Platform Intent Preservation Ledger",
+    "4. Platform-Level Preserved Intents"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "9. Policy: supervisor dies, agent keeps running, adopt settles it",
+    "9.1 Controller death"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "15. Known limits"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "16. Lịch sử quyết định"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/runner/architecture/h-69197b459754.md",
+   "section": [
+    "Runner Dispatch operability implementation slice (2026-09-16)",
+    "Dispatch operability implementation slice (2026-09-16)"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+   "section": [
+    "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "0060 — Runner commit theo `writes` của Unit: một matcher, preflight index, resume chỉ commit, brief ghi file nói rõ phạm vi (thay mục 1-2 của 0052)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/runner/decisions/h-36d872fbb0e5.md",
+   "section": [
+    "Runner Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)",
+    "D-ADR0060 — Controller chết: attempt settle, unit chờ `--resume` tường minh; tự resume là việc hoãn có tên"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/runner/subcomponents/h-6979005beaf7/spec.md",
+   "section": [
+    "Runner Business Rules",
+    "Business Rules"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/seat-binding/spec.md",
+   "section": [
+    "Spec: Seat Binding (một authority cho câu hỏi \"ghế này chạy bằng gì\")",
+    "5. Tier",
+    "5.4 Hợp tier (project thắng, `maxTier` là cần gạt ngân sách)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "2. Từ vựng",
+    "2.2 Thuật ngữ mô hình"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/explanation/mode-gate-tiny-small-skip-load.md",
+   "section": [
+    "The Mode gate classified tiny items — but never actually made anything lighter for them"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/how-to/author-a-plan-loop-track.md",
+   "section": [
+    "How To: Author A Plan-Loop Track",
+    "Escalation authority & scope"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/how-to/operate-dispatch-runtime-inspection-and-reconciliation.md",
+   "section": [
+    "Operate Dispatch Runtime Inspection And Reconciliation",
+    "Recovery Boundary"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding test plan` and `run`"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/knowledge/walking-a-heavy-fgos-item-through-exploring-a-3-child-split/walking-a-heavy-item-through-a-3-child-split.md",
+   "section": [
+    "Walking a heavy fgOS item through exploring, a 3-child split, and done",
+    "8. The parent closes itself once every child is resolved"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/knowledge/why-checkmergestillresolves-can-false-positive-after-a-root/why-checkmergestillresolves-can-false-positive-after-a-root-branch-prune.md",
+   "section": [
+    "Why `checkMergeStillResolves` can false-positive after a root branch prune",
+    "The rebased-not-pruned case (`tsk-2q8`) — content landed, ancestry sha didn't"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/executor-health-and-fallback.md",
+   "section": [
+    "Executor Fallback And Effect Eligibility",
+    "4. One Attempt History, Explicit Caps"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/run-handle.md",
+   "section": [
+    "RunHandle And Recovery Material",
+    "1. Identity And Facts"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/run-handle.md",
+   "section": [
+    "RunHandle And Recovery Material",
+    "5. RecoveryMaterialV1"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+   "section": [
+    "Runtime Recovery And Work Continuity",
+    "4. Recovery Choice"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+   "section": [
+    "Runtime Recovery And Work Continuity",
+    "5. Arbitrary Interruption Is Not A Checkpoint"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+   "section": [
+    "Runtime Recovery And Work Continuity",
+    "10. Proof Matrix"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+   "section": [
+    "Runtime Recovery And Work Continuity",
+    "11. Review Finding Resolution And Limits"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+   "section": [
+    "Assignment, Run, And RunResult Contract",
+    "Implementation And Design Status"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+   "section": [
+    "Assignment, Run, And RunResult Contract",
+    "Run",
+    "Run Phases And Admission"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+   "section": [
+    "Assignment, Run, And RunResult Contract",
+    "Run",
+    "Proposed Runtime Recovery Amendment"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+   "section": [
+    "Assignment, Run, And RunResult Contract",
+    "RunResult",
+    "Dispatch Operability Addendum"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+   "section": [
+    "Assignment, Run, And RunResult Contract",
+    "Required Negative Tests"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/P00.1.md",
+   "section": [
+    "Cell P00.1 — Read-Only Dispatch Readiness",
+    "Review (Reviewer)"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "`admit` is an ordinary word (170 sections); the section was not judged one by one."
+  }
+ ]
+}

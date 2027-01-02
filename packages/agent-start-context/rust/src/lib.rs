@@ -22,8 +22,8 @@ pub use outside::{OutsideBlock, OutsideSummary, UnitOutcome};
 pub use persona::{persona_section, PersonaFields, PersonaLookup};
 pub use ports::{
     registered_contributors, Contributor, ContributorError, ContributorRow, FactRegistry,
-    OutsideLoad, Personas, Ports, RecordSink, Rule, RuleOrigin, RuleSet, ToolPresence, Twin,
-    UnselectableSources, ValueType,
+    OutsideLoad, Personas, Ports, RecordSink, Rule, RuleOrigin, RuleSet, ShippedMerge,
+    ToolPresence, Twin, UnselectableSources, ValueType,
 };
 pub use request::{Delivery, ItemKind, Payload, Refusal, RefusalCode, StartKind, StartRequest};
 

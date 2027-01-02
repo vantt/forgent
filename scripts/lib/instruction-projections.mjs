@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { canonicalJson, replaceDurably } from './native-door.mjs';
-import { resolveActiveHostBin, resolveHostBin } from './host-bin.mjs';
+import { installationDir, mainCheckoutOfLinkedWorktree, resolveActiveHostBin, resolveHostBin } from './host-bin.mjs';
 import { composeStart } from './start-context.mjs';
 import { relabelPending } from './outside-labels.mjs';
 
@@ -21,6 +21,8 @@ export const MANAGED_BLOCK_END = '<!-- fgos:instruction-projection:end -->';
 export const PORTABLE_HOST = '*';
 export const EFFECTIVE_RULES_RELATIVE_PATH = '.fgos/instructions/effective/rules.json';
 const PROJECTION_KEY = 'repo';
+/** The core rules built into the host binary, for projects that compiled none (agent-start-context spec). */
+export const SHIPPED_RULES_RELATIVE_PATH = 'packages/agent-context-engine/shipped/core-rules.json';
 const EFFECTIVE_RULES_SCHEMA_VERSION = 1;
 const CONTEXT_ENGINE_PREFIX = '\u001eFGOS-CONTEXT-ENGINE ';
 const CONTEXT_ENGINE_PROTOCOL = 1;
@@ -82,6 +84,28 @@ function assertNoSymlinkPath(projectRoot, relativePath, label) {
         filePath: cursor,
       });
     }
+  }
+}
+
+/**
+ * True when `projectRoot` is a linked worktree whose `.fgos/installation` is the link a head start makes: a link to
+ * the installation directory of its own main checkout. The ledger behind it is the main checkout's machine state, so
+ * it says nothing about the projections of this worktree. A link to any other place is not this one.
+ */
+function installationIsMainCheckoutLink(projectRoot) {
+  const link = installationDir(projectRoot);
+  if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  // The resolver below searches upward and follows a linked `.git`. A head start puts the link only at the worktree's
+  // own root, which holds its own `.git` file.
+  if (!fs.lstatSync(path.join(projectRoot, '.git'), { throwIfNoEntry: false })?.isFile()) return false;
+  const main = mainCheckoutOfLinkedWorktree(projectRoot);
+  if (!main) return false;
+  try {
+    // `main` is a real path, so a main checkout whose own directory is a link never compares equal.
+    return fs.realpathSync(link) === installationDir(main);
+  } catch (err) {
+    if (err.code === 'ENOENT') return false; // a dangling link
+    throw err;
   }
 }
 
@@ -260,6 +284,20 @@ function captureOutsideText(projectRoot) {
     throw contextEngineError('OUTSIDE_TEXT_CAPTURE_REFUSED', `Outside instruction text was not captured: ${detail}`, { refused });
   }
   return result;
+}
+
+/**
+ * In the fgOS source tree (the one holding the shipped file's directory), writes the core rules of the set just
+ * compiled as the shipped set: the same rules in the same order, with their own digest.
+ */
+function writeShippedRules(projectRoot) {
+  const file = path.join(projectRoot, SHIPPED_RULES_RELATIVE_PATH);
+  if (!fs.existsSync(path.dirname(file))) return;
+  const set = JSON.parse(fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8'));
+  const rules = set.rules.filter((rule) => rule.owner === 'core' && !rule.origin);
+  const digest = crypto.createHash('sha256').update(canonicalJson(rules)).digest('hex');
+  const bytes = `${canonicalJson({ ...set, rules, digest })}\n`;
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== bytes) replaceDurably(path.dirname(file), path.basename(file), bytes, 0o644);
 }
 
 /**
@@ -457,6 +495,7 @@ export function computeInstructionProjection(projectRoot, options = {}) {
   const outside = options.capture === false ? undefined : captureOutsideText(projectRoot);
   if (outside) relabelPending(projectRoot, outside);
   compileRuleSet(projectRoot);
+  writeShippedRules(projectRoot);
   const effectiveSetContent = fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8');
   const effectiveSet = readEffectiveRules(effectiveSetContent);
   const { selected, outsideBlocks } = selectRulesForSetup(projectRoot, effectiveSet);
@@ -495,7 +534,8 @@ export function inspectInstructionProjection(projectRoot, options = {}) {
   let hasLedgerEntry = false;
 
   assertNoSymlinkPath(projectRoot, computed.destinationRelativePath, 'Instruction projection destination path');
-  assertNoSymlinkPath(projectRoot, computed.ledgerRelativePath, 'Projection ledger path');
+  const ledgerIsOwn = !installationIsMainCheckoutLink(projectRoot);
+  if (ledgerIsOwn) assertNoSymlinkPath(projectRoot, computed.ledgerRelativePath, 'Projection ledger path');
 
   if (!fs.existsSync(destinationPath)) {
     hasManagedBlock = false;
@@ -508,7 +548,7 @@ export function inspectInstructionProjection(projectRoot, options = {}) {
     hasManagedBlock = hasAnyMarker;
   }
 
-  if (fs.existsSync(ledgerPath)) {
+  if (ledgerIsOwn && fs.existsSync(ledgerPath)) {
     const ledger = readLedger(ledgerPath);
     const existing = ledger.projections.find((entry) => entry.id === computed.ledgerEntry.id);
     hasLedgerEntry = Boolean(existing);

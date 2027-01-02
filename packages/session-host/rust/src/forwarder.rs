@@ -6,7 +6,7 @@
 //! that carries it (`ask`), or refuse. It runs nothing: the run supervisor execs the host `fgos` with the returned
 //! argv, no shell and no Node hop. [`read_answer`] reads the host's answer back.
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
@@ -34,6 +34,12 @@ const NOT_VERBS: &[&str] = &[
 pub enum Planned {
     /// Run the host `fgos` with exactly this argv (`--json` included).
     Run(Vec<String>),
+    /// Like `Run`, for an argv that names files the window checked: `words` carries the private copies, `staged` lists
+    /// each copy the window created (the caller removes every one after the host has answered, also when it fails).
+    Staged {
+        words: Vec<String>,
+        staged: Vec<PathBuf>,
+    },
     /// File one owner question carrying this argv (the caller's own words, no `--json`).
     Ask(Vec<String>),
     /// Run `words` (the row's prefix, the listed flags, `--json`) as a ticket in the linked worktree `worktree` names;
@@ -160,31 +166,31 @@ fn patch_file_of(argv: &[String]) -> Result<&str, Refused> {
     }
 }
 
-/// Opens `file` under `root` the way a head may name it: a plain project-relative path outside `.fgos`, no symlink on
+/// Opens `file` (what `what` names, in a refusal) under `root` the way a head may name it: a plain project-relative path outside `.fgos`, no symlink on
 /// any component, a regular file. Reads at most [`MAX_PATCH_BYTES`]. The open is the durable-file no-follow door, so a
 /// link swapped in on any component after a check cannot redirect the read: the open refuses it instead of the window
 /// racing a stat.
-fn read_patch_file(root: &Path, file: &str) -> Result<Vec<u8>, Refused> {
+fn read_named_file(root: &Path, file: &str, what: &str) -> Result<Vec<u8>, Refused> {
     use fgos_durable_file::{open_beneath, BeneathError, BeneathRefusal};
     if !plain_relative(file) {
-        return refuse("the config patch file must be a plain project-relative path");
+        return refuse(format!("{what} must be a plain project-relative path"));
     }
     if Path::new(file)
         .components()
         .any(|c| c.as_os_str() == ".fgos")
     {
-        return refuse("the config patch file may not live under .fgos");
+        return refuse(format!("{what} may not live under .fgos"));
     }
-    let unreadable = || Refused("the config patch file cannot be read by the window".into());
+    let unreadable = || Refused(format!("{what} cannot be read by the window"));
     let refused_by = |error: BeneathError| match error {
         BeneathError::Refused(BeneathRefusal::Symlink) => {
-            Refused("the config patch file may not go through a symlink".into())
+            Refused(format!("{what} may not go through a symlink"))
         }
         BeneathError::Refused(BeneathRefusal::NotRegular) => {
-            Refused("the config patch file is not a regular file".into())
+            Refused(format!("{what} is not a regular file"))
         }
         BeneathError::Refused(BeneathRefusal::TooLarge) => {
-            Refused("the config patch file is over the size the window reads".into())
+            Refused(format!("{what} is over the size the window reads"))
         }
         _ => unreadable(),
     };
@@ -197,11 +203,11 @@ fn read_patch_file(root: &Path, file: &str) -> Result<Vec<u8>, Refused> {
         .map_err(refused_by)
 }
 
-/// Copies the checked patch bytes into a new private file at `stage` (owner-only where the platform has modes, never
+/// Copies the checked bytes into a new private file at `stage` (owner-only where the platform has modes, never
 /// overwriting; elsewhere the account's default access).
-fn stage_patch(stage: &Path, bytes: &[u8]) -> Result<(), Refused> {
+fn stage_file(stage: &Path, bytes: &[u8]) -> Result<(), Refused> {
     use std::io::Write;
-    let refused = || Refused("the window could not stage the config patch for the host".into());
+    let refused = || Refused("the window could not stage the named file for the host".into());
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -214,12 +220,10 @@ fn stage_patch(stage: &Path, bytes: &[u8]) -> Result<(), Refused> {
     })
 }
 
-/// Reads the patch file of a `config patch` and refuses it when one edit touches a protected key. Returns the bytes
-/// the window checked: the host is given a private copy of exactly these, never the caller's path, so what is checked
-/// is what is applied. A file the window cannot read or understand is refused rather than passed on blind.
-fn check_config_patch(argv: &[String], root: &Path) -> Result<Vec<u8>, Refused> {
-    let bytes = read_patch_file(root, patch_file_of(argv)?)?;
-    let list = fgos_yaml_doc::parse(&bytes, fgos_yaml_doc::Profile::StrictConfig, "patch")
+/// Refuses a `config patch` file when one edit touches a protected key. A file the window cannot understand is
+/// refused rather than passed on blind.
+fn check_config_patch(bytes: &[u8]) -> Result<(), Refused> {
+    let list = fgos_yaml_doc::parse(bytes, fgos_yaml_doc::Profile::StrictConfig, "patch")
         .and_then(|doc| doc.to_json())
         .map_err(|_| Refused("the config patch file does not parse".into()))?;
     let Some(items) = list.as_array() else {
@@ -244,7 +248,69 @@ fn check_config_patch(argv: &[String], root: &Path) -> Result<Vec<u8>, Refused> 
             None => return refuse("a config patch edit names no key"),
         }
     }
-    Ok(bytes)
+    Ok(())
+}
+
+/// The verbs whose file flags the window opens, as `(prefix, file flags in staging order, flags that must be given)`.
+/// The host opens these files itself, so the window reads each one (a plain project-relative path outside `.fgos`, no
+/// symlink, a size limit) and hands the host a private copy of the bytes it checked. Each flag is given once, as
+/// `--flag value`: the verbs take the last of repeated flags, so a second one could carry an unchecked path.
+const FILE_FLAG_VERBS: &[(&[&str], &[&str], &[&str])] = &[
+    (&["knowledge", "attest"], &["--locate-file"], &[]),
+    (
+        &["knowledge", "handoff"],
+        &["--locate-file", "--material-file"],
+        &["--locate-file", "--material-file"],
+    ),
+];
+
+/// One file the window checked: the index of its word in the argv and the bytes it read.
+struct Checked {
+    at: usize,
+    bytes: Vec<u8>,
+}
+
+/// Reads every file the argv names that the window must open: the positional file of `config patch` (also checked
+/// for protected keys) and the file flags of [`FILE_FLAG_VERBS`].
+fn checked_files(words: &[String], root: &Path) -> Result<Vec<Checked>, Refused> {
+    if words[0] == "config" && words.get(1).map(String::as_str) == Some("patch") {
+        let file = patch_file_of(words)?;
+        let bytes = read_named_file(root, file, "the config patch file")?;
+        check_config_patch(&bytes)?;
+        return Ok(vec![Checked { at: 2, bytes }]);
+    }
+    let Some((prefix, flags, required)) = FILE_FLAG_VERBS.iter().find(|(prefix, _, _)| {
+        words.len() >= prefix.len() && words.iter().zip(*prefix).all(|(a, b)| a == b)
+    }) else {
+        return Ok(Vec::new());
+    };
+    let verb = prefix.join(" ");
+    let mut checked = Vec::new();
+    for flag in *flags {
+        let mut given = words
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| permissions::spells(w, flag));
+        let Some((at, word)) = given.next() else {
+            if required.contains(flag) {
+                return refuse(format!("{verb} needs {flag} <file>"));
+            }
+            continue;
+        };
+        if given.next().is_some() {
+            return refuse(format!("{verb} takes {flag} once"));
+        }
+        let file = match words.get(at + 1) {
+            Some(file) if word == flag && !file.starts_with('-') => file,
+            _ => return refuse(format!("{verb} takes {flag} as `{flag} <file>`")),
+        };
+        let what = format!("the {flag} file");
+        checked.push(Checked {
+            at: at + 1,
+            bytes: read_named_file(root, file, &what)?,
+        });
+    }
+    Ok(checked)
 }
 
 /// Every value the argv gives `flag`, in `--flag value` and `--flag=value` spelling (a trailing bare flag has none).
@@ -266,7 +332,7 @@ fn is_target(word: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b":@._/-".contains(&b))
 }
 
-type Screened = (Vec<String>, permissions::Verdict, Option<Vec<u8>>);
+type Screened = (Vec<String>, permissions::Verdict, Vec<Checked>);
 
 /// The refusals no persona can lift, then the table's verdict: the argv's words and the row that decided.
 fn screen(persona: &str, argv: &Value, root: &Path) -> Result<Screened, Refused> {
@@ -315,17 +381,13 @@ fn screen(persona: &str, argv: &Value, root: &Path) -> Result<Screened, Refused>
             );
         }
     }
-    let patch = if words[0] == "config" && words.get(1).map(String::as_str) == Some("patch") {
-        Some(check_config_patch(&words, root)?)
-    } else {
-        None
-    };
+    let files = checked_files(&words, root)?;
     let Some(verdict) = permissions::decide(persona, &words) else {
         return refuse(format!(
             "{persona:?} is not a persona of the permission table"
         ));
     };
-    Ok((words, verdict, patch))
+    Ok((words, verdict, files))
 }
 
 /// What an allowing row puts on the argv's own flags: the flags the host sets, the values a flag may take, the session
@@ -418,6 +480,23 @@ fn ticket_args(
     Ok((run, worktree))
 }
 
+/// Where the n-th private copy of a plan lives: `stage` itself for the first, `<stage>.<n>` after it.
+fn staged_path(stage: &Path, n: usize) -> PathBuf {
+    if n == 0 {
+        return stage.to_path_buf();
+    }
+    let mut name = stage.as_os_str().to_owned();
+    name.push(format!(".{n}"));
+    PathBuf::from(name)
+}
+
+/// Removes copies this call created (the only files it ever removes).
+pub fn remove_staged(staged: &[PathBuf]) {
+    for path in staged {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// What the table says about `argv` for `persona` (the answer of `fgos can-i`): `allow` or `ask` as the table has it,
 /// and `deny` with the reason for a refusal no persona can lift or a denying row. It runs and files nothing.
 pub fn can_i(persona: &str, argv: &Value, root: &Path) -> (Decision, String) {
@@ -461,15 +540,12 @@ pub fn can_i(persona: &str, argv: &Value, root: &Path) -> (Decision, String) {
 
 /// Decides one argv from `persona` (a project at `root`): the whole window in one call.
 ///
-/// A `config patch` runs on a private copy of the bytes the window checked, written to `patch_stage` (a path the caller
-/// picks inside its own run directory, and removes after the call); the host never sees the caller's path.
-pub fn plan(
-    persona: &str,
-    argv: &Value,
-    root: &Path,
-    patch_stage: &Path,
-) -> Result<Planned, Refused> {
-    let (mut words, verdict, patch) = screen(persona, argv, root)?;
+/// A `config patch` and the file flags of [`FILE_FLAG_VERBS`] run on private copies of the bytes the window checked.
+/// `stage` is a path the caller picks inside its own run directory: the first copy is written there, the n-th (n > 0)
+/// at `<stage>.<n>`; the plan lists every copy and the caller removes them after the call. The host never sees the
+/// caller's paths.
+pub fn plan(persona: &str, argv: &Value, root: &Path, stage: &Path) -> Result<Planned, Refused> {
+    let (mut words, verdict, files) = screen(persona, argv, root)?;
     match verdict.decision {
         Decision::Deny if verdict.rule.is_none() => refuse(format!(
             "read-not-granted: {} is a closed read {persona} does not hold; nothing is asked",
@@ -503,16 +579,26 @@ pub fn plan(
                     worktree,
                 });
             }
-            if let Some(bytes) = patch {
-                stage_patch(patch_stage, &bytes)?;
-                words[2] = patch_stage.to_string_lossy().into_owned();
+            let mut staged: Vec<PathBuf> = Vec::new();
+            for (n, file) in files.iter().enumerate() {
+                let path = staged_path(stage, n);
+                if let Err(refused) = stage_file(&path, &file.bytes) {
+                    remove_staged(&staged);
+                    return Err(refused);
+                }
+                words[file.at] = path.to_string_lossy().into_owned();
+                staged.push(path);
             }
             let mut run = words;
             run.extend(rule.append.iter().cloned());
             if !run.iter().any(|w| w == "--json") {
                 run.push("--json".into());
             }
-            Ok(Planned::Run(run))
+            Ok(if staged.is_empty() {
+                Planned::Run(run)
+            } else {
+                Planned::Staged { words: run, staged }
+            })
         }
     }
 }

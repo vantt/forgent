@@ -15,6 +15,7 @@ pub mod model_dir;
 pub mod render;
 mod rows;
 mod score;
+pub use score::rules as score_rules;
 pub mod verb;
 
 pub use declare::{

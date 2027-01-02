@@ -1,0 +1,1 @@
+- Fixed: `fgos lock-status` reads the process table once for all lock files instead of once per file, so it stays fast in a project with thousands of lock files and the release job no longer gives up with `lock-unreadable`.

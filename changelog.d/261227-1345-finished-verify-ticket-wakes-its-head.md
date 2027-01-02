@@ -1,0 +1,1 @@
+- A finished `fgos coding verify`, `coding test` or `release check` ticket now wakes the head that asked for it, as a run or land ticket already did.

@@ -3,7 +3,7 @@
 The full detail behind SKILL.md's Step 4.
 
 > **Background, then wait for the notification:** Rule: run-door-contract, in AGENTS.md; set in .fgos/instructions/effective/rules.json. The
-> pre-land verification (the affected tests, the closing gate) can run for minutes, well past the Bash tool's 120s
+> pre-land verification (`fgos coding verify`) can run for minutes, well past the Bash tool's 120s
 > default timeout; `fgos land` itself runs no command and may still wait for the merge slot.
 
 First run the pre-land verification of `domains/coding/AGENTS.md` in the
@@ -21,8 +21,8 @@ otherwise). Merge consent is the human gate's (`fgos gate require`); a land
 that needs it waits on that gate, never on this skill's say-so. Only after
 the land is accepted does the item move to `delivered`, with `--base` the
 version `fgos backlog show <id>` last printed. A conflict with the target,
-or a path the target also changed, is refused by `fgos land` by name: rebase the
-branch on the target, run the pre-land verification again and land again.
+or a path the target also changed, is refused by `fgos land` by name: merge the
+target into the branch, run the pre-land verification again and land again.
 
 When a plan's lead runs the plan, the lead merges its phases into the plan branch and lands
 that branch at a land point: hand it the

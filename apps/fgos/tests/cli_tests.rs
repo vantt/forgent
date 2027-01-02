@@ -125,7 +125,7 @@ impl Drop for DevManifest {
 
 fn ensure_dev_manifest() -> DevManifest {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let target = std::env::temp_dir().join(format!(
+    let target = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_dev_manifest_{}_{}_{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -170,7 +170,8 @@ fn test_unlisted_selector_fails_closed_with_exit_4() {
 
 #[test]
 fn an_unknown_flag_on_a_native_verb_writes_one_record_in_the_callers_store_and_names_it() {
-    let base = std::env::temp_dir().join(format!("fgos-doors-cli-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-doors-cli-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let (project, other) = (base.join("project"), base.join("other"));
     for dir in [&project, &other] {
@@ -302,7 +303,8 @@ fn a_verb_with_no_near_miss_gets_no_suggestion() {
 /// real `node`; returns the directory, its log file and a `PATH` that finds the wrapper first.
 #[cfg(unix)]
 fn node_spy_dir(prefix: &str) -> (PathBuf, PathBuf, String) {
-    let temp_dir = std::env::temp_dir().join(format!("{prefix}_{}", std::process::id()));
+    let temp_dir =
+        fgos_process::test_support::temp_dir().join(format!("{prefix}_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).unwrap();
     let spy_log = temp_dir.join("spy_log.txt");
     let _ = fs::remove_file(&spy_log);
@@ -418,7 +420,8 @@ fn test_native_version_zero_node_child_process_spy() {
     let root = repo_root();
 
     // Create a temporary directory containing a spy `node` wrapper script.
-    let temp_dir = std::env::temp_dir().join(format!("fgos_test_spy_zero_{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_spy_zero_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).unwrap();
 
     let spy_log = temp_dir.join("spy_log.txt");
@@ -518,8 +521,8 @@ fn outside_any_project(label: &str) -> PathBuf {
 
 #[test]
 fn test_native_gate_bypass_succeeds_with_envelope() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("fgos_test_gate_bypass_{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_gate_bypass_{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp_dir);
     fs::create_dir_all(temp_dir.join(".fgos")).unwrap();
     fs::write(
@@ -575,8 +578,8 @@ fn gate_bypass_show_outside_any_project_creates_nothing() {
 
 #[test]
 fn test_native_gate_bypass_zero_node_child_process_spy() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("fgos_test_gate_bypass_spy_{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_gate_bypass_spy_{}", std::process::id()));
     fs::create_dir_all(temp_dir.join(".fgos")).unwrap();
 
     let spy_dir = temp_dir.join("spy");
@@ -908,7 +911,7 @@ fn test_leading_unlisted_option_does_not_bypass_selector_validation() {
 /// `schema_golden.rs`, `canonical.rs`).
 #[test]
 fn the_host_verifies_the_release_before_a_verb_reads_its_payload_and_names_each_refusal() {
-    let temp_dir = std::env::temp_dir().join(format!(
+    let temp_dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_content_payload_release_{}",
         std::process::id()
     ));
@@ -1031,7 +1034,7 @@ fn the_host_verifies_the_release_before_a_verb_reads_its_payload_and_names_each_
 #[test]
 fn native_discussions_reports_owner_voters_and_root_wide_summary_diagnostics() {
     use serde_json::{json, Value};
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-native-discussions-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -1121,7 +1124,8 @@ fn native_discussions_reports_owner_voters_and_root_wide_summary_diagnostics() {
 /// An empty state root of its own, so the machine and session parts of the
 /// answer never depend on the machine the tests run on.
 fn identity_state_root() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos_test_identity_state_{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_identity_state_{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -1215,8 +1219,8 @@ fn identity_rejects_bad_options() {
 /// owned by the identity crate's session tests.
 #[test]
 fn identity_session_prints_a_stable_handle_per_session_and_refuses_an_unresolved_caller() {
-    let state =
-        std::env::temp_dir().join(format!("fgos_test_identity_session_{}", std::process::id()));
+    let state = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_identity_session_{}", std::process::id()));
     let _ = fs::remove_dir_all(&state);
     fs::create_dir_all(&state).unwrap();
     fs::write(state.join("machine-id"), "fg-server-abc234\n").unwrap();
@@ -1264,7 +1268,7 @@ fn identity_session_prints_a_stable_handle_per_session_and_refuses_an_unresolved
 /// crate's directory tests.
 #[test]
 fn identity_directory_registers_only_on_request_and_resolves_by_handle_and_role() {
-    let state = std::env::temp_dir().join(format!(
+    let state = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_identity_directory_{}",
         std::process::id()
     ));
@@ -1393,24 +1397,18 @@ fn identity_directory_registers_only_on_request_and_resolves_by_handle_and_role(
 }
 
 /// The wiring of the shared directory over real clones: `--register` appends
-/// one `identity.session-published` to the clone's Event Store, and `resolve`
+/// one `identity.session-published` to the clone's Store, and `resolve`
 /// answers a session another machine published after one sync. The signature,
 /// fold and role rules are owned by the identity crate's shared tests.
 #[cfg(unix)]
 #[test]
 fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine() {
-    use fgos_event_store::{
-        append::{append, AppendRequest, EventInput},
-        layout::{Layout, StreamId},
-        registry::Registry,
-        sync::{sync, SyncRequest},
-    };
     use fgos_git::{GitDriver, ResolveRepo};
     use fgos_identity::shared::{published_payload, MachineRef};
     use std::os::unix::fs::PermissionsExt;
 
-    let world =
-        std::env::temp_dir().join(format!("fgos_test_identity_shared_{}", std::process::id()));
+    let world = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_identity_shared_{}", std::process::id()));
     let _ = fs::remove_dir_all(&world);
     fs::create_dir_all(&world).unwrap();
     fs::set_permissions(&world, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1470,11 +1468,6 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
             ResolveRepo::Repository(repo) => repo,
             _ => panic!("a clone is a repository"),
         };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-        fs::create_dir_all(layout.root.join("locks")).unwrap();
-        for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
-        }
         fgos_git::RepositoryConfig::ensure_fetch_mapping(
             &driver,
             &repo,
@@ -1484,31 +1477,14 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
         )
         .unwrap();
         fs::write(root.join(".fgos/events"), "fence\n").unwrap();
-        (root, repo, layout)
-    };
-    let sync_clone = |repo: &fgos_git::RepoHandle, layout: &Layout, machine: &str| {
-        sync(
-            &driver,
-            repo,
-            SyncRequest {
-                layout,
-                machine,
-                remote: "origin",
-                no_push: false,
-                opportunistic: false,
-                held_ranks: &[],
-                hot_lock_depth: 0,
-            },
-        )
-        .unwrap();
+        root
     };
     let (alpha_state, bravo_state) = (
         machine_state("alpha", "alpha-aaaaaa"),
         machine_state("bravo", "bravo-bbbbbb"),
     );
-    let (alpha_root, alpha_repo, alpha_layout) = clone("alpha");
-    let (bravo_root, bravo_repo, bravo_layout) = clone("bravo");
-    let _ = bravo_root;
+    let alpha_root = clone("alpha");
+    let bravo_root = clone("bravo");
 
     let run = |args: &[&str]| {
         identity_command(args)
@@ -1519,14 +1495,18 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
             .unwrap()
     };
     let published_in_alpha = || {
-        let active = alpha_layout
-            .stream(&StreamId::parse("project:identity").unwrap())
-            .active();
-        fs::read_to_string(active)
-            .map_or(0, |text| text.matches("identity.session-published").count())
+        crate::store_fixture::events(&alpha_state, &alpha_root, "project:identity")
+            .iter()
+            .filter(|e| e.event_type == "identity.session-published")
+            .count()
+    };
+    let record_of = |root: &std::path::Path| {
+        fgos_store_open::Layout::new(&root.join(".git"))
+            .unwrap()
+            .record()
     };
     assert!(
-        !alpha_layout.store().exists(),
+        !record_of(&alpha_root).exists(),
         "the clone has never appended"
     );
     identity_data(&run(&[
@@ -1578,36 +1558,15 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
         },
     )
     .unwrap();
-    let registry = Registry::shipped().unwrap();
-    let sealed: Vec<bool> = ["identity.session-published", "identity.session-ended"]
-        .iter()
-        .map(|t| registry.get(t).unwrap().seal_on_write)
-        .collect();
-    assert_eq!(
-        sealed,
-        [false, false],
-        "the host appends and never seals, so the contract says so"
+    crate::store_fixture::append(
+        &bravo_state,
+        &bravo_root,
+        "project:identity",
+        "bravo-writer",
+        vec![("identity.session-published", payload)],
     );
-    append(
-        &bravo_layout,
-        &registry,
-        AppendRequest {
-            stream: &StreamId::parse("project:identity").unwrap(),
-            events: &[EventInput {
-                event_type: "identity.session-published".into(),
-                schema_version: 1,
-                payload,
-                ts: "2026-10-24T01:00:00.000Z".into(),
-            }],
-            cursor: &Default::default(),
-            writer: "bravo-writer",
-            machine: "bravo-bbbbbb",
-            held_ranks: &[],
-        },
-    )
-    .unwrap();
-    sync_clone(&bravo_repo, &bravo_layout, "bravo-bbbbbb");
-    sync_clone(&alpha_repo, &alpha_layout, "alpha-aaaaaa");
+    crate::store_fixture::sync(&bravo_state, &bravo_root, "origin").unwrap();
+    crate::store_fixture::sync(&alpha_state, &alpha_root, "origin").unwrap();
 
     let cache_file = alpha_root.join(".fgos/cache/identity-directory.json");
     let cache_before = fs::read(&cache_file).ok();
@@ -1662,16 +1621,15 @@ fn identity_register_publishes_and_resolve_answers_a_session_of_another_machine(
     let _ = fs::remove_dir_all(&world);
 }
 
-/// A repository created after the Event Store cutover carries no `.fgos/events` fence and has no
+/// A repository created after the Store cutover carries no `.fgos/events` fence and has no
 /// store: the first identity registration still opens the log and mints the store.
 #[cfg(unix)]
 #[test]
 fn identity_register_in_a_repository_without_a_fence_or_a_store_mints_the_store() {
-    use fgos_event_store::layout::{Layout, StreamId};
     use fgos_git::{GitDriver, ResolveRepo};
     use std::os::unix::fs::PermissionsExt;
 
-    let world = std::env::temp_dir().join(format!(
+    let world = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_identity_unfenced_{}",
         std::process::id()
     ));
@@ -1734,13 +1692,11 @@ fn identity_register_in_a_repository_without_a_fence_or_a_store_mints_the_store(
         ResolveRepo::Repository(repo) => repo,
         _ => panic!("the project is a repository"),
     };
-    let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-    fs::create_dir_all(layout.root.join("locks")).unwrap();
-    for dir in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
-    }
+    let record = fgos_store_open::Layout::new(repo.common_dir())
+        .unwrap()
+        .record();
     assert!(
-        !root.join(".fgos/events").exists() && !layout.store().exists(),
+        !root.join(".fgos/events").exists() && !record.exists(),
         "no fence and no store"
     );
 
@@ -1751,14 +1707,11 @@ fn identity_register_in_a_repository_without_a_fence_or_a_store_mints_the_store(
         .output()
         .unwrap();
     identity_data(&output);
-    assert!(layout.store().exists(), "the first append minted the store");
-    let active = layout
-        .stream(&StreamId::parse("project:identity").unwrap())
-        .active();
+    assert!(record.exists(), "the first append minted the store");
     assert_eq!(
-        fs::read_to_string(active)
-            .unwrap()
-            .matches("identity.session-published")
+        crate::store_fixture::events(&state, &root, "project:identity")
+            .iter()
+            .filter(|e| e.event_type == "identity.session-published")
             .count(),
         1
     );
@@ -1770,8 +1723,8 @@ fn identity_register_in_a_repository_without_a_fence_or_a_store_mints_the_store(
 /// hook or step asks it to register. The attempt-id rule is owned by the identity crate.
 #[test]
 fn identity_session_register_in_a_runner_seat_exits_quietly_and_registers_nothing() {
-    let state =
-        std::env::temp_dir().join(format!("fgos_test_identity_seat_{}", std::process::id()));
+    let state = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_identity_seat_{}", std::process::id()));
     let _ = fs::remove_dir_all(&state);
     fs::create_dir_all(&state).unwrap();
     fs::write(state.join("machine-id"), "fg-server-abc234\n").unwrap();
@@ -1812,8 +1765,8 @@ fn identity_session_register_in_a_runner_seat_exits_quietly_and_registers_nothin
 /// alias rules are owned by the identity crate's own tests.
 #[test]
 fn identity_machine_reads_refuses_and_sets_the_alias_through_the_state_root() {
-    let state =
-        std::env::temp_dir().join(format!("fgos_test_identity_machine_{}", std::process::id()));
+    let state = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_identity_machine_{}", std::process::id()));
     let _ = fs::remove_dir_all(&state);
     fs::create_dir_all(&state).unwrap();
     let machine = |args: &[&str]| {
@@ -1862,8 +1815,8 @@ fn identity_machine_reads_refuses_and_sets_the_alias_through_the_state_root() {
 /// when it is made is owned by the identity crate's signing tests.
 #[test]
 fn identity_pins_lists_confirms_and_forgets_a_pin_by_machine_id() {
-    let state =
-        std::env::temp_dir().join(format!("fgos_test_identity_pins_{}", std::process::id()));
+    let state = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_identity_pins_{}", std::process::id()));
     let _ = fs::remove_dir_all(&state);
     fs::create_dir_all(state.join("identity/pins")).unwrap();
     let pin = serde_json::json!({
@@ -1956,8 +1909,8 @@ fn identity_pins_lists_confirms_and_forgets_a_pin_by_machine_id() {
 /// crate's project tests.
 #[test]
 fn identity_project_reads_mints_once_and_refuses_a_second_mint_through_the_cwd() {
-    let base =
-        std::env::temp_dir().join(format!("fgos_test_identity_project_{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_identity_project_{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let repo = base.join("sample-app");
     fs::create_dir_all(&repo).unwrap();
@@ -2036,8 +1989,8 @@ fn run_with_open_stdin(
 
 #[test]
 fn test_native_verb_without_stdin_payload_ignores_open_inherited_stdin() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("fgos_test_open_stdin_{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_open_stdin_{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp_dir);
     fs::create_dir_all(&temp_dir).unwrap();
 
@@ -2067,8 +2020,8 @@ fn test_native_verb_without_stdin_payload_ignores_open_inherited_stdin() {
 fn test_native_verb_with_stdin_payload_still_reads_it() {
     use std::io::Write;
     use std::process::Stdio;
-    let temp_dir =
-        std::env::temp_dir().join(format!("fgos_test_stdin_payload_{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_stdin_payload_{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp_dir);
     fs::create_dir_all(&temp_dir).unwrap();
 
@@ -2131,7 +2084,8 @@ fn metrics_with_stdin(root: &Path, args: &[&str], stdin: &str) -> serde_json::Va
 
 #[test]
 fn a_record_piped_into_metrics_record_is_read_back_by_a_query_piped_into_metrics_query() {
-    let root = std::env::temp_dir().join(format!("fgos_test_metrics_pipe_{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_metrics_pipe_{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let kinds = root.join(".fgos/observe/kinds");
     fs::create_dir_all(&kinds).unwrap();
@@ -2161,7 +2115,8 @@ fn a_record_piped_into_metrics_record_is_read_back_by_a_query_piped_into_metrics
 
 /// A fresh project, home and state root; the state root is left for fgos to create (mode 0700).
 fn config_sandbox(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos_test_config_{name}_{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_config_{name}_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("project/.fgos")).unwrap();
     fs::create_dir_all(dir.join("home")).unwrap();
@@ -2490,7 +2445,8 @@ fn config_refresh_docs_rewrites_doc_lines_once_and_then_has_nothing_to_do() {
 
 #[test]
 fn a_native_verb_under_home_with_no_project_is_refused_instead_of_using_the_global_fgos() {
-    let sandbox = std::env::temp_dir().join(format!("fgos_test_root_walk_{}", std::process::id()));
+    let sandbox = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_test_root_walk_{}", std::process::id()));
     let _ = fs::remove_dir_all(&sandbox);
     let home = sandbox.join("home");
     let checkout = home.join("projects/stripped-worktree");
@@ -2525,7 +2481,7 @@ fn a_native_verb_under_home_with_no_project_is_refused_instead_of_using_the_glob
     let _ = fs::remove_dir_all(&sandbox);
 }
 
-// `events` runs in the host: a status of a fresh repository answers from the Event Store crate with no Node child
+// `store` runs in the host: a status of a fresh repository answers from the Store crate with no Node child
 // (the `node` wrapper on PATH is never started), and a seal of a malformed stream is refused with the validation exit.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
@@ -2533,7 +2489,7 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
     use std::os::unix::fs::PermissionsExt;
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_events_spy");
     let repo = spy_dir.join("repo");
-    // A project: `events seal` writes, so the root door refuses it where no project is found.
+    // A project: `store seal` writes, so the root door refuses it where no project is found.
     fs::create_dir_all(repo.join(".fgos")).unwrap();
     let state = spy_dir.join("state");
     fs::create_dir_all(&state).unwrap();
@@ -2557,7 +2513,7 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
         command.env("HOME", &spy_dir);
         command.output().expect("failed to execute fgos")
     };
-    let status = run(&["events", "status"]);
+    let status = run(&["store", "status"]);
     assert_eq!(
         status.status.code(),
         Some(0),
@@ -2567,10 +2523,10 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
     let answer: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     assert_eq!(answer["data"]["remote"], "origin");
     assert_eq!(answer["data"]["machineId"], "testbox");
-    let refused = run(&["events", "seal", "--stream", "Bad_1"]);
+    let refused = run(&["store", "seal", "--stream", "Bad_1"]);
     assert_eq!(refused.status.code(), Some(4));
     assert!(String::from_utf8_lossy(&refused.stderr)
-        .contains("fgos: events seal requires --stream <name>"));
+        .contains("fgos: store seal requires --stream <name>"));
     let spied = fs::read_to_string(&spy_log).unwrap_or_default();
     assert_eq!(
         spied.lines().filter(|l| l.starts_with("SPY_PID:")).count(),
@@ -2582,14 +2538,14 @@ fn events_status_runs_in_the_host_and_starts_no_node() {
 
 /// `fgos lock-status` is the first native verb that opens the store, so this is the one proof that the invocation
 /// doors work through the binary for a `store: read` verb: the admission warning for a worktree with no store, the
-/// refused `--dir ""` with one record in the caller's store, and the Event Store lifecycle triggers (a refused
-/// `eventStore` section answers a deterministic error: one end record, and with a dispatch depth also one start
+/// refused `--dir ""` with one record in the caller's store, and the Store lifecycle triggers (a refused
+/// `store` section answers a deterministic error: one end record, and with a dispatch depth also one start
 /// record, on Linux only). A `node` wrapper that fails when started proves no Node process runs.
 #[cfg(unix)]
 #[test]
 fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
     use std::os::unix::fs::PermissionsExt;
-    let sandbox = std::env::temp_dir().join(format!(
+    let sandbox = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_lock_status_doors_{}",
         std::process::id()
     ));
@@ -2691,16 +2647,16 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
     );
     assert_eq!(records(&caller, "dir-invalid"), 1);
     assert_eq!(
-        records(&caller, "event-store-end-trigger"),
+        records(&caller, "store-end-trigger"),
         0,
         "a refused call never reaches the lifecycle"
     );
 
-    // A project whose `eventStore` section the reader refuses: the lifecycle's error is recorded, never fatal.
+    // A project whose `store` section the reader refuses: the lifecycle's error is recorded, never fatal.
     let store = project("store");
     fs::write(
         store.join(".fgos/config.yaml"),
-        "eventStore:\n  remote: origin\n",
+        "store:\n  remote: origin\n",
     )
     .unwrap();
     let on_linux = usize::from(cfg!(any(target_os = "linux", target_os = "macos")));
@@ -2711,14 +2667,14 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
         "{}",
         String::from_utf8_lossy(&plain.stderr)
     );
-    assert_eq!(records(&store, "event-store-end-trigger"), on_linux);
-    assert_eq!(records(&store, "event-store-start-trigger"), 0);
+    assert_eq!(records(&store, "store-end-trigger"), on_linux);
+    assert_eq!(records(&store, "store-start-trigger"), 0);
     let dispatched = run(&store, &[("FGOS_DISPATCH_DEPTH", "1")], &["lock-status"]);
     assert_eq!(dispatched.status.code(), Some(0));
     // The dispatched run reaches the end trigger too, but the fault throttle drops the identical second
     // record and counts it in the sidecar beside the log (the sidecar has no public reader).
-    assert_eq!(records(&store, "event-store-end-trigger"), on_linux);
-    assert_eq!(records(&store, "event-store-start-trigger"), on_linux);
+    assert_eq!(records(&store, "store-end-trigger"), on_linux);
+    assert_eq!(records(&store, "store-start-trigger"), on_linux);
     let sidecar: serde_json::Value = serde_json::from_slice(
         &fs::read(store.join(".fgos/logs/invocation-faults.jsonl.throttle")).unwrap_or_default(),
     )
@@ -2770,7 +2726,8 @@ fn lock_fence_holder_child_body() {
 #[test]
 fn lock_fence_refuses_without_yes_then_ends_the_holder_and_starts_no_node() {
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_lock_fence_spy");
-    let base = std::env::temp_dir().join(format!("fgos-lock-fence-cli-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-lock-fence-cli-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let project = base.join("project");
     fs::create_dir_all(project.join(".git")).unwrap();
@@ -3529,7 +3486,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     assert_eq!(first["detectedHarnesses"], serde_json::json!([]));
     assert_eq!(first["config"]["project"]["created"], true);
     assert_eq!(first["config"]["global"]["created"], true);
-    assert!(first.get("eventStore").is_none(), "{first}");
+    assert!(first.get("store").is_none(), "{first}");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
@@ -3547,7 +3504,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
 
 /// After a fresh `init` the Git journal exists and is trusted, so the first doctor of the project finds the
 /// `git-operation-journal` row passing and has no Git fix to name.
-// The Event Store, whose lock directories init prepares, exists on Linux and macOS.
+// The Store, whose lock directories init prepares, exists on Linux and macOS.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
@@ -3728,11 +3685,10 @@ fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_s
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Event Store, whose lock directories init prepares, exists on Linux and macOS.
+// The Store, whose lock directories init prepares, exists on Linux and macOS.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_refuses_it_by_name()
-{
+fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_store_config_refuses_it_by_name() {
     use std::os::unix::fs::PermissionsExt;
     let world = InitWorld::new("fgos_init_readonly");
     let (node_dir, path) = scripted_node("fgos_init_readonly_node", "cat >/dev/null");
@@ -3750,8 +3706,7 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr
-            .starts_with("fgos: event-store-config: config-key-in-wrong-file global:config.json:"),
+        stderr.starts_with("fgos: store-config: config-key-in-wrong-file global:config.json:"),
         "{stderr}"
     );
     assert!(!stderr.contains(TOKEN));
@@ -4646,8 +4601,8 @@ struct WorktreeWorld {
 impl WorktreeWorld {
     fn new(label: &str) -> Self {
         use std::os::unix::fs::PermissionsExt;
-        let sandbox =
-            std::env::temp_dir().join(format!("fgos_test_{label}_{}", std::process::id()));
+        let sandbox = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_test_{label}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&sandbox);
         let repo = sandbox.join("repo");
         let state = sandbox.join("state");
@@ -5044,7 +4999,7 @@ struct ExecutionScratch(PathBuf);
 
 impl ExecutionScratch {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-execution-route-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -5860,7 +5815,7 @@ impl Drop for StagedRelease {
 #[cfg(unix)]
 impl StagedRelease {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos_stamped_release_{}_{}_{}",
             name,
             std::process::id(),

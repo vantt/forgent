@@ -17,6 +17,8 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
 fgos-choice = { path = "../rust", features = ["testing"] }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it).

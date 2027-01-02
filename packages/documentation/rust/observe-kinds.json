@@ -3,22 +3,39 @@
   "subjectKinds": ["session"],
   "attrs": {
     "fgos.doc.locate.partial": { "type": "bool" },
-    "fgos.doc.locate.state": { "type": "string", "values": ["starting", "indexing", "model-missing", "broken", "ready"] },
+    "fgos.doc.locate.state": { "type": "string", "values": ["starting", "indexing", "model-missing", "broken", "ready", "failed"] },
+    "fgos.doc.locate.refresh": { "type": "bool" },
+    "fgos.doc.locate.intended": { "type": "string" },
     "fgos.doc.locate.area": { "type": "string" },
-    "fgos.doc.locate.question": { "type": "string" }
+    "fgos.doc.locate.question": { "type": "string" },
+    "fgos.doc.write-check.moment": { "type": "string", "values": ["commit", "manual"] },
+    "fgos.doc.write-check.change": { "type": "string", "values": ["new-file", "new-section", "grown"] },
+    "fgos.doc.write-check.committer": { "type": "string", "values": ["agent", "person"] },
+    "fgos.doc.write-check.ticket": { "type": "bool" },
+    "fgos.doc.write-check.retargeted": { "type": "string", "values": ["yes", "no", "no-first-idea"] },
+    "fgos.doc.write-check.let_through": { "type": "bool" },
+    "fgos.doc.write-check.checks": { "type": "string" }
   },
   "measures": {
     "fgos.doc.locate.duration": { "unit": "ms", "aggs": ["max", "p50", "avg"] },
     "fgos.doc.locate.parts": { "unit": "1", "aggs": ["sum", "max", "avg"] },
     "fgos.doc.locate.candidates": { "unit": "1", "aggs": ["sum", "max", "avg"] },
     "fgos.doc.locate.mentions": { "unit": "1", "aggs": ["sum", "max", "avg"] },
-    "fgos.doc.locate.missed_by_search": { "unit": "1", "aggs": ["sum", "max", "avg"] }
+    "fgos.doc.locate.missed_by_search": { "unit": "1", "aggs": ["sum", "max", "avg"] },
+    "fgos.doc.locate.dropped": { "unit": "1", "aggs": ["sum"] },
+    "fgos.doc.write-check.duration": { "unit": "ms", "aggs": ["max", "p50", "avg"] },
+    "fgos.doc.write-check.added_words": { "unit": "1", "aggs": ["sum", "max", "avg"] }
   },
   "kinds": {
     "fgos.doc.locate": {
       "subjects": ["session"],
-      "attrs": ["fgos.doc.locate.partial", "fgos.doc.locate.state", "fgos.doc.locate.area", "fgos.doc.locate.question"],
-      "measures": ["fgos.doc.locate.duration", "fgos.doc.locate.parts", "fgos.doc.locate.candidates", "fgos.doc.locate.mentions", "fgos.doc.locate.missed_by_search"]
+      "attrs": ["fgos.doc.locate.partial", "fgos.doc.locate.state", "fgos.doc.locate.refresh", "fgos.doc.locate.intended", "fgos.doc.locate.area", "fgos.doc.locate.question"],
+      "measures": ["fgos.doc.locate.duration", "fgos.doc.locate.parts", "fgos.doc.locate.candidates", "fgos.doc.locate.mentions", "fgos.doc.locate.missed_by_search", "fgos.doc.locate.dropped"]
+    },
+    "fgos.doc.write-check": {
+      "subjects": ["session"],
+      "attrs": ["fgos.doc.write-check.moment", "fgos.doc.write-check.change", "fgos.doc.write-check.committer", "fgos.doc.write-check.ticket", "fgos.doc.write-check.retargeted", "fgos.doc.write-check.let_through", "fgos.doc.write-check.checks"],
+      "measures": ["fgos.doc.write-check.duration", "fgos.doc.write-check.added_words"]
     }
   }
 }

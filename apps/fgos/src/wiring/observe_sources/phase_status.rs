@@ -1,6 +1,6 @@
 //! `fgos.plan.status` records of a plan's phases, projected from the work-item record: every status fact
 //! `fgos backlog set plan:<dir>#phase-<id> --status ...` wrote is one record, at the instant the fact carries
-//! (`Envelope.at`), not the instant a checkpoint rendered it. Nothing is stored: every query reads the stream again
+//! (`Envelope.at`), not the instant anything was printed. Nothing is stored: every query reads the stream again
 //! through the backlog door's own log port and converging fold, so an event that lost a race is no fact here either.
 //!
 //! A record's subject is the plan, `plan:plans/<dir>`, the id the plan history and a run attempt's plan ref carry;
@@ -51,7 +51,7 @@ impl RecordSource for PhaseStatusSource {
             source_id: SOURCE_ID,
             message,
         };
-        // Outside a repository, or in a clone whose event store cannot be opened (no machine identity yet), there is
+        // Outside a repository, or in a clone whose store cannot be opened (no machine identity yet), there is
         // no phase fact to read. That is not a read failure: it would fail `fgos.plan.status` as a whole and take the
         // plan history's own records, which every plan status reader needs, down with it.
         let Ok(Some(log)) = StoreItemLog::open_if_present(root, READER) else {

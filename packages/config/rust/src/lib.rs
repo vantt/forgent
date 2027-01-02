@@ -26,14 +26,15 @@ pub mod detect;
 pub mod docs;
 pub mod doctor;
 pub mod error;
-pub mod event_store;
 pub mod files;
 pub mod grammar;
 pub mod inspect;
+pub mod ladder;
 pub mod lint;
 pub mod locks;
 pub mod machine;
 pub mod migrate;
+mod old_section;
 #[cfg(feature = "host-provider")]
 pub mod provider;
 pub mod redact;
@@ -46,6 +47,7 @@ pub mod secrets_seam;
 pub mod session;
 pub mod snapshot;
 pub mod standard;
+pub mod store;
 pub mod validate;
 pub mod write;
 

@@ -107,6 +107,29 @@ fn a_one_way_sender_slower_than_the_exchange_gap_is_stopped_by_the_wake_lifetime
 }
 
 #[test]
+fn the_wake_lifetime_cap_does_not_apply_to_a_sender_with_no_head() {
+    // A new key on every send, then one key for them all.
+    for new_key_each_send in [true, false] {
+        let mut pair = Pair::new(t(0));
+        let sends = 60;
+        assert!(sends > pair.limits.wake.lifetime_cap);
+        let mut now = t(0);
+        for i in 0..sends {
+            let key = if new_key_each_send {
+                format!("cli-run-{i}")
+            } else {
+                "cli-run".to_string()
+            };
+            let sent = pair.send_wake(&key, B_NAME, now);
+            assert!(sent.effective_wake, "{key} wake {i}");
+            assert_eq!(sent.wake_dropped, None, "{key} wake {i}");
+            pair.deliver("b", now);
+            now = now.plus_secs(900);
+        }
+    }
+}
+
+#[test]
 fn a_wake_false_send_never_takes_effect() {
     let mut pair = Pair::new(t(0));
 

@@ -19,12 +19,18 @@ fgos-resource-referee = { path = "../../resource-referee/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 # Library only: the host provider belongs to the composition root.
 fgos-identity = { path = "../../identity/rust", default-features = false }
-fgos-event-store = { path = "../../event-store/rust" }
+fgos-store-core = { path = "../../store/rust/core" }
 fgos-observe = { path = "../../observe/rust" }
 sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+# Proves the example documents of this component's contracts against their schemas.
+jsonschema = { workspace = true }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
 # per file: every file under tests/ shares no process-global state, so all 13 are modules of the one aggregate.

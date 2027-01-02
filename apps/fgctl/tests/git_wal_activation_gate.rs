@@ -14,7 +14,8 @@ fn hash(bytes: &[u8]) -> String {
 }
 #[test]
 fn quiesce_scan_route_with_a_malformed_process_table_is_unavailable() {
-    let dir = std::env::temp_dir().join(format!("fgos-scan-route-table-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-scan-route-table-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let table = dir.join("table.json");
     fs::write(&table, r#"[{"pid":1,"cwd":3}]"#).unwrap();
@@ -55,7 +56,8 @@ fn windows_host() -> Vec<u8> {
     use std::sync::OnceLock;
     static HOST: OnceLock<Vec<u8>> = OnceLock::new();
     HOST.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("fgctl-stand-in-host-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgctl-stand-in-host-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("fgos.exe");
         let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
@@ -176,7 +178,8 @@ impl wal::PublicationAuthority for Authority {
 }
 #[test]
 fn controller_publication_and_idempotent_paths_enforce_wal_and_keep_the_fence() {
-    let root = std::env::temp_dir().join(format!("fgctl-git-c5-{}", std::process::id()));
+    let root =
+        fgos_process::test_support::temp_dir().join(format!("fgctl-git-c5-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     // A WAL opens only by its real path; Windows may hand out an 8.3 short temp path.
     let root = fgos_process::path::plain_path(&root.canonicalize().unwrap());
@@ -447,7 +450,8 @@ fn controller_publication_and_idempotent_paths_enforce_wal_and_keep_the_fence() 
 #[cfg(unix)]
 #[test]
 fn the_shell_that_launched_the_upgrade_does_not_block_it() {
-    let root = std::env::temp_dir().join(format!("fgctl-git-c5-shell-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgctl-git-c5-shell-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     owner_only(&root);
     let ws = root.join("ws");
@@ -505,7 +509,8 @@ fn the_shell_that_launched_the_upgrade_does_not_block_it() {
 /// over an older version 1 one, and `fgctl repair` rolls back to that version 1 release.
 #[test]
 fn an_upgrade_to_a_version_2_release_rolls_back_to_the_version_1_release_before_it() {
-    let root = std::env::temp_dir().join(format!("fgctl-manifest-v2-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgctl-manifest-v2-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let ws = root.join("ws");

@@ -54,7 +54,7 @@ fn child_entry() {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-process-{tag}-{}-{}",
         std::process::id(),
         nanos()
@@ -178,6 +178,29 @@ fn a_flock_holder_is_listed_by_pid_and_a_refused_contender_is_not() {
     );
     contender.kill().ok();
     contender.wait().ok();
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn asking_about_many_files_at_once_names_each_files_own_holder() {
+    let dir = temp_dir("holders-many");
+    let (held, free) = (dir.join("held.lock"), dir.join("free.lock"));
+    let key = |path: &std::path::Path| {
+        File::create(path).expect("create lock file");
+        facts::file_key(&File::open(path).unwrap()).expect("file key")
+    };
+    let keys = [key(&free), key(&held)];
+    let mut child = spawn_flock_holder(&held, &dir.join("ready"));
+    wait_for(&dir.join("ready"), &mut child);
+
+    let listed: Vec<Vec<u32>> = facts::lock_holders_many(&keys)
+        .iter()
+        .map(holder_pids)
+        .collect();
+    assert_eq!(listed, vec![Vec::new(), vec![child.id()]]);
+
+    child.kill().expect("kill child");
+    child.wait().expect("reap child");
     fs::remove_dir_all(&dir).ok();
 }
 

@@ -19,3 +19,4 @@ Both spellings of a phase number address the same record, or the door refuses th
 # Notes
 
 Seen 2026-12-24 21:34 (+07) with `fgos backlog show`: 261224-0813-large-land-and-sync-fit-the-journal has phase-3 `parked` (lifts q-dityrhbwwd) and phase-03 `running`; 261224-0529-one-unreadable-cwd-warning-per-run has phase-1 `parked` (lifts q-g5jmhnuico) and phase-01 `ready`. How the padded records were created was not established.
+Seen again 2026-12-25 on fg-server: plan 261224-0737 held `#phase-1` running and `#phase-01` parked, and each checkpoint skipped its plan.md with land-reverse-load-refused (phase:1, reason-required, running to parked). The link between the two is inferred, not read in code. Duplicate row p-pea3eglq2r was closed into this one.

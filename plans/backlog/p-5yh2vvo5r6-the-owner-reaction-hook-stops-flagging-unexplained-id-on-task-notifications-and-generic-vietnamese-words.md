@@ -22,3 +22,5 @@ owner_reaction_hook skips task-notification input, and T3 in packages/observe/co
 # Notes
 
 Coach finding, event 578ae8948c3fdbf2.
+
+Read before planning (coach, 2026-12-29, plans/reports/coach-261229-0023-portfolio-read-refused-and-owner-ids-unexplained.md Problem 2): narrowing the phrases as written above may delete true signals. The coach joined 138 unexplained-id and misread-goal records with the owner's text and read 27 as pasted program frames (the real false positive), 20 as the owner asking what an id is, where the phrase fired correctly, and 91 as the owner restating the goal. The coach's suggestion is to skip pasted program frames and keep the phrases that catch an id an agent wrote with no plain phrase. The counts are the coach's and were not re-measured; the plan settles the scope against them.

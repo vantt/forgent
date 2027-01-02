@@ -1,53 +1,41 @@
-//! The standing owner order as a scheduling source: the next unplanned step of the newest dated section of
-//! `plans/standing-orders.md` becomes one planner record of the keeper, so a freed lane is filled with no wake.
+//! The standing owner order as a scheduling source: it names the current step, the first one of the newest dated
+//! section of `plans/standing-orders.md` that is not planned. It starts nothing: a step's items take their place in
+//! the value order, and the allocator starts them.
 //!
 //! Only the newest dated section is read; an older one is superseded. A step is a numbered line. Each reference a step
 //! carries is a backlog row id (`p-` and ten base32 characters), a discussion (`ds-` and ten base32 characters) or a
 //! plan directory (`yymmdd-hhmm-slug`). A reference is planned when a plan's `source` names it (a plan at any status
-//! but `withdrawn`), its backlog row is `done`, or it is a plan that is not a `draft`; it is bindable, a planner input,
-//! when it is a settled discussion, an existing backlog row, or a `draft` plan; any other reference names nothing a
-//! planner can bind to. The first step that is not planned is the next step: it starts the planner of its first
-//! bindable reference, or, when it has none, is held for judgement (the keeper raises it once; no work is invented).
-//!
-//! The record has the shape of the workflow seam's planner record (step `plan`, role `head:planner-<name>`; the
-//! planner start goes through the same claim door), so a settled discussion that both sources name is one record. The cap is the tighter of `maxLeads` and two, counted as
-//! the lead load plus the live planners, less those waiting for the owner's approval of an end state (the host leaves
-//! them out and drops the record of their own item); a live planner for the item starts nothing.
+//! but `withdrawn`), its backlog row is `done`, or it is a plan that is not a `draft`; it is an input, what a planner
+//! binds to, when it is a settled discussion, an existing backlog row, or a `draft` plan; any other reference names
+//! nothing to bind to. A step with no input is held for judgement (the keeper raises it once; no work is invented).
 
 use crate::{
-    keeper::{Need, NeedKind, Record},
-    portfolio::{head_name, Plan},
+    keeper::Record,
+    portfolio::Plan,
     sources::{Source, SourceError},
 };
-use std::collections::{BTreeMap, BTreeSet};
-
-/// The owner's cap on running plans, whatever `supervisor.maxLeads` says (order of 2026-12-01 12:50).
-pub const PLAN_CAP: usize = 2;
+use std::collections::BTreeMap;
 
 const STEP: &str = "plan";
 
-/// What one tick of the source decides.
+/// What one tick of the source reads in the order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
-    /// Start the planner of `item`.
-    Start { item: String },
-    /// The next step names no item a planner can bind to: needs judgement. `stamp` is its section, `number` its step.
+    /// The current step and the first input it names. `stamp` is its section, `number` its step.
+    Current { number: usize, item: String },
+    /// The current step names no input: needs judgement.
     Hold { stamp: String, number: usize },
-    /// Nothing to start, and why.
+    /// No current step, and why.
     Idle(Idle),
 }
 
-/// Why the source starts nothing.
+/// Why there is no current step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Idle {
     /// The file has no dated section with numbered steps.
     NoOrder,
     /// Every step is planned.
     Exhausted,
-    /// The lead load and the live planners already reach the cap.
-    AtCap,
-    /// A planner for `item` is already live under any name.
-    PlannerLive(String),
 }
 
 impl Idle {
@@ -55,8 +43,6 @@ impl Idle {
         match self {
             Idle::NoOrder => "no-order",
             Idle::Exhausted => "standing-order-exhausted",
-            Idle::AtCap => "at-cap",
-            Idle::PlannerLive(_) => "planner-live",
         }
     }
 }
@@ -180,17 +166,12 @@ enum Standpoint {
 }
 
 /// The facts one tick reads. `rows` maps each existing backlog row the order names to its status; `settled` holds the
-/// trunk's settled discussion directories; `live_planners` the Identity roles of live planner heads of this project
-/// that count toward the cap (not one waiting for the owner's approval) plus any planners already started or emitted earlier in the same keeper pass.
+/// trunk's settled discussion directories.
 pub struct StandingOrders<'a> {
     pub order: &'a str,
     pub plans: &'a [Plan],
     pub rows: &'a BTreeMap<String, String>,
     pub settled: &'a [String],
-    pub live_planners: &'a [String],
-    pub lead_load: usize,
-    pub max_leads: usize,
-    pub project_handle: &'a str,
 }
 
 impl StandingOrders<'_> {
@@ -249,49 +230,20 @@ impl StandingOrders<'_> {
         let Some((number, points)) = next else {
             return Standing::Idle(Idle::Exhausted);
         };
-        let cap = self.max_leads.min(PLAN_CAP);
-        let live_planners = self.live_planners.iter().collect::<BTreeSet<_>>().len();
-        if self.lead_load + live_planners >= cap {
-            return Standing::Idle(Idle::AtCap);
-        }
         let item = points.into_iter().find_map(|p| match p {
             Standpoint::Bindable(item) => Some(item),
             _ => None,
         });
         match item {
-            Some(item) => {
-                let role = self.role(&item);
-                if self.live_planners.contains(&role) {
-                    Standing::Idle(Idle::PlannerLive(item))
-                } else {
-                    Standing::Start { item }
-                }
-            }
+            Some(item) => Standing::Current { number, item },
             None => Standing::Hold { stamp, number },
         }
-    }
-
-    fn role(&self, item: &str) -> String {
-        format!("head:planner-{}", head_name(self.project_handle, item))
     }
 }
 
 impl Source for StandingOrders<'_> {
     fn records(&self) -> Result<Vec<Record>, SourceError> {
         Ok(match self.verdict() {
-            Standing::Start { item } => vec![Record {
-                needs: Some(Need {
-                    kind: NeedKind::Role,
-                    reference: self.role(&item),
-                    // One planner round: a planner that ends without landing a plan is judged, not restarted.
-                    max_rounds: Some(1),
-                }),
-                item,
-                step: STEP.into(),
-                waiting_on: None,
-                hold: None,
-                outcome: None,
-            }],
             Standing::Hold { stamp, number } => vec![Record {
                 item: format!(
                     "standing-order-{}-step-{number}",
@@ -302,8 +254,9 @@ impl Source for StandingOrders<'_> {
                 needs: None,
                 hold: None,
                 outcome: None,
+                reason: None,
             }],
-            Standing::Idle(_) => vec![],
+            Standing::Current { .. } | Standing::Idle(_) => vec![],
         })
     }
 
@@ -313,8 +266,9 @@ impl Source for StandingOrders<'_> {
 
     fn status(&self) -> Option<String> {
         match self.verdict() {
+            Standing::Current { number, item } => Some(format!("step-{number}:{item}")),
             Standing::Idle(idle) => Some(idle.reason().into()),
-            _ => None,
+            Standing::Hold { .. } => None,
         }
     }
 }

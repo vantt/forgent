@@ -53,7 +53,10 @@ pub use names::{is_group, ResolveRefusal};
 pub use notices::{Notice, NoticeMark, NoticeReason, NoticeState};
 pub use policy::{LifetimeKey, RemoteAck, RemoteSend};
 pub use registry::{Binding, Liveness, RegisterRefusal, RegisterRequest, Registered, StoredHead};
-pub use remote::{Ingested, RemoteDrop, RemoteMail, RemoteWake, Settlement, Unsettled};
+pub use remote::{
+    Ingested, RemoteDrop, RemoteMail, RemoteWake, Settlement, TakenIds, Unsettled, IDS_PER_MACHINE,
+    LINK_IDS_PER_MACHINE,
+};
 pub use report::{
     delivery_report, inbox_text, list_text, nudge_sentence, record_error_text,
     record_unavailable_text, refusal_text, role_holder_text, ListRow, NudgeReport, VersionClause,

@@ -38,7 +38,8 @@ Write no plan id, phase number, row id or finding label in code comments, test n
 ## Verify
 
 - `cargo test -p fgos-git --test land`
-- `cargo test -p fgos-git --test land_push_catch_up --test land_crash_matrix --test recovery_matrix --test incidents`
+- `cargo test -p fgos-git --test all -- land_push_catch_up land_crash_matrix recovery_matrix incidents` (the four files are
+  modules of the `all` target)
 - `cargo test -p fgos-land`
 - `fgos coding test run --base <branch point>`
 

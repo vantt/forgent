@@ -93,6 +93,8 @@ pub enum NudgeReport {
     Sent,
     /// The host typed the fixed labelled signal through its safe pane gate.
     Typed,
+    /// The signal was typed into the pane, which then did not confirm the CLI took it.
+    Unconfirmed,
     /// An earlier nudge to the head is still unread; none was added.
     Pending,
     /// No nudge went out; `why` is one hyphenated code (`codex-queue-refused`).
@@ -105,6 +107,7 @@ impl NudgeReport {
         match self {
             Self::Sent => "local-pushed",
             Self::Typed => "local-typed",
+            Self::Unconfirmed => "local-typed-unconfirmed",
             Self::Pending | Self::Refused(_) => "local-next-tool-call",
         }
     }
@@ -114,6 +117,7 @@ impl NudgeReport {
         section(match path {
             "local-pushed" => "report.path.local-pushed",
             "local-typed" => "report.path.local-typed",
+            "local-typed-unconfirmed" => "report.path.local-typed-unconfirmed",
             "remote-recorded" => "report.path.remote-recorded",
             _ => "report.path.local-next-tool-call",
         })
@@ -125,6 +129,7 @@ impl NudgeReport {
 pub fn nudge_sentence(report: &NudgeReport, limits: &Limits) -> String {
     match report {
         NudgeReport::Sent | NudgeReport::Typed => section("report.nudge.sent").to_string(),
+        NudgeReport::Unconfirmed => section("report.nudge.unconfirmed").to_string(),
         NudgeReport::Pending => section("report.nudge.pending").to_string(),
         NudgeReport::Refused(why) => fill(
             section("report.nudge.refused"),

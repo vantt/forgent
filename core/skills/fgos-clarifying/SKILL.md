@@ -99,7 +99,9 @@ unclear, not when a detail is merely unspecified.
    Hand the JSON over as a file or a quoted heredoc.
 
 6. **Return to the caller**, one of:
-   - opened: the door's answer (`id` and the rest) plus `domain`;
+   - opened: the door's answer (`id` and the rest) plus `domain`, and `intent` (`discuss`, `investigate` or `plan`) only
+     when the owner's own words say that is what to do with it. Never infer one. The caller records it; this skill does
+     not;
    - unclear intent: `{domain, domainUnsure?, question}`;
    - unsure domain: the unsure verdict above;
    - refused: the door's refusal verbatim (`near-duplicate`, `lock-busy` and

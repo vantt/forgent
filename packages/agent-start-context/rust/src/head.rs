@@ -60,10 +60,7 @@ pub(crate) fn opening(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candida
         .find(|p| matches!(p, Payload::Task { .. }));
     if let (Some(task), Some(step)) = (task, first_step) {
         matched.push(step.id.clone());
-        let mut step_text = step.body.trim_end().to_owned();
-        if let Some(domain) = request.facts.get("domain") {
-            step_text = step_text.replace("domains/<domain>/", &format!("domains/{domain}/"));
-        }
+        let step_text = step.body.trim_end();
         out.push(required(block(
             "task",
             "payload:task".into(),

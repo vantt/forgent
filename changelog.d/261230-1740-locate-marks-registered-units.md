@@ -1,0 +1,1 @@
+- Added: `fgos doc locate` marks every candidate and mention section with `registration` (`registered`, `unregistered` or `unknown`), so the retrospective writer hands in a record slip only for a page the knowledge registry holds and names any other carrier in one report line.

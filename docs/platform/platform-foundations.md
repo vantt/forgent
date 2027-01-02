@@ -46,7 +46,7 @@ Platform laws are durable constraints. Changing a law requires superseding its d
 | --- | --- | --- |
 | L1 | Durable data declares whether it is log or state. | `docs/platform/platform-foundations.md` |
 | L2 | Memory has lower mechanical layers and higher learning layers. | `docs/platform/platform-foundations.md` |
-| L3 | JSONL/event changesets are truth; databases are rebuildable views unless a named threshold supersedes this. Clauses 1 and 4 superseded by D-ADR0055 (nhật ký sự kiện là changeset niêm phong trên ref mỗi máy) (2026-10-17); see the L3 note and [Event Store](event-store/spec.md). | `docs/platform/platform-foundations.md` |
+| L3 | JSONL/event changesets are truth; databases are rebuildable views unless a named threshold supersedes this. Clauses 1 and 4 superseded by D-ADR0055 (nhật ký sự kiện là changeset niêm phong trên ref mỗi máy) (2026-10-17), and clause 1 and the law's name again by D-ADR0105 (events in the Store are the truth): (2026-12-27): events in the Store are the truth and every state can be folded again; see the L3 note and [Store](store/spec.md). | `docs/platform/platform-foundations.md` |
 | L4 | Routing depends on the audience of each interface; there is no one global routing model. | `docs/platform/platform-foundations.md` |
 | L5 | Definition of done is the six-question stranger-agent test. | `docs/platform/platform-foundations.md` |
 | L6 | Platform maturity uses the F0-F5 ladder and needs real evidence. | `docs/platform/platform-foundations.md` |
@@ -182,7 +182,9 @@ engine khác mai kia, chỉ cần replay.
 thắt đo được (LadybugDB là ứng viên sống duy nhất; CozoDB dormant từ 12/2023).
 D-ID `ae461c8b`.
 
-**Đã bị thay một phần (2026-10-17, D-ADR0055, owner ký).** Điều 1 và điều 4 của luật này không còn hiệu lực: truth là changeset đã niêm phong thành git object trên ref riêng của mỗi máy `refs/fgos/events/<máy>`, xác nhận khi `fsync` vào log mở ngoài cây làm việc; mọi view là cache dựng lại được. Điều 2 và 3 giữ nguyên. Hợp đồng: [docs/platform/event-store/spec.md](event-store/spec.md). Câu chữ gốc phía trên giữ nguyên làm lịch sử.
+**Đã bị thay một phần (2026-10-17, D-ADR0055, owner ký).** Điều 1 và điều 4 của luật này không còn hiệu lực: truth là changeset đã niêm phong thành git object trên ref riêng của mỗi máy `refs/fgos/events/<máy>`, xác nhận khi `fsync` vào log mở ngoài cây làm việc; mọi view là cache dựng lại được. Điều 2 và 3 giữ nguyên. Hợp đồng: [docs/platform/store/spec.md](store/spec.md). Câu chữ gốc phía trên giữ nguyên làm lịch sử.
+
+**Thay tiếp (2026-12-27, D-ADR0105 (events in the Store are the truth), owner duyệt cùng thiết kế 2026-12-26).** Tên luật và điều 1 nay đọc là: **sự kiện trong Store là sự thật, trạng thái là bản dựng lại được.** Sự kiện nằm trong SQLite trên mỗi máy và ở chỗ ghi bền mà từng sổ khai (hôm nay: git, trên `refs/fgos/events/<máy>`); máy đã ghép đưa sự kiện cho nhau trực tiếp. D-ADR0105 (events in the Store are the truth) cũng thay D-ADR0055 (sealed event changesets on per-machine refs). Điều 2 và 3 giữ nguyên; điều 4 vẫn hết hiệu lực. Hợp đồng và lý do: [docs/platform/store/spec.md](store/spec.md). Tên mục ở trên giữ nguyên để liên kết cũ còn đúng.
 
 **Ngưỡng xem lại (có tên, từ evidence beads 2026-07-14).**
 `beads:dolt-as-versioned-truth`: beads đã RẼ KHỎI JSONL-truth sang
@@ -454,7 +456,7 @@ Carried verbatim except the live route of RUL8 (every artifact declares its dura
 
 - **RUL1 (Log hay State ngay lúc thiết kế).** Mọi mẩu dữ liệu bền khai là Log hoặc State ngay lúc thiết kế; không khai được là lỗi thiết kế (L1, per ca7de3cf).
 - **RUL2 (memory hai tầng — lower hai-physics, higher 4-loại + consolidation).** Memory chạy đồng thời hai tầng: lower chỉ dùng hai-physics; higher dùng 4 loại memory + consolidation human-gated — hai mô hình không phủ định nhau (L2, per ca7de3cf).
-- **RUL3 (truth = changeset append-only committed; database là view).** Truth của mọi database tương lai là changeset append-only được commit; database là view dựng lại được từ zero; graph store là view cấp 2 không bao giờ ghi ngược; mọi ghi qua MỘT cửa (L3, per ae461c8b; truth-ở-git-tree và một-cửa-CLI đã bị D-ADR0055 (nhật ký sự kiện là changeset niêm phong trên ref mỗi máy) thay ngày 2026-10-17: truth là changeset niêm phong trên ref mỗi máy, xem docs/platform/event-store/spec.md).
+- **RUL3 (truth = changeset append-only committed; database là view).** Truth của mọi database tương lai là changeset append-only được commit; database là view dựng lại được từ zero; graph store là view cấp 2 không bao giờ ghi ngược; mọi ghi qua MỘT cửa (L3, per ae461c8b; truth-ở-git-tree và một-cửa-CLI đã bị D-ADR0055 (nhật ký sự kiện là changeset niêm phong trên ref mỗi máy) thay ngày 2026-10-17: truth là changeset niêm phong trên ref mỗi máy; ngày 2026-12-27 D-ADR0105 (events in the Store are the truth) thay tiếp: sự thật là sự kiện trong Store, ở SQLite trên máy và ở chỗ ghi bền của từng sổ, xem docs/platform/store/spec.md).
 - **RUL4 (không routing toàn cục — mỗi interface chọn theo audience).** Không có mô hình routing toàn cục — mỗi interface chọn theo audience: prose-handoff cho agent↔agent trong chain; kỷ luật data (branch theo exit-code, decision-table, rediscover trước retry) cho consumer không-chắc-là-agent (L4, per 14ebeea9).
 - **RUL5 (việc kế tiếp luôn là truy vấn dẫn xuất từ state).** Việc kế tiếp luôn là truy vấn dẫn xuất từ state, không bao giờ là danh sách tay (L4, per 14ebeea9).
 - **RUL6 (agent lạ trả lời được sáu câu hỏi).** Platform "có harness" chỉ khi agent lạ không chat history trả lời được sáu câu: đọc gì trước / việc loại gì / chạm contract nào / rủi ro bao nhiêu / proof gì thì xong / bài học nào để lại — mọi phase nghiệm thu bằng sáu câu này (L5).

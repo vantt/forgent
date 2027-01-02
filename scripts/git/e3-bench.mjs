@@ -144,7 +144,7 @@ async function idle() {
   clearInterval(alive);
 }
 
-/** Subprocess census: markers bracket each operation in an strace log. */
+/** Subprocess census: markers bracket each operation in an strace log. `--samples` sets the rounds (default 3). */
 async function census(args) {
   const { ports } = await loaders(args.descriptor);
   const mark = (label) => { try { fs.accessSync(`/nonexistent-e3-marker/${label}`); } catch {} };
@@ -158,7 +158,8 @@ async function census(args) {
   const port = ports.open('Publication', { stateRoot: args.state, repoPath: local, trustedMain: local, reference: 'refs/fgos/events/e3-census', writer: WRITER });
   const grant = { name: 'origin', pinnedUrl: remote };
   let tip = null;
-  for (let r = 0; r < 3; r++) {
+  const rounds = Number(args.samples ?? 3);
+  for (let r = 0; r < rounds; r++) {
     const bytes = [...crypto.randomBytes(1024)];
     mark(`writeBlob-new-${r}-begin`); port.writeBlob({ bytes }); mark(`writeBlob-new-${r}-end`);
     mark(`writeBlob-existing-${r}-begin`); port.writeBlob({ bytes }); mark(`writeBlob-existing-${r}-end`);
@@ -339,7 +340,7 @@ async function typedOperationRows(root, state, ports, samples, observer = {begin
       const port = ports.open('Land', {stateRoot:state,repoPath:main,trustedMain:main,writer:WRITER});
       try {
         observer.begin('land-prepare');
-        const [prepareMs,prepared] = await timeAsync(() => port.prepare({operationId:`land-${i}`,request:{source,target,destination:'refs/heads/main',message:'E3 merge',squash:false,footprint:['payload'],subtree:null,files:[]}}));
+        const [prepareMs,prepared] = await timeAsync(() => port.prepare({operationId:`land-${i}`,request:{source,target,destination:'refs/heads/main',message:'E3 merge',squash:false,footprint:['payload'],subtree:null}}));
         observer.end('land-prepare');
         const candidate = prepared.candidate;
         if (!candidate) throw new Error("Land preparation returned no candidate");

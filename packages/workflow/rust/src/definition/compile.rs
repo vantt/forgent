@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use super::catalog::{routes_of, workflow_files_in, WorkflowFile, NO_ROUTE};
 use super::checked::validate_workflow_checked;
+use super::laws::{owner_bound_runner, weakenings, APPROVER_LOST};
 use super::units::{describe_yaml_refusal, parse_yaml, resolve};
 use super::validate::Source;
 
@@ -184,7 +185,213 @@ struct Draft {
 }
 
 /// Checks every source under `root` and builds each unit's new form, or names every bad file. Nothing is written.
-fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>> {
+/// What a workflow file names that the engine loads for a worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamedKind {
+    TaskSpec,
+    Skill,
+    Persona,
+}
+
+/// One name a workflow file gives, with what its lookup needs.
+pub struct Named<'a> {
+    pub kind: NamedKind,
+    pub name: &'a str,
+    pub domain: Option<&'a str>,
+    pub workflow_dir: Option<&'a Path>,
+}
+
+fn add<'a>(
+    out: &mut Vec<(NamedKind, &'static str, &'a str)>,
+    kind: NamedKind,
+    value: &'a Value,
+    key: &'static str,
+) {
+    if let Some(name) = value.get(key).and_then(Value::as_str) {
+        out.push((kind, key, name));
+    }
+}
+
+/// Every name the file itself writes (a task-spec that validation fills in from an operation's id is not one),
+/// with where in the file it stands.
+fn named_of(raw: &Value) -> Vec<(NamedKind, &'static str, &str)> {
+    let mut out = Vec::new();
+    for step in rows(raw, "steps") {
+        add(&mut out, NamedKind::Skill, step, "skill");
+        for operation in rows(step, "operations") {
+            add(&mut out, NamedKind::TaskSpec, operation, "taskSpec");
+            for name in rows(operation, "skills").iter().filter_map(Value::as_str) {
+                out.push((NamedKind::Skill, "skills", name));
+            }
+        }
+        for unit in rows(step, "units") {
+            let template = &unit["template"];
+            add(&mut out, NamedKind::TaskSpec, template, "taskSpec");
+            add(&mut out, NamedKind::Persona, template, "persona");
+            for seat in rows(template, "seats") {
+                add(&mut out, NamedKind::Persona, seat, "persona");
+            }
+        }
+    }
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    for activity in rows(head, "activities") {
+        add(&mut out, NamedKind::Persona, &activity["unit"], "persona");
+        for name in seat_personas(activity).filter_map(|(_, name)| name.as_str()) {
+            out.push((NamedKind::Persona, "seatPersonas", name));
+        }
+    }
+    if raw["runner"]["kind"] == "role" {
+        add(&mut out, NamedKind::Persona, &raw["runner"], "ref");
+    }
+    out
+}
+
+/// The `unit.seatPersonas` of an activity: checker seat to persona.
+fn seat_personas(activity: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    activity["unit"]["seatPersonas"]
+        .as_object()
+        .into_iter()
+        .flatten()
+}
+
+const OPERATION_KEYS: [&str; 8] = [
+    "id", "primary", "taskSpec", "role", "reason", "dispatch", "skills", "policy",
+];
+const ACTIVITY_KEYS: [&str; 9] = [
+    "id",
+    "entry",
+    "produces",
+    "effects",
+    "proof",
+    "operation",
+    "unit",
+    "verify",
+    "scope",
+];
+const ACTIVITY_UNIT_KEYS: [&str; 10] = [
+    "pattern",
+    "params",
+    "persona",
+    "capability",
+    "kind",
+    "step",
+    "units",
+    "seats",
+    "roleTasks",
+    "seatPersonas",
+];
+
+/// The keys of an operation, an activity or an activity's `unit` that nothing reads: a misspelt key would
+/// silently declare nothing. Judged at compile only, so a compiled file already in force still loads.
+fn unread_keys(raw: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut check = |value: &Value, keys: &[&str], at: String| {
+        for key in value.as_object().into_iter().flat_map(|m| m.keys()) {
+            if !keys.contains(&key.as_str()) {
+                out.push(format!(
+                    "{at} has a key nothing reads: \"{key}\" (allowed: {})",
+                    keys.join(", ")
+                ));
+            }
+        }
+    };
+    for step in rows(raw, "steps") {
+        for operation in rows(step, "operations") {
+            let at = format!(
+                "operation \"{}/{}\"",
+                text(step, "id"),
+                text(operation, "id")
+            );
+            check(operation, &OPERATION_KEYS, at);
+        }
+    }
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    for activity in rows(head, "activities") {
+        let id = text(activity, "id");
+        check(activity, &ACTIVITY_KEYS, format!("activity \"{id}\""));
+        if let Some(unit) = activity.get("unit") {
+            check(unit, &ACTIVITY_UNIT_KEYS, format!("activity \"{id}\" unit"));
+        }
+    }
+    out
+}
+
+/// The strings of a list.
+fn names(value: &Value) -> impl Iterator<Item = &str> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
+/// What a guide declares that nothing can ever use, and a closure it can never reach. A file without activities
+/// has neither.
+fn dead_declarations(raw: &Value) -> Vec<String> {
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    let activities = rows(head, "activities");
+    if activities.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for step in rows(raw, "steps") {
+        for operation in rows(step, "operations") {
+            let name = format!("{}/{}", text(step, "id"), text(operation, "id"));
+            if !activities.iter().any(|a| text(a, "operation") == name) {
+                out.push(format!(
+                    "operation \"{name}\" is named by no activity, so its task-spec and skills are never used"
+                ));
+            }
+        }
+    }
+    for activity in activities {
+        let (id, unit) = (text(activity, "id"), &activity["unit"]);
+        if seat_personas(activity).next().is_some() && proof(activity) != Some("review-verdict") {
+            out.push(format!(
+                "activity \"{id}\" declares seatPersonas, which are read only on the review activity (proof: review-verdict)"
+            ));
+        }
+        if unit.get("persona").is_some() && text(unit, "kind") == "integrate" {
+            out.push(format!(
+                "activity \"{id}\" declares a persona, and an integrate activity runs no worker"
+            ));
+        }
+    }
+    // The first milestone is what the case is started with; every other one needs a producer that can be entered.
+    let milestones = rows(head, "milestones");
+    let mut reached: BTreeSet<&str> = milestones.iter().take(1).map(|m| text(m, "id")).collect();
+    reached.extend(
+        milestones
+            .iter()
+            .filter(|m| m.get("settledBy").is_some())
+            .map(|m| text(m, "id")),
+    );
+    loop {
+        let before = reached.len();
+        for activity in activities {
+            if names(&activity["entry"]).all(|m| reached.contains(m)) {
+                reached.extend(names(&activity["produces"]));
+            }
+        }
+        if reached.len() == before {
+            break;
+        }
+    }
+    for milestone in names(&head["closure"]) {
+        if !reached.contains(milestone) {
+            out.push(format!(
+                "closure milestone \"{milestone}\" is unreachable: no activity that can be entered produces it"
+            ));
+        }
+    }
+    out
+}
+
+fn drafts(
+    root: &Path,
+    payload: Option<&Path>,
+    resolves: &dyn Fn(&Named) -> Result<(), String>,
+) -> Result<Vec<Draft>, Vec<String>> {
     let mut problems = Vec::new();
     let mut drafts = Vec::new();
     // Every id of the root with the file that first defined it, and its domain.
@@ -195,11 +402,7 @@ fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>
             drafts.push(Draft { unit, doc: None });
             continue;
         }
-        let mut doc = Map::new();
-        doc.insert(
-            "contract".into(),
-            json!({ "id": CONTRACT_ID, "version": CONTRACT_VERSION }),
-        );
+        let mut doc = headed();
         if let Some(path) = unit.registry_path() {
             let rel = relative(root, &path);
             match fs::read_to_string(&path)
@@ -250,6 +453,28 @@ fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>
                     continue;
                 }
             };
+            let mut unread = unread_keys(&raw);
+            unread.extend(dead_declarations(&raw));
+            if !unread.is_empty() {
+                problems.extend(unread.into_iter().map(|why| format!("{rel}: {why}")));
+                continue;
+            }
+            let mut unresolved = false;
+            for (kind, key, name) in named_of(&raw) {
+                let named = Named {
+                    kind,
+                    name,
+                    domain: unit.domain.as_deref(),
+                    workflow_dir: file.workflow_dir.as_deref(),
+                };
+                if let Err(why) = resolves(&named) {
+                    problems.push(format!("{rel}: {key} \"{name}\" does not resolve: {why}"));
+                    unresolved = true;
+                }
+            }
+            if unresolved {
+                continue;
+            }
             if let Some((other, _)) = ids.get(&id) {
                 problems.push(format!(
                     "{rel}: workflow \"{id}\" is defined twice, here and in {other}; keep one"
@@ -280,10 +505,7 @@ fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>
         });
     }
     // Route tables, against this root's definitions and, for a domain's routes, the ones the payload ships.
-    let shipped: Vec<(String, Option<String>)> = payload
-        .filter(|p| resolve(p) != resolve(root))
-        .map(shipped_ids)
-        .unwrap_or_default();
+    let shipped: Vec<(String, Option<String>)> = payload.map(shipped_ids).unwrap_or_default();
     for (domain, rel, registry) in &registries {
         let domain = domain.clone().unwrap_or_default();
         let declared = |route: &str| {
@@ -338,7 +560,8 @@ pub struct Loosening {
     pub workflow: String,
     /// The activity, or for `must-removed` the MUST row.
     pub activity: String,
-    /// `proof-lost:<kind>`, `gains-writes`, `removed`, `role-writes` or `must-removed`.
+    /// `proof-lost:<kind>`, `gains-writes`, `removed`, `role-writes`, `must-removed` or `approver-lost`, for which
+    /// `activity` is the persona.
     pub change: String,
 }
 
@@ -354,6 +577,9 @@ impl Loosening {
                 format!("{workflow}: activity \"{activity}\" no longer has a read-only role")
             }
             "must-removed" => format!("{workflow}: must row \"{activity}\" is removed"),
+            APPROVER_LOST => {
+                format!("{workflow}: persona \"{activity}\" no longer needs the owner")
+            }
             change => format!(
                 "{workflow}: activity \"{activity}\" loses its proof {}",
                 change.trim_start_matches("proof-lost:")
@@ -362,7 +588,7 @@ impl Loosening {
     }
 }
 
-fn rows<'a>(raw: &'a Value, key: &str) -> &'a [Value] {
+pub(super) fn rows<'a>(raw: &'a Value, key: &str) -> &'a [Value] {
     raw.get(key)
         .and_then(Value::as_array)
         .or_else(|| {
@@ -379,7 +605,7 @@ fn row<'a>(raw: &'a Value, key: &str, id: &str) -> Option<&'a Value> {
         .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
 }
 
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+pub(super) fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
@@ -404,6 +630,22 @@ fn read_only(raw: &Value, activity: &Value) -> bool {
                 .flatten()
         })
         .any(|o| text(o, "id") == operation && READ_ONLY_ROLES.contains(&text(o, "role")))
+}
+
+fn pairs(form: &BTreeMap<String, Value>) -> Vec<(&str, &Value)> {
+    form.iter().map(|(id, w)| (id.as_str(), w)).collect()
+}
+
+/// The approvals `new` takes from the `shipped` form, judged as `needs_owner` judges them.
+fn taken_from(shipped: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>) -> Vec<Loosening> {
+    weakenings(&pairs(new), &pairs(shipped))
+        .into_iter()
+        .map(|(workflow, persona)| Loosening {
+            workflow: workflow.to_string(),
+            activity: persona.to_string(),
+            change: APPROVER_LOST.into(),
+        })
+        .collect()
 }
 
 /// What `new` asks less of than `old`, both as definitions by id.
@@ -446,15 +688,41 @@ fn loosenings(old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>) -> V
             }
         }
     }
+    // Judged per persona over the whole form, whatever changed: approver, milestone, output or runner.
+    let still: BTreeSet<&str> = new.values().filter_map(owner_bound_runner).collect();
+    let mut seen = BTreeSet::new();
+    for (id, before) in old {
+        if let Some(persona) = owner_bound_runner(before) {
+            if !still.contains(persona) && seen.insert(persona) {
+                found.push(Loosening {
+                    workflow: id.clone(),
+                    activity: persona.to_string(),
+                    change: APPROVER_LOST.into(),
+                });
+            }
+        }
+    }
     found
 }
 
-/// Whether the loosening `entry` records is still what the new definition does: a tightening drops the record, so
-/// the same loosening asks again the next time.
-fn still_holds(entry: &Value, new: Option<&Value>) -> bool {
+/// Whether the loosening `entry` records is still what the form in force does: a tightening drops the record, so
+/// the same loosening asks again the next time. `form` holds the shipped definitions the project does not override,
+/// and `taken` is what [`weakenings`] finds the project takes from the shipped form.
+fn still_holds(
+    entry: &Value,
+    workflow: &str,
+    form: &BTreeMap<String, Value>,
+    taken: &[Loosening],
+) -> bool {
     let gone = Value::Null;
-    let new = new.unwrap_or(&gone);
+    let new = form.get(workflow).unwrap_or(&gone);
     let (name, change) = (text(entry, "activity"), text(entry, "change"));
+    if change == APPROVER_LOST {
+        return !form.values().any(|w| owner_bound_runner(w) == Some(name))
+            || taken
+                .iter()
+                .any(|l| l.workflow == workflow && l.activity == name);
+    }
     if change == "must-removed" {
         return row(new, "must", name).is_none();
     }
@@ -477,12 +745,16 @@ pub struct Compile<'a> {
     /// The main checkout of `root`'s repository (`root` itself outside a linked worktree).
     pub main_root: &'a Path,
     pub payload: Option<&'a Path>,
+    /// Whether `root` is the fgOS source checkout, which the next payload is made from: the host answers it.
+    pub source_checkout: bool,
     /// Judge only: write nothing and name each file that is missing or behind its source.
     pub check: bool,
     /// The owner question that allows the loosenings of this compile.
     pub loosened_by: Option<&'a str>,
     /// Whether that question is the owner's `Approve` about a plan or the named workflow.
     pub approve: &'a dyn Fn(&str, &str) -> Result<(), String>,
+    /// Whether a task-spec, skill or persona a source names can be loaded; the reason when it cannot.
+    pub resolves: &'a dyn Fn(&Named) -> Result<(), String>,
     /// Compile only these units (by [`Unit::rel`]); the others are still checked.
     pub only: Option<&'a BTreeSet<String>>,
 }
@@ -494,19 +766,47 @@ pub struct Compiled {
     pub written: Vec<String>,
     /// One line for each workflow or registry that changed.
     pub changed: Vec<String>,
-    /// The loosenings against the form in force, described; on a first compile they are reported, never refused.
+    /// The loosenings against the form in force, described; on a first compile they are reported, never refused, save
+    /// an approval taken from the shipped form.
     pub loosened: Vec<String>,
     /// With `check`: each file that is missing or behind its source.
     pub stale: Vec<String>,
 }
 
-fn render(doc: &Map<String, Value>) -> String {
-    let text = serde_json::to_string_pretty(&Value::Object(doc.clone())).unwrap_or_default();
-    format!("{text}\n")
+/// The head of a compiled file: what every one holds, whatever its sources.
+fn headed() -> Map<String, Value> {
+    Map::from_iter([(
+        "contract".into(),
+        json!({ "id": CONTRACT_ID, "version": CONTRACT_VERSION }),
+    )])
+}
+
+/// The bytes of a compiled file: its form and the loosenings recorded beside it. A unit with no source left keeps a
+/// file of no definitions while it has a loosening to record, and none otherwise.
+fn rendered(doc: Option<Map<String, Value>>, records: Map<String, Value>) -> Option<String> {
+    let mut doc = match doc {
+        Some(doc) => doc,
+        None if records.is_empty() => return None,
+        None => {
+            let mut doc = headed();
+            doc.insert("workflows".into(), json!({}));
+            doc.insert("sources".into(), json!({}));
+            doc
+        }
+    };
+    if !records.is_empty() {
+        doc.insert("loosened".into(), Value::Object(records));
+    }
+    let text = serde_json::to_string_pretty(&Value::Object(doc)).unwrap_or_default();
+    Some(format!("{text}\n"))
 }
 
 /// The loosening records of `current` (the unit's own file) the new form still does.
-fn carried(current: &CompiledFile, form: &BTreeMap<String, Value>) -> Map<String, Value> {
+fn carried(
+    current: &CompiledFile,
+    form: &BTreeMap<String, Value>,
+    taken: &[Loosening],
+) -> Map<String, Value> {
     let CompiledFile::Compiled(doc) = current else {
         return Map::new();
     };
@@ -521,7 +821,7 @@ fn carried(current: &CompiledFile, form: &BTreeMap<String, Value>) -> Map<String
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|entry| still_holds(entry, form.get(workflow)))
+            .filter(|entry| still_holds(entry, workflow, form, taken))
             .cloned()
             .collect();
         if !kept.is_empty() {
@@ -556,7 +856,12 @@ fn changes(old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>, out: &m
 /// Checks every source under the root and writes each unit's compiled file, only when all pass: a failure names
 /// every bad file, or every loosening with no approval, and writes nothing.
 pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
-    let drafts = drafts(ask.root, ask.payload)?;
+    // The payload whose definitions stay in force where the sources have none. A root that is its own payload has
+    // none, nor has the source checkout: its sources are what the next payload is made from.
+    let beneath = ask
+        .payload
+        .filter(|p| !ask.source_checkout && resolve(p) != resolve(ask.root));
+    let drafts = drafts(ask.root, beneath, ask.resolves)?;
     let mut out = Compiled::default();
     let mut refused = Vec::new();
     let mut writes: Vec<(PathBuf, String, Option<String>)> = Vec::new();
@@ -572,15 +877,50 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
             .as_ref()
             .map(|d| form_of(&Value::Object(d.clone()), unit.domain.as_deref()))
             .unwrap_or_default();
-        let mut records = carried(&current, &form);
+        let shipped = ask
+            .payload
+            .and_then(|p| fs::read(p.join(unit.rel()).join(COMPILED_FILE)).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        let shipped_form = shipped
+            .as_ref()
+            .map(|d| form_of(d, unit.domain.as_deref()))
+            .unwrap_or_default();
+        let taken = taken_from(&shipped_form, &form);
+        // The form in force: the definitions beneath, each replaced by the project's where it has one.
+        let mut effective = beneath.map(|_| shipped_form).unwrap_or_default();
+        effective.extend(form.clone());
+        let mut records = carried(&current, &effective, &taken);
         let existing = fs::read_to_string(&path).ok();
+        // What a change is measured from: the main checkout's file, also from a linked worktree; before the first
+        // compile there, the release's, which is only reported against.
+        let in_force = match read_compiled(&ask.main_root.join(unit.rel())) {
+            CompiledFile::Compiled(doc) => Some((doc, true)),
+            _ => shipped.map(|doc| (doc, false)),
+        };
+        let (before, enforced) = match &in_force {
+            Some((doc, enforced)) => (form_of(doc, unit.domain.as_deref()), *enforced),
+            None => (BTreeMap::new(), false),
+        };
+        // Each loosening with whether it needs the owner's answer: those against the form in force once it is
+        // enforced, and every approval taken from the shipped form, from the first compile on.
+        let mut asked: Vec<(Loosening, bool)> = loosenings(&before, &effective)
+            .into_iter()
+            .map(|l| (l, enforced))
+            .collect();
+        for lost in taken {
+            match asked.iter_mut().find(|(l, _)| *l == lost) {
+                Some((_, owed)) => *owed = true,
+                None => asked.push((lost, true)),
+            }
+        }
         if ask.check {
-            let next = doc.map(|mut doc| {
-                if !records.is_empty() {
-                    doc.insert("loosened".into(), Value::Object(records));
-                }
-                render(&doc)
-            });
+            refused.extend(
+                asked
+                    .iter()
+                    .filter(|(l, owed)| *owed && !recorded(&records, l))
+                    .map(|(l, _)| format!("{} (no owner question is recorded)", l.describe())),
+            );
+            let next = rendered(doc, records);
             if next != existing {
                 out.stale.push(match (&next, &current) {
                     (None, _) => format!("{rel} has no source left"),
@@ -593,20 +933,6 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
             }
             continue;
         }
-        // The form in force: the main checkout's file, also from a linked worktree; before the first compile there,
-        // the release's, which is only reported against.
-        let in_force = match read_compiled(&ask.main_root.join(unit.rel())) {
-            CompiledFile::Compiled(doc) => Some((doc, true)),
-            _ => ask
-                .payload
-                .and_then(|p| fs::read(p.join(unit.rel()).join(COMPILED_FILE)).ok())
-                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .map(|doc| (doc, false)),
-        };
-        let (before, enforced) = match &in_force {
-            Some((doc, enforced)) => (form_of(doc, unit.domain.as_deref()), *enforced),
-            None => (BTreeMap::new(), false),
-        };
         changes(&before, &form, &mut out.changed);
         let old_registry = in_force.as_ref().map_or(&empty, |(d, _)| &d["registry"]);
         let new_registry = doc
@@ -617,12 +943,12 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
             out.changed
                 .push(format!("changed {}/registry.yaml", unit.rel()));
         }
-        for loosening in loosenings(&before, &form) {
+        for (loosening, owed) in asked {
             if recorded(&records, &loosening) {
                 continue;
             }
             let described = loosening.describe();
-            if enforced {
+            if owed {
                 let allowed = match ask.loosened_by {
                     None => Err("no owner question is named".to_string()),
                     Some(question) => {
@@ -650,17 +976,14 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
             }
             out.loosened.push(described);
         }
-        let next = doc.map(|mut doc| {
-            if !records.is_empty() {
-                doc.insert("loosened".into(), Value::Object(records));
-            }
-            render(&doc)
-        });
+        let next = rendered(doc, records);
         if next != existing {
             writes.push((path, rel, next));
         }
     }
     if !refused.is_empty() {
+        // A refusing check still names what is missing or behind its source.
+        refused.splice(0..0, out.stale);
         refused.push(format!(
             "a change that loosens needs the owner's \"Approve\": ask with `fgos questions ask` (ref the plan) and run `{COMPILE_COMMAND} --loosened-by <question id>`; if this branch is behind main, refresh it first"
         ));
@@ -675,6 +998,30 @@ pub fn compile(ask: &Compile) -> Result<Compiled, Vec<String>> {
         out.written.push(rel);
     }
     Ok(out)
+}
+
+/// Whether the compiled file of `unit` under `root` is what its source gives: the check mode of [`compile`] for one
+/// unit, in memory, writing nothing. A source that does not compile, or a file edited by hand or behind its source,
+/// answers `false`.
+pub fn verified_unit(
+    root: &Path,
+    payload: Option<&Path>,
+    source_checkout: bool,
+    unit: &Unit,
+) -> bool {
+    let only = BTreeSet::from([unit.rel()]);
+    compile(&Compile {
+        root,
+        main_root: root,
+        payload,
+        source_checkout,
+        check: true,
+        loosened_by: None,
+        approve: &|_, _| Err("a check approves nothing".into()),
+        resolves: &|_| Ok(()),
+        only: Some(&only),
+    })
+    .is_ok_and(|done| done.stale.is_empty())
 }
 
 /// Writes `text` over `path` in one rename, so a reader never sees half a file.
@@ -693,9 +1040,11 @@ pub fn compile_fixture(root: &Path) -> Result<Compiled, Vec<String>> {
         root,
         main_root: Path::new(""),
         payload: None,
+        source_checkout: false,
         check: false,
         loosened_by: None,
         approve: &|_, _| Ok(()),
+        resolves: &|_| Ok(()),
         only: None,
     })
 }

@@ -10,6 +10,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { globalConfigPath, projectConfigExists, writeGlobalConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
+import { linkReleaseTree, replaceFile } from '../helpers/link-release-tree.mjs';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 import { releaseTargetForHost } from '../../scripts/lib/release-targets.mjs';
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
@@ -31,7 +32,7 @@ export function removeTree(dir) {
 
 /**
  * Removes a state home (or a root holding one) that an `fgctl init`, upgrade or repair ran against. Its runtime tail
- * hands the event-store publish to a detached `fgos events sync` child that outlives the command and keeps writing
+ * hands the store publish to a detached `fgos store sync` child that outlives the command and keeps writing
  * into the state home, so the removal first waits for that child, through the process door's bounded wait.
  */
 export function removeStateHome(dir) {
@@ -61,18 +62,19 @@ export function activated(run) {
 }
 
 /**
- * Restamps a release directory into a new temp directory with a new digest computed
- * under the digest of the edited manifest, as the build computes it. Returns its dir and digest.
+ * Restamps a release directory into a new temp directory (files hard-linked, the manifest its own) with a new digest computed
+ * under the digest of the edited manifest, as the build computes it. Returns its dir and digest. An `edit` that
+ * changes another file of the tree does it through `replaceFile`.
  */
 export function restampRelease(fromDir, prefix, edit) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  fs.cpSync(fromDir, dir, { recursive: true });
+  linkReleaseTree(fromDir, dir);
   const manifestPath = path.join(dir, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   if (edit) edit(manifest, dir);
   delete manifest.artifactDigest;
   manifest.artifactDigest = computeArtifactDigest(manifest);
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+  replaceFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   return { dir, digest: manifest.artifactDigest };
 }
 
@@ -199,11 +201,16 @@ export function runFgctlRaw(args, { cwd, stateHome, env = {} } = {}) {
     ...env,
   };
   pinGlobalConfig(runEnv.HOME);
-  return spawnSync(FGCTL_BIN, args, {
+  const res = spawnSync(FGCTL_BIN, args, {
     cwd,
     env: runEnv,
     encoding: 'utf8',
   });
+  // A run that never started or was killed has no status and often no output; say which, or the red names no cause.
+  if (res.status === null) {
+    throw new Error(`fgctl ${args.join(' ')} gave no exit status: ${res.error?.message ?? `signal ${res.signal}`}\n${res.stderr ?? ''}`);
+  }
+  return res;
 }
 
 export function runFgctl(args, opts = {}) {

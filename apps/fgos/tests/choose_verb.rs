@@ -95,7 +95,7 @@ struct Scene {
 impl Scene {
     fn new(tag: &str, base_url: Option<String>) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-choose-verb-{tag}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -257,14 +257,8 @@ fn a_choose_call_records_the_models_answer_and_a_settle_records_the_final_pick()
     );
     assert!(settled.status.success(), "settle: {settled:?}");
 
-    let clone = fgos_event_store::clone::open(&scene.project())
-        .unwrap()
-        .unwrap();
-    let read = clone
-        .read_stream(&fgos_event_store::layout::StreamId::parse("project").unwrap())
-        .unwrap();
+    let read = crate::store_fixture::events(&scene.root.join("state"), &scene.project(), "project");
     let types: Vec<&str> = read
-        .sequence
         .iter()
         .filter_map(|e| e.event_type.strip_prefix("choice."))
         .collect();

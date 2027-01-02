@@ -3,8 +3,8 @@
 //! alias, and an unrecorded mismatch refuses them until `fgos doctor --fix` repairs the record.
 #![cfg(target_os = "linux")]
 
-use fgos_event_store::{identity::StoreIdentity, layout::Layout};
 use fgos_git::common_dir_identity;
+use fgos_store_open::{Layout, Record};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -97,7 +97,7 @@ impl Scene {
     /// A project clone of a bare remote with a private state root, this machine's identity and a topic branch.
     fn new(tag: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-renumbered-device-{tag}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed),
@@ -284,10 +284,10 @@ impl Scene {
         );
         self.writes_an_event();
 
-        let layout = Layout::from_common_dir(Some(&common)).unwrap();
-        let mut store = StoreIdentity::recorded(&layout).unwrap().unwrap();
-        store.common_dir_dev_ino = old.clone();
-        fs::write(layout.store(), serde_json::to_vec(&store).unwrap()).unwrap();
+        let layout = Layout::new(&common).unwrap();
+        let mut record = Record::read(&layout).unwrap().unwrap();
+        record.common_dir_dev_ino = old.clone();
+        fs::write(layout.record(), serde_json::to_vec(&record).unwrap()).unwrap();
         assert_eq!(
             common_dir_identity::journal_names(&common).unwrap(),
             std::slice::from_ref(&old)

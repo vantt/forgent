@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: component-authority
 workType: task
+source:
+  - discussion:ds-kfkfpfxwt3
 parent: p-imqzfvepfo
 goal: p-3mb6wnhusd
 ceiling: execute

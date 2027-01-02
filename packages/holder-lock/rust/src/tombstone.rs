@@ -234,7 +234,7 @@ mod windows_tests {
     use crate::{acquire, Acquire, Mode, Resource, Wait};
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-tombstone-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -331,7 +331,7 @@ mod sweep_tests {
 
     #[test]
     fn the_sweep_removes_owned_leftovers_and_keeps_every_other_entry() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-tombstone-sweep-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

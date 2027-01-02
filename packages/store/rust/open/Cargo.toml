@@ -1,0 +1,43 @@
+[package]
+name = "fgos-store-open"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# Opening: puts the adapters into the ports, converts an old store, and nothing else. Only a program's entry depends
+# on this crate; a component is handed an open ledger.
+[dependencies]
+fgos-store-core = { path = "../core" }
+fgos-store-sqlite = { path = "../sqlite" }
+fgos-store-git = { path = "../git" }
+fgos-git = { path = "../../../git/rust" }
+fgos-holder-lock = { path = "../../../holder-lock/rust" }
+fgos-message-bus = { path = "../../../message-bus/rust/service" }
+fgos-config = { path = "../../../config/rust" }
+fgos-identity = { path = "../../../identity/rust", default-features = false }
+fgos-durable-file = { path = "../../../durable-file/rust" }
+fgos-secrets = { path = "../../../secrets/rust" }
+# The merging component of the model, so its counterexamples are replayed on real stores.
+fgos-store-model = { path = "../model" }
+fgos-canonical-json = { path = "../../../canonical-json/rust" }
+# Which release is active and which processes still run, for the conversion.
+fgos-host-runtime = { path = "../../../host-runtime/rust" }
+fgos-process = { path = "../../../process/rust" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+# The tests hold a database the way another writer would.
+fgos-store-sqlite = { path = "../sqlite", features = ["test-support"] }
+fgos-process = { path = "../../../process/rust", features = ["test-support"] }
+fgos-secrets = { path = "../../../secrets/rust" }
+# The merging component of the model, so its counterexamples are replayed on real stores.
+fgos-store-model = { path = "../model" }

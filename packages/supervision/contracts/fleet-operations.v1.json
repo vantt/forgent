@@ -1,0 +1,19 @@
+{
+  "contract": { "id": "supervision/fleet-operations", "version": 1 },
+  "operations": [
+    {
+      "name": "supervision.room",
+      "kind": "query",
+      "meaning": "how many more leads the machine could take for the target project; a published number, not an admission",
+      "args": [],
+      "answer": ["freeLeads"]
+    },
+    {
+      "name": "supervision.open-plans",
+      "kind": "query",
+      "meaning": "the unfinished plans of the target project",
+      "args": [],
+      "answer": ["plans.id", "plans.status"]
+    }
+  ]
+}

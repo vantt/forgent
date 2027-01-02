@@ -1,0 +1,1 @@
+- Added: a branch land of a plan is refused `land-sibling-unlanded` while another origin branch of that plan, or origin's copy of the landing branch, holds commits that are on neither the target nor the landing branch; the refusal names each branch, its tip and its count.

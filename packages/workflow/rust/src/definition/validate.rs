@@ -9,6 +9,7 @@ use fgos_execution::js;
 use serde_json::{Map, Value};
 
 use super::guide::{self, GATE_MODES, RIGOR_ORDER};
+use super::laws::{NEW_UNDER, OWN};
 use super::steps::dependency_order;
 use super::{is_object, is_text, joined, text_of, trimmed, DefinitionError, ErrorClass};
 
@@ -46,6 +47,9 @@ const VALID_OPERATION_DISPATCH: [&str; 1] = ["human-only"];
 const INPUT_ENTRY_KEYS: [&str; 3] = ["step", "sameSeat", "label"];
 /// Who runs a workflow that chains by declared artifacts: a head persona role, or units on the case engine.
 pub const RUNNER_KINDS: [&str; 2] = ["role", "case"];
+/// When a workflow needs a person, as its `person` key says it: worked on together with one, or its result waits for
+/// one. A workflow without the key uses only the machine.
+pub const PERSON_KINDS: [&str; 2] = ["during", "after"];
 /// The only kind of new item an `output` may put out: items discovered while running, never chained into (DB7).
 const DISCOVERED_ITEMS: &str = "discoveredFrom";
 
@@ -743,7 +747,7 @@ pub fn validate_workflow(raw: &Value, source: Source) -> R<Value> {
 
 // ---- Chaining by declared artifacts ----
 // A workflow that is one hop of an item's chain declares what it takes in (`input`), what it puts out (`output`) and
-// who runs it (`runner`). The keys are optional and written only when present, so a workflow without them normalizes
+// who runs it (`runner`), and when it needs a person (`person`). The keys are optional and written only when present, so a workflow without them normalizes
 // to the same JSON and the same digest as before.
 
 /// `{ artifact, status }` with both non-empty, plus `stage` (a root stage) when `with_stage`.
@@ -851,7 +855,41 @@ fn normalize_runner(raw: &Value, label: &str) -> R<Value> {
     Ok(Value::Object(out))
 }
 
-/// The declared `input`, `output` and `runner` of a workflow, in that order, only those present.
+/// A directory a `new:` entry may name: relative, written out, outside `.fgos`.
+fn plain_directory(directory: &str) -> bool {
+    !directory.contains(['\\', '\0', '*', '?', '['])
+        && directory
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".." | ".fgos") && part.trim() == part)
+}
+
+/// `land: { scope: [...] }`: what the branch of the workflow's runner may land.
+fn normalize_land(raw: &Value, label: &str) -> R<Value> {
+    let entries = object(raw)
+        .filter(|map| map.keys().all(|key| key == "scope"))
+        .and_then(|map| map.get("scope"))
+        .and_then(Value::as_array)
+        .filter(|list| !list.is_empty());
+    let Some(entries) = entries else {
+        return fail(format!(
+            "{label} must be an object like {{ scope: [own, \"new:<directory>\"] }} with a non-empty list"
+        ));
+    };
+    for entry in entries {
+        let known = entry.as_str().is_some_and(|word| {
+            word == OWN || word.strip_prefix(NEW_UNDER).is_some_and(plain_directory)
+        });
+        if !known {
+            return fail(format!(
+                "{label}.scope entry {} must be \"{OWN}\" or \"{NEW_UNDER}<plain relative directory>\" outside .fgos",
+                js::json(entry)
+            ));
+        }
+    }
+    Ok(serde_json::json!({ "scope": entries }))
+}
+
+/// The declared `input`, `output`, `runner`, `person` and `land` of a workflow, in that order, only those present.
 fn normalize_chaining(raw: &Value, workflow_id: &str) -> R<Vec<(String, Value)>> {
     let label = |key: &str| format!("Workflow \"{workflow_id}\" {key}");
     let mut out = Vec::new();
@@ -866,6 +904,19 @@ fn normalize_chaining(raw: &Value, workflow_id: &str) -> R<Vec<(String, Value)>>
     }
     if let Some(runner) = raw.get("runner") {
         out.push(("runner".into(), normalize_runner(runner, &label("runner"))?));
+    }
+    if let Some(person) = raw.get("person") {
+        let Some(person) = person.as_str().filter(|p| PERSON_KINDS.contains(p)) else {
+            return fail(format!(
+                "{} must be one of [{}]",
+                label("person"),
+                joined(&PERSON_KINDS)
+            ));
+        };
+        out.push(("person".into(), Value::String(person.into())));
+    }
+    if let Some(land) = raw.get("land") {
+        out.push(("land".into(), normalize_land(land, &label("land"))?));
     }
     Ok(out)
 }

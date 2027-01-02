@@ -1,0 +1,10 @@
+job: classify a failed Store child
+kind: door
+severity: low
+patterns:
+  - store-child
+allowed:
+  - path: apps/fgos/src/invocation_doors.rs
+    count: 1
+debt: []
+reason: a detached seal or publish child has no caller to read its error, so a failure leaves a record whatever the verb's own classification is; the host records it where the doors leave an invocation, from the failure text the verb answered

@@ -53,7 +53,7 @@ mod wal_backed {
     }
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-worktree-crash-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
@@ -401,6 +401,164 @@ mod wal_backed {
         assert!(!lock.exists());
         assert_payload(&worker);
     }
+    /// What `git worktree add` leaves when it is killed: the registration locked with `reason`, with `head` in its
+    /// HEAD (`None`: not written yet, and no `.git` file either) and part of the checkout in place.
+    fn half_add(f: &Fixture, head: Option<&str>, reason: &str) -> (PathBuf, PathBuf) {
+        let worker = f.root.join("worker");
+        let admin = f.path.join(".git/worktrees/worker");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir(&worker).unwrap();
+        fs::write(admin.join("locked"), reason).unwrap();
+        let backlink = format!("{}\n", worker.join(".git").display());
+        fs::write(admin.join("gitdir"), backlink).unwrap();
+        if let Some(head) = head {
+            fs::write(admin.join("commondir"), "../..\n").unwrap();
+            let gitfile = format!("gitdir: {}\n", admin.display());
+            fs::write(worker.join(".git"), gitfile).unwrap();
+            fs::write(admin.join("HEAD"), format!("{head}\n")).unwrap();
+            fs::write(admin.join("index.lock"), "").unwrap();
+            fs::write(worker.join("binary"), [0]).unwrap();
+        }
+        (worker, admin)
+    }
+    /// Journals the creation `id` of `worker`, whose registration has the directory's name.
+    fn journal_creation(f: &Fixture, id: &str, worker: &Path, writer_is_dead: bool) {
+        f.attempt(
+            &f.scope(),
+            id,
+            OperationKind::WorktreeCreate {
+                path: worker.to_str().unwrap().into(),
+                registration: worker.file_name().unwrap().to_str().unwrap().into(),
+                branch: None,
+                session_id: None,
+            },
+        );
+        if writer_is_dead {
+            let record = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+            // Past the largest pid Linux gives out.
+            value["pid"] = serde_json::json!(4_200_000_u32);
+            fs::write(&record, serde_json::to_vec(&value).unwrap()).unwrap();
+        }
+    }
+    const SET_ASIDE: &str = ".git/fgos/git/set-aside-registrations";
+
+    fn closed_as_not_completed(f: &Fixture, id: &str, label: &str) {
+        let chain = Wal::open(&f.repo).unwrap().inspect(id).unwrap();
+        let Some(wal::Outcome::Worktree {
+            completed: false,
+            details,
+        }) = chain.outcome()
+        else {
+            panic!("{label}: {:?}", chain.outcome())
+        };
+        assert!(
+            details[0].ends_with(&format!("set-aside-registrations/{id}")),
+            "{label}: {details:?}"
+        );
+    }
+    #[test]
+    fn a_half_made_registration_of_a_dead_writer_is_set_aside_and_its_checkout_is_untouched() {
+        let zero = "0".repeat(40);
+        for head in [None, Some(zero.as_str()), Some("ref: refs/heads/half")] {
+            let f = Fixture::new();
+            git(&f.path, &["branch", "half"]);
+            let (worker, admin) = half_add(&f, head, "initializing");
+            journal_creation(&f, "half", &worker, true);
+            fs::write(worker.join("mine"), "somebody put this here").unwrap();
+            f.driver
+                .set_aside_half_made_registrations(&f.repo, vec![])
+                .unwrap();
+            assert!(!admin.exists(), "{head:?}");
+            let aside = f.path.join(SET_ASIDE).join("half");
+            assert_eq!(
+                fs::read_to_string(aside.join("locked")).unwrap(),
+                "initializing",
+                "{head:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(worker.join("mine")).unwrap(),
+                "somebody put this here",
+                "{head:?}"
+            );
+            if head.is_some() {
+                assert!(worker.join(".git").exists() && worker.join("binary").exists());
+            }
+            closed_as_not_completed(&f, "half", &format!("{head:?}"));
+            git(&f.path, &["worktree", "prune", "--expire", "now"]);
+            git(&f.path, &["gc", "--quiet", "--prune=now"]);
+            assert!(aside.join("gitdir").exists(), "{head:?}");
+            assert!(f
+                .driver
+                .inspect_worktree_orphans(&f.repo)
+                .unwrap()
+                .is_empty());
+        }
+    }
+    #[test]
+    fn one_half_made_registration_that_cannot_be_handled_does_not_hold_up_another() {
+        // Both ways round, so the refused one is read first in one of them.
+        for (refused, handled) in [("first", "second"), ("second", "first")] {
+            let f = Fixture::new();
+            for id in [refused, handled] {
+                let admin = f.path.join(".git/worktrees").join(id);
+                fs::create_dir_all(&admin).unwrap();
+                fs::write(admin.join("locked"), "initializing").unwrap();
+                journal_creation(&f, id, &f.root.join(id), true);
+            }
+            // A registration that is a link is refused.
+            let admin = f.path.join(".git/worktrees").join(refused);
+            let elsewhere = f.root.join("elsewhere");
+            fs::rename(&admin, &elsewhere).unwrap();
+            symlink(&elsewhere, &admin).unwrap();
+            f.driver
+                .set_aside_half_made_registrations(&f.repo, vec![])
+                .unwrap();
+            assert!(elsewhere.join("locked").exists() && admin.join("locked").exists());
+            assert!(!f.path.join(".git/worktrees").join(handled).exists());
+            closed_as_not_completed(&f, handled, handled);
+            let chain = Wal::open(&f.repo).unwrap().inspect(refused).unwrap();
+            assert!(chain.outcome().is_none());
+        }
+    }
+    #[test]
+    fn a_stop_between_setting_aside_and_closing_is_closed_by_the_next_call() {
+        let f = Fixture::new();
+        let (worker, admin) = half_add(&f, Some(f.tip.as_str()), "initializing");
+        journal_creation(&f, "half", &worker, true);
+        fs::create_dir_all(f.path.join(SET_ASIDE)).unwrap();
+        fs::rename(&admin, f.path.join(SET_ASIDE).join("half")).unwrap();
+        f.driver
+            .set_aside_half_made_registrations(&f.repo, vec![])
+            .unwrap();
+        closed_as_not_completed(&f, "half", "stopped");
+        assert!(worker.join("binary").exists());
+    }
+    #[test]
+    fn a_half_made_checkout_that_is_not_proven_dead_and_initializing_is_left_alone() {
+        for (label, reason, journalled, writer_is_dead) in [
+            ("the writer lives", "initializing", true, false),
+            ("no chain names it", "initializing", false, false),
+            ("the lock has another reason", "kept by hand", true, true),
+        ] {
+            let f = Fixture::new();
+            let (worker, admin) = half_add(&f, Some(f.tip.as_str()), reason);
+            if journalled {
+                journal_creation(&f, "half", &worker, writer_is_dead);
+            }
+            f.driver
+                .set_aside_half_made_registrations(&f.repo, vec![])
+                .unwrap();
+            assert!(worker.join("binary").exists(), "{label}");
+            assert!(admin.join("locked").exists(), "{label}");
+            if journalled {
+                let chain = Wal::open(&f.repo).unwrap().inspect("half").unwrap();
+                assert!(chain.outcome().is_none(), "{label}");
+            }
+        }
+    }
+
     #[test]
     fn killed_remove_and_partial_prune_are_owned_and_never_repeat_destroy() {
         for partial in [false, true] {
@@ -984,6 +1142,61 @@ mod wal_backed {
         }
     }
 
+    /// The discard of a generated branch's checkout: whatever its state, and no other checkout.
+    #[test]
+    fn discarding_a_generated_worktree_takes_only_a_linked_checkout_under_the_prefix() {
+        let f = Fixture::new();
+        let add = |name: &str, branch: &str| {
+            let path = f.root.join(name);
+            git(
+                &f.path,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    branch,
+                    path.to_str().unwrap(),
+                ],
+            );
+            path
+        };
+        let generated = add("generated", "gen/one");
+        let other = add("other", "work/one");
+        let detached = f.root.join("detached");
+        f.create(&detached);
+        // Dirty, holding a commit nobody has, and locked.
+        fs::write(generated.join("made"), "made").unwrap();
+        git(&generated, &["add", "made"]);
+        git(&generated, &["commit", "-qm", "made"]);
+        fs::write(generated.join("binary"), "dirty").unwrap();
+        git(&f.path, &["worktree", "lock", generated.to_str().unwrap()]);
+
+        let discard = |path: &Path, prefix: &str| {
+            f.driver
+                .discard_generated_worktree(&f.repo, vec![], path, prefix)
+        };
+        for (path, prefix) in [
+            (&f.path, "refs/heads/gen/"),
+            (&other, "refs/heads/gen/"),
+            (&detached, "refs/heads/gen/"),
+            (&f.root.join("absent"), "refs/heads/gen/"),
+            (&generated, "refs/heads/"),
+            (&generated, "refs/heads/gen"),
+        ] {
+            let cause = discard(path, prefix).unwrap_err().cause;
+            assert!(
+                cause.starts_with("worktree-discard-refused"),
+                "{} {prefix}: {cause}",
+                path.display()
+            );
+        }
+        assert!(other.exists() && detached.exists() && generated.exists());
+        discard(&generated, "refs/heads/gen/").unwrap();
+        assert!(!generated.exists());
+        assert!(!f.repo.common_dir().join("worktrees/generated").exists());
+    }
+
     #[test]
     fn committed_state_refuses_main_checkout_and_untouched_checkout_removes_cleanly() {
         let f = Fixture::new();
@@ -1239,8 +1452,12 @@ mod wal_backed {
         add_worktree(&f, "live");
         let wal = Wal::open(&f.repo).unwrap();
         // The finished backlog, written through the journal as `ensure_branch` leaves each chain.
-        for n in 0..FINISHED {
-            let next = Tip::Oid(f.tip.as_str().into());
+        // Each chain has its own id, so they are written side by side: the records are fsynced, and concurrent
+        // syncs share a journal commit, which one chain after another cannot.
+        const SEEDERS: usize = 32;
+        let (tip, object_format) = (f.tip.as_str(), f.repo.object_format());
+        let seed = |n: usize| {
+            let next = Tip::Oid(tip.into());
             let intent = Intent {
                 kind: OperationKind::RefUpdate { worktree: None },
                 request_digest: wal::canonical_digest(&n).unwrap(),
@@ -1248,7 +1465,7 @@ mod wal_backed {
                 resource_set: vec![format!("refs/heads/seed-{n}")],
                 authority_binding: "fixture".into(),
                 writer_identity: "fixture".into(),
-                object_format: f.repo.object_format(),
+                object_format,
                 expected: Tip::Absent,
                 next: next.clone(),
             };
@@ -1287,7 +1504,13 @@ mod wal_backed {
                 )
                 .unwrap();
             wal.append(&chain, Phase::PinReleased).unwrap();
-        }
+        };
+        std::thread::scope(|threads| {
+            for first in 0..SEEDERS {
+                let seed = &seed;
+                threads.spawn(move || (first..FINISHED).step_by(SEEDERS).for_each(seed));
+            }
+        });
         let real = RefName::parse("refs/heads/real").unwrap();
         let first = f
             .driver
@@ -1408,7 +1631,7 @@ mod topology {
 
     /// A main checkout `<root>/repo` with one commit and a linked worktree `<root>/linked`.
     fn repo_with_linked_worktree() -> (PathBuf, PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-worktree-topology-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

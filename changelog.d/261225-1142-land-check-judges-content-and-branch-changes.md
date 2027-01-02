@@ -1,0 +1,1 @@
+- Fixed: `fgos land` and the main-checkout catch-up no longer refuse `main-checkout-dirty-overlap` for a main-checkout file that changed only on the trunk since the branch started, or that already holds exactly the incoming content; the file is left untouched.

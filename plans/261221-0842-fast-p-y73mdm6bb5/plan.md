@@ -4,9 +4,6 @@ title: "fgos watcher tune takes --dir like every other verb, so a caller outside
 lane: fast
 status: withdrawn
 blockedBy: []
-base: 8cef143eef60aebbf9239d203360d2d9e6bc26ba
-lead: head:lead-forgent-261221-0842-fast-p-9f2a9
-host: fg-server-sqs7es
 source:
   - p-y73mdm6bb5
 footprint:

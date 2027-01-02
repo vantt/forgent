@@ -10,7 +10,7 @@ autotests = false
 
 [features]
 # The host provider (`fgos identity`) is the only part that needs the host
-# runtime. Libraries that only read or mint ids (Event Store, the node addon)
+# runtime. Libraries that only read or mint ids (Store, the node addon)
 # depend with `default-features = false` and never pull it in.
 default = ["provider"]
 provider = ["directory", "dep:fgos-host-runtime"]
@@ -49,6 +49,11 @@ fgos-convention = { path = "../../convention/rust" }
 [[test]]
 name = "attempt_writer_id"
 
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
+[[test]]
+name = "bridge"
+required-features = ["directory"]
+
 # named by `.github/workflows/process-containment.yml` (`--test confined_from_os`); re-executes itself
 [[test]]
 name = "confined_from_os"
@@ -61,6 +66,11 @@ required-features = ["directory"]
 # named by `.github/workflows/release-assets-check.yml` on Windows (with `attempt_writer_id` above)
 [[test]]
 name = "golden"
+
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
+[[test]]
+name = "live"
+required-features = ["directory"]
 
 # named by `.github/workflows/release-assets-check.yml` on Windows (with `attempt_writer_id` above)
 [[test]]

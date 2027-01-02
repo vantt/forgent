@@ -1,0 +1,1 @@
+- Fixed: a shaper can now record the answer to a question of its own discussion when the question names the discussion by its full directory name (`discussion:ds-<id>-<topic>#Q<n>`), instead of being refused with `answer-not-owner`.

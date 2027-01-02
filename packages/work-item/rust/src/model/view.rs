@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::event::{EdgeNote, Event, LinkChange, Links, ProposedEdge};
-use super::item::{Artifact, Claim, Item};
+use super::event::{EdgeNote, Event, LinkChange, Links, ProposedEdge, Widen, WidenOp};
+use super::item::{Artifact, Claim, Item, LiveWiden};
 use super::refusal::{code, Refusal};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +19,9 @@ pub struct View {
     pub versions: BTreeMap<String, String>,
     /// Target -> idempotency keys already recorded.
     pub keys: BTreeMap<String, BTreeSet<String>>,
+    /// Target -> keys of its appends and copies: recorded, so a replay adds nothing, and outside the version chain.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub appended_keys: BTreeMap<String, BTreeSet<String>>,
     /// Sequence of the last event applied.
     pub sequence: u64,
     /// Every take that differed from the order's advice, in event order (`query deviations`).
@@ -55,7 +58,78 @@ pub struct RecordedDeviation {
     pub why: String,
 }
 
+/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>` or of a short id `ds-<id>`; `None` without one.
+pub fn discussion_id(dir: &str) -> Option<String> {
+    let mut parts = dir.splitn(3, '-');
+    let (ds, id) = (parts.next()?, parts.next()?);
+    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
+}
+
+/// The short address `discussion:ds-<id>` of a discussion named by either of its address forms.
+pub fn short_address(address: &str) -> Option<String> {
+    let id = discussion_id(address.strip_prefix("discussion:")?)?;
+    Some(format!("discussion:{id}"))
+}
+
+/// Whether two addresses name one artifact: the same text, or two forms (`discussion:ds-<id>`,
+/// `discussion:ds-<id>-<topic>`) of one discussion.
+pub fn same_artifact(a: &str, b: &str) -> bool {
+    a == b || short_address(a).is_some_and(|short| short_address(b) == Some(short))
+}
+
 impl View {
+    /// The facts of `address`: its own entry, else, for a discussion, the short address's, else any form's.
+    pub fn artifact(&self, address: &str) -> Option<&Artifact> {
+        self.artifacts
+            .get(address)
+            .or_else(|| self.artifacts.get(&short_address(address)?))
+            .or_else(|| {
+                self.artifacts
+                    .iter()
+                    .find_map(|(key, a)| same_artifact(key, address).then_some(a))
+            })
+    }
+
+    /// The address the claim of the artifact `address` names is recorded under: its own when it holds one, else
+    /// the other form of the same discussion that does.
+    pub fn claim_address(&self, address: &str) -> Option<&str> {
+        let claimed = |key: &str, a: &Artifact| a.claim.is_some() && same_artifact(key, address);
+        self.artifacts
+            .get_key_value(address)
+            .filter(|(key, a)| claimed(key, a))
+            .or_else(|| self.artifacts.iter().find(|(key, a)| claimed(key, a)))
+            .map(|(key, _)| key.as_str())
+    }
+
+    /// The claim of the artifact `address` names, under whichever form of it holds one.
+    pub fn claim_of(&self, address: &str) -> Option<&Claim> {
+        self.artifacts
+            .get(self.claim_address(address)?)?
+            .claim
+            .as_ref()
+    }
+
+    /// A discussion is one item under either form of its address: what was just recorded on `address` (status and
+    /// pin) stands on every form, and the short address holds it for a form that has no entry yet.
+    fn mirror(&mut self, address: &str) {
+        let Some(short) = short_address(address) else {
+            return;
+        };
+        let Some(from) = self.artifacts.get(address).cloned() else {
+            return;
+        };
+        self.artifact_mut(&short);
+        for (key, a) in &mut self.artifacts {
+            if key != address && same_artifact(key, address) {
+                a.status.clone_from(&from.status);
+                a.reason.clone_from(&from.reason);
+                a.lifts.clone_from(&from.lifts);
+                a.host.clone_from(&from.host);
+                a.prefer_host.clone_from(&from.prefer_host);
+            }
+        }
+    }
+
     /// A view rebuilt from zero.
     pub fn fold<I: IntoIterator<Item = (u64, Event)>>(events: I) -> Self {
         let mut view = Self::default();
@@ -81,8 +155,20 @@ impl View {
     pub fn apply_converging(&mut self, sequence: u64, event: &Event) -> bool {
         let target = event.target();
         let envelope = event.envelope();
+        if event.is_append() {
+            let fresh = !self.key_seen(target, &envelope.idempotency_key);
+            if fresh {
+                self.apply(sequence, event);
+            }
+            self.sequence = self.sequence.max(sequence);
+            return fresh;
+        }
+        // Only the chain's own keys judge a write of the chain: a release that knows no append records none.
         if envelope.base_version != self.version(target)
-            || self.key_seen(target, &envelope.idempotency_key)
+            || self
+                .keys
+                .get(target)
+                .is_some_and(|keys| keys.contains(&envelope.idempotency_key))
         {
             self.sequence = self.sequence.max(sequence);
             return false;
@@ -92,13 +178,28 @@ impl View {
         self.version(target) != before
     }
 
+    /// Applies `events` in order, each judged as [`Self::apply_converging`] judges it, or none of them: the view is
+    /// left as it was when any one would be dropped.
+    pub fn apply_all_converging(&mut self, events: &[Event]) -> bool {
+        let mut next = self.clone();
+        for event in events {
+            if !next.apply_converging(next.sequence + 1, event) {
+                return false;
+            }
+        }
+        *self = next;
+        true
+    }
+
     /// The target's version: the key of the last accepted event on it, empty before the first.
     pub fn version(&self, target: &str) -> &str {
         self.versions.get(target).map_or("", String::as_str)
     }
 
     pub fn key_seen(&self, target: &str, key: &str) -> bool {
-        self.keys.get(target).is_some_and(|keys| keys.contains(key))
+        [&self.keys, &self.appended_keys]
+            .iter()
+            .any(|held| held.get(target).is_some_and(|keys| keys.contains(key)))
     }
 
     /// Apply one event. An event at or before the view's sequence is already folded and is skipped, so reading
@@ -108,6 +209,13 @@ impl View {
             return;
         }
         self.sequence = sequence;
+        if event.is_append() {
+            self.appended_keys
+                .entry(event.target().to_string())
+                .or_default()
+                .insert(event.envelope().idempotency_key.clone());
+            return;
+        }
         let touched = match event {
             Event::Created(e) => self.create(e),
             Event::ArtifactStatusSet(e) => {
@@ -120,6 +228,7 @@ impl View {
                         a.status = Some(e.status.clone());
                         a.reason = e.reason.clone();
                         a.lifts = e.lifts.clone();
+                        self.mirror(&e.artifact);
                     }
                 }
                 true
@@ -131,7 +240,9 @@ impl View {
                     base: e.base.clone(),
                     claim_ref: e.claim_ref.clone(),
                     epoch: e.epoch.unwrap_or(0),
+                    id: e.claim_id.clone(),
                 });
+                self.mirror(&e.artifact);
                 if let Some(d) = &e.deviation {
                     self.deviations.push(RecordedDeviation {
                         artifact: e.artifact.clone(),
@@ -156,6 +267,10 @@ impl View {
                 if let Some(v) = &e.prefer_host {
                     a.prefer_host = v.clone();
                 }
+                if let Some(widen) = &e.widen {
+                    apply_widen(&mut a.widens, widen);
+                }
+                self.mirror(&e.artifact);
                 true
             }
             Event::Imported(e) => self.import(e),
@@ -176,7 +291,7 @@ impl View {
     fn stale_epoch(&self, e: &super::event::ArtifactStatusSet) -> Option<StaleEpochEvent> {
         let seen = e.envelope.claim_epoch?;
         let base = e.artifact.split('#').next().unwrap_or(&e.artifact);
-        let claim = self.artifacts.get(base)?.claim.as_ref()?;
+        let claim = self.claim_of(base)?;
         (seen < claim.epoch && e.envelope.writer.machine != claim.host).then(|| StaleEpochEvent {
             artifact: e.artifact.clone(),
             status: e.status.clone(),
@@ -190,17 +305,30 @@ impl View {
     }
 
     fn artifact_mut(&mut self, address: &str) -> &mut Artifact {
-        self.artifacts
-            .entry(address.to_string())
-            .or_insert_with(|| Artifact {
+        // A form that enters the view after the other one starts from what the discussion already holds.
+        let known = short_address(address)
+            .and_then(|short| self.artifacts.get(&short))
+            .filter(|_| !self.artifacts.contains_key(address))
+            .map(|a| Artifact {
                 address: address.to_string(),
-                status: None,
-                reason: None,
-                lifts: None,
                 claim: None,
                 imported_blob: None,
-                host: None,
-                prefer_host: None,
+                ..a.clone()
+            });
+        self.artifacts
+            .entry(address.to_string())
+            .or_insert_with(|| {
+                known.unwrap_or_else(|| Artifact {
+                    address: address.to_string(),
+                    status: None,
+                    reason: None,
+                    lifts: None,
+                    claim: None,
+                    imported_blob: None,
+                    host: None,
+                    prefer_host: None,
+                    widens: Vec::new(),
+                })
             })
     }
 
@@ -241,6 +369,7 @@ impl View {
             value: Default::default(),
             host: None,
             prefer_host: None,
+            intent: None,
         };
         self.items.insert(e.id.clone(), item);
         true
@@ -475,10 +604,27 @@ impl View {
                 if let Some(v) = &e.prefer_host {
                     item.prefer_host = v.clone();
                 }
+                if let Some(v) = &e.intent {
+                    item.intent = v.clone();
+                }
             }
             _ => return false,
         }
         true
+    }
+}
+
+/// The live widens: an add replaces the earlier one of the same phase and path, a withdrawal removes it.
+fn apply_widen(live: &mut Vec<LiveWiden>, widen: &Widen) {
+    for path in &widen.paths {
+        live.retain(|held| !(held.phase == widen.phase && held.path == *path));
+        if widen.op == WidenOp::Add {
+            live.push(LiveWiden {
+                phase: widen.phase.clone(),
+                path: path.clone(),
+                reason: widen.reason.clone(),
+            });
+        }
     }
 }
 

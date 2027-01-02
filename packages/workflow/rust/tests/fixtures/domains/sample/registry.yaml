@@ -6,5 +6,13 @@ workflowFor:
     "discussion:settled": { should: sample/plan, reason: a settled discussion is planned }
     "plan:ready": { should: sample/deliver, reason: a ready plan is delivered }
     "plan:done": { should: sample/retro, mayInstead: [sample/cleanup, none], reason: a delivered plan is looked back on }
+    # A second chain, five phases long, with a person in two of them and a sign-off at its end.
+    "request:new": { should: sample/brief, reason: a request is agreed with its asker first }
+    "brief:agreed": { should: sample/draft, reason: an agreed brief is written }
+    "copy:drafted": { should: sample/check, reason: a draft is checked before an editor reads it }
+    "copy:checked": { should: sample/edit, reason: checked copy is edited with its author }
+    "copy:final": { should: sample/publish, reason: final copy is published }
   bug:
     "item:init": { should: sample/shape, reason: a bug is talked through first }
+  notice:
+    "copy:drafted": { should: sample/edit, reason: a notice goes to the editor unchecked }

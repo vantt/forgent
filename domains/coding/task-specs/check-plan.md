@@ -34,12 +34,5 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
 ## Verify-template
 - N/A — a read of the plan against the repo; it runs no phase's `verify`.
 
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A fact the read needs cannot be resolved from context in hand | consult (sync) | researcher | consult | finding |
-| No trigger matches | — write `result-1.json` and `report-1.md` to the claim path — | | | |
-
-As a dispatched reviewer it writes only those two files at the claim path the prompt names; its caller acts on
-the verdict.
+As a dispatched reviewer it writes only the two files at the claim path the prompt names; its caller acts on the
+verdict.

@@ -13,7 +13,7 @@
       "code": "replayed-key",
       "category": "conflict",
       "verbs": ["add", "set", "link", "import", "claim"],
-      "when": "The idempotencyKey was already recorded for this target.",
+      "when": "The idempotencyKey was already recorded for this target, or is the reserved word never.",
       "carries": ["idempotencyKey"]
     },
     {
@@ -29,6 +29,41 @@
       "verbs": ["set", "link", "show", "import", "claim"],
       "when": "No item or artifact with this id/ref exists in the fold (including a link target that does not exist).",
       "carries": ["id"]
+    },
+    {
+      "code": "plan-rows-not-closable",
+      "category": "conflict",
+      "verbs": ["set"],
+      "when": "set plan:<dir> --status done met a cited row that cannot close: the status table has no way from its status to done, or the record does not hold it. Nothing is written. rows lists every such row with its code and the command that settles it.",
+      "carries": ["ref", "rows"]
+    },
+    {
+      "code": "plan-not-on-trunk",
+      "category": "not-found",
+      "verbs": ["set"],
+      "when": "set plan:<dir> --status done found no plans/<dir>/plan.md at the trunk tip it read (origin's, else the last fetched one). Land the plan first.",
+      "carries": ["path", "tip"]
+    },
+    {
+      "code": "plan-source-invalid",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "The plan.md on the trunk has no readable frontmatter, its source is not a list of strings, or an entry is shaped like a backlog id and is none.",
+      "carries": ["path", "detail"]
+    },
+    {
+      "code": "plan-keep-open-invalid",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "keepOpen of the plan.md on the trunk is not a list of strings, or names an entry that is not a backlog id of the plan's own source.",
+      "carries": ["path", "detail"]
+    },
+    {
+      "code": "trunk-unreadable",
+      "category": "unexpected",
+      "verbs": ["set"],
+      "when": "The trunk tip a close reads the plan from could not be read from the repository, or the repository has a remote and neither a fetched nor a last fetched tip of origin is known.",
+      "carries": ["detail"]
     },
     {
       "code": "unknown-layer-c",
@@ -115,6 +150,20 @@
       "carries": ["host"]
     },
     {
+      "code": "host-unknown",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A --host or --prefer-host value is neither the id nor the short name of a machine this one knows. `known` lists those it knows; `detail` is present when origin's presence could not be read, so short names of other machines were not available.",
+      "carries": ["host", "known", "detail"]
+    },
+    {
+      "code": "host-ambiguous",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "The short name given to --host or --prefer-host is the name of more than one machine; name one of the ids.",
+      "carries": ["host", "ids"]
+    },
+    {
       "code": "host-change-refused",
       "category": "conflict",
       "verbs": ["set"],
@@ -163,6 +212,69 @@
       "carries": ["ceiling"]
     },
     {
+      "code": "intent-owner-only",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "--intent is given by a caller that is neither a person nor the secretary passing on the owner's word. Nothing is written.",
+      "carries": ["id"]
+    },
+    {
+      "code": "intent-unknown",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "The --intent word is not in the intents of work-item-vocabulary.v2.json.",
+      "carries": ["intent"]
+    },
+    {
+      "code": "intent-needs-done-when",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "--intent plan on a row whose file has no Done when section: a planner could not claim the row.",
+      "carries": ["id"]
+    },
+    {
+      "code": "text-moved",
+      "category": "conflict",
+      "verbs": ["set"],
+      "when": "--replace: the old sentence does not occur in the section. Nothing is written; current is the section as it reads.",
+      "carries": ["id", "section", "current"]
+    },
+    {
+      "code": "text-ambiguous",
+      "category": "conflict",
+      "verbs": ["set"],
+      "when": "--replace: the old sentence occurs more than once in the section. Nothing is written; current is the section as it reads.",
+      "carries": ["id", "section", "current"]
+    },
+    {
+      "code": "text-empty",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A text command gave no text, or an empty old sentence. Nothing is written.",
+      "carries": []
+    },
+    {
+      "code": "text-unclosed-fence",
+      "category": "validation",
+      "verbs": ["add", "set", "import"],
+      "when": "The text would open a fenced block it never closes. Nothing is written.",
+      "carries": []
+    },
+    {
+      "code": "row-file-broken",
+      "category": "conflict",
+      "verbs": ["set", "show"],
+      "when": "A row not copied into the record has a file that cannot be read as one row's: unreadable, without frontmatter, or one of two. Nothing is written.",
+      "carries": ["id", "detail"]
+    },
+    {
+      "code": "intent-item-only",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "--intent is given with a plan or discussion address. Nothing is written.",
+      "carries": ["ref"]
+    },
+    {
       "code": "not-a-goal",
       "category": "validation",
       "verbs": ["set"],
@@ -205,38 +317,45 @@
       "carries": ["id"]
     },
     {
-      "code": "event-store-unsupported-platform",
+      "code": "lifts-not-checkable",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A phase is set parked with a --lifts that the keeper cannot check: anything but owner question ids (q-<id>), plan directories and backlog rows (p-/tsk-) joined by `,`, `and` or `+`. Nothing is written.",
+      "carries": ["lifts", "accepted"]
+    },
+    {
+      "code": "store-unsupported-platform",
       "category": "precondition",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: the platform is not Linux.",
+      "when": "Passed through from the Store: the platform is not Linux.",
       "passThrough": true
     },
     {
-      "code": "event-store-no-repository",
+      "code": "store-no-repository",
       "category": "precondition",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: no repository to hold the store.",
+      "when": "Passed through from the Store: no repository to hold the store.",
       "passThrough": true
     },
     {
-      "code": "event-store-lock-timeout",
+      "code": "store-lock-timeout",
       "category": "lock-timeout",
       "verbs": ["add", "set", "link", "import", "claim"],
-      "when": "Passed through from the Event Store: an append or seal lock was not obtained in time.",
+      "when": "Passed through from the Store: an append or seal lock was not obtained in time.",
       "passThrough": true
     },
     {
-      "code": "event-store-integrity",
+      "code": "store-integrity",
       "category": "corrupt-log",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: a read found a broken chain or seal.",
+      "when": "Passed through from the Store: a read found a broken chain or seal.",
       "passThrough": true
     },
     {
-      "code": "event-store-io",
+      "code": "store-io",
       "category": "unexpected",
       "verbs": ["*"],
-      "when": "Passed through from the Event Store: an I/O failure.",
+      "when": "Passed through from the Store: an I/O failure.",
       "passThrough": true
     }
   ]

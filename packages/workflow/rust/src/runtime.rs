@@ -194,6 +194,10 @@ pub fn settle_record(
             .cloned()
             .unwrap_or(json!(0)),
     );
+    // The case waits for the lead's answer to this run before the activity runs again.
+    if js::truthy(result.get("wrongBrief")) {
+        settle.insert("wrongBrief".into(), json!(true));
+    }
     if js::truthy(result.get("frameExhausted")) {
         settle.insert("frameExhausted".into(), json!(true));
     }
@@ -208,7 +212,7 @@ pub fn settle_record(
     Value::Object(settle)
 }
 
-/// Record a settle on the ledger of the case `hold` holds, once, and let go of the binding the ledger shows for the
+/// Record a settle on the ledger of the case `hold` holds, once per reservation, and let go of the binding the ledger shows for the
 /// reservation's worktree (the unbind waits for a quiet attempt). A settle already on the ledger is not appended again,
 /// except that a real settle follows a `not-started` release: the projection reads the later settle, and only the
 /// first one unbinds. Whether the settle was appended now.
@@ -372,6 +376,13 @@ pub fn gate_mode_of_step(events: &[Value], step_id: &str) -> Option<&'static str
             "consent"
         }
     };
+    // A step parked on a worker's wrong-brief claim is answered in input mode, gate of the guide or not.
+    if let Some(mode) = parks_of(events, step_id)
+        .last()
+        .and_then(|e| str_of(payload(e), "mode"))
+    {
+        return Some(if mode == "input" { "input" } else { "consent" });
+    }
     let state = crate::ledger::project_workflow_state(events);
     let gate = state
         .get("steps")

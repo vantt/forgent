@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Store ledger declaration v1",
+  "description": "What a component tells the store about its event types and ledgers. The document lives in the component's own contract file and is handed in by the program that opens the store. A document without `ledgers` stands for the ledger `project` and one `project:<domain>` per domain of its types, each synced with peers, durable in git, kept forever and ordered. A ledger no document declares and the store has not recorded is synced with peers, has no durable place and is never pruned. Rules a schema cannot state: a dotted type starts with its domain; types are unique across documents; documents that declare one ledger agree on its four values and its window and name different folds; a `period` is at most `keep`. A `git-window` ledger has, everywhere but in its declaration, the values `durable: none`, `keep: forever`, `state: mergeable`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "types"],
+  "properties": {
+    "v": { "const": 1 },
+    "types": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "domain", "schemaVersion", "sealOnWrite"],
+        "properties": {
+          "type": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+          "domain": { "type": "string", "pattern": "^[a-z0-9-]+$", "not": { "const": "store" } },
+          "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "scope": { "const": "project" },
+          "sealOnWrite": {
+            "type": "boolean",
+            "description": "The writer of such an event wants it in the durable place without waiting."
+          }
+        }
+      }
+    },
+    "ledgers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ledger"],
+        "properties": {
+          "ledger": { "type": "string", "pattern": "^project(:[a-z0-9]([a-z0-9-]{0,126}[a-z0-9])?)?$" },
+          "sync": {
+            "enum": ["peers", "machine"],
+            "default": "peers",
+            "description": "`machine`: never sent to another machine."
+          },
+          "durable": {
+            "enum": ["git", "none", "git-window"],
+            "default": "git",
+            "description": "The durable place outside this machine's disk. `git-window`: git keeps only a recent window of the ledger."
+          },
+          "keep": {
+            "oneOf": [{ "const": "forever" }, { "type": "integer", "minimum": 1, "maximum": 4294967295 }],
+            "default": "forever",
+            "description": "`forever`, or the number of days events are kept before a floor replaces them; for `git-window`, the number of days git keeps them at least."
+          },
+          "period": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295,
+            "description": "Only with `git-window`: the days one ref is appended to. From 1 to `keep`, which is the default."
+          },
+          "state": {
+            "enum": ["ordered", "mergeable"],
+            "default": "ordered",
+            "description": "`mergeable`: the same events give the same state in any order, and one event applied twice changes nothing."
+          },
+          "folds": {
+            "type": "array",
+            "description": "The kept states of this ledger; several components may each add their own.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "ruleVersion"],
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_-]*$" },
+                "ruleVersion": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+                "fields": {
+                  "type": "array",
+                  "description": "The fields of a kept row that can be filtered and sorted by.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "type"],
+                    "properties": {
+                      "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_-]*$" },
+                      "type": { "enum": ["text", "integer", "boolean"] }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": { "required": ["keep"], "properties": { "keep": { "type": "integer" } } },
+            "then": {
+              "required": ["durable", "state"],
+              "properties": { "durable": { "enum": ["none", "git-window"] }, "state": { "const": "mergeable" } }
+            }
+          },
+          {
+            "if": { "required": ["durable"], "properties": { "durable": { "const": "git-window" } } },
+            "then": {
+              "required": ["keep", "state", "folds"],
+              "properties": {
+                "ledger": { "pattern": "^project:" },
+                "keep": { "type": "integer" },
+                "state": { "const": "mergeable" },
+                "folds": { "minItems": 1 }
+              }
+            }
+          },
+          {
+            "if": { "required": ["period"] },
+            "then": {
+              "required": ["durable"],
+              "properties": { "durable": { "const": "git-window" } }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

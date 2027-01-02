@@ -1,7 +1,7 @@
 //! The ticket of a long verb a head asks through its request socket (`land`, `run`, `supervisor widen`, a planner's
 //! `session start`): the file under `<project>/.fgos/runtime/head-tickets/<head>/<id>.json` the request route writes
 //! (`running`), the detached runner (`fgos internal head-ticket --ticket <file>`) settles (`done` or `failed`), and
-//! `request result` reads. The shape is `head-request.v1.json`'s ticket; a ticket an older writer left is read the
+//! `ticket` reads. The shape is `head-request.v1.json`'s ticket; a ticket an older writer left is read the
 //! same way. Nothing here starts a process: the route and the runner in the host bring their own.
 
 use std::path::{Path, PathBuf};
@@ -18,11 +18,13 @@ const STDERR_TAIL_LINES: usize = 12;
 const RESULT_MAX_CHARS: usize = 20_000;
 /// The most tickets a list shows, newest first.
 const LIST_MAX: usize = 50;
+/// How many settled tickets a list shows beside the running ones.
+const LIST_SETTLED: usize = 5;
 /// How often a waiting read looks again, and how often it reports a status line.
 const RESULT_POLL: Duration = Duration::from_millis(200);
 const RESULT_STATUS_INTERVAL_MS: i64 = 10_000;
-/// How long `request result --wait` waits at most: unconfined, and through the socket route (under its verb bound).
-pub const RESULT_WAIT_MAX_S: f64 = 110.0;
+/// How long `ticket wait` waits when the caller names no `--timeout`, and at most.
+pub const RESULT_WAIT_MAX_S: f64 = 7200.0;
 pub const ROUTE_RESULT_WAIT_MAX_S: f64 = 50.0;
 /// The exit of a `run` that ended with no outcome line.
 const RUN_ENDED_WITHOUT_OUTCOME_EXIT: i32 = 11;
@@ -280,6 +282,10 @@ fn run_outcome_reason(data: &Value) -> Option<String> {
                 });
             }
         }
+        // A seat that passed says nothing about why the run did not.
+        if r["outcome"] == "pass" {
+            continue;
+        }
         let classification = &r["runResult"]["classification"];
         if let Some(reason) = text_of(classification["outcome"].get("reason"))
             .or_else(|| text_of(classification["failure"].get("code")))
@@ -491,7 +497,7 @@ pub fn wake_line(done: &Value) -> String {
         _ => String::new(),
     };
     format!(
-        "ticket {id} ({}) {}{code}; read it with fgos request result {id}",
+        "ticket {id} ({}) {}{code}; read it with fgos ticket wait {id}",
         done["verb"].as_str().unwrap_or_default(),
         done["state"].as_str().unwrap_or_default()
     )
@@ -569,6 +575,40 @@ fn slot_wait_ahead(own_progress_file: &Path, own: &Value) -> usize {
     count
 }
 
+/// One line saying what `role` waits for: its oldest running ticket, the time it has run, its phase and, when the
+/// run is queued, what it is queued behind. `None` with no running ticket.
+pub fn waiting_line(project_root: &Path, role: &str, now_ms: i64) -> Option<String> {
+    let dir = ticket_dir(project_root, role).ok()?;
+    let mut running: Vec<(i64, Value)> = std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|entry| read_file(&entry.path()))
+        .filter(|ticket| ticket["state"] == "running")
+        .map(|ticket| (ms_of(&ticket["startedAt"]).unwrap_or(now_ms), ticket))
+        .collect();
+    running.sort_by_key(|(started, _)| *started);
+    let (started, ticket) = running.first()?;
+    let id = ticket["id"].as_str()?;
+    let mut line = format!(
+        "waiting on {} {} {}",
+        ticket["verb"].as_str().unwrap_or("ticket"),
+        id,
+        duration_text(now_ms - started)
+    );
+    if let Some(progress) = read_progress(&dir.join(format!("{id}.progress"))) {
+        for key in ["phase", "waitingOn"] {
+            if let Some(text) = progress[key].as_str().filter(|t| !t.is_empty()) {
+                line.push_str(&format!(", {}", text.replace(['\r', '\n'], " ")));
+            }
+        }
+    }
+    if running.len() > 1 {
+        line.push_str(&format!(" (+{} more)", running.len() - 1));
+    }
+    Some(line)
+}
+
 fn status_line(ticket: &Value, progress: Option<&Value>, elapsed: &str) -> String {
     let state = ticket["state"].as_str().unwrap_or_default();
     let base = format!(
@@ -605,7 +645,7 @@ fn status_line(ticket: &Value, progress: Option<&Value>, elapsed: &str) -> Strin
     format!("{base}{detail}")
 }
 
-/// What `request result` shows of a ticket as stored, its progress while it runs and the assignment of its unit run
+/// What `ticket` shows of a ticket as stored, its progress while it runs and the assignment of its unit run
 /// (read through `assignment`).
 pub fn view(
     ticket: &Value,
@@ -680,7 +720,136 @@ pub fn view(
         "status".into(),
         json!(status_line(ticket, progress.as_ref(), &elapsed)),
     );
+    view.insert("elapsed".into(), json!(elapsed));
+    if let Some(target) = target_of(ticket) {
+        view.insert("target".into(), json!(target));
+    }
+    // A verb that did not end well names its log, so the reader opens it instead of looking for it.
+    let log = ticket_dir.join(format!("{}.log", ticket["id"].as_str().unwrap_or_default()));
+    if exit_of(&Value::Object(view.clone())) == EXIT_FAILED && log.is_file() {
+        view.insert("log".into(), json!(log));
+    }
     Value::Object(view)
+}
+
+/// What the ticket's verb works on: the branch it lands, or the name of the worktree it runs in.
+fn target_of(ticket: &Value) -> Option<String> {
+    let argv: Vec<&str> = ticket["argv"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let flag = |name: &str| {
+        argv.iter()
+            .position(|w| *w == name)
+            .and_then(|at| argv.get(at + 1))
+            .copied()
+    };
+    if let Some(branch) = flag("--branch") {
+        return Some(branch.to_string());
+    }
+    let worktree = flag("--worktree").or_else(|| ticket["cwd"].as_str())?;
+    Path::new(worktree)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
+/// The exits of `fgos ticket wait`: the verb ended well, it failed or a check is red, or it is still running.
+pub const EXIT_SETTLED: i32 = 0;
+pub const EXIT_FAILED: i32 = 1;
+pub const EXIT_RUNNING: i32 = 2;
+
+/// The outcome a ticket's view says.
+pub fn exit_of(view: &Value) -> i32 {
+    match view["state"].as_str() {
+        Some("running") => EXIT_RUNNING,
+        Some("done")
+            if view.get("exit").is_none_or(|e| e.as_i64() == Some(0))
+                && view["result"]["passed"] != false
+                && view["result"]["green"] != false =>
+        {
+            EXIT_SETTLED
+        }
+        _ => EXIT_FAILED,
+    }
+}
+
+/// The most of a failure message one line carries.
+const LINE_MESSAGE_CHARS: usize = 300;
+
+/// One ticket in one line: what, on what, how it stands and, when it did not end well, why and where to read.
+pub fn line(view: &Value) -> String {
+    let text = |key: &str| view[key].as_str().unwrap_or_default();
+    let mut line = format!("{} {}", text("id"), text("verb"));
+    if !text("target").is_empty() {
+        line.push_str(&format!(" · {}", text("target")));
+    }
+    let elapsed = text("elapsed");
+    match exit_of(view) {
+        EXIT_RUNNING => {
+            line.push_str(&format!(" · running {elapsed}"));
+            for key in ["phase", "waitingOn"] {
+                if let Some(now) = view["progress"][key].as_str().filter(|t| !t.is_empty()) {
+                    line.push_str(&format!(" · {now}"));
+                }
+            }
+            if let Some(ahead) = view["progress"]["ahead"].as_u64() {
+                line.push_str(&format!(" · {ahead} ahead"));
+            }
+        }
+        EXIT_SETTLED => line.push_str(&format!(" · done after {elapsed}")),
+        _ => {
+            let how = if view["state"] == "done" {
+                "RED"
+            } else {
+                "FAILED"
+            };
+            line.push_str(&format!(" · {how} after {elapsed}"));
+            if let Some(exit) = view["exit"].as_i64() {
+                line.push_str(&format!(" · exit {exit}"));
+            }
+            let red: Vec<&str> = view["result"]["checks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| c["exit"].as_i64() != Some(0))
+                .filter_map(|c| c["name"].as_str())
+                .collect();
+            if !red.is_empty() {
+                line.push_str(&format!(" · red: {}", red.join(", ")));
+            }
+            let why: String = [text("code"), text("message")]
+                .iter()
+                .filter(|t| !t.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join(": ")
+                .chars()
+                .take(LINE_MESSAGE_CHARS)
+                .collect();
+            if !why.is_empty() {
+                line.push_str(&format!(" · {}", why.replace(['\r', '\n'], " ")));
+            }
+            if !text("log").is_empty() {
+                line.push_str(&format!(" · log {}", text("log")));
+            }
+        }
+    }
+    if !text("unitRunId").is_empty() {
+        line.push_str(&format!(" · {}", text("unitRunId")));
+    }
+    line
+}
+
+/// What `fgos ticket` prints for a read, and its exit: one line per ticket; a list always exits 0.
+pub fn answer_of(data: &Value) -> (String, i32) {
+    match data["tickets"].as_array() {
+        Some(tickets) if tickets.is_empty() => ("no tickets\n".into(), EXIT_SETTLED),
+        Some(tickets) => (
+            tickets.iter().map(|t| line(t) + "\n").collect(),
+            EXIT_SETTLED,
+        ),
+        None => (line(data) + "\n", exit_of(data)),
+    }
 }
 
 fn now_ms() -> i64 {
@@ -689,7 +858,7 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// `request result` over the tickets in `dir`: without an id the newest [`LIST_MAX`] as `{tickets}`; with one, its
+/// `ticket` over the tickets in `dir`: without an id the newest [`LIST_MAX`] as `{tickets}`; with one, its
 /// view, read again every [`RESULT_POLL`] while it runs until `wait_s` (at most `max_wait_s`) has passed, with a
 /// status line to `on_status` every ten seconds of waiting.
 pub fn read(
@@ -714,6 +883,14 @@ pub fn read(
         };
         tickets.sort_by_key(|t| std::cmp::Reverse(started(t)));
         tickets.truncate(LIST_MAX);
+        // Every running ticket, and only the newest few settled ones.
+        let mut settled = 0;
+        tickets.retain(|t| {
+            t["state"] == "running" || {
+                settled += 1;
+                settled <= LIST_SETTLED
+            }
+        });
         let now = now_ms();
         let tickets: Vec<Value> = tickets
             .iter()
@@ -825,18 +1002,18 @@ mod tests {
         let done = json!({"id": "r1", "verb": "run", "state": "done"});
         assert_eq!(
             wake_line(&done),
-            "ticket r1 (run) done; read it with fgos request result r1"
+            "ticket r1 (run) done; read it with fgos ticket wait r1"
         );
         let failed =
             json!({"id": "r2", "verb": "run", "state": "failed", "code": "writes-need-worktree"});
         assert_eq!(
             wake_line(&failed),
-            "ticket r2 (run) failed: writes-need-worktree; read it with fgos request result r2"
+            "ticket r2 (run) failed: writes-need-worktree; read it with fgos ticket wait r2"
         );
         let bare = json!({"id": "r3", "verb": "land", "state": "failed"});
         assert_eq!(
             wake_line(&bare),
-            "ticket r3 (land) failed; read it with fgos request result r3"
+            "ticket r3 (land) failed; read it with fgos ticket wait r3"
         );
     }
 
@@ -858,6 +1035,21 @@ mod tests {
         assert_eq!(done["message"], "tree dirty");
         assert_eq!(done["unitRunId"], "u-1");
         assert!(done.get("result").is_none());
+        // The reason is the first seat that did not pass, never a passing one's `completed-pass`.
+        let seat = |outcome: &str, reason: &str| json!({"outcome": outcome, "runResult": {"classification": {"outcome": {"reason": reason}}}});
+        let seats = json!({"data": {"outcome": "execution-failure", "results": [
+            seat("pass", "completed-pass"), seat("execution-failure", "infra-no-report")]}});
+        let failed = settle(
+            &ticket,
+            &json!({}),
+            Some(1),
+            &seats.to_string(),
+            "",
+            None,
+            None,
+            "now",
+        );
+        assert_eq!(failed["code"], "execution-failure:infra-no-report");
         let silent = settle(
             &ticket,
             &json!({}),
@@ -909,7 +1101,8 @@ mod tests {
 
     #[test]
     fn a_running_ticket_shows_its_progress_and_the_slot_queue_ahead_of_it() {
-        let root = std::env::temp_dir().join(format!("fgos-ticket-view-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ticket-view-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mine = root.join("lead-a");
         let other = root.join("lead-b");
@@ -969,5 +1162,41 @@ mod tests {
         assert_eq!(shown["unitRunId"], "unit-run-live-9");
         assert_eq!(shown["assignment"]["asked"], "unit-run-live-9");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_ticket_reads_as_one_line_and_an_exit_that_says_the_outcome() {
+        let running = json!({"id": "c-1", "verb": "coding verify", "state": "running", "target": "261226-x",
+            "elapsed": "28m", "progress": {"phase": "tests", "waitingOn": "full-suite (pid 7591)"}});
+        assert_eq!(
+            answer_of(&running),
+            (
+                "c-1 coding verify · 261226-x · running 28m · tests · full-suite (pid 7591)\n"
+                    .into(),
+                EXIT_RUNNING
+            )
+        );
+        // A run that ended but proved nothing green is red, whatever its state says.
+        let red = json!({"id": "c-2", "verb": "coding verify", "state": "done", "elapsed": "57m", "exit": 0,
+            "result": {"passed": false, "checks": [{"name": "fmt", "exit": 0}, {"name": "tests", "exit": 101}]},
+            "log": "/t/c-2.log"});
+        assert_eq!(
+            answer_of(&red),
+            (
+                "c-2 coding verify · RED after 57m · exit 0 · red: tests · log /t/c-2.log\n".into(),
+                EXIT_FAILED
+            )
+        );
+        let failed = json!({"id": "c-3", "verb": "land", "state": "failed", "elapsed": "2m",
+            "code": "land-conflict", "message": "a\nb"});
+        assert_eq!(
+            answer_of(&failed),
+            (
+                "c-3 land · FAILED after 2m · land-conflict: a b\n".into(),
+                EXIT_FAILED
+            )
+        );
+        let (listed, exit) = answer_of(&json!({"tickets": [running, failed]}));
+        assert_eq!((listed.lines().count(), exit), (2, EXIT_SETTLED));
     }
 }

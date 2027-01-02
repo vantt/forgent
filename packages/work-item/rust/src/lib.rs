@@ -1,5 +1,5 @@
 //! The work item record: facts, status transitions, stages, layer-c names, write-time checks and the fold
-//! from events to view state. The crate knows no Event Store, file system, clock or Identity: it reaches them
+//! from events to view state. The crate knows no Store, file system, clock or Identity: it reaches them
 //! through the ports below, and the host wires the real ones. Contracts: `packages/work-item/contracts/`.
 
 pub mod model;
@@ -14,13 +14,45 @@ use std::collections::BTreeMap;
 pub use model::event::Event;
 pub use model::refusal::Refusal;
 pub use model::stage::StageDecl;
+pub use model::text::{fold_text, TextRow};
+pub use model::view::View;
 
-/// The Event Store stream of work-item events, as the crate needs it.
+/// The Store stream of work-item events, as the crate needs it.
 pub trait ItemLog {
     /// Append one event. The caller reads the stream again to learn whether the fold accepted it.
     fn append(&self, event: &Event) -> Result<(), Refusal>;
     /// Every event after `sequence` (exclusive), in order, with its sequence.
     fn read_since(&self, sequence: u64) -> Result<Vec<(u64, Event)>, Refusal>;
+    /// The view of the whole stream. A log that keeps the folded view answers without reading the events.
+    fn view(&self) -> Result<View, Refusal> {
+        Ok(View::fold_converging(self.read_since(0)?))
+    }
+    /// Appends `event`, built on `view`, and brings `view` up to the stream as it is then. Whether the fold
+    /// accepted the event: one that lost a race with another writer's did not.
+    fn append_onto(&self, view: &mut View, event: &Event) -> Result<bool, Refusal> {
+        self.append(event)?;
+        *view = self.view()?;
+        Ok(view.key_seen(event.target(), &event.envelope().idempotency_key))
+    }
+    /// Every item's text row. A log that keeps the text fold answers without reading the events.
+    fn text_rows(&self) -> Result<BTreeMap<String, TextRow>, Refusal> {
+        let events = self.read_since(0)?;
+        Ok(fold_text(events.iter().map(|(_, event)| event)))
+    }
+    /// The text of item `id` as the text fold holds it; an empty row for an item with none.
+    fn text_row(&self, id: &str) -> Result<TextRow, Refusal> {
+        Ok(self.text_rows()?.remove(id).unwrap_or_default())
+    }
+    /// Appends every event of `events` or none, under one guard: after reading what arrived, the base version and key
+    /// of every target are checked, in order. `view` is brought up to the stream as it is then; `false` when nothing
+    /// was written because one event lost a race, or because `holds` answered false on that view: it judges what the
+    /// write rests on and no event of it guards.
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        events: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal>;
 }
 
 /// Who is calling, as Identity resolves it.
@@ -77,6 +109,8 @@ pub struct ClaimHolder {
     pub epoch: u64,
     pub base: String,
     pub claim_ref: String,
+    /// The claim's own id, the commit that made it, kept while the claim lives; empty when not known.
+    pub id: String,
 }
 
 /// The one text of `held-other-machine:<host>`: every builder and reader of that refusal goes through it.

@@ -880,7 +880,7 @@ fn safe_slug<'a>(value: Option<&'a Value>, label: &str) -> Result<&'a str, Refus
 }
 
 /// A repository-relative path under `docs/` that cannot climb out of it.
-fn safe_doc_path(value: Option<&Value>, label: &str) -> Result<String, Refusal> {
+pub(crate) fn safe_doc_path(value: Option<&Value>, label: &str) -> Result<String, Refusal> {
     let Some(path) = value.and_then(Value::as_str).filter(|s| !s.is_empty()) else {
         return Err(refuse(format!("{label} must be a non-empty string")));
     };
@@ -921,7 +921,11 @@ fn non_empty_text(value: Option<&Value>, message: &str) -> Result<String, Refusa
     }
 }
 
-fn normalize_locate(locate: &Value, event: &str, grown: Option<&str>) -> Result<Locate, Refusal> {
+pub(crate) fn normalize_locate(
+    locate: &Value,
+    event: &str,
+    grown: Option<&str>,
+) -> Result<Locate, Refusal> {
     let Some(map) = locate.as_object() else {
         return Err(refuse(format!("{event} requires locate.query")));
     };

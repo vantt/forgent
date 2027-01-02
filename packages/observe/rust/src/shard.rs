@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 use crate::record::store::RECORDS_STORE;
 use fgos_identity::{resolve_current, Source};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 
 /// Longest accepted record line; a longer one is never written and is named
 /// and skipped on read.
@@ -306,14 +307,64 @@ fn relative(root: &Path, path: &Path) -> String {
         .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-/// Reads every `.jsonl` shard of `store`. A missing store directory is empty;
-/// a symlinked directory component, an I/O error, or (with
-/// [`UnsafeShard::Fail`]) an unsafe shard is an error. A line that is too long,
-/// not UTF-8 or not JSON never stops the read: it is returned in `invalid`.
+/// Reads every `.jsonl` shard of `store`, each line as JSON: [`scan_store`] with every value kept.
 pub fn read_store(root: &Path, store: &str, unsafe_shard: UnsafeShard) -> io::Result<StoreRead> {
-    let mut result = StoreRead::default();
+    let mut records = Vec::new();
+    let invalid = scan_store(root, store, unsafe_shard, |shard, line, bytes| {
+        let value = serde_json::from_slice::<Value>(bytes).map_err(|e| e.to_string())?;
+        records.push(StoredRecord {
+            value,
+            shard: shard.to_owned(),
+            line,
+        });
+        Ok(())
+    })?;
+    Ok(StoreRead { records, invalid })
+}
+
+/// [`read_store`] keeping only the lines whose `kind` `wanted` accepts. A line is parsed as JSON only when kept,
+/// so reading a few kinds of a large store costs the answer's memory, not the store's. A line that is not a JSON
+/// object is still returned as invalid.
+pub fn read_store_kinds(
+    root: &Path,
+    store: &str,
+    unsafe_shard: UnsafeShard,
+    wanted: impl Fn(Option<&str>) -> bool,
+) -> io::Result<StoreRead> {
+    #[derive(Deserialize)]
+    struct Head<'a> {
+        #[serde(borrow, default)]
+        kind: Option<Cow<'a, str>>,
+    }
+    let mut records = Vec::new();
+    let invalid = scan_store(root, store, unsafe_shard, |shard, line, bytes| {
+        let head = serde_json::from_slice::<Head>(bytes).map_err(|e| e.to_string())?;
+        if wanted(head.kind.as_deref()) {
+            let value = serde_json::from_slice::<Value>(bytes).map_err(|e| e.to_string())?;
+            records.push(StoredRecord {
+                value,
+                shard: shard.to_owned(),
+                line,
+            });
+        }
+        Ok(())
+    })?;
+    Ok(StoreRead { records, invalid })
+}
+
+/// Walks every line of every `.jsonl` shard of `store`, in shard-name then line order, holding one line at a time,
+/// so a reader that keeps only part of a large store pays only for that part. A missing store directory is empty;
+/// a symlinked directory component, an I/O error, or (with [`UnsafeShard::Fail`]) an unsafe shard is an error. A
+/// line that is too long, blank aside, or that `line` refuses never stops the walk: it is returned as invalid.
+pub fn scan_store(
+    root: &Path,
+    store: &str,
+    unsafe_shard: UnsafeShard,
+    mut line_of: impl FnMut(&str, usize, &[u8]) -> Result<(), String>,
+) -> io::Result<Vec<InvalidLine>> {
+    let mut invalid = Vec::new();
     let Some(dir) = store_dir(root, store, false)? else {
-        return Ok(result);
+        return Ok(invalid);
     };
     let mut shards = Vec::new();
     for entry in fs::read_dir(&dir)? {
@@ -328,7 +379,7 @@ pub fn read_store(root: &Path, store: &str, unsafe_shard: UnsafeShard) -> io::Re
         } else if unsafe_shard == UnsafeShard::Fail {
             return Err(not_regular(&path));
         } else {
-            result.invalid.push(InvalidLine {
+            invalid.push(InvalidLine {
                 file: relative(root, &path),
                 line: 0,
                 reason: NOT_REGULAR.to_string(),
@@ -346,28 +397,23 @@ pub fn read_store(root: &Path, store: &str, unsafe_shard: UnsafeShard) -> io::Re
         let mut line = 0;
         while let Some(overflow) = read_bounded_line(&mut reader, &mut bytes)? {
             line += 1;
-            let parsed = if overflow {
+            let taken = if overflow {
                 Err("line exceeds the 1 MiB limit".to_string())
             } else if bytes.iter().all(u8::is_ascii_whitespace) {
                 continue;
             } else {
-                serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string())
+                line_of(&shard, line, &bytes)
             };
-            match parsed {
-                Ok(value) => result.records.push(StoredRecord {
-                    value,
-                    shard: shard.clone(),
-                    line,
-                }),
-                Err(reason) => result.invalid.push(InvalidLine {
+            if let Err(reason) = taken {
+                invalid.push(InvalidLine {
                     file: relative(root, &path),
                     line,
                     reason,
-                }),
+                });
             }
         }
     }
-    Ok(result)
+    Ok(invalid)
 }
 
 /// Names each skipped line on stderr; the reading verb calls this, never the
@@ -485,6 +531,24 @@ mod tests {
             .invalid
             .iter()
             .all(|i| i.file == ".fgos/observe/s/w.jsonl"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_read_of_some_kinds_keeps_only_those_and_still_names_a_bad_line() {
+        let tmp = temp_root("kinds");
+        fs::create_dir_all(dir(&tmp, "s")).unwrap();
+        fs::write(
+            dir(&tmp, "s").join("w.jsonl"),
+            "{\"kind\":\"a\",\"n\":1}\n{\"kind\":\"b\"}\n{not json}\n{\"n\":3}\n",
+        )
+        .unwrap();
+
+        let read = read_store_kinds(&tmp, "s", UnsafeShard::Fail, |k| k == Some("a")).unwrap();
+        let kept: Vec<_> = read.records.iter().map(|r| r.value["n"].clone()).collect();
+        assert_eq!(kept, vec![json!(1)]);
+        let bad: Vec<_> = read.invalid.iter().map(|i| i.line).collect();
+        assert_eq!(bad, vec![3]);
         let _ = fs::remove_dir_all(&tmp);
     }
 

@@ -10,9 +10,27 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["scheduler", "pulse", "--dir", project] => pulse(Path::new(project)),
+        ["run"] => return part(),
         ["session"] => std::thread::sleep(Duration::from_secs(600)),
         ["--version"] => println!("stand-in"),
         _ => return ExitCode::FAILURE,
+    }
+    ExitCode::SUCCESS
+}
+
+/// A part of fgOS, run in the directory of `fgosd`'s files. `part-mode` there names what it does: `die` ends at
+/// once, `stubborn` stays when asked to stop.
+fn part() -> ExitCode {
+    let mode = std::fs::read_to_string("part-mode").unwrap_or_default();
+    if mode == "die" {
+        eprintln!("the stand-in part dies");
+        return ExitCode::FAILURE;
+    }
+    println!("ready");
+    std::io::stdout().flush().expect("flushed");
+    let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+    if mode == "stubborn" {
+        std::thread::sleep(Duration::from_secs(600));
     }
     ExitCode::SUCCESS
 }

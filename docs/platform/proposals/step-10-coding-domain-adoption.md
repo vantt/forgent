@@ -434,7 +434,7 @@ first serious consumer.
 
 | # | Current cluster | Candidate owner | Why it matters for Step 10 |
 |---|---|---|---|
-| F1 | Work State And Event Store Kernel (`src/state/events.mjs`, replay/store/registry) | Platform core / Work Lifecycle substrate | Event-store/log/replay is the truth substrate for many components, not coding-domain behavior. Coding consumes it through Work and evidence records. |
+| F1 | Work State And Store Kernel (`src/state/events.mjs`, replay/store/registry) | Platform core / Work Lifecycle substrate | Store/log/replay is the truth substrate for many components, not coding-domain behavior. Coding consumes it through Work and evidence records. |
 | F2 | Claim And Runtime Occupancy Coordination (`claim-port`, `runtime-coordination`, `worker-slots`, main-checkout lock) | Shared runtime occupancy / Work Driver support | Coding uses it for worktrees and runner pressure today, but other Work-backed domains also need claim/occupancy semantics. |
 | F3 | Work Driver And Automation Engine (`loop`, `operation-choice`, stage pool selectors, recovery/anti-loop) | Work Driver / Domain Workflow Interpreter | It chooses ready work and legal operations; coding supplies workflow declarations, but the automation driver should not become Coding Domain Core or CoordinationSession progress. |
 | F4 | Coding Repository Integration Core (`worktree`, `merge`, drift, cleanup, iron-law gate, repo adapters) | Coding Domain Core | This one really is coding-specific: branch/worktree/merge/technical approval must not leak into generic Work Lifecycle. |

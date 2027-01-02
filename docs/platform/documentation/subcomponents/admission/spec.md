@@ -16,12 +16,12 @@ Last reviewed: 2026-11-12
 Related:
 - docs/platform/documentation/spec.md
 - docs/platform/documentation/subcomponents/document-identity/spec.md
-- docs/platform/documentation/subcomponents/write-door/spec.md
+- docs/platform/documentation/subcomponents/doc-writer-door/spec.md
 - docs/platform/work-state/contracts/knowledge-registry.md
 - plans/reports/council-261106-2216-docos-h2-document-identity-architecture-panel-outcome.md
 ```
 
-Read with: [documentation area spec](../../spec.md) (the map), [document identity](../document-identity/spec.md), [write door](../write-door/spec.md), [knowledge-registry contract](../../../work-state/contracts/knowledge-registry.md), [panel outcome](../../../../../plans/reports/council-261106-2216-docos-h2-document-identity-architecture-panel-outcome.md).
+Read with: [documentation area spec](../../spec.md) (the map), [document identity](../document-identity/spec.md), [write door](../doc-writer-door/spec.md), [knowledge-registry contract](../../../work-state/contracts/knowledge-registry.md), [panel outcome](../../../../../plans/reports/council-261106-2216-docos-h2-document-identity-architecture-panel-outcome.md).
 
 ## 1. Current Summary
 
@@ -151,7 +151,7 @@ fgOS has no proof of a person: the Identity spec leaves out human accounts, and 
 - **The owner approves every new topic** (the 2026-11-07 draft): it makes the owner wait on every write, against product priority 2 ("release people"). Replaced by the frame.
 - **A `proposed` topic status**: its activation, replay, merge and reader meaning are not written, and the reader leak in the end-user index (`packages/documentation/rust/src/knowledge/enduser_index.rs`) already shows how an unaccepted state reaches readers.
 - **A writer-prefix gate (`att-*`)**: an id prefix is not authorization.
-- **A reviewed batch file of admitted topics**: a second registry beside the event store.
+- **A reviewed batch file of admitted topics**: a second registry beside the store.
 
 ## 7. Rules And Invariants
 
@@ -213,7 +213,7 @@ fgOS has no proof of a person: the Identity spec leaves out human accounts, and 
 
 - [Documentation area spec](../../spec.md)
 - [Document identity](../document-identity/spec.md)
-- [Write door](../write-door/spec.md)
+- [Write door](../doc-writer-door/spec.md)
 - [Knowledge-registry contract](../../../work-state/contracts/knowledge-registry.md)
 - [Panel outcome](../../../../../plans/reports/council-261106-2216-docos-h2-document-identity-architecture-panel-outcome.md)
 

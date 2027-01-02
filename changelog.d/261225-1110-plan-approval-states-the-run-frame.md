@@ -1,0 +1,1 @@
+- Changed: a plan's one approval question now states its run frame (`Run frame: dispatches=…, mutatingDispatches=…, rigorFloor=…` in `scope.allows`) and approves it. `ready` is refused without the line, the lead opens its cases inside that frame without asking again, and `workflow start` above it is refused `frame-over-approved`.

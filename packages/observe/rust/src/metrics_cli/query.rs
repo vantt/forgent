@@ -20,7 +20,7 @@ use crate::definition::{self, Environment, ParamResolver};
 use crate::flags::Flags;
 use crate::query::{run, Cond, Filter, Op, Query, QueryContext};
 use crate::record::registry::{load_registry, Registry};
-use crate::record::store::{HealthSource, RecordStoreSource};
+use crate::record::store::{HealthSource, HeldStore};
 use crate::record::types::Record;
 use crate::time::ParsedWindow;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 const VALUE_FLAGS: &[&str] = &[
     "--kind",
@@ -217,38 +217,37 @@ fn build_query(req: &ObserveRequest, flags: &Flags) -> Result<Query, String> {
 struct StoreSource<'a> {
     root: &'a Path,
     declared: Vec<&'a str>,
+    held: &'a HeldStore,
     read: OnceLock<StoreRead<'a>>,
 }
 
 struct StoreRead<'a> {
     kinds: Vec<&'a str>,
-    records: Result<Vec<Record>, String>,
+    records: Result<Arc<Vec<Record>>, String>,
 }
 
 const STORE_SOURCE_ID: &str = "fgos.observe.records";
 
 impl<'a> StoreSource<'a> {
     fn read(&self) -> &StoreRead<'a> {
-        self.read.get_or_init(
-            || match RecordStoreSource.records(self.root, &Window::default()) {
-                Ok(records) => {
-                    let held: HashSet<&str> = records.iter().map(|r| r.kind.as_str()).collect();
-                    StoreRead {
-                        kinds: self
-                            .declared
-                            .iter()
-                            .copied()
-                            .filter(|k| held.contains(k))
-                            .collect(),
-                        records: Ok(records),
-                    }
+        self.read.get_or_init(|| match self.held.read(self.root) {
+            Ok(records) => {
+                let held: HashSet<&str> = records.iter().map(|r| r.kind.as_str()).collect();
+                StoreRead {
+                    kinds: self
+                        .declared
+                        .iter()
+                        .copied()
+                        .filter(|k| held.contains(k))
+                        .collect(),
+                    records: Ok(records),
                 }
-                Err(e) => StoreRead {
-                    kinds: self.declared.clone(),
-                    records: Err(e.to_string()),
-                },
+            }
+            Err(e) => StoreRead {
+                kinds: self.declared.clone(),
+                records: Err(e),
             },
-        )
+        })
     }
 }
 
@@ -260,20 +259,24 @@ impl RecordSource for StoreSource<'_> {
         &self.read().kinds
     }
     /// The records of the one read, inside the window; the root is the one this source was built for.
-    fn records(&self, _: &Path, w: &Window) -> Result<Vec<Record>, SourceError> {
-        let failed = |message: String| SourceError::ReadFailed {
-            source_id: STORE_SOURCE_ID,
-            message,
-        };
-        let window = ParsedWindow::parse(w).map_err(failed)?;
-        match &self.read().records {
-            Err(message) => Err(failed(message.clone())),
-            Ok(records) => Ok(records
-                .iter()
-                .filter(|r| parse_rfc3339_millis(&r.ts).is_some_and(|ms| window.contains(ms)))
-                .cloned()
-                .collect()),
-        }
+    fn records(&self, root: &Path, w: &Window) -> Result<Vec<Record>, SourceError> {
+        let window = ParsedWindow::parse(w).map_err(store_failed)?;
+        Ok(self
+            .shared_records(root, w)?
+            .iter()
+            .filter(|r| parse_rfc3339_millis(&r.ts).is_some_and(|ms| window.contains(ms)))
+            .cloned()
+            .collect())
+    }
+    fn shared_records(&self, _: &Path, _: &Window) -> Result<Arc<Vec<Record>>, SourceError> {
+        self.read().records.clone().map_err(store_failed)
+    }
+}
+
+fn store_failed(message: String) -> SourceError {
+    SourceError::ReadFailed {
+        source_id: STORE_SOURCE_ID,
+        message,
     }
 }
 
@@ -318,9 +321,11 @@ pub fn dispatch_query(req: &ObserveRequest, env: &dyn RecordEnvironment) -> Resu
         Some(&req.root),
     )
     .map_err(|e| format!("metrics query: registry load failed: {e}"))?;
+    let own = HeldStore::default();
     let store = StoreSource {
         root: &req.root,
         declared: registry.kind_names().collect(),
+        held: env.held_store().unwrap_or(&own),
         read: OnceLock::new(),
     };
     let extra = env.record_sources();

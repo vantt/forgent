@@ -1,10 +1,7 @@
 ---
 contract: plan-v1
 title: "A land is refused by name while another origin branch of the same plan holds unlanded commits"
-status: running
-lead: head:lead-forgent-261224-0738-land-r-81a4b
-host: fg-server2-jdp2bv
-base: 721d442fed844c8b86e10a9b49903833649c5454
+status: done
 blockedBy: []
 footprint:
   - packages/git/rust/src/remote.rs
@@ -138,7 +135,7 @@ from the overlap check. When the target moves again after that merge, the branch
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Refuse a land with an unlanded sibling branch](phase-01-refuse-unlanded-sibling-branch.md) | - | packages/git/rust/src/remote.rs, packages/git/rust/src/inspect.rs, packages/git/rust/tests/inspect.rs, packages/git/rust/tests/refs_remote.rs, packages/git/contracts/mutation-census.v1.json, packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/refusal.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/supervision_verbs.rs, packages/host-runtime/contracts/command-manifest.json, docs/platform/land/spec.md, docs/platform/git/spec.md, domains/coding/AGENTS.md, core/skills/fgos-lead/SKILL.md, .agents/skills/fgos-lead/**, .claude/skills/fgos-lead/**, plugins/fgOS/skills/fgos-lead/**, changelog.d/261224-0738-land-refuses-second-plan-branch.md, `domains/coding/skills/fgos-coding-delivering/references/land-refusals.md`, `.agents/skills/fgos-coding-delivering/references/land-refusals.md`, `plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md` | 1 | running |
+| 1 | [Refuse a land with an unlanded sibling branch](phase-01-refuse-unlanded-sibling-branch.md) | - | packages/git/rust/src/remote.rs, packages/git/rust/src/inspect.rs, packages/git/rust/tests/inspect.rs, packages/git/rust/tests/refs_remote.rs, packages/git/contracts/mutation-census.v1.json, packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/refusal.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/supervision_verbs.rs, packages/host-runtime/contracts/command-manifest.json, docs/platform/land/spec.md, docs/platform/git/spec.md, domains/coding/AGENTS.md, core/skills/fgos-lead/SKILL.md, .agents/skills/fgos-lead/**, .claude/skills/fgos-lead/**, plugins/fgOS/skills/fgos-lead/**, changelog.d/261224-0738-land-refuses-second-plan-branch.md, `domains/coding/skills/fgos-coding-delivering/references/land-refusals.md`, `.agents/skills/fgos-coding-delivering/references/land-refusals.md`, `plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md` | 1 | done |
 
 ## Unattended run
 

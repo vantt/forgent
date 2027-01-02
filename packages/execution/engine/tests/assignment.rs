@@ -11,7 +11,7 @@ use fgos_execution_engine::assignment::brief::{
 };
 use fgos_execution_engine::assignment::builder::{
     build_assignment, build_unit_run_assignment, claim_assignment_id, create_assignment_id,
-    is_read_only_assignment, render_assignment_prompt, BuildOptions, ContractPort, NoPromptSeams,
+    is_read_only_assignment, render_assignment_block, BuildOptions, ContractPort, NoPromptSeams,
     PromptOptions, SeatAttempt,
 };
 #[cfg(unix)]
@@ -71,8 +71,8 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Scratch {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-assignment-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-assignment-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Scratch(dir)
@@ -299,7 +299,7 @@ fn prompt_options(value: &Value) -> PromptOptions {
 fn the_worker_prompt_is_the_text_node_rendered() {
     let v = vector("prompt.json");
     for case in cases(&v, "prompts") {
-        let got = render_assignment_prompt(
+        let got = render_assignment_block(
             &case["assignment"],
             &prompt_options(&case["options"]),
             &NoPromptSeams,
@@ -312,7 +312,7 @@ fn the_worker_prompt_is_the_text_node_rendered() {
 #[test]
 fn a_prompt_names_a_template_it_cannot_render_instead_of_dropping_it() {
     let assignment = json!({ "assignmentId": "asgn_x_001", "contractTemplate": "t", "role": "r" });
-    let refusal = render_assignment_prompt(&assignment, &PromptOptions::default(), &NoPromptSeams)
+    let refusal = render_assignment_block(&assignment, &PromptOptions::default(), &NoPromptSeams)
         .unwrap_err();
     assert!(
         refusal.message.contains("contractTemplate"),
@@ -320,18 +320,18 @@ fn a_prompt_names_a_template_it_cannot_render_instead_of_dropping_it() {
         refusal.message
     );
     let refusal =
-        render_assignment_prompt(&json!("text"), &PromptOptions::default(), &NoPromptSeams)
+        render_assignment_block(&json!("text"), &PromptOptions::default(), &NoPromptSeams)
             .unwrap_err();
     assert_eq!(
         refusal.message,
-        "renderAssignmentPrompt requires an assignment object"
+        "renderAssignmentBlock requires an assignment object"
     );
 }
 
 #[test]
 fn a_prompt_naming_a_task_spec_refuses_an_assignment_with_no_domain() {
     let assignment = json!({ "assignmentId": "asgn_x_001", "taskSpec": "implement" });
-    let refusal = render_assignment_prompt(&assignment, &PromptOptions::default(), &NoPromptSeams)
+    let refusal = render_assignment_block(&assignment, &PromptOptions::default(), &NoPromptSeams)
         .unwrap_err();
     assert!(
         refusal.message.contains("\"domain\""),
@@ -341,9 +341,23 @@ fn a_prompt_naming_a_task_spec_refuses_an_assignment_with_no_domain() {
 }
 
 #[test]
+fn a_prompt_names_the_task_spec_and_the_skill_of_its_assignment() {
+    let assignment = json!({ "assignmentId": "asgn_x_001", "domain": "coding", "taskSpec": "implement", "guidanceSkills": ["making", "judging"] });
+    let prompt =
+        render_assignment_block(&assignment, &PromptOptions::default(), &NoPromptSeams).unwrap();
+    for line in [
+        "Task-spec: domains/coding/task-specs/implement.md",
+        "Skill: domains/coding/skills/making/SKILL.md",
+        "Skill: domains/coding/skills/judging/SKILL.md",
+    ] {
+        assert!(prompt.lines().any(|l| l == line), "{prompt}");
+    }
+}
+
+#[test]
 fn a_brief_states_the_claim_instructions_once_even_when_the_prompt_carries_them() {
     let assignment = json!({ "assignmentId": "asgn_x_001", "role": "producer" });
-    let prompt = render_assignment_prompt(
+    let prompt = render_assignment_block(
         &json!({ "assignmentId": "asgn_x_001", "role": "producer" }),
         &PromptOptions {
             run_dir: Some("/r".into()),

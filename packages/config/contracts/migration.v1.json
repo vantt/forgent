@@ -23,6 +23,18 @@
       "commit": "c59e306753"
     },
     {
+      "path": "store.seal.coalesceSec",
+      "reason": "Triggers make no commit any more, so nothing waits to seal events together."
+    },
+    {
+      "path": "store.compare.intervalSec",
+      "reason": "Nothing reads it: the message bus compares numbers on its own schedule."
+    },
+    {
+      "path": "store.retention.days",
+      "reason": "Nothing reads it: how long a ledger is kept is set per ledger in store.ledgers."
+    },
+    {
       "path": "land",
       "reason": "Land runs no gate and no regenerate step: land.gates is gone and land.regenerate moved whole to verify.regenerate (move it with fgos config set).",
       "plan": "261215-1220-land-trunk-transaction-only"

@@ -21,8 +21,9 @@ use fgos_execution_engine::unit_run::peer::*;
 use fgos_execution_engine::unit_run::run_unit_contract::{ErrorTag, RunUnitError};
 use fgos_execution_engine::unit_run::sync::*;
 use fgos_execution_engine::unit_run::verify::{
-    answer_of_verify, classify, outcome_of_verify, run_verify, Ran, Verdict, Verified,
+    answer_of_verify, classify, outcome_of_verify, run_verify, with_report, Ran, Verdict, Verified,
 };
+use fgos_host_runtime::verify_contract::read_report;
 use serde_json::{json, Value};
 
 fn load(dir: &str, name: &str) -> Value {
@@ -105,6 +106,7 @@ fn verified_of(json: &Value) -> Verified {
         tail: json["tail"].as_str().unwrap().into(),
         duration_ms: 1,
         output_digest: json["outputDigest"].as_str().unwrap().into(),
+        tests_run: None,
     }
 }
 
@@ -133,7 +135,7 @@ fn verify_answers_match_what_node_made() {
 #[test]
 fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
     let dir = std::env::temp_dir();
-    let pass = run_verify("exit 0", &dir, Duration::from_secs(20));
+    let pass = run_verify("exit 0", &[], &dir, Duration::from_secs(20));
     assert_eq!(pass.verdict, Verdict::Pass);
     assert!(pass.output_digest.starts_with("sha256:"));
     let findings = run_verify(
@@ -142,6 +144,7 @@ fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
         } else {
             "echo found; exit 3"
         },
+        &[],
         &dir,
         Duration::from_secs(20),
     );
@@ -156,12 +159,55 @@ fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
         } else {
             "sleep 30"
         },
+        &[],
         &dir,
         Duration::from_millis(200),
     );
     assert_eq!(timeout.verdict, Verdict::Infrastructure("timeout"));
     assert_eq!(timeout.how, "timed out after 200ms");
     assert_eq!(outcome_of_verify(&timeout), "execution-failure");
+}
+
+#[test]
+fn a_verify_command_reports_its_test_count_and_zero_tests_is_never_green() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-verify-report-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let report = dir.join("report");
+    let contract = [(
+        "FGOS_VERIFY_REPORT".to_owned(),
+        report.to_string_lossy().into_owned(),
+    )];
+    let ran = |counts: &[&str]| {
+        let _ = std::fs::remove_file(&report);
+        let write: Vec<String> = counts
+            .iter()
+            .map(|line| {
+                if cfg!(windows) {
+                    format!("echo {line}>>\"%FGOS_VERIFY_REPORT%\"")
+                } else {
+                    format!("echo '{line}' >>\"$FGOS_VERIFY_REPORT\"")
+                }
+            })
+            .collect();
+        let command = if write.is_empty() {
+            "exit 0".to_owned()
+        } else {
+            write.join("&& ")
+        };
+        let verified = run_verify(&command, &contract, &dir, Duration::from_secs(20));
+        with_report(verified, read_report(&report))
+    };
+
+    let green = ran(&[r#"{"testsRun":0}"#, r#"{"testsRun":3}"#]);
+    assert_eq!((green.verdict, green.tests_run), (Verdict::Pass, Some(3)));
+    let silent = ran(&[]);
+    assert_eq!((silent.verdict, silent.tests_run), (Verdict::Pass, None));
+    let empty = ran(&[r#"{"testsRun":0}"#]);
+    assert_eq!(empty.verdict, Verdict::Findings);
+    assert_eq!(empty.how, "exited 0 but 0 tests ran, which proves nothing");
+    assert_eq!(ran(&["three tests"]).verdict, Verdict::Findings);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -176,6 +222,7 @@ fn a_verify_command_never_sees_the_parent_tickets_progress_path_and_keeps_the_re
         } else {
             "echo \"progress=[$FGOS_HEAD_TICKET_PROGRESS] other=[$FGOS_VERIFY_KEEPS_THIS]\""
         },
+        &[],
         &std::env::temp_dir(),
         Duration::from_secs(20),
     );
@@ -187,7 +234,8 @@ fn a_verify_command_never_sees_the_parent_tickets_progress_path_and_keeps_the_re
 #[test]
 fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject() {
     use fgos_execution_engine::unit_run::verify::tested_tree_digest;
-    let root = std::env::temp_dir().join(format!("fgos-tested-digest-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-tested-digest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src/a/sub")).unwrap();
     std::fs::create_dir_all(root.join("src/a/.fgos")).unwrap();
@@ -219,20 +267,32 @@ fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject(
 }
 
 #[test]
-fn a_verify_tail_keeps_the_last_twenty_lines() {
-    let output: String = (1..=30).map(|i| format!("l{i}\n")).collect();
-    let verified = classify(
-        &Ran {
-            passed: false,
-            status: Some(1),
-            timed_out: false,
-            output,
-        },
-        Some(5),
-        1,
+fn a_verify_tail_keeps_the_last_twenty_lines_of_each_stream_within_its_byte_bound() {
+    let tail = |stdout: String, stderr: String| {
+        classify(
+            &Ran {
+                passed: false,
+                status: Some(1),
+                timed_out: false,
+                stdout,
+                stderr,
+            },
+            Some(5),
+            1,
+        )
+        .tail
+    };
+    let numbered = |name: &str| (1..=30).map(|i| format!("{name}{i}\n")).collect::<String>();
+    // A noisy stderr does not push out the failure names at the end of stdout.
+    let both = tail(numbered("o"), numbered("e"));
+    let lines: Vec<&str> = both.lines().collect();
+    assert_eq!(lines.len(), 40);
+    assert_eq!(
+        (lines[0], lines[19], lines[20], lines[39]),
+        ("o11", "o30", "e11", "e30")
     );
-    assert_eq!(verified.tail.lines().count(), 20);
-    assert!(verified.tail.starts_with("l11") && verified.tail.ends_with("l30"));
+    let long = tail("é".repeat(10_000), String::new());
+    assert!(long.len() <= 4096 && long.ends_with('é'));
 }
 
 fn snapshot(head: &str, files: &[(&str, Option<&str>)]) -> WorktreeSnapshot {
@@ -709,7 +769,7 @@ mod git_backed {
     impl Fixture {
         fn new() -> Self {
             use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -1478,7 +1538,8 @@ mod run_loop_vectors {
     #[test]
     fn corpus_unit_records_read_back_and_publish_as_the_same_bytes_and_their_history_matches_node()
     {
-        let temp = std::env::temp_dir().join(format!("fgos-p18-corpus-{}", std::process::id()));
+        let temp = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-p18-corpus-{}", std::process::id()));
         for case in v()["corpusHistory"].as_array().unwrap() {
             let sample = case["sample"].as_str().unwrap();
             let dir = corpus().join(sample);
@@ -1561,7 +1622,7 @@ mod run_loop {
     impl Repo {
         fn new() -> Self {
             use std::os::unix::fs::PermissionsExt;
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-run-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -1611,6 +1672,9 @@ mod run_loop {
         settles: Mutex<Vec<Value>>,
         /// Runs when the run rechecks its effect: after settlement judged the round, before the commit.
         at_recheck: Option<Box<dyn Fn() + Send + Sync>>,
+        /// Set once the run lets its unit control go, and what each settle saw of it.
+        released: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        released_at_settle: Mutex<Vec<bool>>,
     }
 
     impl Port {
@@ -1621,6 +1685,8 @@ mod run_loop {
                 recheck: Recheck::Ok,
                 settles: Mutex::default(),
                 at_recheck: None,
+                released: Default::default(),
+                released_at_settle: Mutex::default(),
             }
         }
     }
@@ -1650,6 +1716,8 @@ mod run_loop {
         }
         fn settle(&self, _: &str, settle: &Value) -> Result<(), Self::Error> {
             self.settles.lock().unwrap().push(settle.clone());
+            let released = self.released.load(Ordering::Relaxed);
+            self.released_at_settle.lock().unwrap().push(released);
             Ok(())
         }
         fn activity_unit_of(
@@ -1669,20 +1737,26 @@ mod run_loop {
         }
     }
 
-    struct NoControl;
-    impl UnitControl for NoControl {
+    struct Control(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl UnitControl for Control {
         fn release(&mut self) -> Result<(), String> {
+            self.0.store(true, Ordering::Relaxed);
             Ok(())
         }
     }
 
     type Agent = dyn Fn(&SeatDispatch<'_>) -> Value + Send + Sync;
 
+    use fgos_execution_engine::assignment::builder::{
+        build_unit_run_assignment, InstructionKind, SeatAttempt,
+    };
+
     type Binder = dyn Fn(&Value, &Value) -> Value + Send + Sync;
 
     /// The machine around the run: a repository, a port, an effective loop and the agent each seat stands for.
     struct Host<'a, A: CaseAdmission> {
         repo: &'a Repo,
+        control_released: std::sync::Arc<std::sync::atomic::AtomicBool>,
         port: Option<A>,
         effective: Value,
         cfg: Value,
@@ -1731,6 +1805,7 @@ mod run_loop {
                 bound_runners: Mutex::default(),
                 account_read: None,
                 bind_fn: None,
+                control_released: Default::default(),
                 receipts: false,
                 commit_faults: Mutex::default(),
                 commit_calls: Mutex::default(),
@@ -1744,6 +1819,10 @@ mod run_loop {
     }
 
     impl<A: CaseAdmission> UnitRunHost for Host<'_, A> {
+        /// Every instruction file ships, except one whose name says it does not.
+        fn instruction_file(&self, _: InstructionKind, _: &str, name: &str) -> Option<PathBuf> {
+            (!name.starts_with("absent")).then(|| PathBuf::from(name))
+        }
         type Admission = A;
         fn admission(&self) -> Option<&A> {
             self.port.as_ref()
@@ -1802,7 +1881,10 @@ mod run_loop {
             }
         }
         fn read_unit_source(&self, options: &Value) -> Result<Value, RunUnitError> {
-            Ok(options["unitData"].clone())
+            Ok(match options["unitPath"].as_str() {
+                Some(path) => serde_json::from_slice(&fs::read(path).unwrap()).unwrap(),
+                None => options["unitData"].clone(),
+            })
         }
         fn check_unit_file(&self, _: &Value) -> Result<(), RunUnitError> {
             Ok(())
@@ -1840,11 +1922,13 @@ mod run_loop {
         }
         fn persona_pin(
             &self,
-            _: &str,
+            name: &str,
             _: &Path,
             _: Option<&Value>,
         ) -> Result<Option<Value>, RunUnitError> {
-            Ok(None)
+            Ok(name
+                .starts_with("pinned-")
+                .then(|| json!({ "name": name, "text": "stance" })))
         }
         fn resolve_inputs(&self, _: &Value, _: &Path, _: &Value) -> Result<Value, RunUnitError> {
             Ok(json!({ "refs": [], "inputMap": [] }))
@@ -1864,7 +1948,7 @@ mod run_loop {
             _: &Path,
             _: &str,
         ) -> Result<Box<dyn UnitControl>, ControlHeld> {
-            Ok(Box::new(NoControl))
+            Ok(Box::new(Control(self.control_released.clone())))
         }
         fn is_seat_record(&self, _: &Value) -> bool {
             true
@@ -1962,6 +2046,7 @@ mod run_loop {
                 tail: String::new(),
                 duration_ms: 1,
                 output_digest: "sha256:00".into(),
+                tests_run: None,
             }
         }
         fn publish_unit_summary(&self, _: &Path) -> Result<(), String> {
@@ -2512,6 +2597,543 @@ mod run_loop {
             },
             ..Port::free()
         }
+    }
+
+    /// Each bind's seat role with the persona of the unit it was bound from.
+    type SeenPersonas = std::sync::Arc<Mutex<Vec<(String, Value)>>>;
+
+    fn record_personas(seen: &SeenPersonas) -> Option<Box<Binder>> {
+        let seen = seen.clone();
+        Some(Box::new(move |ask: &Value, _: &Value| {
+            let seat = ask["seat"].as_str().unwrap().to_string();
+            seen.lock()
+                .unwrap()
+                .push((seat.clone(), ask["unit"]["persona"].clone()));
+            json!({ "executor": format!("exec-{seat}"), "invocation": "cli", "transport": "process" })
+        }))
+    }
+
+    #[test]
+    fn an_activity_persona_seats_the_producer_and_the_review_persona_the_checker_also_after_a_resume(
+    ) {
+        let repo = Repo::new();
+        let seen = SeenPersonas::default();
+        let died = std::sync::atomic::AtomicBool::new(false);
+        let mut host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    return passed(&[]);
+                }
+                if !died.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    panic!("the controller dies here");
+                }
+                producer_writes_only_b(seat)
+            }),
+        );
+        host.bind_fn = record_personas(&seen);
+        let mut options = case_options(&host);
+        options["activityUnit"] = json!({
+            "persona": "maker",
+            "checkerPersona": "pinned-critic",
+            "seatPersonas": { "reviewer": "named-seat" },
+            "instructions": { "domain": "coding", "taskSpec": "make-it", "skills": ["making"] },
+            "checkerInstructions": { "domain": "coding", "taskSpec": "absent-defaulted", "taskSpecDefaulted": true, "skills": ["judging"] },
+        });
+        let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_unit(&options, &host).map_err(Box::new)
+        }));
+        assert!(first.is_err(), "{first:?}");
+        let id = fs::read_dir(repo.main.join(".fgos/assignments"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .find(|name| {
+                repo.main
+                    .join(".fgos/assignments")
+                    .join(name)
+                    .join("unit.json")
+                    .exists()
+            })
+            .unwrap();
+        // The resume names no activity: what it seats comes from the record.
+        options.as_object_mut().unwrap().remove("activityUnit");
+        options["resumeUnitRunId"] = json!(id);
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|(seat, _)| seat == "reviewer"), "{seen:?}");
+        for (seat, persona) in &seen {
+            let expected = match seat.as_str() {
+                "producer" => "maker",
+                // A seat the guide names keeps its own over the checker side's.
+                "reviewer" => "named-seat",
+                _ => "pinned-critic",
+            };
+            assert_eq!(persona, expected, "{seat}: {seen:?}");
+        }
+        let record = record_of(&repo, &resumed);
+        assert!(record["unit"].get("persona").is_none(), "{record:#}");
+
+        // The pinned text of the checker's persona reaches its assignment.
+        let assignment = build_unit_run_assignment(
+            &record,
+            &id,
+            &record["unit"],
+            &SeatAttempt {
+                seat: &json!({ "seat": "reviewer", "role": "reviewer" }),
+                round: &json!(1),
+                read_only: true,
+                bound: &json!({ "persona": "pinned-critic" }),
+                assignment_id: "a",
+                objective: "o",
+                context_refs: &json!([]),
+                writes: &json!([]),
+            },
+        );
+        assert_eq!(assignment["policy"]["personaPin"]["text"], "stance");
+        // Each side is told its own files, from the record; the task-spec validation filled in and nothing ships
+        // is left out.
+        assert_eq!(
+            assignment["guidanceSkills"],
+            json!(["judging"]),
+            "{assignment:#}"
+        );
+        assert!(assignment.get("taskSpec").is_none(), "{assignment:#}");
+        assert_eq!(
+            record["instructions"]["producer"],
+            json!({ "taskSpec": "make-it", "guidanceSkills": ["making"], "domain": "coding" })
+        );
+    }
+
+    #[test]
+    fn a_unit_file_that_names_its_persona_keeps_it_over_the_activity_s_for_the_producer() {
+        let repo = Repo::new();
+        let seen = SeenPersonas::default();
+        let mut host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(producer_writes_only_b),
+        );
+        host.bind_fn = record_personas(&seen);
+        let mut unit = writing_unit();
+        unit["persona"] = json!("own");
+        let path = repo.temp.join("unit.json");
+        fs::write(&path, unit.to_string()).unwrap();
+        let mut options = case_options(&host);
+        options.as_object_mut().unwrap().remove("unitData");
+        options["unitPath"] = json!(path);
+        options["activityUnit"] = json!({ "persona": "maker", "checkerPersona": "critic" });
+        run_unit(&options, &host).unwrap();
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.len() > 1, "{seen:?}");
+        for (seat, persona) in &seen {
+            let expected = if seat == "producer" { "own" } else { "critic" };
+            assert_eq!(persona, expected, "{seat}: {seen:?}");
+        }
+    }
+
+    #[test]
+    fn a_task_spec_a_unit_names_reaches_both_sides_and_one_nothing_ships_refuses_the_run() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(producer_writes_only_b),
+        );
+        let mut options = case_options(&host);
+        options["workflowId"] = json!("coding/deliver");
+        options["unitData"]["taskSpec"] = json!("build-it");
+        let done = run_unit(&options, &host).unwrap();
+        let record = record_of(&repo, &done);
+        for side in ["producer", "checker"] {
+            assert_eq!(
+                record["instructions"][side],
+                json!({ "taskSpec": "build-it", "domain": "coding" }),
+                "{record:#}"
+            );
+        }
+
+        options["unitData"]["taskSpec"] = json!("absent-spec");
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(
+            refused.code.as_deref(),
+            Some("instruction-file-missing"),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_wrong_brief_stops_the_unit_and_only_an_answered_resume_goes_on() {
+        let repo = Repo::new();
+        let objectives = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = objectives.clone();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    return passed(&[]);
+                }
+                let mut seen = seen.lock().unwrap();
+                seen.push(seat.objective.to_string());
+                if seen.len() == 1 {
+                    return json!({
+                        "runId": "run-1",
+                        "classification": { "outcome": { "category": "blocked", "reason": "verdict-blocked" } },
+                        "agentClaim": { "summary": "stopped", "status": "blocked",
+                            "wrongBrief": { "problem": "a.mjs is not there", "evidence": ["ls"] } },
+                        "evidence": { "changedFiles": [] },
+                    });
+                }
+                producer_writes_only_b(seat)
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        assert_eq!(first["outcome"], "blocked", "{first:#}");
+        assert_eq!(first["infrastructure"], false, "{first:#}");
+        assert_eq!(first["wrongBrief"][0]["problem"], "a.mjs is not there");
+        assert_eq!(
+            host.dispatched.lock().unwrap().len(),
+            1,
+            "no retry, no other seat"
+        );
+        let settles = || host.port.as_ref().unwrap().settles.lock().unwrap().clone();
+        assert_eq!(settles()[0]["wrongBrief"], true);
+
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(refused.error_class, "wrong-brief-unanswered");
+        assert_eq!(settles().len(), 1, "the refused resume settles nothing");
+
+        options["briefAnswer"] = json!("write b.mjs instead");
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+        let objective = objectives.lock().unwrap()[1].clone();
+        assert!(
+            objective.contains("a.mjs is not there") && objective.contains("write b.mjs instead")
+        );
+        assert!(settles()[1].get("wrongBrief").is_none());
+    }
+
+    /// A machine that can sandbox, inside a herdr pane or not.
+    struct Surroundings {
+        herdr: bool,
+    }
+
+    impl fgos_execution::ports::Machine for Surroundings {
+        fn on_path(&self, _: &str) -> bool {
+            true
+        }
+        fn posture_backend(&self, _: &str) -> Option<fgos_execution::ports::Backend> {
+            Some(fgos_execution::ports::Backend {
+                enabled: true,
+                kind: "bwrap".into(),
+                executable: None,
+            })
+        }
+        fn herdr_present(&self) -> bool {
+            self.herdr
+        }
+        fn home_dir(&self) -> Option<String> {
+            Some("/home/fixture".into())
+        }
+    }
+
+    /// What a test changes between a run and its resume, and the invocation each bind chose.
+    #[derive(Default)]
+    struct Driver {
+        herdr: std::sync::atomic::AtomicBool,
+        model_gone: std::sync::atomic::AtomicBool,
+        bound: Mutex<Vec<(String, String)>>,
+    }
+
+    /// Seat Binding's real answer for a seat of the unit run, as the surroundings `driver` states.
+    fn real_bind(driver: &std::sync::Arc<Driver>) -> Option<Box<Binder>> {
+        use fgos_execution_engine::planning::bind_facade::{bind, BindContext};
+        let driver = driver.clone();
+        Some(Box::new(move |ask: &Value, walk: &Value| {
+            let model = if driver.model_gone.load(Ordering::Relaxed) {
+                "haiku"
+            } else {
+                "sonnet"
+            };
+            let executor = |name: &str, command: &str| {
+                let launch = |id: String, adapter: &str| {
+                    json!({ "id": id, "via": "cli", "adapter": adapter, "command": command,
+                        "confinement": { "backend": "bwrap" } })
+                };
+                json!({ "kind": "agent", "providerModel": name, "invocations": [
+                    launch(format!("{name}-cli-bwrap"), "cli-spawn"),
+                    launch(format!("{name}-herdr-bwrap"), "herdr-spawn"),
+                ] })
+            };
+            // Two families: a reviewer is independent of the producer.
+            let runner = json!({
+                "executors": { "claude": executor("claude", "claude"), "openai": executor("openai", "codex") },
+                "modelPolicies": { "claude": { "standard": model }, "openai": { "standard": "gpt" } },
+                "tierFallback": { "standard": ["claude", "openai"] },
+                "defaults": { "tier": "standard" },
+            });
+            let machine = Surroundings {
+                herdr: driver.herdr.load(Ordering::Relaxed),
+            };
+            let ctx = BindContext {
+                runner_config: &runner,
+                session: fgos_execution::bind::BindSession {
+                    headless: true,
+                    has_native_agent: false,
+                    posture_at_launch: true,
+                },
+                machine: &machine,
+                accounts: None,
+            };
+            let binding = bind(ask, &ctx, walk, false, 1_800_000_000_000).unwrap();
+            if let Some(invocation) = binding["invocation"].as_str() {
+                driver.bound.lock().unwrap().push((
+                    ask["seat"].as_str().unwrap().to_string(),
+                    invocation.to_string(),
+                ));
+            }
+            binding
+        }))
+    }
+
+    /// A reviewed writing unit whose reviewer first says the brief is wrong, then finds fault until the producer
+    /// has written a second round.
+    fn blocked_then_reworked_host<'a>(
+        repo: &'a Repo,
+        driver: &std::sync::Arc<Driver>,
+    ) -> Host<'a, Port> {
+        let blocked = std::sync::atomic::AtomicBool::new(false);
+        let rounds = Mutex::new(0);
+        let port = Port {
+            admit: Admission::Admitted {
+                reservation_id: "res-1".into(),
+                case_id: "case-1".into(),
+                seat_launch_ceiling: Some(12),
+            },
+            ..Port::free()
+        };
+        let mut host = Host::new(
+            repo,
+            Some(port),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                // A settled attempt is kept on disk as Dispatch keeps it, so a resume replays it.
+                let keep = |answer: Value| {
+                    let run = seat.assignment_dir.join("runs/01");
+                    fs::create_dir_all(&run).unwrap();
+                    fs::write(run.join("result.json"), answer.to_string()).unwrap();
+                    answer
+                };
+                if !seat.read_only {
+                    let mut rounds = rounds.lock().unwrap();
+                    *rounds += 1;
+                    let tree = PathBuf::from(seat.unit_record["worktree"].as_str().unwrap());
+                    fs::write(tree.join("b.txt"), format!("round {rounds}\n")).unwrap();
+                    return keep(passed(&["b.txt"]));
+                }
+                let reviewed = *rounds.lock().unwrap();
+                keep(match reviewed {
+                    _ if !blocked.swap(true, Ordering::Relaxed) => json!({
+                        "runId": "run-1",
+                        "classification": { "outcome": { "category": "blocked", "reason": "verdict-blocked" } },
+                        "agentClaim": { "summary": "stopped", "status": "blocked",
+                            "wrongBrief": { "problem": "a.mjs is not there", "evidence": ["ls"] } },
+                        "evidence": { "changedFiles": [] },
+                    }),
+                    1 => json!({
+                        "runId": "run-1",
+                        "classification": { "outcome": { "category": "verdict", "reason": "findings" },
+                            "assessment": { "verdict": "findings" } },
+                        "agentClaim": { "summary": "needs work" },
+                        "evidence": { "changedFiles": [] },
+                    }),
+                    _ => passed(&[]),
+                })
+            }),
+        );
+        host.bind_fn = real_bind(driver);
+        host
+    }
+
+    #[test]
+    fn a_unit_blocked_outside_herdr_and_resumed_inside_it_keeps_its_producer_seat_and_commits() {
+        let repo = Repo::new();
+        let driver = std::sync::Arc::new(Driver::default());
+        let host = blocked_then_reworked_host(&repo, &driver);
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        assert_eq!(first["outcome"], "blocked", "{first:#}");
+
+        driver.herdr.store(true, Ordering::Relaxed);
+        driver.bound.lock().unwrap().clear();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        options["briefAnswer"] = json!("write b.mjs instead");
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+        assert_eq!(git(&repo.tree, &["show", "HEAD:b.txt"]), "round 2");
+        assert!(
+            driver
+                .bound
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(seat, invocation)| seat == "producer" && invocation == "claude-herdr-bwrap"),
+            "{:?}",
+            driver.bound.lock().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_resume_whose_kept_model_is_gone_says_how_to_go_on_and_goes_on_without_the_answer_once_it_is_back(
+    ) {
+        let repo = Repo::new();
+        let driver = std::sync::Arc::new(Driver::default());
+        let host = blocked_then_reworked_host(&repo, &driver);
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        options["briefAnswer"] = json!("write b.mjs instead");
+
+        driver.model_gone.store(true, Ordering::Relaxed);
+        let refusal_of = |options: &Value| {
+            let refused = run_unit(options, &host).unwrap();
+            let refusal = refused["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["refused"]["reason"] == "seat-continuity-unavailable")
+                .unwrap_or_else(|| panic!("{refused:#}"))["refused"]
+                .clone();
+            let text = |key: &str| refusal[key].as_str().unwrap().to_string();
+            (text("detail"), text("resume"))
+        };
+        let (detail, resume) = refusal_of(&options);
+        let id = first["unitRunId"].as_str().unwrap();
+        assert!(
+            detail.contains("sonnet")
+                && !detail.contains("fgos run")
+                && resume.contains("restore the config line modelPolicies.claude.standard,")
+                && resume.ends_with(&format!("fgos run --resume {id}")),
+            "{detail} / {resume}"
+        );
+
+        driver.model_gone.store(false, Ordering::Relaxed);
+        options.as_object_mut().unwrap().remove("briefAnswer");
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+    }
+
+    #[test]
+    fn a_resume_handed_the_reservation_its_run_still_holds_does_not_give_the_spent_dispatch_back() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        // The port answers the id the record names, as it does for a live reservation; the resume is then refused
+        // before it writes anything.
+        let id = first["unitRunId"].as_str().unwrap();
+        let record = repo
+            .main
+            .join(".fgos/assignments")
+            .join(id)
+            .join("unit.json");
+        let mut unit: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        unit["sync"] = json!({ "status": "aborted", "ref": "main" });
+        fs::write(&record, unit.to_string()).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = json!(id);
+        run_unit(&options, &host).unwrap_err();
+        let settle = host
+            .port
+            .as_ref()
+            .unwrap()
+            .settles
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        assert_ne!(settle["outcome"], "not-started", "{settle:#}");
+    }
+
+    #[test]
+    fn a_case_run_settles_its_reservation_while_it_still_holds_its_control() {
+        let repo = Repo::new();
+        let port = admitted_port();
+        let released = port.released.clone();
+        let mut host = Host::new(
+            &repo,
+            Some(port),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        host.control_released = released.clone();
+        run_unit(&case_options(&host), &host).unwrap();
+        assert!(released.load(Ordering::Relaxed));
+        assert_eq!(
+            *host
+                .port
+                .as_ref()
+                .unwrap()
+                .released_at_settle
+                .lock()
+                .unwrap(),
+            [false]
+        );
+    }
+
+    #[test]
+    fn a_resume_refuses_an_answer_when_no_wrong_brief_was_claimed() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 2 } }),
+            Box::new(|seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    passed(&[])
+                } else {
+                    producer_writes_only_b(seat)
+                }
+            }),
+        );
+        let mut options = case_options(&host);
+        let first = run_unit(&options, &host).unwrap();
+        options.as_object_mut().unwrap().remove("unitData");
+        options["resumeUnitRunId"] = first["unitRunId"].clone();
+        options["briefAnswer"] = json!("an answer to nothing");
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(refused.error_class, "no-wrong-brief");
     }
 
     fn case_options(host: &Host<'_, Port>) -> Value {
@@ -3406,7 +4028,18 @@ mod run_loop {
         }
         let door = GitDoor::new(&git_state).unwrap();
         let faults = AccountsFaultSink::new(locks_dir);
+        struct NoRecords;
+        impl fgos_execution_engine::settlement::RecordSink for NoRecords {
+            fn write(
+                &self,
+                _: &Path,
+                _: fgos_observe::record::types::Record,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+        }
         let ports = StepPorts {
+            records: &NoRecords,
             git: &door,
             faults: &faults,
             friction: &NoFriction,
@@ -4759,6 +5392,14 @@ mod run_unit_runs {
     }
 
     impl UnitRunHost for Replay {
+        fn instruction_file(
+            &self,
+            _: fgos_execution_engine::assignment::builder::InstructionKind,
+            _: &str,
+            name: &str,
+        ) -> Option<std::path::PathBuf> {
+            Some(name.into())
+        }
         type Admission = Port;
         fn admission(&self) -> Option<&Port> {
             self.port.as_ref()
@@ -4984,7 +5625,7 @@ mod run_unit_runs {
         let v = super::vectors("run-unit-runs.json");
         for case in v["runs"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-replay-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -5072,7 +5713,8 @@ mod run_unit_runs {
 fn a_report_ref_stays_hidden_from_a_blind_seat_under_a_read_only_or_odd_fgos() {
     use fgos_execution_engine::unit_run::handoff::hidden_from_blind;
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-blind-ref-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-blind-ref-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let fgos = root.join(".fgos");
     std::fs::create_dir_all(fgos.join("assignments")).unwrap();

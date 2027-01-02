@@ -26,15 +26,32 @@ fn contract_refusals() -> Vec<Value> {
 
 #[test]
 fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_the_doors() {
-    // The door decides these from the claim ref on origin and from reverse load, outside the model.
-    const DOOR_OWNED: [&str; 9] = [
+    // The door decides these from the claim ref on origin, from reverse load and from the plan on the trunk, outside
+    // the model.
+    const DOOR_OWNED: [&str; 25] = [
+        "row-file-broken",
+        "text-ambiguous",
+        "text-empty",
+        "text-moved",
+        "text-unclosed-fence",
+        "plan-keep-open-invalid",
+        "plan-not-on-trunk",
+        "plan-rows-not-closable",
+        "plan-source-invalid",
+        "trunk-unreadable",
         "both-sides-changed",
         "claim-lost",
         "held-claimed",
         "held-other-machine",
         "holder-fresh",
+        "host-ambiguous",
         "host-change-refused",
         "host-invalid",
+        "host-unknown",
+        "intent-item-only",
+        "intent-needs-done-when",
+        "intent-owner-only",
+        "intent-unknown",
         "item-pinned",
         "presence-unavailable",
     ];
@@ -94,6 +111,8 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
         check_base_version(&view, "p-aaaaaaaa", "").unwrap_err(),
         check_idempotency(&view, "p-aaaaaaaa", "k1").unwrap_err(),
         check_artifact_status(&view, "plan:a", "parked", None, None).unwrap_err(),
+        check_artifact_status(&view, "plan:a#phase-1", "parked", Some("why"), Some("lead"))
+            .unwrap_err(),
         check_item_exists(&view, "p-gone").unwrap_err(),
         layer.check_layer_c("feature", "x", "todo").unwrap_err(),
         derive_stage(&[StageDecl::new("execute", &["go"])], &stage_input).unwrap_err(),
@@ -147,6 +166,45 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
 }
 
 #[test]
+fn every_intent_word_reaches_a_root_stage() {
+    let v = vocabulary();
+    let reached: Vec<(&str, &str)> = v
+        .intents
+        .iter()
+        .map(|(word, stage)| (word.as_str(), stage.as_str()))
+        .collect();
+    assert_eq!(
+        reached,
+        [
+            ("discuss", "shape"),
+            ("investigate", "discover"),
+            ("plan", "plan")
+        ]
+    );
+    assert!(reached.iter().all(|(_, s)| v.stage_index(s).is_some()));
+}
+
+#[test]
+fn a_facts_event_with_an_intent_is_read_by_the_event_shape_without_the_field() {
+    // The shape a release older than the field reads a facts event by.
+    #[derive(serde::Deserialize)]
+    struct Before {
+        id: String,
+        title: Option<String>,
+        #[serde(flatten)]
+        envelope: fgos_work_item::model::event::Envelope,
+    }
+    let doc = json!({"kind": "work-item.facts-set", "id": "p-aaaaaaaa", "intent": {"word": "discuss", "by": "owner"},
+                     "writer": {"handle": "a", "machine": "m"}, "baseVersion": "", "idempotencyKey": "k",
+                     "at": "2026-12-10T00:00:00Z"});
+    let read: Before = serde_json::from_value(doc.clone()).unwrap();
+    assert_eq!((read.id.as_str(), read.title), ("p-aaaaaaaa", None));
+    assert_eq!(read.envelope.idempotency_key, "k");
+    let event: Event = serde_json::from_value(doc.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&event).unwrap(), doc, "round trip");
+}
+
+#[test]
 fn every_event_kind_of_the_events_contract_has_a_variant_that_round_trips() {
     let writer = json!({"handle": "a", "machine": "m"});
     let env = |mut v: Value| {
@@ -170,7 +228,8 @@ fn every_event_kind_of_the_events_contract_has_a_variant_that_round_trips() {
         json!({"kind": "work-item.facts-set", "id": "p-aaaaaaaa", "title": "t2", "notBefore": null}),
         json!({"kind": "work-item.imported", "target": "p-aaaaaaaa", "source": "reverse-load", "fields": {"title": "x"}}),
         json!({"kind": "work-item.artifact-status-set", "ref": "plan:a", "status": "ready"}),
-        json!({"kind": "work-item.artifact-claim-set", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
+        json!({"kind": "work-item.artifact-claim-set", "ref": "plan:a", "holder": "lead", "host": "box-1",
+               "epoch": 1, "claimId": "0123456789012345678901234567890123456789"}),
         json!({"kind": "work-item.artifact-claim-released", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
         json!({"kind": "work-item.artifact-host-set", "ref": "plan:a", "host": "box-1", "preferHost": null}),
     ];

@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 const SHIPPED: &str = "share/fgos/core/skill.md";
 
 fn fixture() -> (std::path::PathBuf, ReleaseManifest) {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-release-files-{}-{:?}",
         std::process::id(),
         std::thread::current().id()

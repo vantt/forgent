@@ -51,6 +51,20 @@ impl Project {
             model_dir: &self.model_dir(),
             embedder: EmbedderChoice::Fake,
             launcher,
+            read_lock: None,
+            reader: false,
+        })
+    }
+
+    fn open_reader(&self) -> Result<SpaceLocator, LocateError> {
+        SpaceLocator::open(&LocateHome {
+            project_root: &self.root(),
+            docs_root: &self.docs_root,
+            model_dir: &self.model_dir(),
+            embedder: EmbedderChoice::Fake,
+            launcher: None,
+            read_lock: None,
+            reader: true,
         })
     }
 
@@ -352,4 +366,74 @@ fn ten_terms_scan_this_repository_docs_within_a_generous_bound() {
     eprintln!("ten-term scan over docs/: {took:?}");
     assert_eq!(found.len(), 10);
     assert!(took < Duration::from_secs(30), "took {took:?}");
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_reader_with_no_index_answers_partial_and_names_where_to_build_it_and_a_built_one_says_how_old_it_is(
+) {
+    let corpus = tempfile::tempdir().unwrap();
+    copy_tree(&fixture(), corpus.path());
+    let p = Project::over(corpus.path().to_path_buf());
+    let draft = query("the land door rebases and pushes branches to main", &[]);
+
+    let none = locate(|| p.open_reader(), &p.scanner(), &draft).unwrap();
+    assert!(none.partial);
+    assert_eq!(none.state, IndexKind::Starting);
+    let action = none.action.unwrap();
+    assert!(
+        action.contains("fgos doc locate") && action.contains("main checkout"),
+        "{action}"
+    );
+    assert_eq!((none.index_updated_ms, none.stale_documents), (None, None));
+    assert!(!p.root().join(".fgos").exists(), "a reader builds nothing");
+
+    let launcher = ThreadWorker {
+        model_dir: p.model_dir(),
+        workers: Mutex::new(Vec::new()),
+    };
+    let builder = p.open(Some(&launcher)).unwrap();
+    assert_eq!(builder.ensure_ready(READY_WAIT).kind, IndexKind::Ready);
+    drop(builder);
+    assert_eq!(stop(&space(), &p.root(), Duration::from_secs(30)), Ok(true));
+    for worker in launcher.workers.lock().unwrap().drain(..) {
+        assert_eq!(worker.join().unwrap(), Ok(0));
+    }
+
+    let reader = p.open_reader().unwrap();
+    assert_eq!(reader.ensure_ready(READY_WAIT).kind, IndexKind::Ready);
+    let fresh = locate(|| Ok(&reader), &p.scanner(), &draft).unwrap();
+    assert!(!fresh.partial);
+    assert_eq!(
+        fresh.parts[0].candidates[0].path,
+        "docs/platform/git/decisions/land-door.md"
+    );
+    assert!(fresh.index_updated_ms.is_some());
+    assert_eq!(fresh.stale_documents, Some(0));
+
+    let changed = corpus.path().join("platform/git/spec.md");
+    std::fs::File::options()
+        .write(true)
+        .open(&changed)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+        .unwrap();
+    let stale = locate(|| Ok(&reader), &p.scanner(), &draft).unwrap();
+    assert_eq!(
+        stale.stale_documents,
+        Some(1),
+        "one corpus file changed since the index was written"
+    );
 }

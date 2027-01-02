@@ -154,7 +154,8 @@ fn workspace_with_activation(
 #[cfg(unix)]
 #[test]
 fn a_local_build_upgrade_never_writes_the_pin_whether_it_is_present_or_absent() {
-    let base = std::env::temp_dir().join(format!("fgos_local_upgrade_pin_{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_local_upgrade_pin_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     // The only test in this binary that reads the machine store root.

@@ -1,0 +1,79 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:docWriterDoor:v1
+$comment: "owner: doc-writer-door"
+description: "The checks the documentation write door runs when a document is written (`write`) and when it is committed (`commit`), and when an edit is long enough to be looked at."
+type: object
+properties:
+  newTextWords:
+    $comment: "justification: read whole from the trusted main checkout with the checks, so a branch never lowers the size at which its own edit is looked at; a head cannot change it (docWriterDoor is a protected config path)"
+    description: "How many words longer one place must become before the door looks at an edit. Read whole from the trusted main checkout."
+    type: integer
+    minimum: 1
+    x-fgos-scope: both
+    x-fgos-sensitivity: command
+  checks:
+    $comment: "justification: a check with `run` is a command the host runs at commit, outside the cage; read whole from the trusted main checkout, and the host runs main's copy of its script on the changed text as data, never the branch's (D21); a head cannot change it (docWriterDoor is a protected config path)"
+    description: "The project's own checks and its changes to the built-in ones, by name: an entry with a built-in name replaces that check, any other name adds one. Each entry is a name, `run` (a list of words, no shell; without it the name must be a built-in), the kinds of change it applies to, what happens when it fails and its time limit. The built-in checks are search-complete, candidates-reviewed, target-writable, new-file-admitted, links, target-matches, promised-edits, search-again and near-copy. Read whole from the trusted main checkout."
+    type: array
+    x-fgos-scope: both
+    x-fgos-sensitivity: command
+    items:
+      type: object
+      additionalProperties: false
+      required: [name, appliesTo, onFail, timeoutSeconds]
+      properties:
+        name:
+          description: The check's name in the evidence and in `moments`.
+          type: string
+          pattern: "\\S"
+        run:
+          description: "The command, a list of words run with no shell; it gets the ticket and the changed places and answers each finding with file, line and reason. Absent: the name is a built-in check."
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        appliesTo:
+          description: "The kinds of change the check looks at: new-file, new-section, grown (a place that became longer) or any."
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [new-file, new-section, grown, any]
+        onFail:
+          description: "What a failure does: refuse stops the write or the commit, return gives the change back to the writer with the finding, record only writes the finding on the ticket. A check that judges by likeness never refuses."
+          type: string
+          enum: [refuse, return, record]
+        timeoutSeconds:
+          description: How long the check may run, in seconds.
+          type: integer
+          minimum: 1
+          maximum: 10
+  moments:
+    $comment: "justification: read whole from the trusted main checkout with the checks, so a branch never leaves a check out of the run its own change meets; a head cannot change it (docWriterDoor is a protected config path)"
+    description: "When the checks run and in which order: `write` (before a document is written) and `commit`. A moment is a list of groups of check names: every check of a group runs and its findings are reported together, and the next group starts only when the group has no failure. A moment that leaves out candidates-reviewed or target-matches is refused. Read whole from the trusted main checkout."
+    type: object
+    additionalProperties: false
+    x-fgos-scope: both
+    x-fgos-sensitivity: command
+    properties:
+      write:
+        description: The groups run when a document is written.
+        type: array
+        minItems: 1
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+      commit:
+        description: The groups run when a document is committed.
+        type: array
+        minItems: 1
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1

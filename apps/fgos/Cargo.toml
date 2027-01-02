@@ -15,11 +15,13 @@ fgos-human-gate = { path = "../../packages/human-gate/rust" }
 fgos-observe = { path = "../../packages/observe/rust" }
 fgos-convention = { path = "../../packages/convention/rust" }
 fgos-identity = { path = "../../packages/identity/rust" }
-# `fgos choose`: the use case and its two adapters (the model and the Event Store log).
+# `fgos choose`: the use case and its two adapters (the model and the Store log).
 fgos-choice = { path = "../../packages/choice/rust" }
 fgos-choice-clef = { path = "../../packages/choice/clef" }
 fgos-choice-event-log = { path = "../../packages/choice/event-log" }
-fgos-event-store = { path = "../../packages/event-store/rust" }
+# The store: this program opens it and converts to it.
+fgos-store-core = { path = "../../packages/store/rust/core" }
+fgos-store-open = { path = "../../packages/store/rust/open" }
 fgos-canonical-json = { path = "../../packages/canonical-json/rust" }
 fgos-git = { path = "../../packages/git/rust" }
 fgos-checkout = { path = "../../packages/execution/checkout" }
@@ -35,17 +37,20 @@ fgos-execution = { path = "../../packages/execution/rust" }
 fgos-workflow = { path = "../../packages/workflow/rust" }
 # The confinement doctor rows judge over the engine's confinement and credentials modules.
 fgos-execution-engine = { path = "../../packages/execution/engine" }
-fgos-mailbox = { path = "../../packages/mailbox/rust/store" }
+fgos-mailbox = { path = "../../packages/mailbox/rust/adapters" }
 fgos-mailbox-core = { path = "../../packages/mailbox/rust/core" }
 fgos-durable-file = { path = "../../packages/durable-file/rust" }
+# The items message-bus hands to `fgos internal message-bus deliver`; this crate carries no network code.
+fgos-message-bus = { path = "../../packages/message-bus/rust/service" }
 fgos-questions = { path = "../../packages/questions/rust" }
 # The paths land a head's `session write` is published through.
 fgos-supervision = { path = "../../packages/supervision/rust" }
 # `fgos daemon` and the machine-daemon doctor rows read its files.
 fgos-fgosd = { path = "../../packages/fgosd/rust" }
+fgos-fleet-coordination = { path = "../../packages/fleet-coordination/rust" }
 # The scheduler core: `fgos scheduler pulse|jobs` give it its ports.
 fgos-scheduler = { path = "../../packages/scheduler/rust" }
-# The land door: the trunk transaction alone, behind `fgos land`, `fgos backlog checkpoint` and a head's `session write`.
+# The land door: the trunk transaction alone, behind `fgos land`, `fgos backlog print` and a head's `session write`.
 fgos-land = { path = "../../packages/land/rust" }
 # The planner door `fgos resource-check`: the path-collision rule, the graph facts and the judge over them.
 fgos-write-scope = { path = "../../packages/write-scope" }
@@ -77,6 +82,9 @@ fgos-process = { path = "../../packages/process/rust" }
 libc = { workspace = true }
 
 [dev-dependencies]
+jsonschema = { workspace = true }
+# The end-to-end proofs start a bus process through the program's library; `fgos` itself links no network code.
+fgos-message-bus-program = { path = "../../packages/message-bus/rust/program" }
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
 # The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
 fgos-semantic-search = { path = "../../packages/semantic-search/rust", features = ["index", "test-embedder"] }
@@ -99,17 +107,23 @@ path = "tests/all.rs"
 [[test]]
 name = "daemon_verbs"
 
+# It runs other projects' stand-ins and holds a lock from a child.
+[[test]]
+name = "allocator_projects"
+
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "backlog_add"
 
 # sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
 [[test]]
-name = "backlog_checkpoint"
+name ="backlog_door"
 
-# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
+# Compiles the host's modules from their source, so it takes no harness: `cfg(test)` stays off and their unit tests
+# are not run a second time here. Its own `main` runs the tests one by one (process-global env, child processes).
 [[test]]
-name = "backlog_door"
+name = "backlog_print"
+harness = false
 
 # Its `serial()` mutex assumes no other test in the process forks: those routes hold a real lock from a child, so the
 # file keeps a test process of its own.
@@ -149,6 +163,35 @@ name = "scheduler_verbs"
 # in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "supervision_verbs"
+
+# Its scenes run two clones with their own HOME and state root, and start the binary under them.
+[[test]]
+name = "allocator_board"
+
+# It kills a start whose worker outlives it, so the file keeps a process of its own.
+[[test]]
+name = "allocator_two_machines"
+
+# Its scenes run two clones with their own HOME and state root, and start the binary under them.
+[[test]]
+name = "allocator_holds"
+
+# Its scene runs two clones with their own HOME and state root, and starts the binary under them.
+[[test]]
+name = "allocator_shadow"
+
+# Each starts bus processes by re-executing itself with a bare `--exact` name.
+[[test]]
+name = "message_bus"
+
+[[test]]
+name = "store_link"
+
+[[test]]
+name = "message_bus_notice"
+
+[[test]]
+name = "fleet_query"
 
 # Windows-only
 [[test]]

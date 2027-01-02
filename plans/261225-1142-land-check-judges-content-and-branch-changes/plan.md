@@ -1,8 +1,7 @@
 ---
 contract: plan-v1
 title: "A land stops refusing over a main-checkout file it would not change or that already holds the incoming content"
-status: ready
-base: 1337f93ce865add11430649a42e6c96f996657a5
+status: done
 blockedBy:
   - 261224-0813-large-land-and-sync-fit-the-journal
 footprint:
@@ -175,8 +174,8 @@ thousands of commits behind. Callers come from a text search: `main_checkout_ove
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The prepare judges the merged candidate](phase-01-prepare-judges-the-candidate.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, docs/platform/git/spec.md, docs/platform/land/spec.md | 1 | draft |
-| 2 | [A file already at the incoming content does not refuse, then integrate](phase-02-equal-content-does-not-refuse.md) | 1 | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_push_catch_up.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/git/spec.md, docs/platform/land/spec.md, changelog.d/261225-1142-land-check-judges-content-and-branch-changes.md | 2 | draft |
+| 1 | [The prepare judges the merged candidate](phase-01-prepare-judges-the-candidate.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, docs/platform/git/spec.md, docs/platform/land/spec.md | 1 | done |
+| 2 | [A file already at the incoming content does not refuse, then integrate](phase-02-equal-content-does-not-refuse.md) | 1 | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_push_catch_up.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/git/spec.md, docs/platform/land/spec.md, changelog.d/261225-1142-land-check-judges-content-and-branch-changes.md | 2 | done |
 
 ## Unattended run
 

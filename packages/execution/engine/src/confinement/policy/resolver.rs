@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fgos_run_supervisor::machine_capacity::inbox_dir;
 use serde::Serialize;
@@ -21,8 +21,8 @@ use super::roots::{
     MachineRootsInput, SESSION_SOCKET_DIR,
 };
 use super::workspace_paths::{
-    validate_workspace_paths, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
-    PROJECT_TRANSCRIPTS_RESOURCE,
+    validate_workspace_paths, BUILD_TARGET_RESOURCE, LINKED_WORKTREE_RESOURCE,
+    MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE, PROJECT_TRANSCRIPTS_RESOURCE,
 };
 
 type Resolved<T> = Result<T, ConfinementResourceError>;
@@ -485,14 +485,68 @@ fn single_ort_lib_dir(cache: &str) -> Option<String> {
     (found.len() == 1).then(|| found.remove(0))
 }
 
-/// The seat's shared cargo target below the `.fgos` directory: `fgos_git::SEAT_CARGO_TARGET` without its `.fgos/` lead.
-fn seat_target_under_fgos() -> &'static str {
-    fgos_git::SEAT_CARGO_TARGET
-        .strip_prefix(".fgos/")
-        .unwrap_or(fgos_git::SEAT_CARGO_TARGET)
+/// The name of a linked worktree's link file, and of a main checkout's repository directory.
+const GIT_LINK_FILE: &str = ".git";
+
+/// The main checkout the repository at `at` belongs to, as the Git door's topology check names it.
+fn main_of(at: &str) -> Option<PathBuf> {
+    fgos_git::GitDriver::topology_at(Path::new(at))
+        .ok()
+        .flatten()
+        .filter(|repo| repo.work_tree().is_some())
+        .map(|repo| repo.trusted_main_root().to_path_buf())
 }
 
-/// Whether a confined write seat gets the shared on-disk build target: `runner.confinement.seatTarget`, on unless the
+/// The main checkout of `path` when `path` is a linked worktree: its link file is one the main checkout registered.
+fn linked_worktree_main(path: &str) -> Option<PathBuf> {
+    std::fs::symlink_metadata(Path::new(path).join(GIT_LINK_FILE))
+        .is_ok_and(|m| m.is_file())
+        .then(|| main_of(path))
+        .flatten()
+}
+
+/// The mounts of a `linked-worktree` grant: the worktree read-write, then its `.git` file and `.fgos` read-only. The
+/// path is taken only when the Git door's topology check names it a linked worktree of the project (its `.git` file is
+/// registered by the main checkout), reached through no symlink.
+fn linked_worktree_paths(
+    context: &ResolveContext,
+    paths: Option<&Value>,
+) -> Resolved<Vec<(&'static str, String, &'static str)>> {
+    let invalid = ConfinementResourceError::invalid;
+    let path = paths
+        .and_then(Value::as_array)
+        .filter(|list| list.len() == 1)
+        .and_then(|list| list[0].as_str())
+        .filter(|p| Path::new(p).is_absolute())
+        .ok_or_else(|| invalid("linked-worktree takes exactly one absolute path.".to_string()))?;
+    let real = real_or_null(path)
+        .filter(|real| real == path)
+        .ok_or_else(|| {
+            invalid(format!(
+                "linked-worktree \"{path}\" does not exist or is reached through a symlink."
+            ))
+        })?;
+    let root = root_of(context).ok_or_else(|| {
+        invalid("linked-worktree requires context.repoRoot or context.cwd.".to_string())
+    })?;
+    if !linked_worktree_main(&real).is_some_and(|main| Some(main) == main_of(root)) {
+        return Err(invalid(format!(
+            "linked-worktree \"{path}\" is not a linked worktree of the project."
+        )));
+    }
+    let mut mounts = vec![("tree", real.clone(), "read-write")];
+    for name in [".git", ".fgos"] {
+        // Joined natively: the Windows canonical spelling (`\\?\`) does not read `/` as a separator, and a `join`
+        // that wrote one would find neither path and leave the writable tree without its read-only mounts.
+        let kept = Path::new(&real).join(name).display().to_string();
+        if exists(&kept) {
+            mounts.push((name, kept, "read"));
+        }
+    }
+    Ok(mounts)
+}
+
+/// Whether a confined write seat gets an on-disk build target: `runner.confinement.seatTarget`, on unless the
 /// effective config says `false`.
 fn seat_target_enabled(fgos_dir: &str) -> bool {
     let Some(root) = Path::new(fgos_dir).parent() else {
@@ -515,41 +569,54 @@ fn replaced_tmp_target(launch_value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The shared on-disk cargo target of a seat that may write a worktree: bound read-write and named as
-/// `CARGO_TARGET_DIR`, so a build never lands in the cage's private `/tmp`. The cage stays read-only elsewhere, and
-/// the land target is never bound, so a confined worker's outputs stay out of the target land gates trust. A launch
-/// `CARGO_TARGET_DIR` under `/tmp` is replaced and the resource names the value it replaced.
-fn seat_target_resource(
-    input: &ResolveInput,
-    machine_private: &[String],
-) -> Option<ResolvedResource> {
-    // Only an assignment seat: a launch that is not one keeps the cage it had.
-    let writes = input.context.assignment_launch_context
-        && grant_of(&input.grants, "workspace")
-            .is_some_and(|g| matches!(g.access.as_str(), "write" | "read-write"));
+/// The `.fgos` directory of a launch that is given an on-disk build target: an assignment seat that writes a worktree,
+/// or a head whose grant names the build target, with `runner.confinement.seatTarget` on. Any other launch keeps the
+/// cage it had.
+fn build_target_wanted(input: &ResolveInput) -> Option<&str> {
+    let writes = grant_of(&input.grants, BUILD_TARGET_RESOURCE).is_some()
+        || (input.context.assignment_launch_context
+            && grant_of(&input.grants, "workspace")
+                .is_some_and(|g| matches!(g.access.as_str(), "write" | "read-write")));
     let fgos_dir = input
         .context
         .fgos_dir
         .as_deref()
         .filter(|d| !d.is_empty())?;
-    if !writes || !seat_target_enabled(fgos_dir) {
-        return None;
-    }
-    let real_fgos = real_dir(fgos_dir)?;
-    // Never expose a hidden root: an `.fgos` inside a machine-private root keeps the seat out of it.
-    if machine_private
-        .iter()
-        .any(|root| is_inside_root(&real_fgos, root))
-    {
-        return None;
-    }
-    let target = ensure_real_dir(
-        &real_fgos,
-        seat_target_under_fgos(),
-        0o755,
+    (writes && seat_target_enabled(fgos_dir)).then_some(fgos_dir)
+}
+
+/// The on-disk cargo target of the worktree a launch writes: the workspace of a write seat, or the one worktree a head's
+/// `linked-worktree` grant names. Bound read-write and named as `CARGO_TARGET_DIR`, so two worktrees never share build
+/// output and no build lands in the cage's private `/tmp`. Only this worktree's workers directory is ever bound, so a
+/// confined worker's outputs stay out of the directories the gates trust. A launch `CARGO_TARGET_DIR` under `/tmp` is
+/// replaced and the resource names the value it replaced. `None` when the launch writes no linked worktree.
+fn worktree_target_resource(
+    input: &ResolveInput,
+    machine_private: &[String],
+    confinement_roots: &[String],
+) -> Option<ResolvedResource> {
+    let fgos_dir = build_target_wanted(input)?;
+    let declared = if grant_of(&input.grants, BUILD_TARGET_RESOURCE).is_some() {
+        grant_of(&input.grants, LINKED_WORKTREE_RESOURCE)?
+            .paths
+            .as_ref()?
+            .get(0)?
+            .as_str()?
+    } else {
+        root_of(&input.context)?
+    };
+    let tree = real_or_null(declared)?;
+    let main = linked_worktree_main(&tree)?;
+    let worktrees = fgos_git::root_dir("worktrees", &main)?;
+    let dirs = fgos_convention::worktree_build_directories(&worktrees, Path::new(&tree))?;
+    let target = open_build_dir(
+        &main,
+        &dirs.workers,
         "seat-cargo-target",
-    )
-    .ok()?;
+        fgos_dir,
+        machine_private,
+        confinement_roots,
+    )?;
     let mut res = mount(
         "seat-cargo-target",
         format!("seat-cargo-target:{target}"),
@@ -564,6 +631,50 @@ fn seat_target_resource(
     // The launch's own `CARGO_TARGET_DIR` is the value being replaced, never the host process's.
     res.replaces = replaced_tmp_target(input.context.launch_cargo_target_dir.as_deref());
     Some(res)
+}
+
+/// Makes the build directory `dir`, which lies below the parent of the main checkout `main`, ready to bind: component
+/// by component and through no link, outside the project's own state and repository directories and every forbidden
+/// root, marked with `CACHEDIR.TAG` and its time refreshed, so cleanup reads it as used. `None` when it cannot be made
+/// or would fall inside a root no grant opens: a build directory is an optimisation and never a reason to refuse a launch.
+fn open_build_dir(
+    main: &Path,
+    dir: &Path,
+    label: &str,
+    fgos_dir: &str,
+    machine_private: &[String],
+    confinement_roots: &[String],
+) -> Option<String> {
+    let project = main.to_string_lossy().into_owned();
+    let parent = main.parent()?;
+    let rel = dir
+        .strip_prefix(parent)
+        .ok()?
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let parent = real_or_null(&parent.to_string_lossy())?;
+    let dir = ensure_real_dir(&parent, &rel, 0o755, label).ok()?;
+    let forbidden = [
+        join(&project, ".fgos"),
+        join(&project, GIT_LINK_FILE),
+        resolve(fgos_dir),
+    ];
+    if forbidden
+        .iter()
+        .map(String::as_str)
+        .chain(machine_private.iter().map(String::as_str))
+        .chain(confinement_roots.iter().map(String::as_str))
+        .any(|root| is_inside_root(&dir, root))
+    {
+        return None;
+    }
+    // Cargo writes `CACHEDIR.TAG` only into a directory it creates, and `cargo clean --target-dir` refuses one without
+    // it, so the marker goes in here, also into a directory an earlier launch left.
+    let _ = fgos_git::write_cachedir_tag(Path::new(&dir));
+    let _ = fs::File::open(&dir).and_then(|d| d.set_modified(std::time::SystemTime::now()));
+    Some(dir)
 }
 
 /// The one directory every assignment seat may write whatever its grants, so each test run it makes is recorded: the
@@ -698,9 +809,9 @@ fn toolchain_cache_resources(
     out
 }
 
-/// The directory name of a head role's cargo build directory under `<worktrees>/targets`: the role as one plain name
-/// (anything but a name character is flattened, never a path step). `None` for an empty role.
-pub fn head_cargo_target_name(role: &str) -> Option<String> {
+/// A head role's cargo build directory below the worktrees directory (the declared `head` build directory), the role
+/// as one plain name (anything but a name character is flattened, never a path step). `None` for an empty role.
+pub fn head_cargo_target_path(role: &str) -> Option<String> {
     let key: String = role
         .chars()
         .map(|c| {
@@ -711,10 +822,18 @@ pub fn head_cargo_target_name(role: &str) -> Option<String> {
             }
         })
         .collect();
-    (!key.is_empty()).then(|| format!("head-{key}"))
+    (!key.is_empty()).then(|| fgos_convention::build_directory("head").path_for(&key))
 }
 
-/// The cargo build directory of a head role: `<worktrees>/targets/head-<key>`, where `<worktrees>` is the
+/// The role key inside a head build directory's name: the name without the declared prefix.
+fn key_of_head_dir(name: &str) -> &str {
+    fgos_convention::build_directory("head")
+        .entry_pattern()
+        .and_then(|(_, prefix, _)| name.strip_prefix(prefix))
+        .unwrap_or(name)
+}
+
+/// The cargo build directory of a head role: [`head_cargo_target_path`] below `<worktrees>`, where `<worktrees>` is the
 /// `<project>-worktrees` directory beside the project (the place `fgos worktree targets` lists and reaps lane targets
 /// from). Real disk, outside `.fgos`, `.git`, every machine-private root and confinement root, and keyed by the
 /// head's role, not by the attempt, so a rotated head finds the build it left. Writable, with `CARGO_TARGET_DIR` set to it,
@@ -734,33 +853,20 @@ fn head_cargo_target_resource(
     ) else {
         return None;
     };
-    let name = head_cargo_target_name(key)?;
-    let project = dirname(&resolve(fgos_dir));
-    let parent = real_or_null(&dirname(&project))?;
-    let rel = format!("{}-worktrees/targets/{name}", basename(&project));
-    // An unwritable project parent, or a `<project>-worktrees`/`targets` that is a symlink, leaves the head without a
-    // build directory instead of refusing to start it.
-    let dir = ensure_real_dir(&parent, &rel, 0o755, "head-cargo-target").ok()?;
-    let forbidden = [
-        join(&project, ".fgos"),
-        join(&project, ".git"),
-        resolve(fgos_dir),
-    ];
-    if forbidden
-        .iter()
-        .map(String::as_str)
-        .chain(machine_private.iter().map(String::as_str))
-        .chain(confinement_roots.iter().map(String::as_str))
-        .any(|root| is_inside_root(&dir, root))
-    {
-        return None;
-    }
-    // Cargo writes `CACHEDIR.TAG` only into a directory it creates, and `cargo clean --target-dir` refuses one without
-    // it, so the marker goes in here, also into a directory a rotated head left.
-    let _ = fgos_git::write_cachedir_tag(Path::new(&dir));
+    let below = head_cargo_target_path(key)?;
+    let project = PathBuf::from(dirname(&resolve(fgos_dir)));
+    let worktrees = fgos_git::root_dir("worktrees", &project)?;
+    let dir = open_build_dir(
+        &project,
+        &worktrees.join(&below),
+        "head-cargo-target",
+        fgos_dir,
+        machine_private,
+        confinement_roots,
+    )?;
     let mut res = mount(
         "head-cargo-target",
-        format!("head-cargo-target:{}", &name["head-".len()..]),
+        format!("head-cargo-target:{}", key_of_head_dir(&basename(&below))),
         &dir,
         "none",
         "read-write",
@@ -1038,6 +1144,20 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
         }
     }
 
+    // 2b'. linked-worktree: one linked worktree of the project, writable, with its `.git` file and `.fgos` bound
+    // read-only over it, so the head can never repoint its git or rewrite the project files the host trusts.
+    if let Some(grant) = grant_of(&input.grants, LINKED_WORKTREE_RESOURCE) {
+        for (kind, host_target, access) in linked_worktree_paths(context, grant.paths.as_ref())? {
+            resolved.push(mount(
+                LINKED_WORKTREE_RESOURCE,
+                format!("{LINKED_WORKTREE_RESOURCE}:{kind}"),
+                &host_target,
+                "none",
+                access,
+            ));
+        }
+    }
+
     // 2c. mailbox-record: the project's mailbox lock file and the mailbox runtime directory, writable, and nothing
     // else of `.fgos`.
     if let Some(grant) = grant_of(&input.grants, MAILBOX_RECORD_RESOURCE) {
@@ -1189,11 +1309,17 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
         &machine_private,
         &real_confinement_roots,
     ));
-    resolved.extend(head_cargo_target_resource(
-        input,
-        &machine_private,
-        &real_confinement_roots,
-    ));
+    // A head granted its worktree's build target builds there, not into one of its own; with that target off,
+    // unavailable or without a worktree it keeps its own.
+    let worktree_target =
+        worktree_target_resource(input, &machine_private, &real_confinement_roots);
+    if grant_of(&input.grants, BUILD_TARGET_RESOURCE).is_none() || worktree_target.is_none() {
+        resolved.extend(head_cargo_target_resource(
+            input,
+            &machine_private,
+            &real_confinement_roots,
+        ));
+    }
     // After the masks: the transcript directories sit inside a masked login store and are bound back on their own.
     if let Some(grant) = grant_of(&input.grants, PROJECT_TRANSCRIPTS_RESOURCE) {
         resolved.extend(project_transcripts_resources(
@@ -1247,10 +1373,8 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
     }
 
     // Last, so no hidden-root mask above can cover the writable target.
-    if let Some(target) = seat_target_resource(input, &machine_private) {
-        resolved.push(target);
-        resolved.extend(seat_host_binary_resource(&machine_private));
-    } else if regenerate_host_binary_needed(input) {
+    resolved.extend(worktree_target);
+    if build_target_wanted(input).is_some() || regenerate_host_binary_needed(input) {
         resolved.extend(seat_host_binary_resource(&machine_private));
     }
     resolved.extend(seat_test_inbox_resource(input, &machine_private));
@@ -1286,5 +1410,76 @@ mod seat_target_tests {
         assert_eq!(replaced_tmp_target(Some("/var/target")), None);
         assert_eq!(replaced_tmp_target(Some("relative/target")), None);
         assert_eq!(replaced_tmp_target(None), None);
+    }
+}
+
+#[cfg(test)]
+mod linked_worktree_tests {
+    use super::{linked_worktree_paths, ResolveContext};
+    use serde_json::json;
+    use std::path::Path;
+
+    fn git(cwd: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .current_dir(cwd)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    }
+
+    // No other test proves this: only the resolver decides which directory a head's worktree grant may open.
+    #[test]
+    fn only_a_linked_worktree_of_the_project_is_opened_and_its_git_file_and_fgos_stay_read_only() {
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-linked-worktree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let main = base.join("p");
+        std::fs::create_dir_all(main.join(".fgos")).unwrap();
+        std::fs::write(main.join(".fgos/config.yaml"), "a: 1\n").unwrap();
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["add", "-A"]);
+        git(&main, &["commit", "-qm", "one"]);
+        git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "d/plan",
+                "../p-worktrees/d-plan",
+            ],
+        );
+        let base = std::fs::canonicalize(&base).unwrap();
+        let tree = base.join("p-worktrees/d-plan").display().to_string();
+        let context = ResolveContext {
+            repo_root: Some(base.join("p").display().to_string()),
+            ..Default::default()
+        };
+
+        let mounts = linked_worktree_paths(&context, Some(&json!([tree.clone()]))).unwrap();
+        let access: Vec<_> = mounts
+            .iter()
+            .map(|(kind, _, access)| (*kind, *access))
+            .collect();
+        assert_eq!(
+            access,
+            [("tree", "read-write"), (".git", "read"), (".fgos", "read")]
+        );
+        // The main checkout and a directory that is no worktree are never opened.
+        for other in [base.join("p"), base.join("p-worktrees")] {
+            let other = other.display().to_string();
+            assert!(linked_worktree_paths(&context, Some(&json!([other]))).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

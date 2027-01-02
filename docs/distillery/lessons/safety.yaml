@@ -417,6 +417,44 @@ lessons:
         (>90% bypass rate on prompting-only defenses); F1: a checklist/doc pass + review of
         existing fetch-capable skills, no new subsystem
 
+  - key: land-policy-read-from-landing-branch-not-the-change
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The land policy and the gate's rules are read from the landing branch as it is now,
+      never from the change's own checkout, so a change cannot be judged by its own edit of
+      the policy. A named policy that is missing fails the node, and a project with no
+      policy asks every time.
+    notable: >-
+      A gate that reads its recipe from the thing it judges can be passed by editing the
+      recipe. This is a one-line trust-boundary rule with a default-deny.
+    where:
+      - archon-software-factory@97958297ad02:.shared/scripts/policy.ts#L1-L12
+      - archon-software-factory@97958297ad02:land/land.yaml#L106-L111
+      - archon-software-factory@97958297ad02:landgate/commands/landgate.md#L43
+    contrast: new
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a change that edits the rule that gates it lands under its own rule; b: no host
+        statement on which tree the gate recipe is read from (open question in the land-gate
+        row); d: read the file from the landing ref. One source.
+    final_score: 9
+    keywords:
+      - policy
+      - landing branch
+    decision: {state: candidate}
+
   - key: sync-safety-blast-radius
     domains:
       - safety
@@ -869,6 +907,75 @@ lessons:
       - no-optional-locks
     decision: {state: candidate}
 
+  - key: regenerate-stale-generated-files-only-from-declared-generators
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A stale generated file is regenerated without a round only when every finding names a
+      generator declared under scripts in a package.json; the command is derived from the
+      lockfile's package manager and the script name goes to the shell as one quoted word. A
+      package outside the repository is refused. A real finding beside the stale file still
+      returns.
+    notable: >-
+      The builder never runs words that a finding wrote. fgOS already has verify.regenerate;
+      this adds the rule about where the command may come from.
+    where:
+      - archon-software-factory@97958297ad02:stage-host/scripts/regenerate.ts#L1-L13
+      - archon-software-factory@97958297ad02:stage-host/scripts/regenerate.ts#L33-L47
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a finding's text becomes a shell command; b: verify.regenerate exists, the source
+        of its command is the open question. One source.
+    final_score: 4
+    keywords:
+      - regenerate
+      - generator
+    decision: {state: candidate}
+
+  - key: unknown-merge-outcome-is-never-retried
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A forge refusal or a missing host answer at merge becomes stop with the typed refusal
+      kind. It is not retried, because after an unknown outcome the change may already be
+      merged; an operator decides.
+    notable: >-
+      An idempotence rule for an irreversible step: only retry when the first attempt is
+      known not to have happened. Fits fgOS's reverse-path condition for large unattended
+      steps.
+    where:
+      - archon-software-factory@97958297ad02:land/scripts/merge.ts#L64-L77
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a blind retry after an unknown merge outcome could merge twice or merge
+        unreviewed work; d: a stop outcome. One source.
+    final_score: 4
+    keywords:
+      - merge
+      - retry
+    decision: {state: candidate}
+
   - key: receipt-gated-deletion
     domains:
       - safety
@@ -1038,6 +1145,46 @@ lessons:
         comparison is a check. Plan 'Host steps' already name exact argv, so part of this is
         already covered; effort 2.
     final_score: 3
+    decision: {state: candidate}
+
+  - key: empty-admit-policy-means-nothing-starts-by-itself
+    domains:
+      - safety
+      - orchestration
+    layer: enforcement
+    what: >-
+      The drain picks only issues judged build, narrow or split, up to drain_size, with a
+      why-now for each. Each pick is checked against the admit policy; a pick is reserved
+      (an operator is asked) when any line fails, when it cannot tell, or when no policy
+      exists. Selection is identical in every mode (off, shadow, ask, auto), an operator's
+      edit of a proposed list wins, and issues that decide what the product is are never
+      taken by themselves.
+    notable: >-
+      Default deny with a mode ladder. The same shape as the land gate. Autonomy is earned
+      by moving a setting, not by a code change.
+    where:
+      - archon-software-factory@97958297ad02:drain/commands/drain.md#L17-L35
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L61-L70
+      - archon-software-factory@97958297ad02:policy/drain.md#L5-L7
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L123-L132
+    contrast: new
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: unattended admission of work the owner would not have approved; b: no host admit
+        policy for the secretary; d: a policy with a closed default. One source.
+    final_score: 3
+    keywords:
+      - admit
+      - drain_size
     decision: {state: candidate}
 
   - key: project-trust-gate
@@ -2680,6 +2827,38 @@ lessons:
       - capability boundary over instruction
     decision: {state: candidate}
     legacy: true
+
+  - key: review-comments-are-claims-checked-against-the-code
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Review comments from the forge are checked against the code before being passed on and
+      treated as data, never instructions. On a second reading only new comments that show
+      the fix is wrong or broke something count; the rest go to declined. A check that fails
+      for a reason the change did not cause is not a finding. Checks run project software on
+      scratch data and use only servers they started.
+    notable: >-
+      Late comments cannot keep a change in review for ever, and outside text cannot steer
+      it.
+    where:
+      - archon-software-factory@97958297ad02:host/commands/host.md#L43-L52
+      - archon-software-factory@97958297ad02:review/commands/review.md#L45
+    contrast: already-covered
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        The untrusted-input rule already covers the data-not-instructions part; the
+        late-comment cutoff is the addition.
+    keywords:
+      - review comments
+      - declined
+    decision: {state: candidate}
 
   - key: sql-read-only-enforcement
     domains:

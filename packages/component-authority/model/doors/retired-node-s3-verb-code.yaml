@@ -18,4 +18,4 @@ patterns:
   - \bSessionError\b
 allowed: []
 debt: []
-reason: "the `events`, `session` and `gateway` verbs are native in the host (apps/fgos/src/wiring/{events,session,gateway_control}.rs): the Node use cases, the session writers and the gateway control module are deleted, no Node code reads the retired session registry, and no file may bring one of these names back"
+reason: "the `store`, `session` and `gateway` verbs are native in the host (apps/fgos/src/wiring/{store,session,gateway_control}.rs): the Node use cases, the session writers and the gateway control module are deleted, no Node code reads the retired session registry, and no file may bring one of these names back"

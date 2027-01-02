@@ -50,11 +50,16 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
         }
         // `gate ask|grant|require|risk` read a `-` file flag from stdin.
         "gate.read" | "gate.write" => wiring::human_gate::reads_stdin(cli_args),
-        // `backlog add --input -` carries the row on stdin.
+        // `backlog add --input -` carries the row on stdin, and a text command of `backlog set` its text.
         "backlog.write" => {
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
-            Call::new(cli_args).parsed().flag("input")
-                == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
+            let call = Call::new(cli_args);
+            let parsed = call.parsed();
+            parsed.flag("input") == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
+                || call.sub_word() == Some("set")
+                    && ["append-note", "replace", "rewrite"]
+                        .iter()
+                        .any(|flag| parsed.flag(flag).is_some())
         }
         _ => false,
     }
@@ -106,14 +111,22 @@ More: `fgos --help` lists every command, `fgos <command> --help` describes one,
 /// Refuses an unlisted selector: the exit-4 usage error, with the nearest verb
 /// when the input looks like a typo of one, and the fault record of a malformed call.
 fn refuse_unknown_verb(selector: &str, cli_args: &[std::ffi::OsString]) -> ! {
-    let message = format!(
-        "unknown verb \"{selector}\". Usage: fgos <{}> ...",
-        help::verb_names().join("|")
-    );
+    // The old name of `ticket`: a head started before the rename still has it in its context, so it is answered
+    // with the new name, not as an unknown word.
+    let renamed = selector == "request";
+    let message = if renamed {
+        "`request result` is now: fgos ticket wait <id> [--timeout <seconds>] | fgos ticket list"
+            .to_owned()
+    } else {
+        format!(
+            "unknown verb \"{selector}\". Usage: fgos <{}> ...",
+            help::verb_names().join("|")
+        )
+    };
     eprintln!("fgos: {message}");
     let mut verbs: Vec<&str> = command_routes().keys().map(String::as_str).collect();
     verbs.sort_unstable();
-    if let Some(near) = suggest(selector, verbs.into_iter()) {
+    if let Some(near) = suggest(selector, verbs.into_iter()).filter(|_| !renamed) {
         eprintln!("did you mean `fgos {near}`?");
     }
     if let Some(path) = invocation_doors::record_unknown_verb(selector, cli_args, &message) {
@@ -161,10 +174,13 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::gateway_control::START_DESCRIPTOR,
     wiring::gateway_control::STOP_DESCRIPTOR,
     wiring::gateway_control::STATUS_DESCRIPTOR,
-    wiring::events::SYNC_DESCRIPTOR,
-    wiring::events::STATUS_DESCRIPTOR,
-    wiring::events::SEAL_DESCRIPTOR,
-    wiring::events::EXPORT_DESCRIPTOR,
+    wiring::store::SYNC_DESCRIPTOR,
+    wiring::store::STATUS_DESCRIPTOR,
+    wiring::store::SEAL_DESCRIPTOR,
+    wiring::store::EXPORT_DESCRIPTOR,
+    wiring::store::REVERT_DESCRIPTOR,
+    wiring::store::DECLARE_LOST_DESCRIPTOR,
+    wiring::store::REBUILD_DESCRIPTOR,
     wiring::questions::READ_DESCRIPTOR,
     wiring::questions::WRITE_DESCRIPTOR,
     wiring::git_incidents::STATUS_DESCRIPTOR,
@@ -209,6 +225,8 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::supervision::SLOTS_DESCRIPTOR,
     wiring::migrate::DESCRIPTOR,
     wiring::doc_locate::LOCATE_DESCRIPTOR,
+    wiring::doc_check::DESCRIPTOR,
+    wiring::doc_ticket::DESCRIPTOR,
     wiring::knowledge::DESCRIPTOR,
     wiring::knowledge::READ_DESCRIPTOR,
     wiring::knowledge::INDEX_DESCRIPTOR,
@@ -223,13 +241,91 @@ pub(crate) fn active_payload_root() -> Result<std::path::PathBuf, String> {
     legacy_exec::resolve_payload().map(|payload| payload.root)
 }
 
+/// Every ref family the host's own doors publish outside the Store.
+const REF_FAMILIES: &[fgos_git::RefFamily] = &[
+    wiring::backlog_door::PLAN_CLAIMS,
+    wiring::backlog_door::DISCUSSION_CLAIMS,
+    wiring::presence::FAMILY,
+    wiring::allocator_seat::FAMILY,
+    #[cfg(unix)]
+    wiring::mailbox_body::FAMILY,
+];
+
+/// How long the way back waits for each lock: a sync of the previous release can hold `event-seal` across its
+/// transfers.
+const DRAIN_LOCK_WAIT_MS: u64 = 60_000;
+
+/// Finishes and compacts the recovery records of every claim, presence and mail-body ref of the clone at `root`, so a
+/// release that guards them with `event-seal` finds none of this one's in its way.
+fn drain_ref_chains(
+    root: &std::path::Path,
+    state: &std::path::Path,
+) -> Result<fgos_git::RefDrain, String> {
+    let failed = |e: fgos_git::OperationError| e.cause;
+    let driver = fgos_git::GitDriver::new(state).map_err(failed)?;
+    let repo = match driver.resolve_repo(root, root).map_err(failed)? {
+        fgos_git::ResolveRepo::Repository(repo) => repo,
+        _ => return Err("not a repository".into()),
+    };
+    let layout = fgos_store_open::Layout::new(repo.common_dir()).map_err(|e| e.to_string())?;
+    fgos_git::drain_ref_chains(
+        &driver,
+        &repo,
+        REF_FAMILIES,
+        &fgos_store_open::publication_lock(&layout.common_dir).path,
+        None,
+        DRAIN_LOCK_WAIT_MS,
+    )
+    .map_err(failed)
+}
+
+/// `fgos internal git drain-ref-chains`: [`drain_ref_chains`] of the working directory's main checkout. Exit 0 when
+/// nothing is left, 1 when a record stays or the drain failed.
+fn drain_ref_chains_main(args: &[String]) -> i32 {
+    if !args.is_empty() {
+        eprintln!("usage: fgos internal git drain-ref-chains");
+        return 2;
+    }
+    let drained = std::env::current_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|cwd| {
+            fgos_git::main_checkout_root(&cwd)
+                .map_err(|e| e.cause)?
+                .ok_or_else(|| "not inside a repository".to_owned())
+        })
+        .and_then(|main| drain_ref_chains(&main, &fgos_holder_lock::state_root().0));
+    match drained {
+        Ok(drain) => {
+            println!(
+                "{}",
+                serde_json::to_string(&drain).expect("RefDrain serializes")
+            );
+            i32::from(!drain.left.is_empty())
+        }
+        Err(why) => {
+            eprintln!("drain-ref-chains: {why}");
+            1
+        }
+    }
+}
+
 fn main() {
     // The head permission table takes the rows of the packs the active release ships; installed before any route,
     // the `fgos internal` ones included, so the run supervisor's request socket reads the same table.
     fgos_session_host::permissions::install_pack_loader(pack_exec::load_pack_rows);
     // The backlog door and the widen judge ask the pack whose declared plan model covers a plan to check it.
     wiring::backlog_host::install_plan_check(pack_exec::ask_plan_check);
+    fgos_workflow::digests::install_authored_content(
+        fgos_work_item::render::artifact::authored_content,
+    );
     wiring::backlog_host::install_flow_facts(wiring::supervision::flow_facts);
+    // Every claim won or given back through the door is running work on the allocation ledger.
+    wiring::backlog_host::install_after_claim(wiring::allocator::entries::after_claim);
+    wiring::backlog_host::install_start_gate(wiring::allocator::holds::by_hand);
+    wiring::backlog_host::install_placement(wiring::backlog_host::Placement {
+        concerns: wiring::allocator::words::concerns,
+        words: wiring::allocator::words::placement,
+    });
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
 
     // `fgos internal ...`: host routes for the Node payload (lock-fd,
@@ -245,6 +341,15 @@ fn main() {
         }
         // `terminal-control <op>`: the key-addressed terminal port, one
         // operation per process (see `fgos_terminal_control::route`).
+        // `store convert`: what the installer runs, as this release, after it activated it.
+        if args.get(2).is_some_and(|a| a == "store") && args.get(3).is_some_and(|a| a == "convert")
+        {
+            let rest: Vec<String> = args[4..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::store_host::convert_main(&rest));
+        }
         if args.get(2).is_some_and(|a| a == "terminal-control") {
             let rest: Vec<String> = args[3..]
                 .iter()
@@ -261,14 +366,14 @@ fn main() {
                 .collect();
             std::process::exit(fgos_session_host::route::main(&rest));
         }
-        // `claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: takes the planner claim through the
-        // work-item door before a planner head is placed (see `wiring::supervision::claim_planner`).
-        if args.get(2).is_some_and(|a| a == "claim-planner") {
+        // `claim-head (--discussion <dir> | --row <id>) --head <head role> --json`: takes a head's claim through the
+        // work-item door before a planner or shaper head is placed (see `wiring::head_claim::claim_head`).
+        if args.get(2).is_some_and(|a| a == "claim-head") {
             let rest: Vec<String> = args[3..]
                 .iter()
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
-            std::process::exit(wiring::supervision::claim_planner(&rest));
+            std::process::exit(wiring::head_claim::claim_head(&rest));
         }
         // `head-questions --run-dir <dir>`: a confined head's owner-question writes, asked over its request
         // socket and served here with the caller taken from the head's envelope (see `wiring::head_questions`).
@@ -325,6 +430,26 @@ fn main() {
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
             std::process::exit(wiring::daemon::internal(route, &rest));
+        }
+        // `message-bus deliver`: the items that arrived from another machine, handed to their receivers (see
+        // `wiring::message_bus`).
+        if args.get(2).is_some_and(|a| a == "message-bus") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::message_bus::internal(&rest));
+        }
+        // `git drain-ref-chains`: the way back of the claim, presence and mail-body ref locks (see
+        // `wiring::backlog_door::drain_ref_chains`).
+        if args.get(2).is_some_and(|a| a == "git")
+            && args.get(3).is_some_and(|a| a == "drain-ref-chains")
+        {
+            let rest: Vec<String> = args[4..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(drain_ref_chains_main(&rest));
         }
         // `source-payload <root>`: the one source-payload rule, for the release builder (see
         // `fgos_distribution::source_payload`).
@@ -547,12 +672,15 @@ fn main() {
         ));
     }
     for descriptor in [
-        wiring::events::SYNC_DESCRIPTOR,
-        wiring::events::STATUS_DESCRIPTOR,
-        wiring::events::SEAL_DESCRIPTOR,
-        wiring::events::EXPORT_DESCRIPTOR,
+        wiring::store::SYNC_DESCRIPTOR,
+        wiring::store::STATUS_DESCRIPTOR,
+        wiring::store::SEAL_DESCRIPTOR,
+        wiring::store::EXPORT_DESCRIPTOR,
+        wiring::store::REVERT_DESCRIPTOR,
+        wiring::store::DECLARE_LOST_DESCRIPTOR,
+        wiring::store::REBUILD_DESCRIPTOR,
     ] {
-        service.register_provider(Arc::new(wiring::events::EventsProvider::for_descriptor(
+        service.register_provider(Arc::new(wiring::store::StoreProvider::for_descriptor(
             descriptor,
         )));
     }
@@ -609,7 +737,7 @@ fn main() {
             descriptor,
         )));
     }
-    service.register_provider(Arc::new(wiring::head_relay::RequestResultProvider::new()));
+    service.register_provider(Arc::new(wiring::head_relay::TicketProvider::new()));
     service.register_provider(Arc::new(
         wiring::resource_check::ResourceCheckProvider::new(),
     ));
@@ -627,7 +755,13 @@ fn main() {
         active_payload_root,
     )));
     service.register_provider(Arc::new(wiring::init::InitProvider::new()));
-    service.register_provider(Arc::new(wiring::migrate::MigrateProvider::new()));
+    service.register_provider(Arc::new(wiring::migrate::MigrateProvider::new(|root| {
+        wiring::backlog_host::index_inputs(root)
+            .1
+            .items
+            .into_keys()
+            .collect()
+    })));
     for descriptor in [
         wiring::dispatch_decide::DECIDE_DESCRIPTOR,
         wiring::dispatch_decide::EXPLAIN_DESCRIPTOR,
@@ -657,6 +791,10 @@ fn main() {
     service.register_provider(Arc::new(wiring::doc_locate::DocProvider::new(
         active_payload_root,
     )));
+    service.register_provider(Arc::new(wiring::doc_check::DocCheckProvider::new(
+        active_payload_root,
+    )));
+    service.register_provider(Arc::new(wiring::doc_ticket::DocTicketProvider::new()));
     service.register_provider(Arc::new(wiring::search_space::SearchSpaceProvider::new()));
     for descriptor in [
         wiring::knowledge::DESCRIPTOR,
@@ -678,9 +816,9 @@ fn main() {
                 wiring::backlog_host::add_env(active_payload_root),
             )
             .with_door(Arc::new(|root, call, caller| {
-                // The checkpoint takes the merge slot before the record lock, so it is not a door call.
-                if call.sub == "checkpoint" {
-                    return wiring::backlog_checkpoint::run(root, caller);
+                // The print takes the merge slot in its own land, so it is not a door call either.
+                if call.sub == "print" {
+                    return wiring::backlog_print::run(root);
                 }
                 wiring::backlog_host::run_call(root, active_payload_root, call, caller)
             })),
@@ -696,7 +834,7 @@ fn main() {
                 route,
                 &call,
                 cli_args,
-                &invocation_doors::EventStoreLifecycle,
+                &invocation_doors::StoreLifecycle,
             );
             let entered = match doors.enter() {
                 Ok(entered) => entered,

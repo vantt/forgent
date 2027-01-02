@@ -18,8 +18,12 @@ watcher:
   schedulingSources: [plans, workflow-cases, questions, standing-orders]
   # @fgos:doc Seconds a conversation head may sit idle in its pane before the keeper retires it with reason sleep. Minimum: 60. Default: 43200.
   conversationSleepMaxSec: 43200
-  # @fgos:doc Personas that talk with a person and so may sit idle in their pane up to conversationSleepMaxSec. Default: ["secretary","shaper"].
-  conversationPersonas: [secretary, shaper]
+  # @fgos:doc Personas that talk with a person: they may sit idle in their pane up to conversationSleepMaxSec, and a talk that is not recorded holds their rotation. Default: ["secretary","shaper","planner"].
+  conversationPersonas: [secretary, shaper, planner]
+  # @fgos:doc Seconds after a person's last message during which a conversation head whose talk is not recorded is not rotated or slept. In seconds. Minimum: 1. Default: 3600.
+  conversationQuietSec: 3600
+  # @fgos:doc The longest an open talk or an unanswered owner question defers a release rotation or sleep, after which the head is asked to record and rotated. In seconds. Minimum: 1. Default: 14400.
+  conversationHoldMaxSec: 14400
   # @fgos:doc Files or directories of detection definitions, release- or repo-relative, each passed as one definition path; a project may add its own.
   definitions:
     - core/watcher/definitions

@@ -39,6 +39,7 @@ use super::unit_run_host::machine::fgos_dir;
 
 mod outside;
 mod table;
+pub(crate) mod worker;
 
 use outside::OutsideAdapters;
 
@@ -53,6 +54,30 @@ pub const EXIT_FAILED: i32 = 70;
 
 const RECORD_KIND: &str = "fgos.start.context";
 const RULES: &str = "instructions/effective/rules.json";
+/// The release's core rules, compiled from this tree's `core/instructions` by `npm run build:skills` and built into
+/// the binary, so every project's agents get them whether or not it compiled a set of its own.
+const SHIPPED_RULES: &[u8] =
+    include_bytes!("../../../../packages/agent-context-engine/shipped/core-rules.json");
+
+/// The rule set a session start composes over: the project's set (its bytes, or none when it compiled none, which is
+/// an empty set) with the shipped set merged under it. A set that does not verify refuses.
+fn session_rules(project: Option<&[u8]>, shipped: &[u8]) -> Result<AceRules, Refusal> {
+    let own = match project {
+        Some(bytes) => AceRules::read(bytes)?,
+        None => AceRules::empty(),
+    };
+    Ok(own.with_shipped(AceRules::read(shipped)?))
+}
+
+/// The bytes of the project's compiled set; `None` when it has none. An unreadable file reads as empty bytes, which
+/// no reader accepts.
+fn project_rule_bytes(root: &std::path::Path) -> Option<Vec<u8>> {
+    match std::fs::read(fgos_dir(root).join(RULES)) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some(Vec::new()),
+    }
+}
 
 pub fn main(args: &[String]) -> i32 {
     // `table` takes no request on stdin and answers plain text or JSON, not a framed line.
@@ -144,8 +169,18 @@ pub fn run(args: &[String], input: &str) -> (i32, Value) {
         Err(refusal) => return refused(&refusal),
     };
     fill_language(&root, &mut request);
-    let bytes = std::fs::read(fgos_dir(&root).join(RULES)).unwrap_or_default();
-    let rules = match AceRules::read(&bytes) {
+    let bytes = project_rule_bytes(&root);
+    let session = matches!(
+        request.start_kind(),
+        Some(StartKind::Head | StartKind::Worker | StartKind::HandOpened)
+    );
+    // Setup and agent files project the project's own set into its files; only a session gets the shipped one.
+    let read = if session {
+        session_rules(bytes.as_deref(), SHIPPED_RULES)
+    } else {
+        AceRules::read(bytes.as_deref().unwrap_or_default())
+    };
+    let rules = match read {
         Ok(rules) => rules,
         Err(refusal) => return refused(&refusal),
     };
@@ -167,6 +202,7 @@ pub fn run(args: &[String], input: &str) -> (i32, Value) {
         &sink,
         outside.as_ref(),
         true,
+        None,
     ) {
         Ok(context) => (
             0,
@@ -221,14 +257,16 @@ fn outside_adapters(root: &std::path::Path, rules: &AceRules) -> Option<OutsideA
 /// The one composition of a start over the project at `root`: the same ports for a real start and for the table's
 /// dry compose (which has no record to write and no live handoff to read, so it passes a no-op sink and
 /// `with_contributors: false`).
+#[allow(clippy::too_many_arguments)]
 fn compose_start(
     root: &std::path::Path,
     request: &StartRequest,
     rules: &AceRules,
-    live: &LiveValues,
+    live: &dyn fgos_agent_context_engine::when_keys::ValueSource,
     sink: &dyn RecordSink,
     outside: Option<&OutsideAdapters>,
     with_contributors: bool,
+    pinned_persona: Option<&str>,
 ) -> Result<StartContext, Failure> {
     let facts = AceFacts::new(live);
     // An agent file projects the definitions of the tree it is written into, so its personas resolve from the root
@@ -243,6 +281,7 @@ fn compose_start(
         project: root.to_path_buf(),
         install,
         domain: request.facts.get("domain").cloned(),
+        pinned: pinned_persona.map(str::to_owned),
     };
     let rows = if with_contributors {
         registered_contributors()
@@ -359,6 +398,11 @@ impl RecordSink for ObserveSink {
         }
         put("facts", facts.to_string());
         put("ruleset", record.rule_set_digest.clone());
+        if let Some(shipped) = &record.shipped {
+            put("shipped_ruleset", shipped.digest.clone());
+            put("shipped_replaced", shipped.replaced.join(","));
+            put("project_refused", shipped.refused.join(","));
+        }
         put("matched", record.matched.join(","));
         put(
             "blocks",
@@ -479,13 +523,15 @@ struct HostPersonas {
     install: PathBuf,
     /// The start's `domain` fact: its `agents/` layer is searched too.
     domain: Option<String>,
+    /// The persona text pinned at binding, read instead of a file.
+    pinned: Option<String>,
 }
 
 impl Personas for HostPersonas {
     fn lookup(&self, persona: &str) -> PersonaLookup {
         super::unit_run_host::persona::persona_lookup(
             persona,
-            None,
+            self.pinned.as_deref(),
             &self.project,
             &self.install,
             self.domain.as_deref(),

@@ -1,0 +1,1 @@
+- Fixed: the keeper no longer starts a step of a workflow case. Only the session leading the case dispatches `check-plan` and `review-item`, so a blocked review is no longer repeated until the case's approved dispatches run out.

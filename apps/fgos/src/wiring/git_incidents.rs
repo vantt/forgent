@@ -254,7 +254,7 @@ fn recover_with_release_reap(
     let linked = fgos_run_supervisor::head_request::linked_worktree_roots(root);
     let reaped =
         fgos_run_supervisor::head_request::reap_release_checkouts(root, &linked, &|path, tip| {
-            fgos_run_supervisor::head_request::remove_check_checkout(
+            fgos_session_host::check_checkout::remove_check_checkout(
                 &|words| {
                     let os_words: Vec<OsString> = words.iter().map(OsString::from).collect();
                     let mut req = crate::wiring::worktree::project_worktree_request(&os_words)
@@ -371,7 +371,7 @@ fn recover_with_release_reap(
 const LOG_TAIL_BYTES: u64 = 16 * 1024;
 
 /// The roots a ticket is looked for under, in order: the head's own cwd the supervisor handed this verb (a release
-/// writes its tickets there), then the caller's directory and the project root; the same door `request result` uses.
+/// writes its tickets there), then the caller's directory and the project root; the same door `ticket` uses.
 fn ticket_roots(request: &GitRequest, root: &std::path::Path) -> Vec<PathBuf> {
     let head_cwd = std::env::var_os(fgos_run_supervisor::head_request::HEAD_CWD_ENV)
         .map(PathBuf::from)
@@ -768,7 +768,8 @@ mod tests {
             project_git_request(&os(&["git", "recover", "t-1"])).ticket,
             None
         );
-        let root = std::env::temp_dir().join(format!("fgos-ticket-read-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ticket-read-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for bad in ["", "../x", ".hidden", "a/b"] {
             assert!(
@@ -786,7 +787,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_ticket_read_returns_record_log_tail_and_live_processes_and_changes_nothing() {
-        let root = std::env::temp_dir().join(format!("fgos-ticket-parts-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ticket-parts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join(".fgos/runtime/head-tickets/lead-x");
         std::fs::create_dir_all(&dir).unwrap();
@@ -870,7 +872,8 @@ mod tests {
 
     #[test]
     fn a_checkout_the_git_door_refuses_is_the_callers_usage_error_with_no_data() {
-        let dir = std::env::temp_dir().join(format!("fgos-git-incidents-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-git-incidents-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".git"), "not a gitdir pointer\n").unwrap();
         let request = GitRequest {

@@ -141,6 +141,41 @@ pub fn declared_store_cli(
         .map(str::to_string)
 }
 
+/// The agent CLI an attempt launches, as the agent protocol names it: that of the pinned invocation (else the first
+/// `cli` invocation), read from its interactive-mode kind or its command's name, else the executor's command; a
+/// program with no adapter (a wrapper, a script) is `generic`, as `adapter_for` answers it.
+pub fn launched_agent_cli(
+    cfg: &Value,
+    executor_id: &str,
+    pinned_invocation_id: Option<&str>,
+) -> &'static str {
+    let (_, invocations) = cli_invocations(cfg, executor_id);
+    let invocation = match pinned_invocation_id {
+        Some(pinned) => invocations
+            .iter()
+            .find(|inv| inv.get("id").and_then(Value::as_str) == Some(pinned)),
+        None => invocations.first(),
+    };
+    let executor = cfg.pointer(&format!("/executors/{executor_id}"));
+    fn command(entry: Option<&Value>) -> Option<String> {
+        let command = entry?.get("command")?.as_str()?;
+        crate::accounts::credential::command_cli(command)
+    }
+    [
+        invocation
+            .and_then(|inv| inv.pointer("/interactiveMode/kind"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        command(invocation.map(|v| &**v)),
+        command(executor),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|name| fgos_agent_protocol::direct::adapter_for(&name).cli())
+    .find(|cli| *cli != "generic")
+    .unwrap_or("generic")
+}
+
 /// Whether a run recorded on a lease is dead / its worker alive: `(run_id, lease_record)`.
 pub type RunProbe<'a> = &'a dyn Fn(&str, &Value) -> bool;
 

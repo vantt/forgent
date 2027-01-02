@@ -1,0 +1,1 @@
+- Fixed: a watcher tick no longer holds 3 to 3.8 GB of memory. It reads the Observe record store once per tick and shares that one read between its queries, readers that need only a few record kinds (friction, session starts) keep only those, and the parallel definition queries are held to two allocator arenas.

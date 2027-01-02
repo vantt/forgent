@@ -6,7 +6,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::port::{LocateError, Mention, MentionAt, MentionScanner, MENTION_SECTIONS_MAX};
+use crate::port::{
+    LocateError, Mention, MentionAt, MentionScanner, Registration, MENTION_SECTIONS_MAX,
+};
 use crate::profile::is_excluded_folder;
 
 /// Scans the Markdown files under `docs_root` for literal terms.
@@ -58,6 +60,21 @@ impl MentionScanner for FsMentionScanner {
         }
         Ok(found)
     }
+}
+
+/// How many Markdown files of the corpus under `docs_root` (the folders the profile excludes left out) were
+/// modified after `since`: the documents an index last written at `since` does not hold yet.
+pub fn changed_since(docs_root: &Path, since: std::time::SystemTime) -> io::Result<usize> {
+    let mut files = Vec::new();
+    collect(docs_root, docs_root, 0, &mut files)?;
+    Ok(files
+        .iter()
+        .filter(|file| {
+            fs::metadata(docs_root.join(file))
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|modified| modified > since)
+        })
+        .count())
 }
 
 fn slashed(path: &Path) -> String {
@@ -131,6 +148,7 @@ fn scan_file(path: &str, text: &str, found: &mut [Mention]) {
                     section: headings.iter().map(|(_, t)| t.clone()).collect(),
                     line: index + 1,
                     missed_by_search: false,
+                    registration: Registration::Unknown,
                 });
             } else {
                 mention.truncated = true;

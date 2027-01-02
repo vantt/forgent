@@ -110,7 +110,7 @@ lower it. Never a provider, model or tier: Rule: capability-routing-rules, in AG
   an irreversible or out-of-scope write; repeated refusals.
 - Done when every planned slice passed its own verify, every finding is
   dispositioned and rechecked, and the plan's full verification is green on the
-  case worktree. The case closes only after the owner's decision.
+  case worktree. The case closes once its branch is merged.
 - Report: branch, commits, evidence, what the plan said vs what was built, parked
   questions, frame used vs approved. Leave merge to the approve door.
 - Continuity: `fgos workflow status <caseId>` plus the notebook (path and fields

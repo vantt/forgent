@@ -1,0 +1,22 @@
+{
+  "request": "Deliver plans/261226-1015-land-protects-submodule-and-nested-git-content (row p-zp66dwzjhn): no land, catch-up, fast-forward or Sync deletes what a submodule path or a nested repository holds. This case carries phase 1, the shared check.",
+  "slices": [
+    {
+      "id": "check-replaced-content",
+      "objective": "Phase 1: follow phase-01-check-sees-replaced-content.md steps 1 to 6 in order, with the Design sections 'The rule' and 'Naming the path' and acceptance criteria 1, 2 and 3 of plan.md. Step 1 runs on the unchanged code first: quote in the report the red output of the tests of criteria 1 and 3, and the pass of criterion 2. In scoped_commit.rs change only the shared record reader. Do not change land.rs or sync.rs under src. No existing assertion is removed or weakened. After the fix, take out each of the two judgements in turn, show that at least one shape goes red, and restore it. No text may advise a bare 'git submodule deinit'. No plan id, phase number, row id or finding label in code comments, test names or the summary line. Do not land and do not edit files under plans/. Report which checks of the Verify section ran and which could not run in the sandbox.",
+      "writes": [
+        "packages/git/rust/src/refs.rs",
+        "packages/git/rust/src/scoped_commit.rs",
+        "packages/git/rust/tests/refs_remote.rs",
+        "packages/git/rust/tests/land.rs",
+        "packages/git/rust/tests/land_push_catch_up.rs"
+      ],
+      "verify": "cargo test -p fgos-git --test all",
+      "inputs": [
+        "plans/261226-1015-land-protects-submodule-and-nested-git-content/plan.md",
+        "plans/261226-1015-land-protects-submodule-and-nested-git-content/phase-01-check-sees-replaced-content.md",
+        "plans/261226-1015-land-protects-submodule-and-nested-git-content/reports/planner-261226-1015-loss-probes.md"
+      ]
+    }
+  ]
+}

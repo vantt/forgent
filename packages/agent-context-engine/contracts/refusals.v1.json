@@ -108,7 +108,7 @@
       "code": "outside-label-clash-target-unknown",
       "category": "precondition",
       "phase": "write",
-      "when": "A label's clashesWith is not the id of a rule in force."
+      "when": "A new label's clashesWith is not the id of a rule in force. The check of a stored label also accepts a target that was replaced when following superseded_by leads to a rule in force; a chain that ends outside the set in force, or loops, is refused."
     },
     {
       "code": "outside-label-standing-needs-owner",

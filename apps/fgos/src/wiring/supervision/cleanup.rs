@@ -29,6 +29,8 @@ const SCAN_EVERY_SECS: i64 = 900;
 const SCAN_FILE: &str = "cleanup-scan.json";
 /// What keeps everything while the hold list cannot be read.
 const HOLDS_UNREADABLE: &str = "holds-unreadable";
+/// What keeps everything while the machine's sessions cannot be read.
+const SESSIONS_UNREADABLE: &str = "sessions-unreadable";
 
 /// The removal door for the keeper's cleanup rules: `fgos worktree remove` in process, from the main checkout.
 pub(super) struct HostCleanup {
@@ -133,6 +135,17 @@ impl keep::Cleanup for HostCleanup {
         let name = Path::new(path).file_name().and_then(|n| n.to_str());
         self.unheld(&[name, branch.as_deref()], "worktree-held")?;
         let trunk = self.trunk()?;
+        // Asked again right before the door: a refused event stays open, and the worktree may be in use since.
+        let live = live_session_clones().ok_or(SESSIONS_UNREADABLE)?;
+        let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+        let ttl_days = ttl_days(&self.main);
+        let last = worktree_last_activity(Path::new(path));
+        let now = SystemTime::now();
+        if ttl_days == 0
+            || !worktree_is_idle_and_unheld(last, now, idle_floor(ttl_days), &canonical, &live)
+        {
+            return Err("worktree-not-idle".to_owned());
+        }
         self.remove(&[
             "worktree",
             "remove",
@@ -149,6 +162,7 @@ impl keep::Cleanup for HostCleanup {
             return Err(keep::NOTHING_LEFT.to_owned());
         }
         self.unheld(&[Some(name)], "branch-held")?;
+        live_session_clones().ok_or(SESSIONS_UNREADABLE)?;
         let trunk = self.trunk()?;
         self.remove(&[
             "worktree",
@@ -160,6 +174,18 @@ impl keep::Cleanup for HostCleanup {
             "--json",
         ])
     }
+}
+
+/// `cleanup.ttlDays`; 0, also when it cannot be read, removes nothing by age.
+fn ttl_days(main: &Path) -> u64 {
+    config_value(main, "cleanup.ttlDays")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+}
+
+/// How long a delivered worktree must have been idle to be removed.
+fn idle_floor(ttl_days: u64) -> Duration {
+    Duration::from_secs((ttl_days * 86_400).max(SWEEP_IDLE_FLOOR_SECS))
 }
 
 fn finding(kind: &'static str, subject: &str, tip: &str, reason: String) -> CleanupFinding {
@@ -252,16 +278,18 @@ fn git_findings(main: &Path, kept: &mut Vec<Kept>) -> Result<Vec<CleanupFinding>
             .delivery_by_ancestry_or_content(&repo, tip, &trunk_tip)
             .is_ok()
     };
-    let ttl_days = config_value(main, "cleanup.ttlDays")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let held = held_names(main).ok();
-    if held.is_none() {
-        kept.push(Kept {
-            subject: "cleanup".to_owned(),
-            code: HOLDS_UNREADABLE.to_owned(),
-        });
-    }
+    let ttl_days = ttl_days(main);
+    let mut held = held_names(main).ok();
+    let mut unreadable = held.is_none().then_some(HOLDS_UNREADABLE);
+    let live = live_session_clones().unwrap_or_else(|| {
+        held = None;
+        unreadable = Some(SESSIONS_UNREADABLE);
+        Vec::new()
+    });
+    kept.extend(unreadable.map(|code| Kept {
+        subject: "cleanup".to_owned(),
+        code: code.to_owned(),
+    }));
     let held = held.as_deref();
     let mut out = Vec::new();
     let checked_out = worktree_findings(
@@ -271,6 +299,7 @@ fn git_findings(main: &Path, kept: &mut Vec<Kept>) -> Result<Vec<CleanupFinding>
         &delivered_worktree,
         ttl_days,
         held,
+        &live,
         &mut out,
         kept,
     )?;
@@ -290,7 +319,7 @@ fn git_findings(main: &Path, kept: &mut Vec<Kept>) -> Result<Vec<CleanupFinding>
 
 /// The worktree findings; answers the branches some worktree has checked out (never offered as branch findings).
 /// An undelivered or dirty worktree nothing holds is named in `kept` from the first scan on. `held` is `None` when
-/// the hold list cannot be read: then every worktree counts as held.
+/// the hold list or the sessions cannot be read: then every worktree counts as held.
 #[allow(clippy::too_many_arguments)]
 fn worktree_findings(
     main: &Path,
@@ -299,6 +328,7 @@ fn worktree_findings(
     delivered: &dyn Fn(&Oid) -> bool,
     ttl_days: u64,
     held: Option<&[String]>,
+    live: &[PathBuf],
     out: &mut Vec<CleanupFinding>,
     kept: &mut Vec<Kept>,
 ) -> Result<Vec<String>, String> {
@@ -309,8 +339,7 @@ fn worktree_findings(
     let holder = main.parent().map(|p| p.join(format!("{name}-worktrees")));
     let holder = holder.map(|h| std::fs::canonicalize(&h).unwrap_or(h));
     let kept_for = Duration::from_secs(ttl_days * 86_400);
-    let floor = kept_for.max(Duration::from_secs(SWEEP_IDLE_FLOOR_SECS));
-    let live = live_session_clones();
+    let floor = idle_floor(ttl_days);
     let now = SystemTime::now();
     let mut checked_out = Vec::new();
     let listing = driver
@@ -349,7 +378,7 @@ fn worktree_findings(
         }
         let last = worktree_last_activity(&path);
         if is_delivered {
-            if ttl_days > 0 && worktree_is_idle_and_unheld(last, now, floor, &canonical, &live) {
+            if ttl_days > 0 && worktree_is_idle_and_unheld(last, now, floor, &canonical, live) {
                 let reason = format!("delivered to trunk (tip {})", short(tip));
                 out.push(finding(
                     WORKTREE_DELIVERED_KIND,
@@ -358,8 +387,7 @@ fn worktree_findings(
                     reason,
                 ));
             }
-        } else if ttl_days > 0
-            && worktree_is_idle_and_unheld(last, now, kept_for, &canonical, &live)
+        } else if ttl_days > 0 && worktree_is_idle_and_unheld(last, now, kept_for, &canonical, live)
         {
             let reason = format!(
                 "idle for over {ttl_days} days and never delivered (branch {})",
@@ -583,6 +611,19 @@ mod tests {
         assert_eq!(judge("260101-0002-late-p01"), Err("held".to_owned()));
         assert_eq!(judge("scratch"), Ok(()));
         assert_eq!((built.get(), asked.get()), (1, 2));
+    }
+
+    // Why no existing test proves it: no project state a test can make leaves the plans unreadable and the record
+    // readable, so the failed read is passed in here.
+    #[test]
+    fn a_hold_list_that_cannot_be_read_keeps_everything() {
+        let unreadable = || Err("plans unreadable".to_owned());
+        let free = || Ok(Vec::new());
+        let judged = |all: HoldRead, again: HoldRead| {
+            Holds::default().unheld(&[Some("scratch")], "held", all, again)
+        };
+        assert_eq!(judged(&unreadable, &free), Err(HOLDS_UNREADABLE.to_owned()));
+        assert_eq!(judged(&free, &unreadable), Err(HOLDS_UNREADABLE.to_owned()));
     }
 
     // Why no existing test proves it: the worktree scan passes the full ref, and no case had a branch that is

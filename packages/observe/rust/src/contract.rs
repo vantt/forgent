@@ -99,6 +99,17 @@ pub trait RecordSource: Send + Sync {
         root: &Path,
         w: &Window,
     ) -> Result<Vec<crate::record::types::Record>, SourceError>;
+
+    /// [`Self::records`] as one shared read, which queries run together hold without copying it. A source that
+    /// already holds its records answers its own here. The answer may hold records outside the window, so the
+    /// caller filters by its own bounds.
+    fn shared_records(
+        &self,
+        root: &Path,
+        w: &Window,
+    ) -> Result<std::sync::Arc<Vec<crate::record::types::Record>>, SourceError> {
+        self.records(root, w).map(std::sync::Arc::new)
+    }
 }
 
 /// One settled unit summary, as its owner wrote it. Observe reads the body without interpreting where it is stored.

@@ -1,0 +1,1 @@
+A kept seat's continuity identity must hold only what the seat was chosen by (executor, model, pool, effort, and an invocation only when pinned by a `prefer` entry or override); an unpinned invocation follows the terminal that drives the run, so comparing it refuses `fgos run --resume` from another terminal with `seat-continuity-unavailable`, which looks like quota but is not.

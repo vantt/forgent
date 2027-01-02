@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 //! The publication ceremony spends only the Git children whose answers are not already known.
+use crate::families;
 use fgos_git::*;
 use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use std::fs;
@@ -12,7 +13,8 @@ static LOGGING_GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// `with_git_program`.
 fn logging_git_log() -> &'static Path {
     LOGGING_GIT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("fgos-publication-git-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-publication-git-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
         let real = Command::new("sh")
@@ -65,7 +67,7 @@ struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
         logging_git_log();
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-publication-children-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -132,7 +134,14 @@ fn reference() -> RefName {
 fn authority<'a>(repo: &RepoHandle, h: &'a mut Handle) -> HolderAuthority<'a> {
     {
         let path = h.path().to_path_buf();
-        HolderAuthority::new(repo, h, &path, reference(), "test-writer")
+        HolderAuthority::new(
+            repo,
+            h,
+            &path,
+            families::FAMILIES,
+            reference(),
+            "test-writer",
+        )
     }
     .unwrap()
 }
@@ -154,11 +163,11 @@ fn commit<P: Publication>(p: &P, r: &RepoHandle, parents: Vec<Oid>, msg: &str) -
             tree,
             parents,
             author: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             committer: Identity {
-                name: "Event Store".into(),
+                name: "Store".into(),
                 email: "store@fgos.invalid".into(),
             },
             author_date: "1792300000 +0700".into(),

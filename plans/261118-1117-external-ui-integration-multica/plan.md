@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Integrate fgOS with external agent-operation UIs (multica first): projection, runtime and placement through six ports"
-status: draft
+status: withdrawn
 priority: P3
 blockedBy:
   - 261118-1045-project-supervisor

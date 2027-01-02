@@ -12,8 +12,8 @@ use fgos_host_runtime::{
 };
 use fgos_semantic_search::{
     catalogue, reset, run_worker, start_worker, status, stop, EmbedderChoice, IndexHome,
-    IndexState, IndexStatus, ResetOutcome, SearchError, Space, SpaceId, WorkerKind, WorkerLauncher,
-    WorkerRequest, WorkerStart,
+    IndexState, IndexStatus, ReadLock, ResetOutcome, SearchError, SharedLock, Space, SpaceId,
+    WorkerKind, WorkerLauncher, WorkerRequest, WorkerStart,
 };
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -58,6 +58,20 @@ pub fn model_dir() -> PathBuf {
 /// leads its own session, writes to the log the space names, and the index's own lock keeps it the only worker of
 /// the space.
 pub struct HostLauncher;
+
+/// The shared lock a reader holds on an index's build lock, over the host's one kernel-lock door
+/// (`fgos-holder-lock`): the crate's `ReadLock` port, implemented here and nowhere else.
+pub struct HostReadLock;
+
+impl ReadLock for HostReadLock {
+    fn try_shared(&self, file: &std::fs::File) -> std::io::Result<SharedLock> {
+        use fgos_holder_lock::port::{lock_description, DescriptionLock, Mode, Wait};
+        Ok(match lock_description(file, Mode::Sh, Wait::Try)? {
+            DescriptionLock::Locked => SharedLock::Held,
+            DescriptionLock::Held | DescriptionLock::Timeout { .. } => SharedLock::Busy,
+        })
+    }
+}
 
 impl WorkerLauncher for HostLauncher {
     #[cfg(unix)]

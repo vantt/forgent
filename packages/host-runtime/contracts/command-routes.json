@@ -52,6 +52,8 @@
         "dir",
         "json",
         "help",
+        "text",
+        "check",
         "base",
         "key"
       ],
@@ -97,6 +99,7 @@
         "layer-c",
         "work-type",
         "ceiling",
+        "intent",
         "goal-rank",
         "goal",
         "strategic-theme",
@@ -115,14 +118,22 @@
         "host",
         "no-host",
         "prefer-host",
-        "no-prefer-host"
+        "no-prefer-host",
+        "title",
+        "area",
+        "domain",
+        "replace",
+        "append-note",
+        "rewrite"
       ],
       "show": [
         "dir",
         "json",
-        "help"
+        "help",
+        "section",
+        "history"
       ],
-      "checkpoint": [
+      "print": [
         "dir",
         "json",
         "help"
@@ -135,7 +146,7 @@
       "link",
       "claim",
       "import",
-      "checkpoint"
+      "print"
     ]
   },
   "can-i": {
@@ -445,6 +456,14 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "check": [
+        "dir",
+        "json",
+        "help",
+        "all",
+        "staged",
+        "diff"
+      ],
       "locate": [
         "dir",
         "json",
@@ -454,6 +473,7 @@
         "exact",
         "area",
         "question",
+        "intend",
         "eval"
       ],
       "promote": [
@@ -505,6 +525,13 @@
         "topic-id",
         "doc-id",
         "superseded-by"
+      ],
+      "ticket": [
+        "dir",
+        "json",
+        "help",
+        "input",
+        "answer"
       ]
     },
     "store": "require",
@@ -514,6 +541,11 @@
       "promote",
       "supersede",
       "retire"
+    ],
+    "storeless": [
+      "locate",
+      "check",
+      "ticket"
     ]
   },
   "docs-index": {
@@ -548,55 +580,6 @@
       "only"
     ],
     "store": "none"
-  },
-  "events": {
-    "selector": "events",
-    "operation_id": "event-store.status",
-    "owner_path": "packages/event-store/rust",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "subcommands": true,
-    "subcommand_flags": {
-      "export": [
-        "dir",
-        "json",
-        "help",
-        "out",
-        "stream",
-        "since"
-      ],
-      "seal": [
-        "dir",
-        "json",
-        "help",
-        "stream",
-        "history"
-      ],
-      "status": [
-        "dir",
-        "json",
-        "help",
-        "remote"
-      ],
-      "sync": [
-        "dir",
-        "json",
-        "help",
-        "remote",
-        "no-push",
-        "opportunistic"
-      ]
-    },
-    "store": "open",
-    "mutates_store": [
-      "sync",
-      "seal"
-    ],
-    "event_store_child": [
-      "seal",
-      "sync --opportunistic=true"
-    ]
   },
   "friction": {
     "selector": "friction",
@@ -967,6 +950,7 @@
       "branch",
       "paths",
       "message",
+      "note",
       "footprint",
       "target",
       "squash",
@@ -977,6 +961,27 @@
     ],
     "store": "open",
     "mutates_store": true
+  },
+  "fleet": {
+    "selector": "fleet",
+    "operation_id": "supervisor.read",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "ask": [
+        "dir",
+        "json",
+        "help",
+        "machine",
+        "query",
+        "arg",
+        "target-project"
+      ]
+    },
+    "store": "open"
   },
   "lock": {
     "selector": "lock",
@@ -1332,21 +1337,95 @@
     ],
     "store": "none"
   },
-  "request": {
-    "selector": "request",
-    "operation_id": "run-supervisor.request-result",
+  "store": {
+    "selector": "store",
+    "operation_id": "store.status",
+    "owner_path": "packages/store/rust/open",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "export": [
+        "dir",
+        "json",
+        "help",
+        "out",
+        "stream",
+        "since"
+      ],
+      "declare-lost": [
+        "dir",
+        "json",
+        "help",
+        "clone",
+        "from",
+        "reason"
+      ],
+      "rebuild": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "revert-conversion": [
+        "dir",
+        "json",
+        "help",
+        "release-hold"
+      ],
+      "seal": [
+        "dir",
+        "json",
+        "help",
+        "stream",
+        "history"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help",
+        "remote"
+      ],
+      "sync": [
+        "dir",
+        "json",
+        "help",
+        "remote",
+        "no-push",
+        "opportunistic"
+      ]
+    },
+    "store": "open",
+    "mutates_store": [
+      "sync",
+      "seal",
+      "declare-lost"
+    ],
+    "store_child": [
+      "seal",
+      "sync --opportunistic=true"
+    ]
+  },
+  "ticket": {
+    "selector": "ticket",
+    "operation_id": "run-supervisor.ticket",
     "owner_path": "packages/run-supervisor/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
     "subcommand_flags": {
-      "result": [
+      "wait": [
         "dir",
         "json",
         "help",
         "id",
-        "wait"
+        "timeout"
+      ],
+      "list": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "none"
@@ -1408,6 +1487,7 @@
       "plan",
       "phase",
       "sync",
+      "abort-sync",
       "unit",
       "pattern",
       "params",
@@ -1461,7 +1541,7 @@
       ]
     },
     "store": "require",
-    "event_store_child": [
+    "store_child": [
       "run"
     ]
   },
@@ -1478,6 +1558,12 @@
         "dir",
         "json",
         "help"
+      ],
+      "hold": [
+        "dir",
+        "json",
+        "help",
+        "release"
       ],
       "list": [
         "dir",
@@ -1569,6 +1655,59 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "board": [
+        "dir",
+        "json",
+        "help",
+        "machine",
+        "phase",
+        "limit",
+        "after",
+        "own-project"
+      ],
+      "replay": [
+        "dir",
+        "json",
+        "help",
+        "snapshot",
+        "last",
+        "item-policy",
+        "machine-policy"
+      ],
+      "wait": [
+        "dir",
+        "json",
+        "help",
+        "item",
+        "for",
+        "until",
+        "end"
+      ],
+      "hold": [
+        "dir",
+        "json",
+        "help",
+        "all",
+        "needs-person",
+        "domain",
+        "workflow",
+        "goal",
+        "item",
+        "machine",
+        "level",
+        "until",
+        "reason",
+        "every-project",
+        "id"
+      ],
+      "release-hold": [
+        "dir",
+        "json",
+        "help",
+        "hold",
+        "all",
+        "every-project"
+      ],
       "done": [
         "dir",
         "json",
@@ -1749,6 +1888,11 @@
         "json",
         "help"
       ],
+      "release": [
+        "dir",
+        "json",
+        "help"
+      ],
       "run": [
         "dir",
         "json",
@@ -1907,7 +2051,6 @@
         "worktree",
         "writes",
         "activity",
-        "capability",
         "timeout",
         "reason"
       ],
@@ -2020,7 +2163,8 @@
         "dir",
         "json",
         "help",
-        "reap"
+        "reap",
+        "repoint"
       ]
     },
     "store": "none"

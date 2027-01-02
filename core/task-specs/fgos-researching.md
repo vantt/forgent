@@ -19,11 +19,3 @@ domain: core | role: researcher | scope: stage-agnostic | requires-skill: fgos-r
 ## Verify-template
 - When `clear: true`: Runnable verify command string when goal calls for one.
 - When `clear: false`: N/A.
-
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| Independent research sub-query needs parallel branch | dispatch-branch (sync) | helper task | contracted-task | grounded findings digest |
-| Research round completed | verdict (sync) | caller | research-verdict | `{clear, verify?, question?}` |
-| No trigger matches | — record findings in RESEARCH.md and return verdict — | | | |

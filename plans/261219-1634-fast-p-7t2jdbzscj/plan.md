@@ -5,8 +5,6 @@ lane: fast
 status: done
 priority: P1
 blockedBy: []
-host: fg-server-sqs7es
-lead: lead
 source:
   - p-7t2jdbzscj
 footprint:

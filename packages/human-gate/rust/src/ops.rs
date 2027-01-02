@@ -89,8 +89,7 @@ pub struct Door<'a> {
 }
 
 fn payload<P: serde::Serialize>(value: &P) -> Result<Value, Refusal> {
-    serde_json::to_value(value)
-        .map_err(|e| Refusal::new("event-store-io", format!("event payload: {e}")))
+    serde_json::to_value(value).map_err(|e| Refusal::new("store-io", format!("event payload: {e}")))
 }
 
 /// `consent-subject-unknown` for a digest-bound subject without a digest.
@@ -185,7 +184,7 @@ impl Door<'_> {
 
     fn state_of(&self, subject: &Subject) -> Result<Option<SubjectState>, Refusal> {
         Ok(self
-            .states(&self.events()?)?
+            .states(&self.log.read_subject(subject)?)?
             .into_iter()
             .find(|s| s.kind == subject.kind && s.reference == subject.reference))
     }
@@ -371,7 +370,7 @@ impl Door<'_> {
         Err(Refusal::new(
             "merge-consent-missing",
             format!(
-                "{} {} needs the owner's consent ({}); {ask_id} waits for an answer: at a terminal (fgos questions answer {ask_id} --option \"{option}\"), on the dashboard, or in the Claude AskUserQuestion prompt",
+                "{} {} needs the owner's consent ({}); {ask_id} waits for an answer: a click in the asking session's AskUserQuestion prompt (put [{ask_id}] in the question text; never counted from a confined head), on the dashboard, or at a terminal (fgos questions answer {ask_id} --option \"{option}\")",
                 subject.kind.as_str(),
                 subject.reference,
                 decision.reasons.join(", ")

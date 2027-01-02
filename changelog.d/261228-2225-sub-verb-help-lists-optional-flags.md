@@ -1,0 +1,1 @@
+- Fixed: `fgos <verb> [<sub>] --help` lists the optional flags with their descriptions and defaults, not only the required ones; before, a flag such as `--stream` of `fgos events export` could be found only in the description or with `--json`.

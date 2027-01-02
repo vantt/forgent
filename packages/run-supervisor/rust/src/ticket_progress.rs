@@ -8,10 +8,12 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use crate::head_request_names::HEAD_TICKET_PROGRESS_ENV;
+/// The variable a ticket runner gives the host verb for its sidecar progress file (`<ticket dir>/<id>.progress`),
+/// replaced atomically by the running verb through `ticket_progress::record`.
+pub const HEAD_TICKET_PROGRESS_ENV: &str = "FGOS_HEAD_TICKET_PROGRESS";
 
 /// The progress keys accepted into the sidecar file; any other key is dropped.
-const ALLOWED_KEYS: &[&str] = &["phase", "gate", "attempt", "unitRunId"];
+const ALLOWED_KEYS: &[&str] = &["phase", "gate", "attempt", "unitRunId", "waitingOn"];
 
 /// Merges `fields` into the ticket progress file named by [`HEAD_TICKET_PROGRESS_ENV`].
 ///
@@ -28,6 +30,11 @@ pub fn record(fields: &Map<String, Value>) {
         fields,
         &fgos_identity::text::iso_utc_now(),
     );
+}
+
+/// [`record`] into the file at `path`, for a child whose environment does not name the ticket's progress file.
+pub fn record_at(path: &Path, fields: &Map<String, Value>) {
+    record_to(path, fields, &fgos_identity::text::iso_utc_now());
 }
 
 fn record_to(path: &Path, fields: &Map<String, Value>, now: &str) {
@@ -82,8 +89,8 @@ mod tests {
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn scratch_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-ticket-progress-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ticket-progress-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

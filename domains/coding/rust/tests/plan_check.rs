@@ -6,7 +6,8 @@
 use fgos_coding::authority::check::{PlanRow, Problem, Violation};
 use fgos_coding::authority::QuestionState;
 use fgos_coding::plan::port::{
-    Collision, HostPort, ModelIds, Placement, PlanPort, RefereeFinding, Verdict,
+    Collision, HostPort, ModelIds, Placement, PlanPort, Record, RecordClaim, RefereeFinding,
+    Verdict,
 };
 use fgos_coding::plan::rules::{
     resolve_legacy_status, Checker, PlanResult, AUTHORITY_MAP_REQUIRED_FROM,
@@ -34,6 +35,8 @@ struct Stub {
     questions: BTreeMap<String, Result<QuestionState, String>>,
     machines: Result<BTreeSet<String>, String>,
     generated: Vec<String>,
+    records: BTreeMap<String, Result<Option<Record>, String>>,
+    rows: BTreeMap<String, Result<Option<String>, String>>,
     calls: RefCell<Vec<String>>,
     sent: RefCell<Vec<Vec<PlanRow>>>,
 }
@@ -77,6 +80,8 @@ impl Default for Stub {
             questions: BTreeMap::new(),
             machines: Ok(BTreeSet::new()),
             generated: vec![],
+            records: BTreeMap::new(),
+            rows: BTreeMap::new(),
             calls: RefCell::new(vec![]),
             sent: RefCell::new(vec![]),
         }
@@ -130,6 +135,14 @@ impl PlanPort for Stub {
             .cloned()
             .unwrap_or(Ok(QuestionState::Unknown))
     }
+    fn record(&self, name: &str) -> Result<Option<Record>, String> {
+        self.log(format!("record {name}"));
+        self.records.get(name).cloned().unwrap_or(Ok(None))
+    }
+    fn row_status(&self, id: &str) -> Result<Option<String>, String> {
+        self.log(format!("row {id}"));
+        self.rows.get(id).cloned().unwrap_or(Ok(None))
+    }
     fn machines(&self) -> Result<BTreeSet<String>, String> {
         self.log("machines".into());
         self.machines.clone()
@@ -158,7 +171,7 @@ impl Drop for Scratch {
 }
 
 fn project() -> Scratch {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-coding-plan-check-{}-{}",
         std::process::id(),
         ROOTS.fetch_add(1, Ordering::SeqCst)
@@ -487,7 +500,7 @@ fn a_list_key_that_is_not_a_list_is_refused_by_name() {
 }
 
 #[test]
-fn a_lead_is_an_identity_role_and_a_running_plan_names_one() {
+fn a_lead_line_the_record_does_not_answer_is_an_identity_role() {
     assert!(has(
         &errors_of(&plan(&[("lead", Some("not a role"))])),
         "lead must be an Identity role"
@@ -497,10 +510,128 @@ fn a_lead_is_an_identity_role_and_a_running_plan_names_one() {
         ("lead", Some("lead:S6A"))
     ]))
     .is_empty());
-    assert!(has(
-        &errors_of(&plan(&[("status", Some("running"))])),
-        "a running plan names its lead"
-    ));
+}
+
+fn record(status: &str, claim: Option<Option<&str>>) -> Record {
+    Record {
+        status: Some(status.to_owned()),
+        claim: claim.map(|base| RecordClaim {
+            holder: "head:lead-x".to_owned(),
+            base: base.map(str::to_owned),
+        }),
+    }
+}
+
+/// A stub whose record holds `record` for plan `p`.
+fn recorded(record: Record) -> Stub {
+    Stub {
+        records: BTreeMap::from([("p".to_owned(), Ok(Some(record)))]),
+        ..Stub::default()
+    }
+}
+
+#[test]
+fn record_holder_lets_a_running_plan_with_no_lead_line_pass() {
+    // The file still says draft and names no lead and no base: the record holds all three.
+    let text = plan(&[("status", Some("draft")), ("base", None)]);
+    let stub = recorded(record("running", Some(Some(SHA))));
+    assert_eq!(errors_with(&stub, &text), Vec::<String>::new());
+    // Nor does a plan the record does not know need the line.
+    assert!(errors_of(&plan(&[("status", Some("running"))])).is_empty());
+}
+
+#[test]
+fn record_holder_decides_over_the_files_lines_and_a_running_plan_with_no_claim_is_an_error() {
+    // A stale lead line is not read, and the claim's base is judged instead of the file's.
+    let stale = plan(&[("lead", Some("not a role"))]);
+    let stub = recorded(record("running", Some(Some("short"))));
+    assert_eq!(
+        errors_with(&stub, &stale),
+        vec!["base must be a full 40-character commit sha".to_owned()]
+    );
+    let errors = errors_with(&recorded(record("running", None)), &plan(&[]));
+    assert!(
+        has(&errors, "running but holds no claim"),
+        "no claim is named: {errors:?}"
+    );
+    // A ready plan needs no claim, and its file's base line still counts.
+    assert!(errors_with(&recorded(record("ready", None)), &plan(&[])).is_empty());
+    // Nor a base line: the handover to ready ended the claim, and the base is a fact of the next one.
+    let unbased = plan(&[("base", None)]);
+    assert_eq!(
+        errors_with(&recorded(record("ready", None)), &unbased),
+        Vec::<String>::new()
+    );
+    // Judged as ready before the handover, the plan still needs the claim's base.
+    let root = project();
+    let dir = add(&root, "p", &unbased);
+    let stub = recorded(record("draft", Some(None)));
+    let judged = Checker::new(&stub, root.to_path_buf()).check_plan_dir(&dir, Some("ready"));
+    assert_eq!(
+        messages(&judged.errors),
+        vec!["base is required when status is ready".to_owned()]
+    );
+}
+
+#[test]
+fn record_holder_leaves_as_ready_its_meaning_and_fails_by_name_when_the_host_cannot_answer() {
+    let root = project();
+    let dir = add(&root, "p", &plan(&[("status", Some("draft"))]));
+    let stub = recorded(record("running", None));
+    let judged = Checker::new(&stub, root.to_path_buf()).check_plan_dir(&dir, Some("ready"));
+    assert_eq!(judged.status.as_deref(), Some("ready"));
+    assert_eq!(messages(&judged.errors), Vec::<String>::new());
+
+    let silent = Stub {
+        records: BTreeMap::from([("p".to_owned(), Err("no store".to_owned()))]),
+        ..Stub::default()
+    };
+    assert_eq!(
+        errors_with(&silent, &plan(&[])),
+        vec!["cannot read plan:p from the record: no store".to_owned()]
+    );
+}
+
+#[test]
+fn record_holder_is_asked_by_all_only_for_plans_whose_file_states_no_ended_status() {
+    let root = project();
+    add(&root, "live", &plan(&[]));
+    add(&root, "old", &plan(&[("status", Some("withdrawn"))]));
+    add(&root, "over", &plan(&[("status", Some("done"))]));
+    let stub = Stub::default();
+    Checker::new(&stub, root.to_path_buf()).check_all(&root.join("plans"));
+    assert_eq!(stub.called("record "), vec!["record live".to_owned()]);
+}
+
+#[cfg(unix)]
+#[test]
+fn record_holder_reads_the_hosts_record_an_unknown_item_as_none_and_a_failure_by_name() {
+    let root = project();
+    let host = root.join("fake-host.sh");
+    let shown = serde_json::json!({"contract": "fgos.v1", "data": {"address": "plan:known", "status": "running", "claim": {"holder": "head:lead-x", "host": "h", "base": SHA}}});
+    fgos_process::test_support::install_script(
+        &host,
+        format!(
+            "#!/bin/sh\ncase \"$3\" in\nplan:known) printf '%s' '{shown}';;\nplan:new) echo 'backlog: unknown-item' >&2; exit 1;;\n*) echo 'store-open-failed' >&2; exit 1;;\nesac\n"
+        )
+        .as_bytes(),
+    );
+    let port = HostPort::new(Ok(host), root.clone(), root.clone());
+    let names = ["known", "new", "broken"].map(str::to_owned);
+    let records = port.records(&names);
+    assert_eq!(
+        records["known"],
+        Ok(Some(record("running", Some(Some(SHA)))))
+    );
+    assert_eq!(records["new"], Ok(None));
+    assert_eq!(
+        port.row_status("p-aaaaaaaaaa"),
+        Err("fgos backlog show p-aaaaaaaaaa gave no answer: store-open-failed".to_owned())
+    );
+    assert_eq!(
+        records["broken"],
+        Err("fgos backlog show plan:broken gave no answer: store-open-failed".to_owned())
+    );
 }
 
 #[test]
@@ -761,35 +892,6 @@ fn a_malformed_phase_table_is_refused_at_every_status_and_a_missing_one_only_whe
 }
 
 #[test]
-fn a_parked_phase_carries_its_parked_line_directly_under_the_h1_of_its_file() {
-    let rows = [
-        "| 1 | [a](phase-01.md) | - | `src/a/` | 1 | parked |",
-        "| 2 | b | - | `src/b/` | 1 | ready |",
-    ];
-    let with_file = |file: Option<&str>| {
-        let root = project();
-        let dir = add(&root, "p", &plan_with(&[], &rows, SECTIONS));
-        if let Some(text) = file {
-            write(&dir.join("phase-01.md"), text);
-        }
-        messages(&check(&Stub::default(), &dir).errors)
-    };
-    assert!(with_file(Some(
-        "# Phase 1\n\nParked: waits on the owner; lifts: q-abc123\n\nbody\n"
-    ))
-    .is_empty());
-    assert!(has(
-        &with_file(Some("# Phase 1\n\nbody\n\nParked: late; lifts: q-1\n")),
-        "parked phase"
-    ));
-    assert!(has(
-        &with_file(Some("# Phase 1\n\nParked: no lifter named\n")),
-        "parked phase"
-    ));
-    assert!(has(&with_file(None), "parked phase"));
-}
-
-#[test]
 fn a_phase_file_with_more_than_eight_numbered_steps_warns_unless_fenced_or_history() {
     let warnings = |file: &str, status: &str, row_status: &str| {
         let root = project();
@@ -836,9 +938,17 @@ fn a_phase_file_with_more_than_eight_numbered_steps_warns_unless_fenced_or_histo
 }
 
 #[test]
-fn a_ready_plan_citing_a_done_backlog_row_is_flagged_by_the_row_id_but_not_an_open_or_unreadable_row(
+fn a_ready_plan_citing_a_row_the_record_calls_done_is_flagged_by_the_row_id_whatever_the_row_files_say(
 ) {
     let (done, open, broken) = ("p-aaaaaaaaaa", "p-bbbbbbbbbb", "p-cccccccccc");
+    let stub = Stub {
+        rows: BTreeMap::from([
+            (done.to_owned(), Ok(Some("done".to_owned()))),
+            (open.to_owned(), Ok(Some("proposed".to_owned()))),
+            (broken.to_owned(), Err("no store".to_owned())),
+        ]),
+        ..Stub::default()
+    };
     let root = project();
     let cites = add(
         &root,
@@ -854,19 +964,16 @@ fn a_ready_plan_citing_a_done_backlog_row_is_flagged_by_the_row_id_but_not_an_op
             ("source", Some(&format!("[{done}]"))),
         ]),
     );
+    // Every printed file states the opposite of the record.
     write(
         &root.join(format!("plans/backlog/{done}-row.md")),
-        "---\nid: p-aaaaaaaaaa\nstatus: done\n---\n",
+        "---\nid: p-aaaaaaaaaa\nstatus: proposed\n---\n",
     );
     write(
         &root.join(format!("plans/backlog/{open}-row.md")),
-        "---\nid: p-bbbbbbbbbb\nstatus: proposed\n---\n",
+        "---\nid: p-bbbbbbbbbb\nstatus: done\n---\n",
     );
-    write(
-        &root.join(format!("plans/backlog/{broken}-row.md")),
-        "---\nstatus: done\n  bad: [unclosed\n---\n",
-    );
-    let errors = messages(&check(&Stub::default(), &cites).errors);
+    let errors = messages(&check(&stub, &cites).errors);
     assert_eq!(
         errors
             .iter()
@@ -877,18 +984,12 @@ fn a_ready_plan_citing_a_done_backlog_row_is_flagged_by_the_row_id_but_not_an_op
             "source cites backlog row {done}, which is already done"
         )]
     );
-    assert!(!has(
-        &messages(&check(&Stub::default(), &running).errors),
-        "already done"
+    assert!(has(
+        &errors,
+        &format!("cannot read row {broken} from the record: no store")
     ));
-    let bare = project();
-    let lone = add(
-        &bare,
-        "cites",
-        &plan(&[("source", Some(&format!("[{done}]")))]),
-    );
     assert!(!has(
-        &messages(&check(&Stub::default(), &lone).errors),
+        &messages(&check(&stub, &running).errors),
         "already done"
     ));
 }

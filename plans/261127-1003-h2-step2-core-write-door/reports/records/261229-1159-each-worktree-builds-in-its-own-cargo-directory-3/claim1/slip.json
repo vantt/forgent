@@ -1,0 +1,10 @@
+{
+ "captureId": "261229-1159-each-worktree-builds-in-its-own-cargo-directory",
+ "claim": "A `CARGO_TARGET_DIR` shared by two checkouts lets cargo compile one tree against the other's crates, so a check can fail or pass wrongly; fgOS gives each linked worktree and its ticketed verify their own directory, but not a value exported by hand.",
+ "decision": "grow",
+ "docPath": "docs/how-to/use-fast-test-feedback-commands.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "corrections": []
+}

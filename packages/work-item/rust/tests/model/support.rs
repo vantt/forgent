@@ -53,6 +53,7 @@ pub fn created(id: &str, status: &str) -> Event {
         origin: None,
         created: "2026-12-10".into(),
         created_by: None,
+        text: None,
         envelope: envelope("", &format!("create-{id}")),
     }))
 }
@@ -103,6 +104,7 @@ pub fn claim_deviating(
         base: None,
         claim_ref: None,
         epoch: None,
+        claim_id: None,
         deviation,
         envelope: envelope("", key),
     })
@@ -157,6 +159,7 @@ pub fn value_set(
     Event::FactsSet(fgos_work_item::model::event::FactsSet {
         host: None,
         prefer_host: None,
+        intent: None,
         id: id.into(),
         title: None,
         domain: None,
@@ -167,6 +170,9 @@ pub fn value_set(
         not_before: None,
         waiting_on: None,
         value: Some(Box::new(facts)),
+        text: None,
+        note_append: None,
+        copied: false,
         envelope: envelope(base, key),
     })
 }
