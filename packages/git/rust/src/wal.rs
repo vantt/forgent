@@ -4029,6 +4029,10 @@ impl<F: FileSystem> Wal<F> {
         if self.compacted(id)?.is_some() {
             return Ok(true);
         }
+        self.directory_holds_intent(id)
+    }
+    /// `known_id` for a caller that has just found no compacted receipt.
+    fn directory_holds_intent(&self, id: &str) -> WalResult<bool> {
         match self.operation(id, false) {
             Ok(dir) => self.has_intent(&dir),
             Err(WalError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -4128,6 +4132,8 @@ impl<F: FileSystem> Wal<F> {
             oldest_unresolved: None,
         };
         let mut seen = 0;
+        // Ids whose ledger entry the operations pass already verified for a reading that keeps chains.
+        let mut verified = std::collections::HashSet::new();
         for (dir, ledger) in [(&self.root, false), (&self.ledger, true)] {
             for entry in fs::read_dir(dir.path())? {
                 let entry = entry?;
@@ -4137,8 +4143,16 @@ impl<F: FileSystem> Wal<F> {
                 }
                 // A directory whose record zero was never installed bound no
                 // operation; listing it would send every reader to inspect it.
-                if !ledger && matches!(self.known_id(&id), Ok(false)) {
-                    continue;
+                let mut receipt = false;
+                if !ledger {
+                    match self.compacted(&id) {
+                        Ok(Some(_)) => receipt = true,
+                        Ok(None) if matches!(self.directory_holds_intent(&id), Ok(false)) => {
+                            continue
+                        }
+                        // A chain, or a fault the inspection below reports.
+                        _ => {}
+                    }
                 }
                 if seen == bound {
                     result.complete = false;
@@ -4150,6 +4164,9 @@ impl<F: FileSystem> Wal<F> {
                     });
                 }
                 seen += 1;
+                if keep && receipt {
+                    verified.insert(id.clone());
+                }
                 let mut kept = None;
                 // The ledger is installed durably before any chain deletion.
                 // Re-read it after every failed observation of a root entry.
@@ -4157,15 +4174,17 @@ impl<F: FileSystem> Wal<F> {
                     || -> WalResult<(bool, u64, Option<std::time::SystemTime>, bool)> {
                         let metadata = entry.metadata()?;
                         if ledger {
-                            if verify_ledger {
+                            if !verify_ledger {
+                                if !valid_id(&id) {
+                                    return Err(corrupt("operation id"));
+                                }
+                            } else if !verified.contains(&id) {
                                 self.compacted(&id)?
                                     .ok_or_else(|| corrupt("missing ledger"))?;
-                            } else if !valid_id(&id) {
-                                return Err(corrupt("operation id"));
                             }
                             return Ok((true, metadata.len(), metadata.modified().ok(), false));
                         }
-                        if self.compacted(&id)?.is_some() {
+                        if receipt || self.compacted(&id)?.is_some() {
                             return Ok((true, 0, None, false));
                         }
                         let operation = self.operation(&id, false)?;
@@ -5587,6 +5606,11 @@ mod tests {
         assert!(w.compacted("leftover").unwrap().is_some());
         w.retained(WAL_SCAN_BOUND).unwrap();
         assert!(w.known_id("leftover").unwrap());
+        // The reading a status keeps reuses that entry's verification and reports what a scan reports.
+        let scanned = w.scan(WAL_SCAN_BOUND).unwrap();
+        let kept = w.scan_keeping_chains(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(format!("{:?}", kept.backlog), format!("{scanned:?}"));
+        assert_eq!(scanned.ledger_entries, 1);
         // A new chain takes the archived id; restoring must leave the old receipt archived.
         attempted(&w, "reused");
         let restored = w
