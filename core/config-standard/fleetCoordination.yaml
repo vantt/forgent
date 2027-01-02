@@ -1,0 +1,8 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc fleet-coordination: what another of the owner's machines may ask or order here.
+fleetCoordination:
+  # @fgos:doc The door for commands from the owner's other machines.
+  commands:
+    # @fgos:doc Whether a confirmed machine of the owner may start and stop heads here; questions are answered either way. Default: false.
+    enabled: false

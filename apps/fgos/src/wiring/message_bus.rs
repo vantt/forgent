@@ -44,10 +44,10 @@ pub fn internal(args: &[String]) -> i32 {
         failed |= writeln!(std::io::stdout(), "{line}").is_err();
     };
     let (dir, batch) = (PathBuf::from(dir), items(input));
-    // A query's answer carries a body, so its receiver writes whole reply lines.
-    if name == "fleet-query" {
+    // An answer of these two channels carries a body, so their receiver writes whole reply lines.
+    if name == "fleet-query" || name == "fleet-command" {
         let items: Vec<&Item> = batch.iter().filter(|item| item.channel == name).collect();
-        crate::wiring::fleet::deliver(&dir, &items, &mut write);
+        crate::wiring::fleet::deliver(name, &dir, &items, &mut write);
         for item in batch.iter().filter(|item| item.channel != name) {
             write(Answer::refusal(&item.id, Refusal::UnknownChannel).into());
         }

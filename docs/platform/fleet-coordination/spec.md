@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one door through which another of the owner's machines asks or orders this one
 Design status: Accepted (discussion ds-j63lxb55ws-fleet-coordination, D1 to D27)
-Implementation: Partly built: the listed queries are answered and `fgos fleet ask` exists; `fleet-command` is not answered yet
+Implementation: Built: the listed queries and commands are answered; `fgos fleet ask`, `start`, `stop` and `record` exist; commands are off until the owner turns them on
 Canonical: Yes
 Owner: fleet-coordination component
 Source: packages/fleet-coordination/rust (crate fgos-fleet-coordination)
@@ -15,7 +15,7 @@ Writer type: Agent
 Canonical for: Which operations another machine may call, how a request is judged, and the record of the calls
 Use this when: Adding a remote operation, or changing who is heard and what is recorded
 Do not use this for: Channels and delivery (docs/platform/message-bus/spec.md), permission rows (docs/platform/session-host/spec.md)
-Last reviewed: 2026-12-29
+Last reviewed: 2027-01-02
 Related:
 - docs/platform/message-bus/spec.md
 - docs/platform/session-host/spec.md
@@ -67,19 +67,39 @@ read, or does not have its closed shape, is `unknown`.
 A reply goes in parts. `fgos fleet ask` keeps them for a day and prints as many as one output holds; `cut` names the
 next part, which `fgos fleet ask --reply <id> --from <n>` reads from disk.
 
+### Commands
+
+`session-host.start` and `session-host.stop` are the only commands. `fgos fleet start|stop <machine> --persona <p>
+--name <n> [--target-project <id>]` sends one through the outbox of the target project; it never moves to another
+project. It lives 30 s, so it never runs late; the verb returns within 50 s, and cancels when it gives up. The call id
+is the ticket id, so the sender has it even with no reply and reads it with `session-host.ticket`.
+
+Only a `supervisor` or `secretary` head, or the owner at a shell (no head role, no agent session, no agent CLI above,
+no agent channel), may send. The permission rows bind heads; the verb refuses every other caller itself.
+
+The receiving machine takes commands only with `fleetCoordination.commands.enabled` in its own configuration
+(default off; no project file can turn it on). It then, in this order: needs a readable Store, else answers
+`not-ready` so another clone can take the call; claims (sending machine, call id) under the machine state root, so
+clones of a project run it once; records `command-accepted`; writes a ticket under the role `head:fleet-<sender>`; and
+starts a detached runner. The runner checks the operation against the list again, judges a start again, runs this
+release's `session start` or `session stop` with arguments built from the named fields, records `command-settled` and
+settles the ticket. A taken command runs to its end. A runner that died is never run again; its ticket reads
+`unknown`.
+
 ## 4. Judging a request
 
 In order, each step with its own refusal word: the body is a request; the operation is declared and listed; its kind
 matches the channel; the fields match exactly; the call id and the proven sender machine have their closed shapes;
 the project is present; for a command, the machine's own switch is on and the call id is new (a claimed id answers
-the earlier ticket and runs nothing). A remote start is never a person's override: a lead only for a `ready` or
+the earlier ticket and runs nothing). A command past its deadline is refused `expired`. A remote start is never a person's override: a lead only for a `ready` or
 `running` plan that an automatic start would admit now, a planner only for an unfinished plan, and a lead, planner or
-shaper never past a hold. A fact that cannot be read refuses.
+shaper never past a hold. Admission of a `ready` plan is the wake door's own admission run with every effect left out;
+a `running` plan is judged by whether the keeper would restart its lead and has a seat for it. A fact that cannot be read refuses.
 
 ## 5. Record
 
 Ledger `project:fleet-coordination`, git keeps 30 days, fold `fleetCalls`: one row for each (receiving machine,
-sending machine, call id), the same whatever order the events arrive in.
+sending machine, call id), the same whatever order the events arrive in. `fgos fleet record` prints the newest 50.
 
 ## Lịch sử quyết định
 

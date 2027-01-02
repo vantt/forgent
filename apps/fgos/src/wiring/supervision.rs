@@ -138,8 +138,8 @@ pub struct SupervisionRequest {
 
 #[derive(Debug, Clone)]
 pub enum Verb {
-    /// `fleet ask`: a question to another of the owner's machines; it reads there and changes nothing.
-    FleetAsk(crate::wiring::fleet::ask::AskCall),
+    /// `fleet ask|start|stop|record`: the door for the owner's other machines.
+    Fleet(crate::wiring::fleet::FleetCall),
     /// `watcher tick`; with `--arrived <record kind>,...` only the definitions that read those kinds.
     Tick {
         arrived: Vec<String>,
@@ -260,6 +260,8 @@ impl SupervisionRequest {
             | Verb::SessionStart(_)
             | Verb::SessionRotate(_)
             | Verb::SessionStop(_) => SUPERVISOR_WRITE_OPERATION_ID,
+            Verb::Fleet(ref call) if call.orders() => SUPERVISOR_WRITE_OPERATION_ID,
+            Verb::Fleet(_) => SUPERVISOR_READ_OPERATION_ID,
             Verb::Plans
             | Verb::Queue
             | Verb::Done
@@ -267,7 +269,6 @@ impl SupervisionRequest {
             | Verb::Records { .. }
             | Verb::Replay(_)
             | Verb::SessionList
-            | Verb::FleetAsk(_)
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
         }
@@ -378,7 +379,7 @@ pub fn project_request(
             }
         },
         "session" => session_verb(&call)?,
-        "fleet" => Verb::FleetAsk(crate::wiring::fleet::ask::project_ask_request(args)?),
+        "fleet" => Verb::Fleet(crate::wiring::fleet::project_request(args)?),
         "supervisor" => match call.sub_word() {
             Some("raise") => Verb::Raise(RaiseCommand {
                 kind: named_value(&call, "kind")?,
@@ -1505,6 +1506,170 @@ fn due_leads(root: &Path) -> Result<BTreeSet<String>, String> {
     .map_err(|e| e.to_string())?;
     let due = open_due_ids(&open_queue(root).map_err(|r| r.message)?)?;
     Ok(sources::due_unseated(&records, &players, &due))
+}
+
+/// Whether an automatic start of the lead of the plan `dir` would be admitted on this machine now; `None` when a
+/// fact it rests on cannot be read. A `ready` plan is put through the wake door's own admission, with the take and
+/// every other effect left out, so the rule is the one the automatic path runs. A `running` plan is judged by what
+/// the keeper does to restart its lead.
+pub(super) fn lead_start_admitted(root: &Path, dir: &str, role: &str) -> Option<bool> {
+    if !watcher_enabled(root) {
+        return Some(false);
+    }
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()
+    .ok()?;
+    match plans.iter().find(|plan| plan.dir == dir)?.status.as_str() {
+        "ready" => ready_lead_admitted(root, dir),
+        "running" => {
+            let capacity = wake::Admission::capacity(&HostAdmission {
+                root: root.to_path_buf(),
+            })
+            .ok()?;
+            Some(due_leads(root).ok()?.contains(role) && capacity.head_seats > 0)
+        }
+        _ => Some(false),
+    }
+}
+
+fn ready_lead_admitted(root: &Path, dir: &str) -> Option<bool> {
+    let seen = DryWake {
+        real: HostAdmission {
+            root: root.to_path_buf(),
+        },
+        subject: format!("plan:{dir}"),
+        admitted: Cell::new(false),
+        judged: Cell::new(false),
+    };
+    let project = HostProject {
+        root: root.to_path_buf(),
+    };
+    let identity = HostIdentity {
+        root: root.to_path_buf(),
+    };
+    let portfolio = HostPortfolio {
+        root: root.to_path_buf(),
+    };
+    wake::admit_waiting(
+        &wake::Ports {
+            project: &project,
+            identity: &identity,
+            start: &seen,
+            stop: &seen,
+            portfolio: &portfolio,
+            admission: &seen,
+            queue: &seen,
+            log: &seen,
+            clock: &Clock,
+            telemetry: &seen,
+        },
+        wake::Trigger {
+            subject: &seen.subject,
+            trigger: "fleet-start",
+        },
+    );
+    (seen.admitted.get() || seen.judged.get()).then(|| seen.admitted.get())
+}
+
+/// The wake door's ports with every effect left out: it reads what the real ones read, takes no plan, starts and
+/// stops nobody and writes nothing.
+struct DryWake {
+    real: HostAdmission,
+    subject: String,
+    admitted: Cell<bool>,
+    judged: Cell<bool>,
+}
+
+impl wake::Admission for DryWake {
+    fn capacity(&self) -> Result<wake::Capacity, String> {
+        wake::Admission::capacity(&self.real)
+    }
+    fn machine(&self) -> Result<String, String> {
+        wake::Admission::machine(&self.real)
+    }
+    fn admit(&self, plan: &Plan, role: &str) -> Result<(), wake::AdmitRefusal> {
+        // The one check the real take makes before it writes: the owner's holds.
+        let main = main_of(&self.real.root);
+        let address = format!("plan:{}", plan.dir);
+        if let Some(why) = super::allocator::holds::machine_start(&main, &address, role) {
+            return Err(why.into());
+        }
+        if address == self.subject {
+            self.admitted.set(true);
+        }
+        Ok(())
+    }
+    fn work(&self, plans: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
+        wake::Admission::work(&self.real, plans)
+    }
+    fn list(&self) -> Result<wake::MachineList, String> {
+        wake::Admission::list(&self.real)
+    }
+    fn goal_limits(&self) -> Result<fgos_supervision::pull_notice::GoalLimits, String> {
+        wake::Admission::goal_limits(&self.real)
+    }
+    fn capacity_hold(&self) -> Option<String> {
+        wake::Admission::capacity_hold(&self.real)
+    }
+}
+
+impl wake::Telemetry for DryWake {
+    fn emit(&self, span: &wake::WakeSpan) {
+        if span.subject == self.subject {
+            self.judged.set(true);
+        }
+    }
+}
+
+impl wake::Drain for DryWake {
+    fn unhandled(
+        &self,
+    ) -> Result<Vec<fgos_supervision::queue::RaisedEvent>, fgos_supervision::queue::QueueError>
+    {
+        Ok(Vec::new())
+    }
+    fn mark_handled(
+        &self,
+        _ids: &[String],
+        _by: &str,
+    ) -> Result<usize, fgos_supervision::queue::QueueError> {
+        Ok(0)
+    }
+    fn raise(
+        &self,
+        _events: Vec<fgos_supervision::queue::RaisedEvent>,
+    ) -> Result<Vec<fgos_supervision::queue::Raised>, fgos_supervision::queue::QueueError> {
+        Ok(Vec::new())
+    }
+}
+
+impl wake::StartSession for DryWake {
+    fn start(&self, _persona: &str, _name: &str) -> Result<(), String> {
+        Err("dry-run".to_owned())
+    }
+}
+
+impl wake::StopSession for DryWake {
+    fn activity(&self, _persona: &str, _name: &str) -> wake::Activity {
+        wake::Activity::Busy
+    }
+    fn socket_confirmed_dead(&self, _persona: &str, _name: &str) -> bool {
+        false
+    }
+    fn stop(&self, _persona: &str, _name: &str) -> Result<(), String> {
+        Err("dry-run".to_owned())
+    }
+}
+
+impl wake::WakeLog for DryWake {
+    fn load(&self) -> wake::WakeState {
+        wake::WakeState::default()
+    }
+    fn save(&self, _state: wake::WakeState) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// How many more leads this machine would admit for this project now: the number its presence record publishes.
@@ -9830,9 +9995,8 @@ pub fn answer(
         text: (!request.json).then(|| format!("{text}\n")),
     };
     match &request.verb {
-        Verb::FleetAsk(ask) => {
-            let data = crate::wiring::fleet::ask::run(root, ask)
-                .map_err(CategorisedRefusal::unexpected)?;
+        Verb::Fleet(call) => {
+            let data = crate::wiring::fleet::run_call(root, call)?;
             let text = data.to_string();
             Ok(done(data, text))
         }
