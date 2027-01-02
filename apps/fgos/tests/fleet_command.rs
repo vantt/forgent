@@ -561,6 +561,8 @@ fn serve_heads(world: &World) -> Panes {
         rules.join("rules.json"),
     )
     .unwrap();
+    // A head is launched only in a project that has every path its confinement names.
+    std::fs::create_dir_all(main.join("plans")).unwrap();
     // Under the cargo target, not the world's temp dir: a confined launch's /tmp is private to it.
     let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(world.root().file_name().unwrap())

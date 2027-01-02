@@ -16,6 +16,7 @@ out="$(dirname "$0")/.."
 : > "$out/argv"
 for a in "$@"; do printf '%s\n' "$a" >> "$out/argv"; done
 cat > "$out/stdin"
+if [ -f "$out/hook" ]; then . "$out/hook"; fi
 cat "$out/answer"
 exit "$(cat "$out/code")"
 "#;
