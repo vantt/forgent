@@ -3878,10 +3878,16 @@ fn close_dead_runner_tickets(
             {
                 continue;
             }
-            let (code, detail) = match settle_dead_runner(&path, &ticket) {
+            let command = super::fleet::is_command(&ticket);
+            let settled = if command {
+                super::fleet::settle_gone(&path, &ticket)
+            } else {
+                settle_dead_runner(&path, &ticket)
+            };
+            let (code, detail) = match settled {
                 Ok(Settled::Changed) => continue,
                 // Nothing else tells that a command another machine gave ended with no runner.
-                Ok(Settled::Stored(None)) if ticket["fleet"].is_object() => (
+                Ok(Settled::Stored(None)) if command => (
                     fgos_run_supervisor::head_ticket::RUNNER_GONE,
                     "the command's runner is gone; how far it got is unknown".to_owned(),
                 ),
@@ -12190,6 +12196,40 @@ mod tests {
             head_activity(&root, "lead-x", idle_pane),
             wake::Activity::Idle
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // The dead-runner proof above has runners to judge; a command cut off before it had its record or a runner has
+    // only its age, and nobody else waits for it.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_ticket_left_as_first_written_is_closed_and_raised() {
+        struct Seen(RefCell<usize>);
+        impl keeper::Raise for Seen {
+            fn raise(&self, _: &keeper::Decision, _: i64) -> Result<(), String> {
+                *self.0.borrow_mut() += 1;
+                Ok(())
+            }
+        }
+        let root = scratch_root("command-left");
+        let (file, _) = fgos_run_supervisor::head_ticket::create(
+            &root,
+            "head:fleet-m-other",
+            "c-1",
+            "fleet-command session start",
+            &["session".to_owned(), "start".to_owned()],
+            "/bin/fgos",
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap_or_else(|r| panic!("{}", r.message));
+        let raised = Seen(RefCell::new(0));
+        close_dead_runner_tickets(&root, &raised, &|_| false);
+        let ticket = fgos_run_supervisor::head_ticket::read_file(&file).unwrap();
+        assert_eq!(
+            (ticket["state"].as_str(), ticket["code"].as_str()),
+            (Some("failed"), Some("runner-gone"))
+        );
+        assert_eq!(*raised.0.borrow(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -7,6 +7,7 @@ use super::start;
 use fgos_fleet_coordination::declare::{Catalog, Kind};
 use fgos_fleet_coordination::judge::{self, Facts, Request, Verdict};
 use fgos_fleet_coordination::record::{CallRecord, COMMAND_SETTLED};
+use fgos_holder_lock::port::Wait;
 use fgos_identity::text::iso_utc_now;
 use fgos_run_supervisor::head_request_names::HEAD_ROLE_ENV;
 use fgos_run_supervisor::head_ticket;
@@ -56,17 +57,8 @@ fn run(main: &Path, sender: &str, id: &str) -> Result<(), String> {
     let file = head_ticket::ticket_dir(main, &super::ticket_role(sender))
         .map_err(|r| r.message)?
         .join(format!("{id}.json"));
-    let mut ticket = head_ticket::read_file(&file).ok_or("no ticket")?;
-    if ticket["state"] != "running" || !ticket["runner"].is_null() {
-        return Err("the ticket was run before".to_owned());
-    }
-    // The ticket already reads as abandoned: a command never runs late.
-    if super::never_started(&ticket) {
-        return Err("the ticket waited too long for its runner".to_owned());
-    }
     let me = fgos_process::facts::self_identity().ok_or("this process cannot be identified")?;
-    ticket["runner"] = me.to_record().to_json();
-    head_ticket::write(&file, &ticket, false).map_err(|e| e.to_string())?;
+    let ticket = Taking::of(&file)?.record(me.to_record().to_json())?;
     let record: CallRecord =
         serde_json::from_value(ticket["fleet"].clone()).map_err(|e| e.to_string())?;
     let checked = allowed(&record).and_then(|verb| match judged_now(main, &record) {
@@ -107,6 +99,41 @@ fn run(main: &Path, sender: &str, id: &str) -> Result<(), String> {
         &iso_utc_now(),
     );
     close(main, &file, &done)
+}
+
+/// A runner between judging its ticket and recording itself on it. The keeper cannot close the ticket meanwhile, and
+/// a ticket it closed before is not taken.
+struct Taking<'a> {
+    file: &'a Path,
+    ticket: Value,
+    _held: std::fs::File,
+}
+
+impl<'a> Taking<'a> {
+    fn of(file: &'a Path) -> Result<Self, String> {
+        let held = super::guard(file, Wait::Ms(super::GUARD_WAIT_MS))
+            .map_err(|e| e.to_string())?
+            .ok_or("the ticket is held")?;
+        let ticket = head_ticket::read_file(file).ok_or("no ticket")?;
+        if ticket["state"] != "running" || !ticket["runner"].is_null() {
+            return Err("the ticket was run before".to_owned());
+        }
+        // The ticket already reads as abandoned: a command never runs late.
+        if super::never_started(&ticket) {
+            return Err("the ticket waited too long for its runner".to_owned());
+        }
+        Ok(Self {
+            file,
+            ticket,
+            _held: held,
+        })
+    }
+
+    fn record(mut self, runner: Value) -> Result<Value, String> {
+        self.ticket["runner"] = runner;
+        head_ticket::write(self.file, &self.ticket, false).map_err(|e| e.to_string())?;
+        Ok(self.ticket)
+    }
 }
 
 /// The sub-verb the command may still run as, else the word it is refused with.
@@ -178,4 +205,60 @@ fn close(main: &Path, file: &Path, done: &Value) -> Result<(), String> {
         eprintln!("fgos internal fleet run: fleet record: {why}");
     }
     head_ticket::write(file, done, false).map_err(|e| e.to_string())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use fgos_run_supervisor::head_request::Settled;
+    use std::path::PathBuf;
+
+    fn command_ticket(tag: &str) -> PathBuf {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fleet-take-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = root.join("c-1.json");
+        let ticket = json!({ "id": "c-1", "verb": "fleet-command session stop", "state": "running",
+            "runner": null, "startedAt": iso_utc_now() });
+        head_ticket::write(&file, &ticket, true).unwrap();
+        file
+    }
+
+    /// The same ticket once the grace for its runner has passed.
+    fn aged(file: &Path) -> Value {
+        let mut ticket = head_ticket::read_file(file).unwrap();
+        ticket["startedAt"] = json!("2026-01-01T00:00:00Z");
+        head_ticket::write(file, &ticket, false).unwrap();
+        assert!(super::super::never_started(&ticket));
+        ticket
+    }
+
+    fn settle(file: &Path, seen: &Value) -> Settled {
+        super::super::settle_gone(file, seen).unwrap()
+    }
+
+    // No other test stops a runner between its check and its write.
+    #[test]
+    fn a_runner_taking_a_ticket_and_the_keeper_closing_it_never_both_happen() {
+        // The runner checks in time, pauses, and the grace passes: the keeper leaves the ticket to it.
+        let first = command_ticket("runner-first");
+        let taking = Taking::of(&first).unwrap();
+        let seen = aged(&first);
+        assert!(matches!(settle(&first, &seen), Settled::Changed));
+        taking.record(json!({ "pid": 7 })).unwrap();
+        // A look from before the runner recorded itself closes nothing either.
+        assert!(matches!(settle(&first, &seen), Settled::Changed));
+        assert_eq!(head_ticket::read_file(&first).unwrap()["state"], "running");
+
+        // The keeper closes first: a runner that comes later takes nothing and writes nothing.
+        let second = command_ticket("keeper-first");
+        let seen = aged(&second);
+        assert!(matches!(settle(&second, &seen), Settled::Stored(None)));
+        let closed = head_ticket::read_file(&second).unwrap();
+        assert!(Taking::of(&second).is_err());
+        assert_eq!(head_ticket::read_file(&second).unwrap(), closed);
+        for file in [first, second] {
+            let _ = std::fs::remove_dir_all(file.parent().unwrap());
+        }
+    }
 }

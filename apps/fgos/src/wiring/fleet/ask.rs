@@ -300,36 +300,48 @@ fn call(home: &Path, carrier: &Path, out: &Outgoing<'_>, until: Instant) -> Resu
     let replies = super::replies(carrier);
     drop_old_replies(&replies);
     let dir = replies.join(&id);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let pending = json!({ "machine": out.machine }).to_string();
-    fgos_durable_file::replace_unsynced(&dir, "pending.json", pending.as_bytes())
+    let cancel = || {
+        let _ = outbox::cancel(&lock, &outbox, out.channel, &id, now_ms());
+    };
+    // The call is out: nothing that fails from here on may lose its id or leave it to run.
+    let ended = await_reply(&dir, out.machine, until, &cancel).unwrap_or_else(|why| {
+        eprintln!("fgos fleet: call {id} was sent and its reply cannot be waited for: {why}");
+        cancel();
+        refused("wait-failed")
+    });
+    Ok(Ended { id, ..ended })
+}
+
+/// The reply of a sent call, kept in `dir`, waited for until `until`.
+fn await_reply(
+    dir: &Path,
+    machine: &str,
+    until: Instant,
+    cancel: &dyn Fn(),
+) -> Result<Ended, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let pending = json!({ "machine": machine }).to_string();
+    fgos_durable_file::replace_unsynced(dir, "pending.json", pending.as_bytes())
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     // Watched from before the first read, so no reply can land unseen.
-    let arrivals = Arrivals::watch(&dir)?;
+    let arrivals = Arrivals::watch(dir)?;
     let mut gap_since = None;
     loop {
-        let (numbered, unnumbered) = read_replies(&dir);
+        let (numbered, unnumbered) = read_replies(dir);
         match assemble(&numbered, unnumbered.as_ref()) {
-            Some(Some(ended)) => return Ok(Ended { id, ..ended }),
+            Some(Some(ended)) => return Ok(ended),
             Some(None) if gap_since.get_or_insert_with(Instant::now).elapsed() >= GAP_GRACE => {
-                return Ok(Ended {
-                    id,
-                    ..refused("incomplete")
-                });
+                return Ok(refused("incomplete"));
             }
             Some(None) | None => {}
         }
         if Instant::now() >= until {
-            let _ = outbox::cancel(&lock, &outbox, out.channel, &id, now_ms());
-            let word = if numbered.is_empty() {
+            cancel();
+            return Ok(refused(if numbered.is_empty() {
                 "expired"
             } else {
                 "incomplete"
-            };
-            return Ok(Ended {
-                id,
-                ..refused(word)
-            });
+            }));
         }
         let left = until.saturating_duration_since(Instant::now());
         let gap = gap_since.map(|since: Instant| GAP_GRACE.saturating_sub(since.elapsed()));
@@ -565,6 +577,49 @@ mod tests {
     fn only_a_head_waits_up_to_fifty_seconds() {
         assert_eq!(wait_of(None), Duration::from_secs(30));
         assert_eq!(wait_of(Some("lead")), Duration::from_secs(50));
+    }
+
+    // The command proofs never break the wait itself. A reply directory that cannot be made stands for any failure
+    // between the send and the reply.
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_that_fails_after_the_send_cancels_the_call_and_keeps_its_id() {
+        use fgos_holder_lock::port::{acquire, Acquire, Mode, Resource, Wait};
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fleet-ask-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (home, carrier) = (root.join("home"), root.join("carrier"));
+        let locks = Machine::of_home(&home).lock_root();
+        std::fs::create_dir_all(&locks).unwrap();
+        std::fs::create_dir_all(carrier.join(".fgos/runtime/fleet")).unwrap();
+        std::fs::write(carrier.join(".fgos/runtime/fleet/replies"), "").unwrap();
+        // The bus that takes the call is up while this lock is held.
+        let bus = Resource::new("message-bus-open", locks.join("message-bus-open.lock"));
+        let Acquire::Acquired(_bus) = acquire(&bus, Mode::Ex, Wait::Try, 0) else {
+            panic!("the stand-in bus lock")
+        };
+        let args = BTreeMap::new();
+        let out = Outgoing {
+            channel: "fleet-command",
+            machine: "m-other",
+            op: "session-host.stop",
+            args: &args,
+            target_project: None,
+            lifetime: None,
+            wait: WAIT,
+        };
+        let ended = call(&home, &carrier, &out, Instant::now() + WAIT).unwrap();
+        assert_eq!(ended.answer, "wait-failed");
+        assert!(!ended.id.is_empty());
+        let outbox = Outbox::of_checkout(&carrier);
+        let cancels = outbox
+            .list()
+            .iter()
+            .filter_map(|entry| outbox.take(entry))
+            .filter(|item| item.cancels.as_deref() == Some(ended.id.as_str()))
+            .count();
+        assert_eq!(cancels, 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

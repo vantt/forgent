@@ -8,12 +8,6 @@ mod message_bus_world;
 mod allocation_ledger;
 
 use fgos_fgosd::files::{Machine as Account, ProjectEntry};
-use fgos_terminal_control::{
-    core::{Core, CoreConfig},
-    driver::herdr::{HerdrConfig, HerdrDriver},
-    policy::{policy_by_name, Limits},
-    port::{AllocateRequest, Display},
-};
 use message_bus_world::*;
 use serde_json::{json, Value};
 use std::io::Write;
@@ -101,19 +95,10 @@ fn ticket_file(world: &World, main: &Path, id: &str) -> PathBuf {
     ))
 }
 
-/// Whether this test runs inside a cage, where `session start|stop` refuse to run without a head's socket: the
-/// door, the ticket and the argv are still proven, the command's own success is not.
+/// Whether this test runs inside a cage, where `session start|stop` refuse to run without a head's socket. What a
+/// command itself does is not proven there: each test says what it skips.
 fn confined() -> bool {
     fgos_identity::confined_by_os() == Some(true)
-}
-
-/// How a command that was run ends here.
-fn ran() -> &'static str {
-    if confined() {
-        "failed"
-    } else {
-        "done"
-    }
 }
 
 /// What the command printed, as its ticket kept it.
@@ -217,9 +202,13 @@ fn a_command_needs_the_machines_own_switch_and_runs_once_across_clones_and_redel
     let first = taken(&deliver(&world, &main, "c-1", stop(), false));
     assert_eq!(first, json!({ "ticket": "c-1", "outcome": "accepted" }));
     let ticket = settled(&world, &main, "c-1");
-    assert_eq!(ticket["state"], ran(), "{ticket}");
     assert_eq!(ticket["argv"][1], "stop", "{ticket}");
-    if !confined() {
+    // However the command ended, the repeats below answer that same end.
+    let ended = ticket["state"].as_str().unwrap().to_owned();
+    if confined() {
+        eprintln!("skip (cage): that the stop itself succeeds is not proven here");
+    } else {
+        assert_eq!(ended, "done", "{ticket}");
         assert_eq!(answer_of(&ticket)["stopped"], false, "{ticket}");
     }
 
@@ -227,22 +216,25 @@ fn a_command_needs_the_machines_own_switch_and_runs_once_across_clones_and_redel
     let other = second_clone(&world);
     for dir in [&main, &other] {
         let again = taken(&deliver(&world, dir, "c-1", stop(), false));
-        assert_eq!(again, json!({ "ticket": "c-1", "outcome": ran() }));
+        assert_eq!(again, json!({ "ticket": "c-1", "outcome": ended }));
     }
     assert!(!ticket_file(&world, &other, "c-1").exists());
-    assert_eq!(read_ticket(&world, &other, "q-1", "c-1")["state"], ran());
+    assert_eq!(
+        read_ticket(&world, &other, "q-1", "c-1")["state"],
+        ticket["state"]
+    );
     assert_eq!(
         record(&world, &main, "command-accepted"),
         [("c-1".to_owned(), "accepted".to_owned())]
     );
     let settled_as = record(&world, &main, "command-settled");
     assert_eq!(settled_as.len(), 1, "{settled_as:?}");
-    assert!(settled_as[0].1.starts_with(ran()), "{settled_as:?}");
+    assert!(settled_as[0].1.starts_with(&ended), "{settled_as:?}");
     assert_eq!(record(&world, &other, "command-accepted"), []);
 
     // Delivered again past its lifetime, a taken command still answers its ticket.
     let late_again = taken(&deliver(&world, &main, "c-1", stop(), true));
-    assert_eq!(late_again, json!({ "ticket": "c-1", "outcome": ran() }));
+    assert_eq!(late_again, json!({ "ticket": "c-1", "outcome": ended }));
 
     // A command past its lifetime never runs, and is recorded.
     let late = deliver(&world, &main, "c-late", stop(), true);
@@ -472,117 +464,38 @@ fn order(world: &World, role: &str, sub: &str, persona: &str, name: &str) -> Out
     command.output().unwrap()
 }
 
-/// A live secretary head of the second machine on a fake terminal: `session start` fronts it.
-fn live_head(world: &mut World) {
-    let dir = world.root().join("herdr");
-    std::fs::create_dir_all(&dir).unwrap();
-    let socket = dir.join("herdr.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    // Kept open for the life of the test binary: the driver only checks that the socket is there.
-    std::mem::forget(listener);
-    let fake = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/run-supervisor/rust/tests/fixtures/fake-herdr-pane.py");
-    let wrapper = dir.join("herdr-bin");
-    fgos_process::test_support::install_script(
-        &wrapper,
-        format!(
-            // The shared fake has no `tab focus`, which fronting a slot asks for.
-            "#!/bin/sh\ncase \"$*\" in *\"tab focus\"*) echo '{{\"id\":\"cli:fake\",\"result\":{{\"type\":\"ok\"}}}}'; exit 0 ;; esac\nFAKE_HERDR_DIR='{}' exec python3 '{}' \"$@\"\n",
-            dir.display(),
-            fake.display()
-        )
-        .as_bytes(),
+/// `fgos fleet ask` for the ticket `id` on the second machine.
+fn asked_ticket(world: &World, id: &str) -> Value {
+    said(&world.a.run(&[
+        "fleet",
+        "ask",
+        &world.b.machine,
+        "session-host.ticket",
+        "--arg",
+        &format!("id={id}"),
+        "--json",
+    ]))
+}
+
+/// One order of the supervisor head that the second machine takes: its settled ticket, which the asker reads too.
+fn ordered(world: &World, sub: &str, persona: &str, name: &str) -> Value {
+    let reply = said(&order(world, "head:supervisor-main", sub, persona, name));
+    assert_eq!(reply["answer"], "done", "{reply}");
+    assert_eq!(reply["result"]["outcome"], "accepted", "{reply}");
+    let id = reply["ticket"].as_str().unwrap();
+    assert!(
+        reply["readTicket"].as_str().unwrap().contains(id),
+        "{reply}"
     );
-    let mut herdr = HerdrConfig::new(wrapper.to_string_lossy().into_owned());
-    herdr.socket_path = Some(socket.to_string_lossy().into_owned());
-    let driver = HerdrDriver::new(herdr);
-    let policy = policy_by_name(None).unwrap();
-    let core = Core::new(
-        &driver,
-        policy.as_ref(),
-        CoreConfig {
-            state_root: world.b.state(),
-            limits: Limits {
-                min_cols: 1,
-                min_rows: 1,
-                max_panes_per_tab: 8,
-            },
-            allocation_grace_ms: 60_000,
-            launch_identify_timeout_ms: 5_000,
-            shell_ready_timeout_ms: 10_000,
-        },
-    );
-    core.allocate(&AllocateRequest {
-        key: "slot-miu".into(),
-        group_key: "slot-miu".into(),
-        display: Display::default(),
-        group_size: None,
-        cwd: None,
-        env: Default::default(),
-    })
-    .unwrap();
-    // `session start` answers a live role by fronting its slot: prove the fake terminal can.
-    let placement: fgos_session_host::Placement =
-        serde_json::from_value(json!({ "host": "terminal", "key": "slot-miu" })).unwrap();
-    assert!(matches!(
-        (fgos_session_host::SessionHost { panes: &core }).front(&placement),
-        fgos_session_host::FrontAnswer::Fronted
-    ));
-    let info = fgos_identity::session_for(
-        &world.b.state(),
-        &fgos_identity::resolve::WriterKey {
-            source: "CLAUDE_CODE_SESSION_ID",
-            value: "miu",
-        },
-        None,
-    )
-    .unwrap()
-    .info;
-    let mut entry = fgos_identity::directory::Entry::new(
-        info.id,
-        info.handle,
-        "claude".to_owned(),
-        Some(PROJECT_ID.to_owned()),
-        None,
-        vec!["head:secretary-miu".to_owned()],
-        fgos_identity::current::os_record(std::process::id()),
-    );
-    entry.ids = Some(fgos_identity::directory::Ids {
-        terminal: Some(fgos_identity::directory::TerminalIds {
-            driver: "herdr".to_owned(),
-            key: Some("slot-miu".to_owned()),
-            pane_id: "p-test".to_owned(),
-            tab_id: None,
-            workspace_id: None,
-        }),
-        ..Default::default()
-    });
-    fgos_identity::directory::register(
-        &world.b.state(),
-        entry,
-        false,
-        &fgos_process::facts::judge_here,
-    )
-    .unwrap();
-    // The environment the machine daemon lends the project's deliveries names the terminal.
-    let env = [
-        ("FGOS_HERDR_BIN", wrapper.to_str().unwrap()),
-        ("HERDR_SOCKET_PATH", socket.to_str().unwrap()),
-    ];
-    Account::of_home(&world.b.root.join("home"))
-        .write_entry(&ProjectEntry {
-            stem: "demo".into(),
-            directory: world.b.main(),
-            env: env
-                .iter()
-                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
-                .collect(),
-        })
-        .unwrap();
+    let ticket = settled(world, &world.b.main(), id);
+    assert_eq!(ticket["argv"][1], sub, "{ticket}");
+    let read = asked_ticket(world, id);
+    assert_eq!(read["result"]["state"], ticket["state"], "{read}");
+    ticket
 }
 
 #[test]
-fn a_supervisor_head_starts_and_stops_a_head_on_another_machine_and_no_one_else_may() {
+fn a_supervisor_head_orders_another_machine_and_no_one_else_may() {
     let mut world = World::new("fleet-order", json!({}));
     world.b.global_config(SWITCH_ON);
 
@@ -604,37 +517,144 @@ fn a_supervisor_head_starts_and_stops_a_head_on_another_machine_and_no_one_else_
     ));
     assert_eq!(away["answer"], "unreachable", "{away}");
 
-    live_head(&mut world);
+    // The order, the reply and the ticket over the bus. What the stop does is the next test's.
     world.connect();
-    let main = world.b.main();
-    for (sub, persona, name, result) in [
-        ("start", "secretary", "miu", "fronted"),
-        ("stop", "secretary", "gone", "stopped"),
-    ] {
-        let reply = said(&order(&world, "head:supervisor-main", sub, persona, name));
-        assert_eq!(reply["answer"], "done", "{reply}");
-        assert_eq!(reply["result"]["outcome"], "accepted", "{reply}");
-        let id = reply["ticket"].as_str().unwrap();
-        assert!(
-            reply["readTicket"].as_str().unwrap().contains(id),
-            "{reply}"
-        );
-        let ticket = settled(&world, &main, id);
-        assert_eq!(ticket["state"], ran(), "{ticket}");
-        assert_eq!(ticket["argv"][1], sub, "{ticket}");
-        assert!(
-            confined() || !answer_of(&ticket)[result].is_null(),
-            "{sub}: {ticket}"
-        );
-        let read = said(&world.a.run(&[
-            "fleet",
-            "ask",
-            &world.b.machine,
-            "session-host.ticket",
-            "--arg",
-            &format!("id={id}"),
-            "--json",
-        ]));
-        assert_eq!(read["result"]["state"], ran(), "{read}");
+    ordered(&world, "stop", "secretary", "gone");
+}
+
+/// Stops the stand-in agents the fake terminal of `dir` started.
+struct Panes(PathBuf);
+
+impl Drop for Panes {
+    fn drop(&mut self) {
+        for entry in std::fs::read_dir(&self.0).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("script") && name.ends_with(".pid") {
+                if let Ok(pid) = std::fs::read_to_string(entry.path()) {
+                    let _ = std::process::Command::new("kill").arg(pid.trim()).status();
+                }
+            }
+        }
     }
+}
+
+/// What a real `session start` needs on the second machine, as `supervision_verbs` serves its heads: the persona,
+/// the rule set, a stand-in `claude` as the one bwrap-confined executor and a fake terminal whose panes run it.
+fn serve_heads(world: &World) -> Panes {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let main = world.b.main();
+    let agents = main.join("fgos/agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::copy(
+        repo.join("core/agents/supervisor.yaml"),
+        agents.join("supervisor.yaml"),
+    )
+    .unwrap();
+    let rules = main.join(".fgos/instructions/effective");
+    std::fs::create_dir_all(&rules).unwrap();
+    std::fs::copy(
+        repo.join("packages/agent-context-engine/contracts/vectors/effective-set.json"),
+        rules.join("rules.json"),
+    )
+    .unwrap();
+    // Under the cargo target, not the world's temp dir: a confined launch's /tmp is private to it.
+    let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(world.root().file_name().unwrap())
+        .join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    fgos_process::test_support::install_script(&bin.join("claude"), b"#!/bin/sh\nexec sleep 300\n");
+    let tiers = ["nano", "mini", "standard", "advanced", "frontier"];
+    let policies: String = tiers
+        .iter()
+        .map(|t| format!("      {t}: stub-model\n"))
+        .collect();
+    let fallback: String = tiers.iter().map(|t| format!("    {t}: [stub]\n")).collect();
+    world.b.global_config(&format!(
+        "# @fgos:v1\n{SWITCH_ON}runner:\n  executors:\n    stub:\n      kind: agent\n      providerModel: stub\n      allowCrossProvider: true\n      invocations:\n        - id: stub-cli\n          via: cli\n          adapter: cli-spawn\n          command: {}\n          args: [\"{{prompt}}\"]\n          confinement:\n            backend: bwrap\n  capabilities:\n    execute:\n      prefer: stub\n  modelPolicies:\n    stub:\n{policies}  tierFallback:\n{fallback}",
+        bin.join("claude").display()
+    ));
+    let home = world.b.root.join("home/.fgos");
+    for (path, mode) in [(home.clone(), 0o700), (home.join("config.yaml"), 0o600)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let homes = world.root().join("homes");
+    std::fs::write(
+        home.join("confinement-backends.json"),
+        json!({
+            "contract": "confinement-backend-registry.v1",
+            "confinementBackends": { "bwrap": { "type": "bwrap", "enabled": true, "executable": "/usr/bin/bwrap",
+                "tempRoot": homes, "privateHomeRoot": homes } },
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let dir = world.root().join("herdr");
+    std::fs::create_dir_all(&dir).unwrap();
+    let socket = dir.join("herdr.sock");
+    // Kept open for the life of the test binary: the driver only checks that the socket is there.
+    std::mem::forget(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    std::fs::write(
+        dir.join("explain.json"),
+        r#"{"agent":"claude","state":"idle","visible_idle":true,"visible_working":false,"visible_blocker":false}"#,
+    )
+    .unwrap();
+    // A working agent once the brief is typed: a head whose brief stays unconfirmed is cancelled.
+    std::fs::write(
+        dir.join("screen.after-brief.txt"),
+        "Working... (esc to interrupt)\n",
+    )
+    .unwrap();
+    let fake = repo.join("packages/run-supervisor/rust/tests/fixtures/fake-herdr-pane.py");
+    let wrapper = dir.join("herdr-bin");
+    fgos_process::test_support::install_script(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nFAKE_HERDR_DIR='{}' exec python3 '{}' \"$@\"\n",
+            dir.display(),
+            fake.display()
+        )
+        .as_bytes(),
+    );
+    // The environment the machine daemon lends the project's deliveries names the terminal.
+    let env = [
+        ("FGOS_HERDR_BIN", wrapper.to_str().unwrap()),
+        ("FAKE_HERDR_DIR", dir.to_str().unwrap()),
+        ("HERDR_SOCKET_PATH", socket.to_str().unwrap()),
+    ];
+    Account::of_home(&world.b.root.join("home"))
+        .write_entry(&ProjectEntry {
+            stem: "demo".into(),
+            directory: main,
+            env: env
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+        })
+        .unwrap();
+    Panes(dir)
+}
+
+#[test]
+fn a_remote_start_creates_a_head_and_a_remote_stop_ends_it() {
+    if confined() {
+        eprintln!("skip (cage): session start and stop refuse to run in a cage; a remote start of a new head and a remote stop of that live head are NOT proven here");
+        return;
+    }
+    let mut world = World::new("fleet-live", json!({}));
+    let _panes = serve_heads(&world);
+    world.connect();
+
+    let started = ordered(&world, "start", "supervisor", "nova");
+    assert_eq!(started["state"], "done", "{started}");
+    assert_eq!(answer_of(&started)["already"], false, "{started}");
+    assert_eq!(
+        answer_of(&started)["role"],
+        "head:supervisor-nova",
+        "{started}"
+    );
+    let stopped = ordered(&world, "stop", "supervisor", "nova");
+    assert_eq!(stopped["state"], "done", "{stopped}");
+    assert_eq!(answer_of(&stopped)["stopped"], true, "{stopped}");
 }

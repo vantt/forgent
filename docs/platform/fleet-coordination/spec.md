@@ -71,8 +71,9 @@ next part, which `fgos fleet ask --reply <id> --from <n>` reads from disk.
 
 `session-host.start` and `session-host.stop` are the only commands. `fgos fleet start|stop <machine> --persona <p>
 --name <n> [--target-project <id>]` sends one through the outbox of the target project; it never moves to another
-project. It lives 30 s, so it never runs late; the verb returns within 50 s, and cancels when it gives up. The call id
-is the ticket id, so the sender has it even with no reply and reads it with `session-host.ticket`.
+project. It lives 30 s, so it never runs late; the verb returns within 50 s, and cancels when it gives up. A wait that
+fails after the send answers `wait-failed` and cancels too. The call id is the ticket id, so the sender has it even
+with no reply and reads it with `session-host.ticket`.
 
 Only a `supervisor` or `secretary` head, or the owner at a shell (no head role, no agent session, no agent CLI above,
 no agent channel), may send. The permission rows bind heads; the verb refuses every other caller itself.
@@ -85,7 +86,9 @@ starts a detached runner. The runner checks the operation against the list again
 release's `session start` or `session stop` with arguments built from the named fields, records `command-settled` and
 settles the ticket. A taken command runs to its end. A runner that died, or that recorded itself nowhere within
 60 s of the hand-off, is never run afterwards: its ticket reads `unknown`, and the keeper closes it `runner-gone` and
-raises a tending failure for `head:fleet-<sender>`.
+raises a tending failure for `head:fleet-<sender>`. A command's ticket says it is one from its first write (its verb
+is `fleet-command session start|stop`), and the hand-over, the runner taking the ticket and the keeper closing it
+exclude one another, so a ticket closed as abandoned is not taken afterwards.
 
 ## 4. Judging a request
 

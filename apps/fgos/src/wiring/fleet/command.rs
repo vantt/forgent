@@ -10,6 +10,7 @@ use fgos_fleet_coordination::judge::{self, Facts, Refusal, Request, Verdict};
 use fgos_fleet_coordination::record::{
     CallRecord, COMMAND_ACCEPTED, COMMAND_REFUSED, COMMAND_SETTLED, LEDGER,
 };
+use fgos_holder_lock::port::Wait;
 use fgos_identity::text::iso_utc_now;
 use fgos_message_bus::item::{self, Answer, Item, Reply};
 use fgos_run_supervisor::head_ticket;
@@ -148,11 +149,18 @@ fn hand_over(main: &Path, request: &Request, record: &CallRecord) -> Result<(), 
     let verb = super::start::session_verb(&request.op).ok_or("not a session command")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let argv = super::start::argv(verb, &request.args);
+    let place = head_ticket::ticket_dir(main, &role)
+        .map_err(|r| r.message)?
+        .join(format!("{}.json", request.call_id));
+    // Held until the record is on the ticket, so the keeper never closes it half written.
+    let held = super::guard(&place, Wait::Ms(super::GUARD_WAIT_MS))
+        .map_err(|e| e.to_string())?
+        .ok_or("the ticket is held")?;
     let (file, mut ticket) = head_ticket::create(
         main,
         &role,
         &request.call_id,
-        &format!("session {verb}"),
+        &format!("{}session {verb}", super::TICKET_VERB),
         &argv,
         &exe.to_string_lossy(),
         &iso_utc_now(),
@@ -160,6 +168,7 @@ fn hand_over(main: &Path, request: &Request, record: &CallRecord) -> Result<(), 
     .map_err(|r| format!("{}: {}", r.code, r.message))?;
     ticket["fleet"] = json!(record);
     head_ticket::write(&file, &ticket, false).map_err(|e| e.to_string())?;
+    drop(held);
     if let Err(why) = super::runner::spawn(main, &request.sender, &request.call_id) {
         // The command was recorded as accepted, so it ends as a settled one, not as one never taken.
         eprintln!("fgos internal message-bus deliver: fleet runner: {why}");
