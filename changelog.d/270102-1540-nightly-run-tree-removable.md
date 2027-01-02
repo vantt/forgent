@@ -1,0 +1,2 @@
+- Fixed: the daily full run no longer stops for good when its suite rewrote a tracked file of the run tree. Before the tree is replaced, each rewritten file is copied under `.fgos/runtime/nightly-full-suite-rewritten/` and gets its committed bytes back.
+- Fixed: a read-only inspection of the instruction projections no longer rewrites the compiled rule sets of the project it inspects.
