@@ -59,6 +59,11 @@ built_untraced() {
 
 mode=traced
 if [ "${FGOS_STRACE_PLAIN:-0}" = "1" ]; then
+  # Before a second run nextest lists every binary of the build, in exactly these words. A listing runs no test, so
+  # what the first run saw of the binary stands; anything else may run one.
+  case "${*:2}" in
+    "--list --format terse" | "--list --format terse --ignored") exec "$@" ;;
+  esac
   mode=rerun
 elif [ "${FGOS_STRACE_TRACE:-1}" = "0" ] || listed_untraced || built_untraced "$1"; then
   mode=untraced
