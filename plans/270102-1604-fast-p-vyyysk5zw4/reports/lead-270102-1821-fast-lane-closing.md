@@ -37,7 +37,7 @@ failing test: all 2918 and all 3162 reported tests passed, and the leak guard of
 The cause is trunk commit `4562265662`, not this change. In a linked worktree that has no such file, inspecting the
 instruction projections writes it and removes it again, and the guard sees only the removal. One test under the guard's
 own recorder gives the same answer on trunk without this change, and no finding when the file is there. It is row
-``.
+`p-kvn6yrhuer`.
 
 ## Review
 
