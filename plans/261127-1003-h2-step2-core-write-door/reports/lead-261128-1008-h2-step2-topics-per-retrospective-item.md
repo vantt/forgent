@@ -1,7 +1,10 @@
 # H2 step 2: topics per retrospective item
 
-Plan `261127-1003-h2-step2-core-write-door`, phase 6. Status of this report: baseline and G2 measured; the after
-count waits for retrospective items (the pool is empty).
+Plan `261127-1003-h2-step2-core-write-door`, phase 6. Status of this report: complete since 2027-01-02.
+
+The answer: of 10 claims from 5 done plans, 10 were grown into an existing page, 0 handed off and 0 recorded as already
+carried; the lead had to change 0 decisions. New topics fell from 0.53 per work item to 0 per plan, but that is 0 by rule
+and proves nothing alone.
 
 ## 1. Baseline
 
@@ -33,12 +36,27 @@ and that item is the first, by its move to cleanup, whose `doc.attest` names it.
 
 ## 2. After
 
-Not measured yet. On 2026-11-28 no work item is at status `retrospective` (`fgos list --all`: 0 retrospective,
-2 cleanup). Steps 2, 3 and 5 of the phase need at least five real items.
+Measured on 2026-12-30 over five `done` plans run through `coding/retro`; the table per plan and the sample rule are in
+[the phase 6 report](phase-06-report.md), sections 1 and 2.
+
+| | Baseline (September 2026) | After (2026-12-30) |
+|---|---|---|
+| Unit counted | work item (277) | done plan (5) |
+| New topics | 147 (0.53 per item) | 0 (0 per plan) |
+
+The units differ: a work item then, a plan now. The after count is 0 by rule, since the skill forbids a writer to open a
+topic, so it does not show by itself that the door works. What it does show is the split of the 10 claims: 10 grown, 0
+handed off, 0 already carried, 0 decisions changed by the lead. The 4 pages they grew are outside the knowledge registry, so
+`fgos knowledge attest` accepted none and the registry holds no record of them.
+
+**Queries.** `fgos knowledge status --json` before and after (479 topics both times); the claims, decisions and mentions
+from `slip.json`, `locate.json` and `locate-answer.json` of each claim under [`records/`](records/).
 
 ## 3. Where search lost to the scan
 
-Not measured yet; it reads the `fgos.doc.locate` records of the after period. Section 4 gives the same counts for the G2 calls.
+10 of 10 calls held a `missedBySearch` section: 218 of 297 mention sections, 7 of 33 terms over the cap. The writers marked
+none of the missed ones `updated`, so the scan changed no decision here ([the phase 6 report](phase-06-report.md), section 3).
+Section 4 gives the same counts for the G2 calls.
 
 ## 4. English notes over the Vietnamese specs (G2)
 
@@ -83,4 +101,4 @@ for en-vi-09 (its term `mergedTreeAlreadyVerified` appears only in other documen
 
 ## 5. G1 residue
 
-Not measured yet; it comes from the after items.
+0 of 10, and no claim was a G1 case: every draft carried at least two backticked names. The sample says nothing about G1.
