@@ -18,7 +18,7 @@ discussion: open
 
 Domain: coding. Vòng 2 (2027-01-02): một người đọc độc lập đã bác nguyên nhân nêu ở vòng 1, và kiểm lại thì người đó đúng. Hai trong ba sự cố có lỗi đã được sửa trên main ngày 27/12 giải thích được. Phần chắc chắn còn thiếu là hai chỗ: khai chờ một lượt chạy (kế hoạch `261229-1246-waiting-head-hears-a-continued-run`, đã được duyệt một lần), và lần đánh thức bị rơi khi việc chạy nền kết thúc.
 
-Đang chờ chủ trả lời trong chat: ranh giới giữa code và doctrine ở việc tự đóng agent đã xong và ở lời dặn trong thư nhắc (V9). Chưa xin duyệt trạng thái đích.
+Vòng 3: chủ muốn code đóng agent khi đã chắc chắn xong, và gợi ý agent tự khẳng định (V10, chưa đưa vào §6). Đang chờ chủ về V10 và lời dặn trong thư nhắc (V9). Chưa xin duyệt trạng thái đích.
 
 ## 2. Mục tiêu & đề bài
 
@@ -36,7 +36,8 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 | V6 | Chờ một lượt chạy do người khác chạy tiếp thì chưa khai được | Rõ | Kế hoạch 1246, mục Cause |
 | V7 | Gõ đánh thức thất bại vì ô nhập | Rõ, việc riêng | `p-zudfbjlg6h`, `p-66dwu3t67z` |
 | V8 | Đọc `done` là đang nghỉ ảnh hưởng những ai | Cần kiểm nếu làm V3 | Đóng agent đã xong, thay giám sát, cho ngủ, chuyển bản phát hành, nhắc thư. Chỉ việc chạy nền qua fgOS được tính là đang làm; shell nền hay agent con của chính agent thì không. Agent trưởng và giám sát không có điều kiện giữ lại |
-| V9 | Ranh giới code và doctrine | Chờ chủ | Nguyên tắc `process-outside-code`. Đề xuất: tự đóng agent của kế hoạch `done` ở lại trong code; thư nhắc (`wake_idle_lead`) chỉ còn sự thật, lời dặn chuyển sang skill |
+| V9 | Ranh giới code và doctrine | Một nửa đã có ý chủ: khi chắc chắn agent đã xong thì code đóng, vì kèm dọn dẹp hệ thống. Nửa còn lại (lời dặn trong thư nhắc) đang giải thích lại | `process-outside-code`; `wake_idle_lead` |
+| V10 | Agent trưởng chưa có cách tự khẳng định "phiên của tôi xong" | Rõ; đề xuất mở `session finish` cho agent trưởng | Lệnh này chỉ cho planner và shaper (`docs/platform/session-host/spec.md:222`). Agent trưởng chỉ ghi kế hoạch `done`, sau đó việc đóng phải chờ đọc màn hình là đang nghỉ (`wake.rs:616`). Đây là quyền mới, cần chủ duyệt |
 
 ## 4. Quyết định đã chốt
 
@@ -51,6 +52,7 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 - 2027-01-02, vòng 1, tự tìm hiểu: V1-V8.
 - 2027-01-02, chủ yêu cầu nhắc lại nguyên tắc phân việc giữa harness và doctrine trước khi bắt đầu. Đã phát biểu lại, soi vào thiết kế và hỏi về V9; chưa có câu trả lời.
 - 2027-01-02, vòng 2, người đọc độc lập: bác nguyên nhân vòng 1 (nhận, đã kiểm lại bằng commit và file trên máy); thiếu danh sách nơi bị ảnh hưởng (nhận, V8); "không cần gửi lại" sai khi kỳ nghỉ không được mở lại (nhận, V5); chỗ gửi thư thứ hai bị bỏ sót (nhận, V4); kết quả thư phải dùng cùng các giá trị với kế hoạch 1246 (nhận, §6). Không có phép thử nào được chạy.
+- 2027-01-02, chủ: làm sao chắc chắn agent đã xong, có bao nhiêu tầng phát hiện, có nên để agent tự khẳng định; khi đã chắc chắn rõ ràng thì để code đóng vì kèm dọn dẹp hệ thống; chưa hiểu phần nhắc agent đang nghỉ. Tra được: V10. Đề xuất `session finish` cho agent trưởng, luật đọc màn hình lùi về làm lưới an toàn.
 
 ## 6. Thiết kế đã chốt {#design}
 
