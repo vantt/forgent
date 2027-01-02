@@ -1,0 +1,289 @@
+machine: fg-server
+run at: 2027-01-02T12:28:25Z; window opens: 2026-12-18T21:25:24Z
+verify records: 92, green 17, red at tests 46 (50%), red elsewhere 29   [baseline: 8, green 2, red at tests 5 (62%), red elsewhere 1]
+
+red at tests, one line each:
+- 2026-12-19T16:59 a865839133 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+    -p fgos-run-supervisor --test all (not rerun)
+- 2026-12-19T18:40 c43d45176f has the fixes: yes; log kept: no; fails alone too
+    test/docs/decisions-corpus-retired.test.mjs
+    -p fgos-run-supervisor --test all (not rerun)
+- 2026-12-19T19:09 40e53e6d4b has the fixes: yes; log kept: no; fails alone too
+    test/cli/execution-outcome-exit-codes.test.mjs
+    test/cli/fgos-workflow-propose.test.mjs
+    test/cli/run-verb.test.mjs
+    test/config/committed-config-render.test.mjs
+    test/git/e2e-consumer-noncoding.test.mjs
+    test/run-supervisor/terminal-crash-matrix.test.mjs
+    test/scripts/doc-health.test.mjs
+    -p fgos-run-supervisor --test all (not rerun)
+- 2026-12-19T20:09 1dff8e797b has the fixes: yes; log kept: no; fails alone too
+    test/config/committed-config-render.test.mjs
+    test/scripts/doc-health.test.mjs
+    test/scripts/full-suite-queue.test.mjs
+- 2026-12-19T21:13 605e3a6f30 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos-execution-engine --test all (not rerun)
+- 2026-12-19T21:30 20964fba41 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-19T22:08 1a5c3ef570 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-19T22:36 dde411be4b has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-20T03:49 421652cf63 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-20T08:39 492ba5c2ef has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-20T08:58 13962f264f has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos --bin fgos (not rerun)
+    -p fgos-distribution --lib (not rerun)
+    -p fgos-host-runtime --lib (not rerun)
+- 2026-12-20T09:12 aec604d5ce has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos --bin fgos (not rerun)
+- 2026-12-20T09:32 0a10ea3974 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos-host-runtime --test all (not rerun)
+    -p fgos-run-supervisor --test all (not rerun)
+- 2026-12-20T10:01 6c4ce651e1 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos --test all (not rerun)
+- 2026-12-20T10:06 9d5c989446 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+- 2026-12-20T10:27 e128f4073f has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+    -p fgos --test all (not rerun)
+    -p fgos-checkout --doc (not rerun)
+    -p fgos-coding --doc (not rerun)
+    -p fgos-config --doc (not rerun)
+    -p fgos-distribution --doc (not rerun)
+    -p fgos-event-store --doc (not rerun)
+    -p fgos-execution --doc (not rerun)
+    -p fgos-execution-engine --doc (not rerun)
+    -p fgos-git --doc (not rerun)
+    -p fgos-identity --doc (not rerun)
+    -p fgos-land --doc (not rerun)
+    -p fgos-mailbox --doc (not rerun)
+    -p fgos-node-addon --doc (not rerun)
+    -p fgos-observe --doc (not rerun)
+    -p fgos-questions --doc (not rerun)
+    -p fgos-run-result --doc (not rerun)
+    -p fgos-run-supervisor --doc (not rerun)
+    -p fgos-supervision --doc (not rerun)
+    -p fgos-work-state --doc (not rerun)
+    -p fgos-workflow --doc (not rerun)
+    -p herdr-fgos-common --doc (not rerun)
+- 2026-12-20T11:11 af30ac2813 has the fixes: yes; log kept: no; fails alone too
+    test/runner/dispatch.test.mjs
+- 2026-12-20T12:18 35997ba643 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-20T13:04 b4d0002555 has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos-execution-engine --test all (not rerun)
+- 2026-12-20T13:19 227e5ebb81 has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+- 2026-12-20T14:11 cfa2591ad6 has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-20T14:21 3a6396143e has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/setup/git-mutation-census.test.mjs
+- 2026-12-20T15:55 8803bfc4d2 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+    -p fgos --bin fgos (not rerun)
+- 2026-12-20T16:12 234abb107e has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/git/e2e-consumer-noncoding.test.mjs
+    test/setup/git-mutation-census.test.mjs
+    -p fgos-host-runtime --test all (not rerun)
+    -p fgos-run-supervisor --test all (not rerun)
+- 2026-12-20T17:08 eb027314d0 has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/setup/git-mutation-census.test.mjs
+    -p fgos --bin fgos (not rerun)
+- 2026-12-20T17:27 36f474d32f has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/setup/git-mutation-census.test.mjs
+    -p fgos-execution-engine --test all (not rerun)
+- 2026-12-21T01:53 2d7d54469e has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-21T02:47 8f374dd1c2 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    test/setup/capability-catalog-doctrine.test.mjs
+    -p fgos-coding --test all (not rerun)
+    -p fgos-distribution --lib (not rerun)
+    -p fgos-git --test publication (not rerun)
+- 2026-12-21T05:28 1b02d331d0 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+    -p fgctl --test git_wal_activation_gate (not rerun)
+    -p fgos --bin fgos (not rerun)
+    -p fgos --test all (not rerun)
+    -p fgos --test backlog_add (not rerun)
+    -p fgos --test backlog_checkpoint (not rerun)
+    -p fgos --test backlog_door (not rerun)
+    -p fgos --test internal_lock_routes (not rerun)
+    -p fgos --test portfolio (not rerun)
+    -p fgos --test questions_head (not rerun)
+    -p fgos --test questions_hook (not rerun)
+    -p fgos --test questions_verb (not rerun)
+    -p fgos --test session_write_publish (not rerun)
+    -p fgos --test sleeping_lead_worktree (not rerun)
+    -p fgos --test supervision_verbs (not rerun)
+    -p fgos-checkout --lib (not rerun)
+    -p fgos-checkout --test all (not rerun)
+    -p fgos-choice-clef --test from_project (not rerun)
+    -p fgos-choice-event-log --test real_store (not rerun)
+    -p fgos-coding --lib (not rerun)
+    -p fgos-coding --test all (not rerun)
+    -p fgos-config --lib (not rerun)
+    -p fgos-config --test all (not rerun)
+    -p fgos-config --test show_state_root (not rerun)
+    -p fgos-config --test stripped_project_file (not rerun)
+    -p fgos-distribution --lib (not rerun)
+    -p fgos-distribution --test activation_lock_multiprocess (not rerun)
+    -p fgos-distribution --test all (not rerun)
+    -p fgos-distribution --test install_lock_multiprocess (not rerun)
+    -p fgos-distribution --test pin_drift (not rerun)
+    -p fgos-event-store --lib (not rerun)
+    -p fgos-event-store --test all (not rerun)
+    -p fgos-event-store --test git_children (not rerun)
+    -p fgos-event-store --test read_head_children (not rerun)
+    -p fgos-event-store --test sync_unchanged_mirror (not rerun)
+    -p fgos-event-store --test v_event (not rerun)
+    -p fgos-execution --lib (not rerun)
+    -p fgos-execution --test all (not rerun)
+    -p fgos-execution-engine --lib (not rerun)
+    -p fgos-execution-engine --test all (not rerun)
+    -p fgos-execution-engine --test confinement_cleanup (not rerun)
+    -p fgos-execution-engine --test settlement (not rerun)
+    -p fgos-execution-engine --test transport_round (not rerun)
+    -p fgos-execution-engine --test unit_run (not rerun)
+    -p fgos-git --lib (not rerun)
+    -p fgos-git --test all (not rerun)
+    -p fgos-git --test borrow_deadline (not rerun)
+    -p fgos-git --test land (not rerun)
+    -p fgos-git --test non_repository_spawns_no_git (not rerun)
+    -p fgos-git --test publication (not rerun)
+    -p fgos-git --test worktree (not rerun)
+    -p fgos-human-gate --test all (not rerun)
+    -p fgos-human-gate --test cross_store (not rerun)
+    -p fgos-identity --lib (not rerun)
+    -p fgos-identity --test directory (not rerun)
+    -p fgos-identity --test machine (not rerun)
+    -p fgos-identity --test mint (not rerun)
+    -p fgos-identity --test project (not rerun)
+    -p fgos-identity --test register_current (not rerun)
+    -p fgos-identity --test session (not rerun)
+    -p fgos-identity --test shared (not rerun)
+    -p fgos-identity --test signing (not rerun)
+    -p fgos-identity --test signing_fingerprint_once (not rerun)
+    -p fgos-land --test land (not rerun)
+    -p fgos-mailbox --test all (not rerun)
+    -p fgos-observe --lib (not rerun)
+    -p fgos-observe --test all (not rerun)
+    -p fgos-observe --test transcript_records_test (not rerun)
+    -p fgos-questions --test recipients (not rerun)
+    -p fgos-questions --test store_real_event_store (not rerun)
+    -p fgos-questions --test store_usecases (not rerun)
+    -p fgos-run-result --lib (not rerun)
+    -p fgos-run-result --test all (not rerun)
+    -p fgos-run-supervisor --lib (not rerun)
+    -p fgos-run-supervisor --test all (not rerun)
+    -p fgos-run-supervisor --test controller_lease (not rerun)
+    -p fgos-run-supervisor --test controller_trust_store (not rerun)
+    -p fgos-run-supervisor --test release_slot_step (not rerun)
+    -p fgos-run-supervisor --test steps_portable (not rerun)
+    -p fgos-run-supervisor --test steps_runner (not rerun)
+    -p fgos-supervision --lib (not rerun)
+    -p fgos-supervision --test all (not rerun)
+- 2026-12-21T07:35 8d396e8b43 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+    -p fgos --test all (not rerun)
+    -p fgos-agent-start-context --test all (not rerun)
+    -p fgos-config --test all (not rerun)
+    -p fgos-git --lib (not rerun)
+- 2026-12-21T08:59 3f986e417c has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/cli/fgos-manifest.test.mjs
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-21T09:18 786ff72197 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos --test supervision_verbs (not rerun)
+    -p fgos-config --test all (not rerun)
+    -p fgos-host-runtime --test all (not rerun)
+- 2026-12-22T09:19 436b6096e6 has the fixes: yes; log kept: no; cannot tell: nothing that stayed red was rerun
+    -p fgos --bin fgos (not rerun)
+- 2026-12-25T17:44 b2821e972a has the fixes: yes; log kept: yes; fails alone too
+    test/event-store/door-fixtures.test.mjs (passed alone)
+    -p fgos --test backlog_add
+    -p fgos --test questions_head
+    -p fgos --test supervision_verbs
+- 2026-12-25T18:46 ec097d86f6 has the fixes: yes; log kept: yes; fails alone too
+    test/event-store/door-fixtures.test.mjs (passed alone)
+    -p fgos --test backlog_add
+    -p fgos --test questions_head
+    -p fgos --test supervision_verbs
+- 2026-12-25T19:48 81632c6c5d has the fixes: yes; log kept: yes; fails alone too
+    test/event-store/door-fixtures.test.mjs (passed alone)
+    -p fgos --test backlog_add
+    -p fgos --test questions_head
+    -p fgos --test supervision_verbs
+    -p fgos-mailbox --test all
+- 2026-12-25T22:50 0874b22c16 has the fixes: yes; log kept: yes; fails alone too
+    test/event-store/door-fixtures.test.mjs (passed alone)
+    -p fgos --test backlog_add
+    -p fgos --test questions_head
+    -p fgos --test supervision_verbs
+    -p fgos-mailbox --test all
+- 2026-12-26T02:46 9aef6606de has the fixes: yes; log kept: yes; fails alone too
+    test/event-store/door-fixtures.test.mjs (passed alone)
+    test/scripts/convention-conformance.test.mjs (passed alone)
+    -p fgos --test backlog_add
+    -p fgos --test questions_head
+    -p fgos --test supervision_verbs
+    -p fgos-event-store --test all
+    -p fgos-mailbox --test all
+- 2026-12-27T16:54 345f6c1592 has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/git/e2e-consumer-noncoding.test.mjs
+    test/rust-host/fgctl-store-conversion.test.mjs
+    test/scripts/check-decision-citation-drift.test.mjs
+    test/setup/git-mutation-census.test.mjs
+    test/store/triggers.test.mjs
+    test/store/verbs.test.mjs
+- 2026-12-28T03:40 4eeffd78a2 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    test/rust-host/fgctl-store-conversion.test.mjs
+    test/store/triggers.test.mjs
+    test/store/verbs.test.mjs
+- 2026-12-28T13:55 6293e698e5 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-29T13:36 26d83371a1 has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+    -p fgos --bin fgos
+    -p fgos --test message_bus_notice (passed alone)
+    -p fgos-agent-context-engine --test all
+    -p fgos-run-supervisor --test all
+    -p fgos-store-sqlite --test eight_writers
+- 2026-12-29T14:28 8171063cad has the fixes: yes; log kept: no; fails alone too
+    test/git/e2e-consumer-noncoding.test.mjs
+- 2026-12-29T15:50 8541a4f285 has the fixes: yes; log kept: no; fails alone too
+    test/setup/instruction-projections.test.mjs
+- 2026-12-30T10:29 a728f92c40 has the fixes: yes; log kept: yes; fails alone too
+    -p fgos --bin fgos
+    -p fgos --test all
+- 2026-12-31T20:13 a53fcaa887 has the fixes: yes; log kept: no; fails alone too
+    test/architecture.test.mjs
+    test/setup/git-mutation-census.test.mjs
+    doc_check::a_projects_command_that_crashes_gives_unreadable_answers_or_runs_too_long_follows_its_on_fail
+    max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest
+alone: fails alone too 39, cannot tell 7
+green only because of the rerun alone: 2 04bded5871 36d72f28c7
+
+the three fixed causes, in the logs of verify calls in the window:
+logs read: 22
+cause text file busy: 0 
+cause mailbox_body state root: 0 
+cause addon digest race: 0 
+
+friction by errorClass:
+friction test-flake-under-load: 4 since the window opened, 6 before   [baseline 2]
+friction verify-addon-digest-race: 0 since the window opened, 1 before   [baseline 1]
+near signatures: dev-host-git-addon-unwritable-in-cage 3, gate-red-under-load 5, git-addon-not-shipped 1, git-addon-unavailable 2, release-checks-failed-under-load 1
