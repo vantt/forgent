@@ -17,11 +17,15 @@ The phase's row in the phase table.
 ## Steps
 
 1. Write the failing test first: several done plans with open rows, one record read and one fetch.
-2. Split `plan_at_tip` into "find origin's tip" and "read the plan at this tip". The plan's own close calls both, as
-   today.
-3. Make `rows_left_open` answer for a list of plans from one record view and one tip. Resolve the tip only when some
+2. Split `plan_at_tip` into three: find origin's tip, read which rows the plan cites at this tip, and find the files of
+   those rows. The plan's own close uses all three, as today. The keeper uses the first two, so it no longer lists the
+   backlog directories for each plan.
+3. Make `rows_left_open` answer for a list of plans from the caller's record view and one tip. Take both reads as
+   arguments or injected functions, so the test counts them. Resolve the tip only when some
    plan needs it. A plan that cannot be read is that plan's failure and does not stop the others.
-4. Move `tidy::rows` and the existing test to the new form and delete the one-plan form.
+4. In `tidy::rows`, drop a row from the remaining plans once it closed, and treat the door's `nothing-to-set` as closed:
+   neither raises an event.
+5. Move `tidy::rows` and the existing test to the new form and delete the one-plan form.
 
 ## Cases to prove
 
@@ -33,7 +37,7 @@ The phase's row in the phase table.
 
 ## Verify
 
-`cargo test -p fgos --test backlog_door`, `cargo test -p fgos --test all supervision_verbs::a_keeper_run_closes_the_rows`,
+`cargo test -p fgos --test backlog_door`, `cargo test -p fgos --test all backlog_door_schema`, `cargo test -p fgos --test supervision_verbs a_keeper_run_closes_the_rows`,
 and `fgos coding test run --base <branch point>`. Pass: all green, no existing assertion weakened.
 
 ## Rollback

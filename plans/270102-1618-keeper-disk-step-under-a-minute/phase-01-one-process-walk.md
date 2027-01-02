@@ -19,14 +19,18 @@ The phase's row in the phase table.
 
 1. Write the failing tests first (cases below).
 2. In `fgos-process`, add the many-file form of `file_users`: one walk of the process list that answers for a set of
-   `(dev, ino)`. Make `file_users` its one-file case. Cover Linux and macOS; elsewhere it answers unknown as today.
+   `(dev, ino)`. Make `file_users` its one-file case. Cover Linux and macOS; elsewhere it answers unknown as today. When the process list itself cannot be
+   read, it answers unknown on Linux too (today Linux reads that as no users). macOS keeps comparing the device as 32 bits.
 3. In `targets.rs`, answer "in use" for a list of directories from one such walk and one `scan`. Keep every rule of
    `in_use_by_process`, including "unknown counts as in use" and the nearest `.cargo/config.toml` rule.
 4. Let `list` and `kept_caches` take their answers from that one pass, shared by both in `run_targets`.
-5. In `reap`, ask `in_use_by_process` again right before a directory is removed. Keep the directory as `in-use` when the
-   answer changed.
+5. In `reap`, ask `in_use_by_process` again after the age walk (`recent`) and before the marker is written, for each
+   directory about to be removed. Keep it as `in-use` when the answer changed. Whether a lane is open stays judged at the
+   listing: a worktree made again under the same name in that moment loses build output at most, never source.
 6. In `worktree.rs`, split `run_targets` so the keeper can reap without the trim. The verb `worktree targets --reap`
-   keeps its answer, `landTarget` included. Phase 3 calls the new function.
+   keeps its answer, `landTarget` included. In the same way offer the delivered removal without its closing trim; the verb
+   `worktree remove` keeps the trim. Phase 3 calls both.
+7. In the trim, search the worktrees for idle builds only when one of their filesystems is below the floor.
 
 ## Cases to prove
 
@@ -34,7 +38,8 @@ The phase's row in the phase table.
 - A process starts using a directory between the listing and the removal: kept.
 - The process list is unreadable: every directory counts as in use.
 - A lock file shared by no process, an executable run from inside, a `cargo` with a relative target directory: as today
-  (existing tests stay unchanged).
+  (existing assertions stay, calls are updated to the new signatures).
+- Above the floor the trim never asks for the idle builds; below it the order of the trim is unchanged.
 
 ## Verify
 
