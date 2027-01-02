@@ -16,6 +16,7 @@ footprint:
   - plans/backlog-archive/wf-reopen-watch-measurements.md
   - plans/270102-2232-backlog-print-skips-nameless-closed-rows/**
 created: 2027-01-02
+base: a6a257f4a49fb754a6f1597e6ecaef24a1ed0d95
 ---
 
 # The backlog print gives no file to a closed row that has no conventional name
