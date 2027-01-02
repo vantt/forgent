@@ -17,26 +17,33 @@ Capability: `code:implement`.
 
 ## Steps
 
-1. Before changing the test, delete the `storeless` key of the `doc` route and run the owning test. Expected: it stays green, which shows the gap.
-   Restore the file. If it is red, the gap does not exist: change no code, record that, and go to step 4.
-2. Replace the hand-written route in the test with `&crate::routing::command_routes()["doc"]`. Keep every assertion. Correct the comment if it no
-   longer fits.
-3. Delete `storeless` again, see the test fail with `.fgos/ not found`, restore the file, see it pass. Save the three outputs in `reports/`.
+1. **Live run, by the lead from its own cage, before any build, test or Node command** in the plan-branch worktree, freshly made from main's tip. On the
+   active release, through the launcher:
+   - `test ! -e .fgos`, before and after the calls. If it fails before, make a fresh worktree; the calls below prove nothing in this one.
+   - `fgos doc locate --json --intend none --draft "<real draft>"`, `fgos doc check --all`, and `fgos doc ticket --input <ticket> --answer <that answer> --json`
+     with decision `ask`, which needs no request. Run the first two in the main checkout too and compare.
+   - The control `fgos search-space status --space doc-locate`. If it is not refused, the worktree has a store or `p-cqhnaysxbk` has landed: say which.
+   - One read-only worker and one writing worker (the writing one may be the worker of step 2, as its first act) each run the same `fgos doc locate` in a
+     linked worktree. Note whether theirs had `.fgos/`.
+   - `git status --short` of the main checkout before and after, and one record per call. The store gets a caged agent's records only when its attempt ends: read
+     the workers' with `fgos metrics query --kind fgos.doc.locate --since -1h` after their runs, and the lead's own in
+     `$FGOS_ATTEMPT_OUTBOX/records.jsonl`.
+   Save argv, exit codes and raw answers in `reports/`. If one of the three verbs is refused by the store, stop: the fix does not hold, and this plan
+   must be rewritten.
+2. In the owning test, replace the hand-written route with `let route = &crate::routing::command_routes()["doc"];` and pass `route`, not `&route`, in both
+   `doors(...)` calls. Keep every assertion. Correct the comment if it no longer fits.
+3. Delete the `storeless` key of the `doc` route, see the test fail with `.fgos/ not found`, restore the file, see it pass. Save both outputs in `reports/`.
    `git diff --exit-code -- packages/host-runtime/contracts/command-routes.json` must be clean before the commit.
-4. Live run on the active release, through the launcher, in a linked worktree where `test ! -e .fgos` holds: `fgos doc locate --json --intend`
-   with a real draft, `fgos doc ticket` with a ticket built from that answer (decision `ask` needs no request), `fgos doc check`, and the control
-   `fgos search-space status --space doc-locate`. Record each argv, exit code and first lines in `reports/`. A control that is not refused
-   means the worktree has a store, or `p-cqhnaysxbk` has landed: say which.
 
 ## Verification
 
 ```bash
 cargo test -p fgos doc_locate_check_and_ticket_run
-cargo clippy -p fgos --all-targets
+cargo clippy -p fgos --all-targets -- -D warnings
 fgos coding test run --base <branch point>
 ```
 
-Pass: all green, the red output of step 3 is in `reports/`, and the live run shows no store refusal of the three verbs.
+Pass: all green, the red output of step 3 is in `reports/`, and the live run of step 1 meets criteria 3 and 4.
 
 ## Rollback
 

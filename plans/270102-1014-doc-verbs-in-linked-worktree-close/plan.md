@@ -3,6 +3,7 @@ contract: plan-v1
 title: "The doc verbs run from a linked worktree: guard the landed fix against the real route table and close the row"
 status: draft
 blockedBy: []
+base: d00a5e58964923f9bd1568ddd76b64ba71dd4d59
 footprint:
   - plans/270102-1014-doc-verbs-in-linked-worktree-close/**
   - apps/fgos/src/invocation_doors.rs
@@ -24,7 +25,8 @@ it is lost, and row `p-n3vhv4psyw` is closed with evidence.
 ## Facts found while planning
 
 - **Cause.** The `doc` route declares `store: require` for the whole verb, so store admission refused its read-only sub-commands wherever the
-  current directory had no `.fgos/` (`packages/git/rust/src/store_admission.rs`, `admit_store_access_with`).
+  current directory had no `.fgos/` (`packages/git/rust/src/store_admission.rs`, `admit_store_access_with`). This does not explain the row's note that
+  the same release binary, called directly, worked: today the launcher and the direct binary behave alike. That difference was not reproduced.
 - **The fix landed** as `eab4d8686f` (2026-12-29 09:06 +0700, ten minutes after the row was recorded): a `storeless` field on the
   route (`packages/host-runtime/contracts/command-routes.json`, `doc`: `locate`, `check`, `ticket`), read once in
   `apps/fgos/src/invocation_doors.rs`. The row stayed open.
@@ -34,7 +36,7 @@ it is lost, and row `p-n3vhv4psyw` is closed with evidence.
   | call | result |
   |---|---|
   | `doc locate --json --intend none --draft x` | exit 0, `state: ready`, same `data_hash` as the release binary called directly |
-  | `doc check --all` | exit 1 with its 41 findings, the same count as the direct call; not refused |
+  | `doc check --all` | exit 1 with 41 findings, as the direct call; not refused. Main gives 0 findings and exit 0; that branch's tip is from 2026-12-23 |
   | `doc ticket` with an empty ticket and answer | exit 4, its own message about the answer file; not refused by the store, nothing saved |
   | control: `search-space status --space doc-locate` | still refused `.fgos/ not found`, so the worktree really has no store |
 
@@ -42,15 +44,18 @@ it is lost, and row `p-n3vhv4psyw` is closed with evidence.
   `reports/phase-06-report.md`: a writing worker and a read-only worker both ran `doc locate` on 2026-12-30. It does not say whether their
   worktrees lacked `.fgos/`.
 - **The gap.** The test that owns the behaviour,
-  `doc_locate_check_and_ticket_run_in_a_directory_without_a_store_while_doc_reserve_is_still_refused`, writes its own `doc` route by hand. The
-  worktree tests in `apps/fgos/tests/doc_locate.rs`, `doc_ticket.rs` and `doc_check.rs` pass `--dir`. From reading, deleting `storeless`
-  from the real route table turns none of these red; phase 1 step 1 proves or disproves that.
+  `doc_locate_check_and_ticket_run_in_a_directory_without_a_store_while_doc_reserve_is_still_refused`, writes its own `doc` route by hand, so it
+  cannot see the real one. The worktree tests in `apps/fgos/tests/doc_locate.rs`, `doc_ticket.rs` and `doc_check.rs` pass `--dir`. Two tests call
+  `doc check --all` with the real route and no `--dir` (`the_corpus_of_this_repository_checks_clean_as_the_script_recorded` in `doc_check.rs`, and
+  the live self-check in `test/scripts/doc-health.test.mjs`): from reading, they turn red without `storeless` only when the checkout they run in has
+  no `.fgos/`, and they say nothing about `locate` and `ticket`.
+- **A worktree gains `.fgos/` through use** (test and build runs write there), so the live run comes before any of them.
 - `impact-analysis: degraded`: GitNexus is present, its tool is not in this session. The change is inside one test, so callers were not traced.
 
 ## Approach
 
-Make the owning test read the real route, `crate::routing::command_routes()["doc"]`, as another test in the same file already does, instead of
-its hand-written copy. Then run the three verbs live with a real ticket, and close the row.
+Run the verbs live first, in the plan's own fresh worktree, which also re-runs step 1 of phase 14 of the door plan. Then make the owning test read the
+real route, `crate::routing::command_routes()["doc"]`, as another test in the same file already does, and close the row.
 
 **Rejected.** Closing the row with no change: the behaviour every head depends on would stay unguarded. Dropping `--dir` from the e2e worktree tests:
 a second proof at a higher, slower layer. A new test: the owning one exists.
@@ -67,8 +72,13 @@ a second proof at a higher, slower layer. A new test: the owning one exists.
 1. [core] With `storeless` removed from the `doc` route in `packages/host-runtime/contracts/command-routes.json`, the owning test fails with
    `.fgos/ not found`; with the file restored it passes: `cargo test -p fgos doc_locate_check_and_ticket_run`. Both outputs are in `reports/`.
 2. [core] The test still proves that `doc reserve` is refused there, and holds no hand-written copy of the `doc` route.
-3. [core] On the active release, through the launcher, from a linked worktree with no `.fgos/`, `doc locate`, `doc check` and `doc ticket`
-   (a real ticket, saved in that worktree's `.fgos-doc/tickets/`) are not refused by the store. Commands, exit codes and the control call are in `reports/`.
+3. [core] On the active release, through the launcher, from a lead's cage, in the plan's own linked worktree with no `.fgos/` (checked before and after),
+   the three verbs answer as from the main checkout: `doc locate` with the same draft gives `state: ready` and the same candidate paths;
+   `doc check --all` gives the same exit code and finding count, with the worktree at main's tip; `doc ticket` accepts a real ticket and saves it in the
+   worktree's own `.fgos-doc/tickets/`.
+4. [core] Step 1 of phase 14 of the door plan passes again on this machine: the lead, one read-only worker and one writing worker each get `state: ready`
+   with candidates from `fgos doc locate --json` in a linked worktree, `git status` of main shows nothing new from the calls, and each call left one
+   record naming its run or session (in the store for the workers, in the attempt's outbox for the lead). Raw answers are in `reports/`.
 
 ## Non-goals
 
@@ -103,7 +113,9 @@ Standing rule.
 
 ### Beyond the rule
 
-None.
+| item | question |
+|---|---|
+| The row asks for phase 14 step 1 to be re-run, and that step also covers the other machine that runs heads (fg-server2). This plan re-runs it on the machine of the lead only | the approval question |
 
 ### Split
 
@@ -115,7 +127,21 @@ The approval question is asked after the reality check; its id is written here.
 
 ## Reality check
 
-Pending: a fresh reader checks the landed draft.
+Reader: a fresh agent that did not write the plan, 2027-01-02, on the draft landed as `d00a5e5896`. Nobody but the planner has read the corrections.
+Worst case: of the draft it read, the row closes while its phase 14 condition was never met. Of the corrected plan, one failed pre-land verify or a live
+run that has to be repeated in a fresh worktree; production code does not change.
+Not checked: the owning test and the two `doc check --all` tests were not run with or without `storeless`; the test edit was not compiled;
+a lead's and a worker's real write access was not tried; fg-server2 was not looked at; which command creates `.fgos/` in a worktree is not known.
+
+| finding | disposition |
+|---|---|
+| The criteria leave out the cage, the equal answers and the phase 14 re-run of the row's Done-when | accepted: criteria 3 and 4; the other machine is under Beyond the rule |
+| The live run came after the tests, when the worktree may already have `.fgos/`, and named no worktree | accepted: it is step 1, in the plan's own worktree, checked before and after |
+| No executor for the live run; a worker would not prove a head's cage | accepted: the lead runs it, the two workers run only their own call |
+| Two existing tests may turn red, and the first step could not disprove the gap | accepted: facts corrected, the step removed |
+| The test edit leaves a needless borrow that the pre-land clippy refuses | accepted: step 2 passes `route`, and the phase runs clippy with `-D warnings` |
+| The cause does not explain why the direct binary worked | accepted: said in Facts |
+| The 41 findings have no comparison with main | accepted: main's result added; criterion 3 compares at main's tip |
 
 ## Risks and rollback
 
