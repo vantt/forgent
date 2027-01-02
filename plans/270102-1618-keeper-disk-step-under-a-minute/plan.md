@@ -28,6 +28,7 @@ footprint:
   - changelog.d/270102-1618-keeper-disk-step-under-a-minute.md
   - plans/270102-1618-keeper-disk-step-under-a-minute/**
 created: 2027-01-02
+base: 89b1e73026fbfd7d3a6391dc6411a7ad331e30f9
 ---
 
 # The keeper's disk step stays under a minute on a busy machine
@@ -46,7 +47,7 @@ Full figures, method and limits: [reports/planner-270102-1618-disk-step-measurem
 
 The disk step repeats the same expensive reads many times in one run, and the price of each read rises with the number
 of processes and the load. On a quiet machine the step takes about 8 s; in working hours of 2027-01-02 its hourly median
-was 27 to 110 s. Three repeats were found:
+was 27 to 110 s. Two repeats explain it, and a third is on its way:
 
 1. **One scan of all processes per build directory.** `in_use_by_process` reads every open file of every process, once
    per probe. One listing of 56 directories makes 93 such scans and 56 process-table scans. Adding 300 idle processes
@@ -55,11 +56,13 @@ was 27 to 110 s. Three repeats were found:
    87 worktrees a second time and sizes the kept caches. The supervision spec says the shared trim runs only below the
    disk floor; the code does not do that. Below the floor the trim runs twice. Each worktree the keeper removes, a
    leftover release checkout included, runs the whole trim once more.
-3. **One full record read and one fetch from origin per done plan with an open row.** `plan-rows` does both for each of
-   about 16 plans on every run, including plans that keep a row open on purpose. This code landed on 2027-01-01.
+3. **Coming with the next release: one full record read and one fetch from origin per done plan with an open row.**
+   `plan-rows` does both for each of about 16 plans on every run. It is on main since 2027-01-01 (`828d808874`) but not
+   in the active release (source `ba2b4d12b3`), so it is **not** a cause of the times measured on 2027-01-02. Without
+   phase 2 the release that carries this plan would add that cost to the step.
 
 The split on the host itself is not measured: a confined planner sees only its own processes. So this plan is partly a
-bet: it removes three proven repeats and, in the same release, logs the time of each part. Measuring first would cost
+bet: it removes the two repeats in the active release and the one on main and, in the same release, logs the time of each part. Measuring first would cost
 one more release, and the owner wants the fix before 2027-01-04.
 
 Other parts of the same step that are not changed: the Git journal pass (at most every 5 minutes; its last 12 passes
@@ -168,7 +171,8 @@ no staged release is needed.
 
 ## Owner questions
 
-- The approval of this plan (asked after the reality check).
+- `q-tdrl4dibcs`: answered Approve on 2027-01-02, but it stated `plan-rows` as a cause of today's times. Not used; the
+  approval is asked again with the corrected cause.
 
 ## Reality check
 
@@ -184,6 +188,7 @@ built or run; the macOS path was only read.
 | A land in progress makes the trim give up at once, and the stamp would still hide it for 30 minutes (both readers) | accepted: such an attempt writes no stamp; criterion 3, phase 3 |
 | The keeper's own worktree removals run the full trim, so criterion 3 was false (both readers) | accepted: the keeper's removal door skips the trim; criterion 3, phases 1 and 3 |
 | Runs that trim may be up to half of all runs, and their cost was not stated | accepted: risk row added, second search removed above the floor in phase 1, such runs reported apart |
+| Found by the planner after the first approval: `plan-rows` is not in the active release, so it did not cause the measured times | accepted: Cause corrected, the owner is asked again |
 | The main cost on the host is unproven; measure first or call it a bet (red team) | accepted: called a bet in Cause, with the reason; criterion 8 added |
 | The journal pass, the catch-up and deletions can use the whole minute | accepted: named in Cause and Worst case; criterion 6 is not narrowed, and a miss is reported as a miss |
 | `keep.log` holds no time and no load, so the live proof could not be read | accepted: the line states both; criterion 5 |
@@ -211,7 +216,7 @@ built or run; the macOS path was only read.
 
 ## Risks and rollback
 
-- If a part other than these three dominates on the host, criterion 6 fails and the new `disk.<part>` numbers name it.
+- If a part other than these dominates on the host, criterion 6 fails and the new `disk.<part>` numbers name it.
   The lead then opens a row with those numbers; the criterion is not narrowed.
 - The live proof needs a release after the land, and 2027-01-03 is a Sunday. The follow-up row of criteria 6 to 8 is due
   12 hours after the activation. If 20 runs in a row at load 30 have not happened by then, the supervisor reports the

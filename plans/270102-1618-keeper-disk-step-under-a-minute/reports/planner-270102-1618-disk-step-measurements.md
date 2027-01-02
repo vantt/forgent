@@ -35,6 +35,8 @@ mostly 2 to 5 times as long. The change does not line up with one release activa
 - The session sees only its own processes, so the scan cost on the host is inferred from the comparison above. The
   machine shows about 2,000 threads in `/proc/loadavg`; the number of processes was not read.
 - The seat cache is listed but is not in the trim's size walk, so the trim's share of the 20 s is smaller.
+- `plan-rows` (the last table row) is on main but not in the release that ran on 2027-01-02, so it took no time in these
+  measurements.
 - The 16 plans come from printed files, which can be behind the record.
 - Time spent deleting was not seen and is not in these numbers.
 - The cost of one record read inside the keeper was not isolated.

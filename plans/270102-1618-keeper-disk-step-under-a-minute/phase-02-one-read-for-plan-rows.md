@@ -4,7 +4,7 @@ Capability: `code:implement`
 
 ## Inputs
 
-- `plan.md` of this directory: Cause 3, criterion 4.
+- `plan.md` of this directory: Cause 3 (a cost that arrives with the next release), criterion 4.
 - `apps/fgos/src/wiring/supervision/tidy.rs`: `rows`.
 - `apps/fgos/src/wiring/backlog_host.rs`: `rows_left_open`, `plan_at_tip`, `close_row_left_open`, `view`; and the other
   caller of `plan_at_tip` (the plan's own close).
