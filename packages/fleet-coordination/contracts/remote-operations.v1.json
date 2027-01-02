@@ -16,6 +16,7 @@
   },
   "channels": { "query": "fleet-query", "command": "fleet-command" },
   "operations": [
+    "config.effective",
     "distribution.running-builds",
     "session-host.sessions",
     "session-host.ticket",

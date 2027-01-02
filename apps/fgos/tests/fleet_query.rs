@@ -230,16 +230,6 @@ fn the_receiving_door_refuses_with_one_word_per_fault_and_serves_no_agent() {
         None,
     );
     assert_eq!(line["code"], "no-project", "{line}");
-    // Listed, and answered by no release yet.
-    let line = deliver(
-        &world,
-        &main,
-        "fleet-query",
-        request("c-12", &from, body("supervision.room")),
-        None,
-    );
-    assert_eq!(line["code"], "not-supported", "{line}");
-    assert_eq!(refusals(&world).last().unwrap(), "not-supported");
     let line = deliver(
         &world,
         &main,
@@ -363,4 +353,178 @@ fn an_asker_that_stops_waiting_cancels_the_call_and_the_receiver_is_stopped() {
                 .then_some(())
         },
     );
+}
+
+/// The parts one query is answered in by the second machine's door, joined as one list of bodies.
+fn answered(world: &World, id: &str, op: &str, args: Value) -> Vec<Value> {
+    let item = request(
+        id,
+        &world.a.machine,
+        json!({ "op": op, "args": args, "requestedBy": "owner" }),
+    );
+    let mut lines = deliver_lines(world, &world.b.main(), "fleet-query", item, None);
+    assert_eq!(lines.pop().unwrap()["answer"], "done", "{op}");
+    lines.into_iter().map(|line| line["body"].clone()).collect()
+}
+
+/// Commits unfinished plans and one finished one to the trunk of `dir`.
+fn write_plans(dir: &Path, unfinished: &[String]) {
+    let plan = |name: &str, status: &str| {
+        let folder = dir.join("plans").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = format!(
+            "---\ncontract: plan-v1\ntitle: \"free text of /home/x\"\nstatus: {status}\n---\n\n# p\n"
+        );
+        std::fs::write(folder.join("plan.md"), text).unwrap();
+    };
+    unfinished.iter().for_each(|name| plan(name, "draft"));
+    plan("261201-0000-finished", "done");
+    git(dir, &["add", "plans"]);
+    git(dir, &["commit", "-q", "-m", "plans"]);
+    git(dir, &["push", "-q", "origin", "main"]);
+}
+
+#[test]
+fn each_question_about_a_project_answers_its_declared_fields_and_nothing_else() {
+    let secret = "sk-very-secret-value";
+    let world = World::new(
+        "fleet-others",
+        json!({
+            "watcher": { "notifyTo": secret },
+            "supervisor": { "maxLeads": 7 },
+        }),
+    );
+    let main = world.b.main();
+    write_plans(&main, &["261229-0000-open".to_owned()]);
+
+    let settings = answered(&world, "s-1", "config.effective", json!({}));
+    let values = settings[0]["values"].as_array().unwrap();
+    let of = |key: &str| {
+        values
+            .iter()
+            .find(|v| v["key"] == key)
+            .map(|v| v["value"].clone())
+    };
+    assert_eq!(of("supervisor.maxLeads"), Some(json!(7)), "{settings:?}");
+    assert_eq!(of("watcher.notifyTo"), None);
+    assert_eq!(values.len(), 10, "{settings:?}");
+    assert!(values
+        .iter()
+        .all(|v| v["value"].is_number() || v["value"].is_boolean() || v["value"] == "unknown"));
+    let text = json!(settings).to_string();
+    assert!(!text.contains(secret) && !text.contains("/home/"), "{text}");
+
+    // A path where a number belongs makes the configuration unreadable: `unknown`, never the path.
+    let config = main.join(".fgos/config.json");
+    let mut held: Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+    let sound = held.to_string();
+    held["workerSlots"] = json!({ "ceiling": "/home/x/not-a-number" });
+    std::fs::write(&config, held.to_string()).unwrap();
+    let broken = json!(answered(&world, "s-9", "config.effective", json!({}))).to_string();
+    assert!(
+        broken.contains("unknown") && !broken.contains("/home/"),
+        "{broken}"
+    );
+    std::fs::write(&config, sound).unwrap();
+
+    assert_eq!(
+        answered(&world, "s-2", "supervision.open-plans", json!({})),
+        [json!({ "plans": [{ "id": "261229-0000-open", "status": "draft" }] })]
+    );
+    let room = answered(&world, "s-3", "supervision.room", json!({}));
+    assert_eq!(room[0].as_object().unwrap().len(), 1, "{room:?}");
+    // The watcher of this project is off, so it would take no lead.
+    assert_eq!(room[0]["freeLeads"], 0, "{room:?}");
+
+    assert_eq!(
+        answered(&world, "s-4", "session-host.sessions", json!({})),
+        [json!({ "sessions": [] })]
+    );
+    fgos_session_host::placement::write(
+        &main.join(".fgos/runtime/session-rotation/shaper-a"),
+        &json!({ "role": "head:shaper-a", "persona": "shaper", "runDir": "/home/x/run",
+                 "placement": { "host": "terminal", "key": "k" }, "retiredReason": "sleep",
+                 "plan": "plans/x" }),
+    )
+    .unwrap();
+    assert_eq!(
+        answered(&world, "s-5", "session-host.sessions", json!({})),
+        [json!({ "sessions": [
+            { "role": "head:shaper-a", "persona": "shaper", "name": "a", "state": "sleeping" }
+        ] })]
+    );
+
+    // A ticket is read from the asking machine's own folder only.
+    let ticket = |machine: &str, id: &str, more: Value| {
+        let mut held = json!({ "id": id, "verb": "session start", "state": "done", "exit": 0,
+            "startedAt": "2026-12-30T00:00:00.000Z", "endedAt": "2026-12-30T00:00:01.000Z",
+            "argv": ["session", "start"], "cwd": "/home/x", "message": "free text" });
+        for (key, value) in more.as_object().unwrap() {
+            held[key] = value.clone();
+        }
+        let file = main.join(format!(
+            ".fgos/runtime/head-tickets/fleet-{machine}/{id}.json"
+        ));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, held.to_string()).unwrap();
+    };
+    ticket(&world.a.machine, "t-1", json!({}));
+    ticket("gamma-abcdef", "t-2", json!({}));
+    // A runner that had this process's id and another start time is gone.
+    let mut gone = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    gone["startTime"] = json!("gone");
+    let running = json!({ "state": "running", "exit": null, "endedAt": null, "runner": gone });
+    ticket(&world.a.machine, "t-3", running);
+    let read = |n: &str, id: &str| answered(&world, n, "session-host.ticket", json!({ "id": id }));
+    assert_eq!(
+        read("s-6", "t-1"),
+        [
+            json!({ "id": "t-1", "verb": "session start", "state": "done", "exit": 0, "code": null,
+            "startedAt": "2026-12-30T00:00:00.000Z", "endedAt": "2026-12-30T00:00:01.000Z" })
+        ]
+    );
+    assert_eq!(read("s-7", "t-2")[0]["state"], "unknown");
+    assert_eq!(read("s-8", "t-3")[0]["state"], "unknown");
+}
+
+#[test]
+fn a_long_answer_comes_in_parts_is_cut_for_one_output_and_the_rest_is_read_from_disk() {
+    let mut world = World::new("fleet-long", json!({}));
+    let names: Vec<String> = (0..400)
+        .map(|n| format!("261229-{n:04}-{}", "long-plan-name-".repeat(9)))
+        .collect();
+    write_plans(&world.b.main(), &names);
+    world.connect();
+
+    let first = ask(&world, &["supervision.open-plans"]);
+    assert_eq!(first["answer"], "done", "{first}");
+    assert_eq!(first["cut"]["parts"], 10, "{}", first["cut"]);
+    let mut ids: Vec<Value> = Vec::new();
+    let mut output = first;
+    loop {
+        assert!(output.to_string().len() < 60_000);
+        for plan in output["result"]["plans"].as_array().unwrap() {
+            ids.push(plan["id"].clone());
+        }
+        let Some(cut) = output.get("cut") else {
+            break;
+        };
+        let (id, next) = (
+            cut["readRest"].as_str().unwrap().split(' ').nth(4).unwrap(),
+            cut["next"].to_string(),
+        );
+        output = said(
+            &world
+                .a
+                .run(&["fleet", "ask", "--reply", id, "--from", &next, "--json"]),
+        );
+        assert_eq!(output["answer"], "done", "{output}");
+    }
+    assert_eq!(ids, names.iter().map(|n| json!(n)).collect::<Vec<_>>());
+
+    let elsewhere = ask(&world, &["supervision.room", "--target-project", SECOND_ID]);
+    assert_eq!(elsewhere["answer"], "no-project", "{elsewhere}");
 }

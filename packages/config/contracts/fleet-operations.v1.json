@@ -1,0 +1,25 @@
+{
+  "contract": { "id": "config/fleet-operations", "version": 1 },
+  "description": "Held here until config's own contracts directory takes it: config is the owner of this declaration.",
+  "operations": [
+    {
+      "name": "config.effective",
+      "kind": "query",
+      "meaning": "the effective value, in the target project, of the listed keys that say how the machine behaves. A value is a boolean or a number; a key that is not set, cannot be read or holds anything else is `unknown`. No credential, path, address or free text is listed",
+      "args": [],
+      "keys": [
+        "messageBus.enabled",
+        "release.gate.ceiling",
+        "store.splitLedgers",
+        "store.sync.intervalSec",
+        "supervisor.fastLaneLeads",
+        "supervisor.maxDiscoveries",
+        "supervisor.maxLeads",
+        "watcher.activeIntervalSec",
+        "watcher.enabled",
+        "workerSlots.ceiling"
+      ],
+      "answer": ["values.key", "values.value"]
+    }
+  ]
+}

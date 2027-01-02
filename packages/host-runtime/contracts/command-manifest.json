@@ -5996,12 +5996,17 @@
               "target-project": {
                 "type": "string",
                 "description": "Id of a project shared with that machine that carries the call; default the current one."
+              },
+              "reply": {
+                "type": "string",
+                "description": "Instead of <machine> <query>: the call id of a kept reply to read again."
+              },
+              "from": {
+                "type": "string",
+                "description": "With --reply: the first part to print, as the `cut` of an earlier output names it."
               }
             },
-            "required": [
-              "machine",
-              "query"
-            ]
+            "required": []
           },
           "examples": [
             "fgos fleet ask fg-server-abc234 distribution.running-builds --json"
