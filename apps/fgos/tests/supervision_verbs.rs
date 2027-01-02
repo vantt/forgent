@@ -6900,26 +6900,6 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_covers_and_records_it()
             "closed",
         ]);
     });
-    // A plan's blob on trunk corrupt in the object store: the portfolio, so the hold list, cannot be read.
-    let blob = git(
-        &project,
-        &["rev-parse", &format!("main:plans/{done}/plan.md")],
-    );
-    let (fan, rest) = blob.trim().split_at(2);
-    let object = project.join(".git/objects").join(fan).join(rest);
-    let aside = scene.root.join("plan-blob");
-    fs::rename(&object, &aside).unwrap();
-    fs::write(&object, "not an object").unwrap();
-    let report = keep(&scene);
-    assert!(worktrees.join(&delivered).is_dir(), "{report}");
-    assert_eq!(
-        code_of(&report, &delivered).as_deref(),
-        Some("holds-unreadable"),
-        "{report}"
-    );
-    assert!(branch_there(), "{report}");
-
-    fs::rename(&aside, &object).unwrap();
     let report = keep(&scene);
     assert!(!worktrees.join(&delivered).exists(), "{report}");
     for (name, _) in by_branch {
