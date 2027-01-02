@@ -206,7 +206,9 @@ pub(super) fn fail(main: &Path, file: &Path, ticket: &Value, word: &str) {
 }
 
 fn close(main: &Path, file: &Path, done: &Value) -> Result<(), String> {
-    record_end(main, done)?;
+    if let Err(why) = record_end(main, done) {
+        eprintln!("fgos internal fleet run: fleet record: {why}");
+    }
     head_ticket::write(file, done, false).map_err(|e| e.to_string())
 }
 
@@ -219,27 +221,19 @@ fn record_end(main: &Path, done: &Value) -> Result<(), String> {
         (_, Some(code)) => format!("failed:{code}"),
         _ => "failed".to_owned(),
     };
-    if let Err(why) = append(main, COMMAND_SETTLED, &record) {
-        eprintln!("fgos internal fleet run: fleet record: {why}");
-    }
-    Ok(())
+    append(main, COMMAND_SETTLED, &record).map(|_| ())
 }
 
-/// Records the end of a command whose ticket the keeper just closed. A ticket that never got its record has none to
-/// give.
-pub(super) fn record_closed(file: &Path) {
-    let Some(ticket) = head_ticket::read_file(file) else {
-        return;
+/// Records the end of a command whose ticket `closed` the keeper is about to write. A ticket that never got its
+/// command record has none to give.
+pub(super) fn record_closed(closed: &Value) -> Result<(), String> {
+    let Some(main) = closed["cwd"].as_str() else {
+        return Ok(());
     };
-    let Some(main) = ticket["cwd"].as_str() else {
-        return;
-    };
-    if ticket["fleet"].is_null() {
-        return;
+    if closed["fleet"].is_null() {
+        return Ok(());
     }
-    if let Err(why) = record_end(Path::new(main), &ticket) {
-        eprintln!("fgos keeper: fleet record: {why}");
-    }
+    record_end(Path::new(main), closed)
 }
 
 #[cfg(all(test, unix))]
@@ -295,5 +289,28 @@ mod tests {
         for file in [first, second] {
             let _ = std::fs::remove_dir_all(file.parent().unwrap());
         }
+    }
+
+    // No other test makes the record fail while the keeper closes a ticket.
+    #[test]
+    fn a_ticket_whose_end_cannot_be_recorded_stays_running_for_the_next_look() {
+        let file = command_ticket("unrecorded");
+        let ticket = aged(&file);
+        let closing = |record: &dyn Fn(&Value) -> Result<(), String>| {
+            super::super::settle_gone_recording(&file, &ticket, record)
+        };
+        assert!(closing(&|_| Err("store unwritable".to_owned())).is_err());
+        assert_eq!(head_ticket::read_file(&file).unwrap()["state"], "running");
+        // The next look records the end the ticket is about to get, and only then closes it.
+        let recorded = std::cell::RefCell::new(Value::Null);
+        let settled = closing(&|closed| {
+            assert_eq!(head_ticket::read_file(&file).unwrap()["state"], "running");
+            *recorded.borrow_mut() = closed.clone();
+            Ok(())
+        });
+        assert!(matches!(settled.unwrap(), Settled::Stored(None)));
+        assert_eq!(recorded.into_inner()["code"], head_ticket::RUNNER_GONE);
+        assert_eq!(head_ticket::read_file(&file).unwrap()["state"], "failed");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 }
