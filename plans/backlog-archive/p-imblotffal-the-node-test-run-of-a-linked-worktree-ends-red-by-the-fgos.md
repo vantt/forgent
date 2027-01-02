@@ -1,7 +1,8 @@
 ---
 id: p-imblotffal
 title: The Node test run of a linked worktree ends red by the .fgos leak guard when two test files render the instruction projections at once
-status: proposed
+status: wontfix
+statusC: dropped
 area: supervision
 workType: bug
 discoveredFrom: p-vyyysk5zw4
