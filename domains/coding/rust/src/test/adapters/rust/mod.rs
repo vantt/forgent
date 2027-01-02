@@ -23,6 +23,7 @@ use crate::test::adapter::{
     UnitRecord,
 };
 use crate::test::changes::text_at_revision;
+use crate::test::fingerprint::DIGEST_ONLY;
 use crate::test::outcome::TestResult;
 use crate::test::run::{ChildSpec, Refusal};
 use serde_json::Value;
@@ -242,7 +243,7 @@ pub(crate) fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
 /// first two segments) but outside any crate belongs to every crate of that package; a path under a package root
 /// that `is_other_workspace` names (a Cargo workspace of its own), or under a directory with no crate, reaches no
 /// crate here: only the input lists of the tests can say who uses it. A workspace file widens to the whole
-/// workspace. A crate at the workspace root (the empty directory) has every path no deeper crate holds.
+/// workspace. A crate at the workspace root (the empty directory) is added for every path no deeper crate holds.
 pub(crate) fn changed_crate_dirs(
     paths: &[String],
     crate_dirs: &[String],
@@ -264,19 +265,27 @@ pub(crate) fn changed_crate_dirs(
         if !is_rust_source(path, prefixes) {
             continue;
         }
+        // What the crate in `dir` has in `path`: its tests alone, or what it is built from.
+        let touched = |dir: &str, source: &mut Vec<String>, tests: &mut Vec<String>| {
+            let inside = path.strip_prefix(dir).unwrap_or_default();
+            let inside = inside.trim_start_matches('/');
+            match CRATE_TEST_DIRS.iter().any(|d| inside.starts_with(d)) {
+                true => add(tests, dir),
+                false => add(source, dir),
+            }
+        };
         let owner = crate_dirs
             .iter()
-            .filter(|dir| dir.is_empty() || path == *dir || path.starts_with(&format!("{dir}/")))
+            .filter(|dir| !dir.is_empty())
+            .filter(|dir| path == *dir || path.starts_with(&format!("{dir}/")))
             .max_by_key(|dir| dir.len());
         if let Some(owner) = owner {
-            let inside = path.strip_prefix(owner.as_str()).unwrap_or_default();
-            let inside = inside.trim_start_matches('/');
-            if CRATE_TEST_DIRS.iter().any(|d| inside.starts_with(d)) {
-                add(&mut tests, owner);
-            } else {
-                add(&mut source, owner);
-            }
+            touched(owner, &mut source, &mut tests);
             continue;
+        }
+        // The root package holds the rest of the tree as well; that only adds to what follows.
+        if crate_dirs.iter().any(String::is_empty) {
+            touched("", &mut source, &mut tests);
         }
         let package_root = path.split('/').take(2).collect::<Vec<_>>().join("/");
         let members: Vec<&String> = crate_dirs
@@ -286,7 +295,10 @@ pub(crate) fn changed_crate_dirs(
         if members.is_empty() && is_other_workspace(&package_root) {
             continue;
         }
-        stray |= members.is_empty();
+        stray |= members.is_empty()
+            && prefixes
+                .iter()
+                .any(|p| !p.is_empty() && path.starts_with(p.as_str()));
         for dir in members {
             add(&mut source, dir);
         }
@@ -746,11 +758,12 @@ impl Adapter for RustAdapter {
             name => BTreeSet::from([name]),
         };
         let mut waiting: Vec<&str> = names.iter().copied().collect();
-        // Not the lock: what a change of it reaches is for the dependency reach alone, which rebuilds the groups it
-        // touches. Naming the file would choose every list on any change of it.
+        // The lock counts in the fingerprint alone: what a change of it reaches is for the dependency reach, and naming
+        // the file would choose every list on any change of it.
+        let lock = format!("{DIGEST_ONLY}{LOCK_FILE}");
         let mut out: BTreeSet<String> = RUST_SOURCE_FILES
             .into_iter()
-            .filter(|file| *file != LOCK_FILE)
+            .map(|file| if file == LOCK_FILE { &lock } else { file })
             // The build reads these too, and no run records it.
             .chain([
                 ".cargo/config.toml",

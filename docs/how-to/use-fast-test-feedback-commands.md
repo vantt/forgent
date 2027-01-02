@@ -63,7 +63,10 @@ red, or when its adapter's own rule reaches it:
   (a package added, removed or upgraded, or a form that cannot be read) reaches
   the whole workspace. A file of no crate reaches the whole workspace, except a
   crate whose lists all still hold. A crate at the workspace root holds every
-  path no deeper crate holds.
+  path no deeper crate holds, beside what the other rules choose. The lock is
+  part of what a kept result is proven for, but its name in a list chooses
+  nothing. One limit: a test that reads `Cargo.lock` while it runs and has no
+  recorded list is not chosen when only links of the lock moved.
 - Node: a test with no usable list (none, not complete, or one naming every
   file, `**`) is chosen and deferred as the dependency map says: the map
   (`.fgos/runtime/test-deps.json` of the main checkout) holds what each test
