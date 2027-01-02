@@ -7,10 +7,11 @@ area: agent-confinement
 workType: task
 dependsOn:
   - p-aho4qjp3fl
+  - p-vgwtkzgdbn
 discoveredFrom: p-yncm5wec4t
 goal: p-xhbbdcvpct
 ceiling: execute
-notBefore: 2027-01-02T02:00:00Z
+notBefore: 2027-01-05T02:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-16
 createdBy: lead:fgos-hxkd@fg-server2

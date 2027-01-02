@@ -5,7 +5,7 @@ status: proposed
 area: git
 workType: task
 discoveredFrom: p-7d3bxwnsxr
-notBefore: 2027-01-02T02:00:00Z
+notBefore: 2027-01-04T02:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-26
 createdBy: lead:fgos-w2ar@fg-server2
