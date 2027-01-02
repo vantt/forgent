@@ -28,16 +28,21 @@ worker now receives the text of its task spec and skill.
 
 No live discovery with a real Claude worker was run on the new code. The proof uses the fixture worker.
 
-## First verification
+## Two red verifications, caused by trunk
 
-Ticket `c-44937-1798888875326` on tree `422ab7d5ee` ended red with no failing test: all 2918 reported tests passed, and
-the leak guard of the Node runner reported `.fgos/instructions/effective/rules.json` as deleted. This change does not
-touch that file or the tests that render it. The likely cause, read in code and not reproduced alone, is two test files
-rendering the same worktree at once; it is row `p-imblotffal`.
+Tickets `c-44937-1798888875326` (tree `422ab7d5ee`) and `c-65612-1798892604872` (head `9cdabd45ad`) ended red with no
+failing test: all 2918 and all 3162 reported tests passed, and the leak guard of the Node runner reported
+`.fgos/instructions/effective/rules.json` as deleted.
+
+The cause is trunk commit `4562265662`, not this change. In a linked worktree that has no such file, inspecting the
+instruction projections writes it and removes it again, and the guard sees only the removal. One test under the guard's
+own recorder gives the same answer on trunk without this change, and no finding when the file is there. It is row
+`p-imblotffal`.
 
 ## Review
 
-One review by a GPT model, run `unit-run-1798888897095-c1f7e4f6`:
+One review by a GPT model, run `unit-run-1798888897095-c1f7e4f6`. Its recheck of the fixes,
+`unit-run-1798892606722-1cd408e3`, passed with no finding.
 
 - Blocking, accepted: the prompt told the worker to go on without a linked file it could not open, which is a new rule.
   The sentence is removed.
