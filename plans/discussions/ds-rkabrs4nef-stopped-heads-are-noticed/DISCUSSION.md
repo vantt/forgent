@@ -16,7 +16,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Domain: coding. Vòng 1 (2027-01-02): đã gom ba dòng việc, đọc code và hồ sơ, tìm ra nguyên nhân chung. Kế hoạch `261229-1246-waiting-head-hears-a-continued-run` (đang `draft`) là phần đã có; nó chỉ lo một trong ba chỗ hở. Chưa hỏi chủ câu nào trong thảo luận này. Việc mở: cho một người đọc độc lập tìm cách phá thiết kế, rồi xin duyệt trạng thái đích.
+Domain: coding. Vòng 2 (2027-01-02): một người đọc độc lập đã bác nguyên nhân nêu ở vòng 1, và kiểm lại thì người đó đúng. Hai trong ba sự cố có lỗi đã được sửa trên main ngày 27/12 giải thích được. Phần chắc chắn còn thiếu là hai chỗ: khai chờ một lượt chạy (kế hoạch `261229-1246-waiting-head-hears-a-continued-run`, đã được duyệt một lần), và lần đánh thức bị rơi khi việc chạy nền kết thúc.
+
+Đang chờ chủ trả lời trong chat: ranh giới giữa code và doctrine ở việc tự đóng agent đã xong và ở lời dặn trong thư nhắc (V9). Chưa xin duyệt trạng thái đích.
 
 ## 2. Mục tiêu & đề bài
 
@@ -26,14 +28,15 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 
 | # | Vấn đề | Trạng thái | Căn cứ |
 |---|---|---|---|
-| V1 | Màn hình của agent đã xong lượt mà chưa ai mở xem được herdr báo là `done`, không phải `idle` | Rõ (đã đo từ trước) | `docs/platform/proposals/visibility-and-interactive-contact-herdr-spawn.md:531`, và dòng 168: điều kiện sẵn sàng phải nhận `idle` hoặc `done` |
-| V2 | fgOS đọc `done` thành "không biết" | Rõ (đọc code) | `apps/fgos/src/wiring/supervision.rs:2336` `pane_activity`; test ở dòng 12587 còn khẳng định điều này. Lớp terminal chuyển nguyên chữ của herdr (`packages/terminal-control/rust/src/driver/herdr.rs:261`) |
-| V3 | "Không biết" làm tắt cùng lúc: đóng agent đã xong, báo `lead-turn-ended`, nhắc thư chưa đọc, cho ngủ | Rõ (đọc code) | `wake.rs:108` `stoppable_from`, `watcher.rs:517` `lead_turn_ended`, `keeper.rs:567` và `:655` |
-| V4 | V1-V3 là nguyên nhân của sự cố 26/12 và 28/12 | Rất có thể, chưa chứng minh | `session read` ngày 28/12 ghi `unknown` với ô nhập trống, khớp với V2. Chữ gốc của herdr lúc đó không được lưu; sự cố 26/12 xảy ra trên fg-server, không đọc được từ máy này |
-| V5 | Khi việc chạy nền xong, fgOS gửi thư đánh thức nhưng không biết thư có đánh thức được không | Rõ (đọc code) | `head_relay.rs` chỉ xem lệnh gửi có lỗi không; lệnh gửi vẫn báo thành công khi thư chỉ nằm chờ (`local-next-tool-call`). Trên fg-server2, 37 trong 9.639 việc đã kết thúc có ghi "gửi bị từ chối"; bao nhiêu thư chỉ nằm chờ thì không có số, vì không được ghi |
+| V1 | Sự cố 28/12 (bốn agent đã xong không được đóng) | Nguyên nhân rất có thể: file `.log` của việc chạy nền đã xong làm agent bị đọc là "không biết". Đã sửa trên main | `e6b69e1a52`, 27/12 13:33. Cả bốn agent có file `.log`. Máy không có bản phát hành nào từ 26/12 22:03 đến 28/12 08:53, sự cố được thấy lúc 07:32 (suy từ ngày của thư mục bản phát hành) |
+| V2 | Sự cố 26/12 (`p-l3g343fgc6`) | Chưa rõ nguyên nhân; ba ứng viên đều đã sửa ngày 27/12 | Lỗi `.log` ở V1; việc kiểm tra chạy nền xong không gửi thư (`626d2197a1`); chưa có luật gửi thư cho agent trưởng đang nghỉ (`82b0c70d7e`). Hồ sơ nằm ở fg-server, chưa đọc được |
+| V3 | Trạng thái `done` của herdr bị đọc là "không biết" | Có thật trong code, chưa có bằng chứng đang gây hại | `supervision.rs:2336`; đo cũ ở `visibility-and-interactive-contact-herdr-spawn.md:531`. Agent không ai nhìn vẫn có lúc được đọc là đang nghỉ (`idle-since.json`, tới 30/12). Phải đo chữ gốc trên một agent thật trước khi sửa |
+| V4 | Thư báo việc chạy nền xong bị rơi mà không ai biết | Rõ | Hai chỗ gửi chỉ xem lệnh có lỗi không: `head_relay.rs` (cuối ticket runner) và `wake_ticket_owner` (`packages/run-supervisor/rust/src/head_request.rs:5852`) |
+| V5 | Sau một thư rơi, luật dự phòng có thể không chạy | Rõ (đọc code) | Báo giám sát và gửi thư đều chỉ một lần cho mỗi kỳ nghỉ; một lượt ngắn nằm giữa hai lần dọn không mở kỳ nghỉ mới (`update_idle_since`) |
 | V6 | Chờ một lượt chạy do người khác chạy tiếp thì chưa khai được | Rõ | Kế hoạch 1246, mục Cause |
-| V7 | Gõ đánh thức thất bại vì ô nhập: dòng chữ gõ mà chưa gửi, hoặc ô trống bị đọc là lạ | Rõ, việc riêng | `p-zudfbjlg6h`, `p-66dwu3t67z`; không thuộc thảo luận này |
-| V8 | Agent của kế hoạch đã xong mà màn hình thật sự không đọc được | Còn mở, đề xuất: không tự đóng | Đóng nhầm một agent đang làm thì hỏng việc; xem §6, Giới hạn |
+| V7 | Gõ đánh thức thất bại vì ô nhập | Rõ, việc riêng | `p-zudfbjlg6h`, `p-66dwu3t67z` |
+| V8 | Đọc `done` là đang nghỉ ảnh hưởng những ai | Cần kiểm nếu làm V3 | Đóng agent đã xong, thay giám sát, cho ngủ, chuyển bản phát hành, nhắc thư. Chỉ việc chạy nền qua fgOS được tính là đang làm; shell nền hay agent con của chính agent thì không. Agent trưởng và giám sát không có điều kiện giữ lại |
+| V9 | Ranh giới code và doctrine | Chờ chủ | Nguyên tắc `process-outside-code`. Đề xuất: tự đóng agent của kế hoạch `done` ở lại trong code; thư nhắc (`wake_idle_lead`) chỉ còn sự thật, lời dặn chuyển sang skill |
 
 ## 4. Quyết định đã chốt
 
@@ -46,39 +49,29 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 
 - 2027-01-02, lệnh của chủ qua thư ký (thư `ec804b8e1a22be`, khớp lý do ghi trên kế hoạch 1246): gom `p-izxxegvpuq`, `p-6uykgsw5m3`, `p-l3g343fgc6` thành một chủ đề; dùng lại phần 1246 đã chốt và nói rõ phần nào dùng lại, phần nào thiếu; nguyên nhân của `p-l3g343fgc6` chưa được chứng minh; chủ duyệt lại trạng thái đích.
 - 2027-01-02, vòng 1, tự tìm hiểu: V1-V8.
+- 2027-01-02, chủ yêu cầu nhắc lại nguyên tắc phân việc giữa harness và doctrine trước khi bắt đầu. Đã phát biểu lại, soi vào thiết kế và hỏi về V9; chưa có câu trả lời.
+- 2027-01-02, vòng 2, người đọc độc lập: bác nguyên nhân vòng 1 (nhận, đã kiểm lại bằng commit và file trên máy); thiếu danh sách nơi bị ảnh hưởng (nhận, V8); "không cần gửi lại" sai khi kỳ nghỉ không được mở lại (nhận, V5); chỗ gửi thư thứ hai bị bỏ sót (nhận, V4); kết quả thư phải dùng cùng các giá trị với kế hoạch 1246 (nhận, §6). Không có phép thử nào được chạy.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Bản đề xuất, chưa được duyệt.
+Bản đề xuất, chưa được duyệt. Code nói sự thật và chuyển tin; cấu hình giữ thời hạn; skill hướng dẫn việc làm tiếp.
 
-Cả ba sự cố đi qua một câu hỏi: agent này đang làm, đang nghỉ, hay không biết? Sửa câu trả lời ở đúng một chỗ thì các luật đã có tự chạy đúng.
+1. **Khai chờ một lượt chạy.** Nguyên thiết kế 1246 (D1).
+2. **Thư báo việc xong nói thật.** Cả hai chỗ gửi ghi thư đã tới agent hay chỉ nằm chờ, theo cùng các giá trị kế hoạch 1246 dùng.
+3. **Việc chạy nền xong mở một kỳ nghỉ mới.** Luật báo giám sát và gửi thư đã có sẽ chạy lại cho agent trưởng còn việc. Không thêm vòng gửi lại.
+4. **Đo trước khi đụng tới `done`.** Đọc chữ gốc của herdr trên một agent thật đang nghỉ mà bị đọc là "không biết". Nếu là `done` thì coi nó là đang nghỉ và kiểm từng nơi ở V8; nếu không thì bỏ mục này.
+5. **Hai dòng việc cũ cần bằng chứng, không cần cơ chế mới.** `p-6uykgsw5m3`: một test ở bước đóng cho agent đã xong còn để lại file `.log`. `p-l3g343fgc6`: một test cho việc chạy nền kết thúc sau khi agent đã dừng lượt.
 
-```mermaid
-flowchart LR
-  H["herdr: idle / done / working / blocked"] --> P["một chỗ đọc: đang nghỉ?"]
-  P --> C["kế hoạch đã xong: đóng agent"]
-  P --> E["còn việc, không có việc chạy nền: báo giám sát và gửi thư"]
-  P --> N["có thư cũ chưa đọc: nhắc lại"]
-  T["việc chạy nền xong"] --> W["gửi thư đánh thức, ghi lại thư có tới không"]
-  R["lượt chạy đã khai chờ bằng --lifts đã dừng"] --> L["đánh thức kèm kết quả; không tới thì giám sát giữ việc"]
-```
+**Dùng lại từ 1246:** toàn bộ. **Còn thiếu ở 1246:** mục 2, 3 và 5; mục 4 nếu phép đo xác nhận.
 
-1. **Đang nghỉ gồm cả `done`.** Chỗ đọc duy nhất (`pane_activity`) coi màn hình sống có trạng thái `done` là đang nghỉ. Việc chạy nền chưa xong vẫn được xét trước và vẫn là "đang làm". Màn hình mất, không có trạng thái hoặc trạng thái lạ vẫn là "không biết".
-2. **Thư báo việc xong nói thật.** Hồ sơ của việc chạy nền ghi thư đã đánh thức được agent hay chỉ nằm chờ. Không thêm vòng gửi lại: luật ở mục 1 thấy agent đang nghỉ, còn việc và không có việc chạy nền, nên báo giám sát ở lượt dọn kế tiếp và gửi thư cho agent sau `watcher.idleIntervalSec` (mặc định 15 phút).
-3. **Khai chờ một lượt chạy.** Nguyên thiết kế 1246 (D1). Vẫn cần, vì mục 1 cố ý im lặng khi mọi phần còn lại của kế hoạch đều đang tạm dừng.
-
-**Dùng lại từ 1246:** toàn bộ cách làm, bảng rủi ro, tiêu chí và những chỗ làm ít hơn dòng việc đã được duyệt. **Còn thiếu ở 1246:** nó đánh thức agent đang nghỉ, nhưng không sửa việc agent đang nghỉ bị đọc là "không biết"; nó không đóng agent đã xong; nó không nói gì về thư báo việc chạy nền xong.
-
-**Hệ quả phải kiểm.** Luật cho ngủ và luật chuyển agent sang bản phát hành mới dùng chung chỗ đọc này, nên sẽ gặp nhiều agent đang nghỉ hơn trước, kể cả agent không phải agent trưởng. Các điều kiện giữ lại đã có (đang nói chuyện với chủ, dừng có chủ đích, câu hỏi chưa trả lời) phải còn đúng.
-
-**Giới hạn.** Agent của kế hoạch đã xong mà màn hình thật sự không đọc được thì vẫn không bị tự đóng. Lỗi ở ô nhập (V7) vẫn có thể chặn một lần đánh thức; khi đó agent giám sát được báo.
+**Vẫn im lặng, có chủ đích:** mọi phần còn lại của kế hoạch đang tạm dừng (mục 1 lo phần chờ lượt chạy), agent dừng có chủ đích. Agent đang có câu hỏi chờ chủ thì giám sát được báo nhưng agent không bị gửi thư.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### Stopped heads are noticed {#task-stopped-heads-are-noticed}
 
-- Mục tiêu: §6, mục 1 đến 3, trong kế hoạch 1246 được viết lại.
+- Mục tiêu: §6, trong kế hoạch 1246 được viết lại.
 - Quyết định: D1, D2.
-- Nguồn: `p-izxxegvpuq` (mục 3), `p-6uykgsw5m3` (mục 1), `p-l3g343fgc6` (mục 1 và 2).
+- Nguồn: `p-izxxegvpuq` (mục 1), `p-6uykgsw5m3` (mục 4 và 5), `p-l3g343fgc6` (mục 2, 3 và 5).
 - Liên quan, không làm ở đây: `p-zudfbjlg6h`, `p-66dwu3t67z`, `p-uakc3mczcz`, `p-e5vp5rab62`.
 - Lệnh kiểm nháp: `cargo test -p fgos-supervision`, `cargo test -p fgos --test supervision_verbs`, rồi `fgos coding verify --base main`.
