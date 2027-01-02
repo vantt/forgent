@@ -6,6 +6,8 @@ source:
   - p-e3arjew7jh
 created: 2026-12-24
 case: wf-run-1798081200423-c3568642
+planner: head:planner-ds-so2h4lo3zf
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: A unit's --sync refresh fails when the trunk changed a file the worktree hides with skip-worktree and modified or deleted locally
