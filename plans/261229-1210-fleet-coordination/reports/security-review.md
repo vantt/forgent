@@ -64,7 +64,7 @@
 - **Detail:** `claims::drop_old` prunes claim files older than 24h and `ask::drop_old_replies` prunes reply directories older than 24h, but nothing prunes settled ticket files (`<id>.json`) or `.guard` files under `.fgos/runtime/head-tickets/fleet-<sender>/`, and `.fgos/runtime/fleet/run.log` grows without rotation or cap. Additionally, every refused `fleet-query` or `fleet-command` appends an event to `project:fleet-coordination` (which has `keep: 30` in `event-streams.v1.json`, but no rate cap per refused call beyond `peerQueue`).
 - **Reproduction:** Have a confirmed peer send `N` `session-host.start`/`stop` commands over >24h. Claims under `state_root/fleet-coordination/claims/` are deleted after 24h, while `.fgos/runtime/head-tickets/fleet-<sender>/*.json` and `.fgos/runtime/fleet/run.log` remain on disk indefinitely.
 - **Proposed fix:** Prune settled `fleet-*` ticket files older than a retention window (e.g. 24h or 30d) during `hand_over` or `supervision` keeper tidy, and cap/rotate `.fgos/runtime/fleet/run.log` (or write per-run/bounded logs).
-- **Disposition:** *(pending lead)*
+- **Disposition:** accepted: fix in phase 7: settled `fleet-*` tickets older than the claim retention are removed and `run.log` is bounded. The refusal events stay as they are: the ledger is a window ledger and the bus caps the queue.
 
 ### F2. Remote `shaper` start without a bound discussion bypasses machine-wide holds and unreadable-holds check
 - **Severity:** Medium
@@ -72,7 +72,7 @@
 - **Detail:** When `head_relay::task_of_head(main, "shaper", name)` returns `Ok(None)` (for example, starting a shaper for a topic that has no `DISCUSSION.md` yet), `start::facts` sets `facts.held = Some(false)` and returns early without calling `held(main, ..., &role)`. As a result, `allocator::holds::machine_start` is never consulted, allowing a remote `shaper` start to bypass a machine-wide/all-heads hold or an `unreadable-holds` fail-closed state (`held-holds-unreadable`).
 - **Reproduction:** Place an all-heads/machine hold on the receiving project (or corrupt the holds file so `machine_start` returns `held-holds-unreadable:...`), then send `session-host.start` with `persona: "shaper"` and a `name` that has no existing `DISCUSSION.md`. `start::facts` returns `held: Some(false)` and `judge::start` admits the start.
 - **Proposed fix:** In `start::facts`, when `task_of_head` returns `Ok(None)` for `shaper`, still call `held(main, "discussion:none", &role)` (or the general hold scope) instead of hardcoding `Some(false)`.
-- **Disposition:** *(pending lead)*
+- **Disposition:** accepted: fix in phase 7: a shaper start with no discussion still asks the machine holds.
 
 ### F3. `claims::give_back` runs after `COMMAND_ACCEPTED` is appended if `hand_over` fails
 - **Severity:** Low
@@ -80,7 +80,7 @@
 - **Detail:** `accept()` appends `COMMAND_ACCEPTED` to the Store before calling `hand_over()`. If `hand_over()` fails (e.g. `guard` lock timeout or `head_ticket::create` failure), `accept()` appends `COMMAND_SETTLED` (`failed:no-ticket`) and returns `Err`, whereupon `deliver()` calls `claims::give_back()` and emits `not-ready`. Deleting the claim and returning `not-ready` allows a redelivery or second clone to re-claim and execute the same `call_id` even though `COMMAND_ACCEPTED` + `COMMAND_SETTLED` were already recorded.
 - **Reproduction:** Force `hand_over()` to fail after `append(main, COMMAND_ACCEPTED, &record)` succeeds (e.g. hold `.guard` for `>10s` on clone A). Clone A records `command-accepted` and `command-settled` (`failed:no-ticket`), deletes the claim, and returns `not-ready`. Clone B can then take and run the same `call_id`.
 - **Proposed fix:** Do not call `claims::give_back` once `COMMAND_ACCEPTED` has been appended to the Store (or return `Ok(())` with `failed:no-ticket` already settled so the call is not retried on another clone).
-- **Disposition:** *(pending lead)*
+- **Disposition:** accepted: fix in phase 7: once `command-accepted` is recorded the claim is kept.
 
 ### F4. Replay window after 24h claim expiry across a `message-bus` restart
 - **Severity:** Low
@@ -88,7 +88,7 @@
 - **Detail:** `claims::drop_old` removes claim files older than 24 hours, and `message-bus`'s `serving` deduplication map is in-memory only. Because `decide::accept` computes `item.deadline_ms = now_ms + (deadline_ms - created_at_ms).min(row.deadline_ms)` on arrival, a confirmed peer that resends an old `(call_id, created_at_ms, deadline_ms)` frame after 24h and a receiving `message-bus` restart will pass both `deadline_ms <= now` and `claims::take`, re-executing the command.
 - **Reproduction:** Run a command with `call_id = "c-1"`, wait >24h (or age the claim file past 24h), restart the receiving `message-bus`, and have the confirmed peer resend the same item frame with `deadline_ms - created_at_ms = 30_000`.
 - **Proposed fix:** Either accept this as a documented 24h retention trade-off (as noted in `plan.md` choice 6), or additionally check `head-tickets/fleet-<sender>/<id>.json` / `fleetCalls` before admitting a command.
-- **Disposition:** *(pending lead)*
+- **Disposition:** rejected: the claim outlives every honest delivery (a call lives 30 s). Only a confirmed machine can replay a frame, and it can send a new command with the same effect, so a longer memory adds nothing.
 
 ### F5. `fleetCalls` record remains `accepted` if `fgos internal fleet run` crashes after `Taking::record`
 - **Severity:** Low
@@ -96,7 +96,7 @@
 - **Detail:** If `fgos internal fleet run` is killed (`SIGKILL`/OOM) after `Taking::record` writes `runner` to the ticket and before `close()` runs, `supervision` keeper's `settle_gone` settles the ticket as `failed` with `RUNNER_GONE` (and `session-host.ticket` reports `state: "unknown"`, `code: "runner-gone"`), but `settle_gone` does not append `COMMAND_SETTLED` to `project:fleet-coordination`. Thus `fgos fleet record` shows the call in state `accepted` indefinitely.
 - **Reproduction:** Start a remote command, kill `fgos internal fleet run` with `SIGKILL` while `session start` is running, run keeper tidy so `settle_gone` closes the ticket, then run `fgos fleet record`.
 - **Proposed fix:** When `fleet::settle_gone` returns `Ok(Settled::Stored(None))` for a `fleet-command` ticket, append `COMMAND_SETTLED` with `outcome: "failed:runner-gone"` to `project:fleet-coordination`.
-- **Disposition:** *(pending lead)*
+- **Disposition:** accepted: fix in phase 7: the keeper that closes a command ticket also records it settled.
 
 ### F6. Unconfined local processes can forge `FGOS_HEAD_ROLE` or invoke `deliver` directly (Documented Trust Assumption)
 - **Severity:** Informational
@@ -104,4 +104,4 @@
 - **Detail:** An unconfined local process (including an unconfined agent session) can set `FGOS_HEAD_ROLE=head:supervisor-main` to pass `may_order`, or unset `FGOS_HEAD_ROLE` and `env_identity` variables to invoke `fgos internal message-bus deliver --channel fleet-command` with an arbitrary `from`. This is an explicit, documented trust boundary in `plan.md` ("Risks and rollback"): confined heads and workers are blocked by `head-permissions.v1.json` and sandbox isolation, while unconfined local processes already have full local `session start` authority.
 - **Reproduction:** From an unconfined shell, run `FGOS_HEAD_ROLE=head:supervisor-main fgos fleet start <machine> --persona lead --name <plan>`.
 - **Proposed fix:** None required under the documented local-trust model; recorded here for completeness.
-- **Disposition:** *(pending lead)*
+- **Disposition:** rejected: no change. The plan trusts the local machine; confined heads and workers are refused.
