@@ -1,7 +1,8 @@
 ---
 id: p-ro7m75gfcx
 title: Live re-measure of land-gate failure causes seven days after plan 1525 landed
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: coding
 workType: task

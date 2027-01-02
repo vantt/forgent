@@ -1,8 +1,8 @@
 ---
 id: p-npjpgarwkb
 title: "A new component `fleet-coordination`: the content and rules of what the owner's machines tell, ask and order each other"
-status: todo
-statusC: in-flight
+status: done
+statusC: done
 area: fleet-coordination
 workType: task
 source:

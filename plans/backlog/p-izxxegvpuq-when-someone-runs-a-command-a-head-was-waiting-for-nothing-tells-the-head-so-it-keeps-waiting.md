@@ -5,6 +5,7 @@ status: proposed
 area: supervision
 workType: bug
 ceiling: execute
+intent: discuss
 created: 2026-12-29
 createdBy: agent:claude-o66y@fg-server2
 ---
