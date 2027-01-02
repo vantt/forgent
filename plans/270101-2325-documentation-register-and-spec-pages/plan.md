@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A catalog the machine builds of Areas, components, pages, changes and views, the write rules around it, and a first full pass on supervision"
-status: ready
-base: 7eda40a5e058f5090bbe59871a70425ce81f9132
+status: running
+lead: head:lead-forgent-270101-2325-docume-a51a3
+host: fg-server2-jdp2bv
+base: 0768ec4e558adf2e4d01744134a6159c1dedac7a
 blockedBy: []
 source:
   - plans/discussions/ds-xvbzxso6sc-three-kinds-of-project-knowledge/DISCUSSION.md
