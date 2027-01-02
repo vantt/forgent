@@ -510,8 +510,8 @@ supervisor:
   # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
   diskFreeFloorGb: 20
   # @fgos:doc Most first hops of backlog items (discover, and investigate for a bug) that may be running at once, under one limit: the keeper starts them for committed items with no plan or discussion in pull order and holds the rest with discover-cap. It counts running ones only; an open or settled discussion takes no place. 0 starts none. In discoveries. Minimum: 0. Default: 2.
-  # @fgos:why [5373bf49-4f2d-4f5a-85d4-9fc250ba7be0] owner 2026-12-26: stop opening new discoveries while urgent work runs; remove this key to resume
-  maxDiscoveries: 0
+  # @fgos:why [2080866] owner: mo lai de do tieu chi 8
+  maxDiscoveries: 1
   # @fgos:doc Lead slots reserved for fast-lane plans (lane: fast, rendered by fgos supervisor fast-lane): a ready fast plan is admitted while fewer running fast plans hold the reserve, even at maxLeads, and a fast plan within the reserve does not count against maxLeads (owner question q-3lkrlgheaa, option A). 0 turns the reserve off. In plans. Minimum: 0. Default: 1.
   # @fgos:why [2168885] owner answer q-2plpwqjuct: both test fixes are done, the fast-lane slot goes back to 0
   fastLaneLeads: 0
