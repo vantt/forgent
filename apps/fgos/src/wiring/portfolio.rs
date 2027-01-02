@@ -838,7 +838,7 @@ pub fn discussion_id(dir: &str) -> Option<String> {
 }
 
 /// The frontmatter of a plan file's text as YAML entries; `None` when it has none or is not a mapping.
-fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
+pub(super) fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
     let front = fgos_work_item::render::split(text)?.front;
     let doc =
         fgos_yaml_doc::parse(front.as_bytes(), fgos_yaml_doc::Profile::Tool, "plan.md").ok()?;
@@ -2377,6 +2377,16 @@ pub struct DoorCall {
     pub handoff: bool,
     pub to: Option<String>,
     pub take_over: bool,
+    /// What the keeper judged before it gives a claim back, or records it to give it back; no flag sets it.
+    pub judged: Option<Judged>,
+}
+
+/// The claim and the status of an artifact as a caller judged them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    /// The claim's own id (`None` for one recorded before ids) and its epoch.
+    pub claim: (Option<String>, u64),
+    pub status: Option<String>,
 }
 
 /// What a text command of `set` does with the text on its stdin.

@@ -51,7 +51,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    A question whose `ref` is not a plan, whose plan is not `done`, or whose premise this wake did not measure stays open,
    and so does a question whose `stage` is `close` whatever the plan's status, because it asks the owner to accept a
    close and only makes sense once the plan is `done`.
-3. Inspect all running plans, even when the queue is empty; close and restart them as `references/plans-and-releases.md` says. The keeper fills a freed lane from the owner's order with no wake (the standing order). Admission and hard caps
+3. Inspect all running plans, even when the queue is empty; close and restart them as `references/plans-and-releases.md` says. The keeper fills a freed lane from this machine's list with no wake. Admission and hard caps
    belong to the wake door, not this session.
 4. Record what you judged. For every event this wake handled, judge the wake true or false by "Measuring wakes" in
    `core/watcher/README.md` (it names the evidence each trigger reads, for `lead-turn-ended` and `session-idle` your own

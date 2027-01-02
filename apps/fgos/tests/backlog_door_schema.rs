@@ -199,6 +199,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
             ]),
             "set" => paths.extend([
                 (HOST, "check_ready"),
+                (HOST, "resolve_hosts"),
                 (HOST, "serve_call"),
                 (DOOR, "item_parts<'f>"),
                 (HOST, "plan_at_tip"),

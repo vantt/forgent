@@ -1,7 +1,8 @@
 ---
 id: p-7mquufufe4
 title: A discussion's short and directory addresses are read and claimed as two items
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: unplaced
 workType: task

@@ -629,6 +629,7 @@ dependencies = [
  "fgos-workflow",
  "fgos-write-scope",
  "fgos-yaml-doc",
+ "jsonschema",
  "libc",
  "serde",
  "serde_json",

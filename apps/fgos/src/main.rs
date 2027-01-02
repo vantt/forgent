@@ -319,6 +319,13 @@ fn main() {
         fgos_work_item::render::artifact::authored_content,
     );
     wiring::backlog_host::install_flow_facts(wiring::supervision::flow_facts);
+    // Every claim won or given back through the door is running work on the allocation ledger.
+    wiring::backlog_host::install_after_claim(wiring::allocator::entries::after_claim);
+    wiring::backlog_host::install_start_gate(wiring::allocator::holds::by_hand);
+    wiring::backlog_host::install_placement(wiring::backlog_host::Placement {
+        concerns: wiring::allocator::words::concerns,
+        words: wiring::allocator::words::placement,
+    });
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
 
     // `fgos internal ...`: host routes for the Node payload (lock-fd,

@@ -29,6 +29,8 @@ pub struct Measured {
     pub running_fast: usize,
     /// The planners the planner cap counts.
     pub planners: usize,
+    /// The leads the planner cap counts: `lead_load` without the plans whose unfinished phases are all parked.
+    pub planner_cap_leads: usize,
     pub worker_lanes: usize,
     /// Places `supervisor.maxDiscoveries` leaves.
     pub discovery_places: usize,
@@ -65,7 +67,7 @@ impl Measured {
     }
 
     pub fn planners_and_leads(&self) -> u32 {
-        count(self.lead_load.saturating_add(self.planners))
+        count(self.planner_cap_leads.saturating_add(self.planners))
     }
 
     /// The presence fields of this measure, beside the free lead number the record already carries.
@@ -151,6 +153,8 @@ mod tests {
             lead_load: 2,
             running_fast: 1,
             planners: 1,
+            // One of the two leads has only parked phases: the planner cap leaves it out, the rooms do not.
+            planner_cap_leads: 1,
             worker_lanes: 6,
             discovery_places: 2,
         };
@@ -160,7 +164,7 @@ mod tests {
             ["lead", "fast-lead", "planner", "worker", "session"].map(|k| rooms[k]),
             [2, 1, 1, 2, 3]
         );
-        assert_eq!(offer.planners_and_leads, Some(3));
+        assert_eq!(offer.planners_and_leads, Some(2));
         let other = Line {
             machine: "other".into(),
             verdict: Verdict::Fresh { age_secs: 4 },

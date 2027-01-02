@@ -7,6 +7,9 @@
 #[path = "allocator.rs"]
 mod allocator;
 
+#[path = "allocator_entries.rs"]
+mod allocator_entries;
+
 #[path = "allocator_holds.rs"]
 mod allocator_holds;
 
@@ -33,7 +36,6 @@ mod keeper;
 
 #[path = "keeper_history.rs"]
 mod keeper_history;
-
 #[path = "ledger.rs"]
 mod ledger;
 

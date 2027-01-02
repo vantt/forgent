@@ -925,8 +925,8 @@ impl Portfolio for Fake {
                 source: vec!["p-a".into()],
                 lead: None,
                 host: None,
-                prefer_host: None,
                 lane: None,
+                halt: None,
                 phases: vec![],
             }],
             vec![],
@@ -934,6 +934,12 @@ impl Portfolio for Fake {
     }
 }
 impl Admission for Fake {
+    fn list(&self) -> Result<fgos_supervision::wake::MachineList, String> {
+        Ok(fgos_supervision::wake::MachineList {
+            plans: vec!["plan-a".to_owned()],
+            unlisted: "held-not-listed".to_owned(),
+        })
+    }
     fn machine(&self) -> Result<String, String> {
         Ok("m1".to_owned())
     }
@@ -1323,8 +1329,10 @@ mod event_rules {
         mailed: RefCell<Vec<(String, String)>>,
         /// The personas with no head to mail.
         headless: RefCell<Vec<String>>,
-        /// This project has a head waiting marker; `admissions` counts the runs of admission without a wake.
+        /// This project has a head waiting marker, and this machine's list holds an entry not started;
+        /// `admissions` counts the runs of admission without a wake.
         head_waits: RefCell<bool>,
+        listed: RefCell<bool>,
         admissions: RefCell<u32>,
     }
 
@@ -1415,8 +1423,8 @@ mod event_rules {
         }
     }
     impl Wake for World {
-        fn head_waits(&self) -> bool {
-            *self.head_waits.borrow()
+        fn awaits_admission(&self) -> bool {
+            *self.head_waits.borrow() || *self.listed.borrow()
         }
         fn admit_waiting(&self) {
             *self.admissions.borrow_mut() += 1;
@@ -1862,6 +1870,23 @@ mod event_rules {
         assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (0, 1));
     }
 
+    // The waiting head's test proves no start for an entry of the list, which raises no event and has no marker.
+    #[test]
+    fn a_run_that_woke_nobody_runs_admission_once_for_a_listed_entry_not_started() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        *w.listed.borrow_mut() = true;
+        *w.head_waits.borrow_mut() = true;
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 1, "one for both reasons");
+        *w.head_waits.borrow_mut() = false;
+        run(&w, &s);
+        assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (2, 0));
+        *w.listed.borrow_mut() = false;
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 2, "an empty list costs none");
+    }
+
     #[test]
     fn a_review_starts_at_once_stays_single_while_in_flight_and_settles_once_with_done_recorded() {
         let (w, s) = review_world();
@@ -2092,7 +2117,6 @@ mod event_rules {
             holder: "lead".into(),
             host: "m2".into(),
             pin: None,
-            prefer: None,
         });
         open(&w, "claim-holder-stale", "plan:a", "2026-12-21T01:00:00Z");
         (w, settings(Action::WakeSupervisor))

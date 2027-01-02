@@ -120,22 +120,103 @@ impl Default for Policies {
 }
 
 impl Policies {
+    /// [`Registry::named`] over the policies this build ships.
+    pub fn named(item: &str, machine: &str) -> (Policies, Vec<Notice>) {
+        Registry::default().named(item, machine)
+    }
+}
+
+pub type MakeItemPolicy = fn() -> Box<dyn ItemPolicy>;
+pub type MakeMachinePolicy = fn() -> Box<dyn MachinePolicy>;
+
+/// The policies a build knows by name. It holds only how to make each one, so it can be handed to another thread.
+#[derive(Clone)]
+pub struct Registry {
+    items: Vec<(&'static str, MakeItemPolicy)>,
+    machines: Vec<(&'static str, MakeMachinePolicy)>,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Registry {
+            items: vec![(VALUE_ORDER, || Box::new(ValueOrder))],
+            machines: vec![(MOST_ROOM, || Box::new(MostRoom))],
+        }
+    }
+}
+
+fn unknown(kind: &str, name: &str, known: &[&str], then: &str) -> Notice {
+    Notice {
+        key: format!("policy-unknown:{kind}:{name}"),
+        item: None,
+        text: format!(
+            "unknown {kind} policy {name:?}; known: {}. {then}",
+            known.join(", ")
+        ),
+    }
+}
+
+fn find<T: Copy>(all: &[(&'static str, T)], name: &str) -> Option<T> {
+    all.iter().find(|(known, _)| *known == name).map(|p| p.1)
+}
+
+fn names<T>(all: &[(&'static str, T)]) -> Vec<&'static str> {
+    all.iter().map(|(name, _)| *name).collect()
+}
+
+impl Registry {
+    pub fn add_item(&mut self, name: &'static str, make: MakeItemPolicy) {
+        self.items.push((name, make));
+    }
+
+    pub fn add_machine(&mut self, name: &'static str, make: MakeMachinePolicy) {
+        self.machines.push((name, make));
+    }
+
     /// The policies the configuration names (`supervisor.allocator.itemPolicy` and `machinePolicy`). An unknown name
     /// leaves the default in charge and says which names are known.
-    pub fn named(item: &str, machine: &str) -> (Policies, Vec<Notice>) {
+    pub fn named(&self, item: &str, machine: &str) -> (Policies, Vec<Notice>) {
+        let mut policies = Policies::default();
         let mut notices = Vec::new();
-        for (kind, name, known) in [("item", item, VALUE_ORDER), ("machine", machine, MOST_ROOM)] {
-            if name != known {
-                notices.push(Notice {
-                    key: format!("policy-unknown:{kind}:{name}"),
-                    item: None,
-                    text: format!(
-                        "unknown {kind} policy {name:?}; known: {known}. {known} decides."
-                    ),
-                });
-            }
+        match find(&self.items, item) {
+            Some(make) => policies.item = make(),
+            None => notices.push(unknown(
+                "item",
+                item,
+                &names(&self.items),
+                &format!("{VALUE_ORDER} decides."),
+            )),
         }
-        (Policies::default(), notices)
+        match find(&self.machines, machine) {
+            Some(make) => policies.machine = make(),
+            None => notices.push(unknown(
+                "machine",
+                machine,
+                &names(&self.machines),
+                &format!("{MOST_ROOM} decides."),
+            )),
+        }
+        (policies, notices)
+    }
+
+    /// What is wrong with the names of a shadow pair; an empty name is no choice.
+    pub fn unknown_shadows(&self, item: &str, machine: &str) -> Vec<Notice> {
+        let mut notices = Vec::new();
+        if !item.is_empty() && find(&self.items, item).is_none() {
+            let known = names(&self.items);
+            notices.push(unknown(
+                "shadow item",
+                item,
+                &known,
+                "No shadow item policy runs.",
+            ));
+        }
+        if !machine.is_empty() && find(&self.machines, machine).is_none() {
+            let known = names(&self.machines);
+            let then = "No shadow machine policy runs.";
+            notices.push(unknown("shadow machine", machine, &known, then));
+        }
+        notices
     }
 }
 

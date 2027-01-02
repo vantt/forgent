@@ -2,17 +2,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fgos_supervision::allocator::pause::{next, Head, Step};
 use fgos_supervision::allocator::snapshot::{
     HeavyQueue, Machine, PersonLoad, Phase, RoomKind, Snapshot, WithPerson,
 };
-use fgos_supervision::allocator::waits::{edges, Why};
+use fgos_supervision::allocator::waits::{edges, never_ending, waiting_on_purpose, Why};
 use fgos_supervision::allocator::Decisions;
 use fgos_supervision::ledger::{
     Action, Body, Condition, Directive, FailReason, Hold, HoldLevel, HoldScope, Status, Wait,
 };
 
 use crate::allocator::{
-    applied, assigned, entry, item, machine, pairs, phase, rooms, run, snapshot, PLAN,
+    applied, assigned, claim, entry, item, machine, pairs, phase, rooms, run, snapshot, PLAN,
 };
 
 fn lead(id: &str) -> Phase {
@@ -152,6 +153,35 @@ fn out_of_room_a_waiting_entry_gives_its_room_to_the_item_it_waits_for_and_only_
     assert_eq!(directions(&run(&s)), told(&[("e-second", Action::Pause)]));
 }
 
+// Why the test above does not prove it: each of its entries is a session of its own.
+#[test]
+fn the_entries_of_one_head_give_its_one_room_once() {
+    let mut s = case(
+        &["n1", "n2", "n3", "waiter", "second", "third"],
+        vec![leads("m-a", 0)],
+    );
+    for (id, on) in [("waiter", "n1"), ("second", "n2"), ("third", "n3")] {
+        enter(&mut s, id, "m-a", Status::Running);
+        wait(&mut s, id, on);
+        let at = s.items.iter().position(|i| i.id == id).unwrap();
+        let mut held = claim(&s.phases[at].key.artifact, "m-a");
+        held.claim.id = id.into();
+        held.holder = Some("head:shaper-t-x".into());
+        s.ledger.entries.last_mut().unwrap().claim = Some(held.claim.clone());
+        s.items[at].claims.push(held);
+    }
+    // One start in the room the head gives and one listed ahead.
+    let d = run(&s);
+    assert_eq!(directions(&d), told(&[("e-waiter", Action::Pause)]));
+    assert_eq!(assigned(&d), pairs(&[("n1", "m-a"), ("n2", "m-a")]));
+
+    // A later run, with one entry of the head told to pause, then paused: its siblings give nothing.
+    direct(&mut s, "waiter", Action::Pause);
+    assert_eq!(directions(&run(&s)), told(&[]));
+    s.ledger.entries[0].status = Status::Paused;
+    assert_eq!(directions(&run(&s)), told(&[]));
+}
+
 #[test]
 fn nothing_is_paused_with_room_left_or_when_the_room_would_help_nobody() {
     let mut s = case(&["needed", "idle", "waiter"], vec![leads("m-a", 1)]);
@@ -253,6 +283,8 @@ fn a_standing_pause_hold_keeps_an_entry_paused_and_a_no_new_hold_does_not() {
             level: HoldLevel::Pause,
             reason: "why".into(),
             until: None,
+            by: None,
+            since: None,
         }];
         assert!(run(&s).bodies.is_empty());
         s.ledger.holds[0].level = HoldLevel::NoNew;
@@ -303,11 +335,51 @@ fn a_circle_is_raised_once_with_its_items_and_takes_no_room() {
     let d = run(&by_wait);
     assert_eq!(cycles(&d), ["cycle:a,b"]);
     assert!(directions(&d).is_empty());
+    // Only a wait inside the circle never ends by itself: `c` waits behind it.
+    assert_eq!(endless(&by_wait, &[]), ["a", "b"]);
 
     // `dependsOn` closes a circle too, and is never a wait of the graph.
     s.items[1].blocked_by = vec!["a".into()];
     assert_eq!(cycles(&run(&s)), ["cycle:a,b"]);
     assert!(edges(&s).iter().all(|e| e.item != "b"));
+    assert_eq!(endless(&s, &[("b", "a")]), ["a"]);
+}
+
+// The circle test above judges every wait; this one owns who is left alone when the waits cannot be judged.
+#[test]
+fn a_holder_on_an_endless_wait_is_tended_and_every_waiting_one_is_left_alone_when_nothing_judges_the_waits(
+) {
+    let mut s = case(&["a", "b", "c"], vec![leads("m-a", 3)]);
+    wait(&mut s, "a", "b");
+    wait(&mut s, "b", "a");
+    wait(&mut s, "c", "a");
+    let waiting = [("a", "lead:a"), ("b", "lead:b"), ("c", "lead:c")];
+    let on_purpose = |judged| {
+        waiting_on_purpose(
+            &waiting,
+            &s.ledger.entries,
+            &s.ledger.waits,
+            judged,
+            &BTreeMap::new(),
+        )
+    };
+    assert_eq!(on_purpose(Some(&s.conditions)), ["lead:c"]);
+    assert_eq!(on_purpose(None), ["lead:a", "lead:b", "lead:c"]);
+}
+
+fn endless(s: &Snapshot, depends_on: &[(&str, &str)]) -> Vec<String> {
+    let depends_on: BTreeMap<String, Vec<String>> = depends_on
+        .iter()
+        .map(|(item, on)| (item.to_string(), vec![on.to_string()]))
+        .collect();
+    never_ending(
+        &s.ledger.entries,
+        &s.ledger.waits,
+        &s.conditions,
+        &depends_on,
+    )
+    .into_iter()
+    .collect()
 }
 
 #[test]
@@ -321,6 +393,9 @@ fn a_wait_on_a_failed_item_stays_and_is_raised() {
     let d = run(&s);
     assert!(notice_keys(&d).contains(&"wait-failed:waiter>needed"));
     assert!(!d.bodies.iter().any(|b| matches!(b, Body::WaitEnded(_))));
+    assert_eq!(endless(&s, &[]), ["waiter"]);
+    s.ledger.entries[1].status = Status::Running;
+    assert!(endless(&s, &[]).is_empty());
 }
 
 /// A project whose machines do what the decisions say, one tick at a time.
@@ -514,4 +589,44 @@ fn over_a_simulated_clock_every_waiting_item_runs_again_and_finishes() {
         pauses += world.pauses;
     }
     assert!(pauses > 50, "the runs do give up room: {pauses}");
+}
+
+#[test]
+fn a_discovery_finishes_and_is_never_told_to_pause() {
+    let mut s = case(&["needed", "waiter"], vec![leads("m-a", 0)]);
+    enter(&mut s, "waiter", "m-a", Status::Running);
+    wait(&mut s, "waiter", "needed");
+    s.phases[1].room = RoomKind::Worker;
+    assert!(directions(&run(&s)).is_empty());
+}
+
+#[test]
+fn a_head_is_asked_once_slept_only_when_idle_and_woken_when_told_to_go_on() {
+    use Action::{Pause, Resume};
+    use Head::{Busy, Gone, Idle};
+    use Status::{Paused, Running};
+    use Step::{AskToStop, GoOn, SayPaused, SayRunning, Sleep, Wake};
+    let table: &[(Status, Action, Head, bool, &[Step])] = &[
+        (Running, Pause, Idle, false, &[AskToStop]),
+        (Running, Pause, Busy, false, &[AskToStop]),
+        // A head that does not stop stays running.
+        (Running, Pause, Busy, true, &[]),
+        (Running, Pause, Idle, true, &[Sleep, SayPaused]),
+        // A machine that restarted between the direction and the sleep has no head to ask.
+        (Running, Pause, Gone, false, &[SayPaused]),
+        // The wait ended before the head slept: go on, or start again if it left.
+        (Running, Resume, Busy, true, &[GoOn]),
+        (Running, Resume, Gone, true, &[Wake]),
+        (Running, Resume, Idle, false, &[]),
+        (Paused, Resume, Gone, false, &[Wake, SayRunning]),
+        (Paused, Resume, Idle, false, &[SayRunning]),
+        (Paused, Pause, Gone, false, &[]),
+    ];
+    for (status, action, head, asked, steps) in table {
+        assert_eq!(
+            next(*status, *action, *head, *asked),
+            *steps,
+            "{status:?} {action:?} {head:?} {asked}"
+        );
+    }
 }

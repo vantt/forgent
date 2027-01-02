@@ -62,7 +62,8 @@ impl Neighbours {
         let board = ask(
             &host,
             entry,
-            &["supervisor", "board", "--limit", "1"],
+            // Only itself: a project asked by another asks no third one.
+            &["supervisor", "board", "--own-project", "--limit", "1"],
             self.timeout,
         )?;
         let working = board["projects"]

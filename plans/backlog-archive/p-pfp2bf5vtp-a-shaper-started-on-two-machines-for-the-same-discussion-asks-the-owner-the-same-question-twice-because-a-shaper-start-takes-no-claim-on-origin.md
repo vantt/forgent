@@ -1,7 +1,8 @@
 ---
 id: p-pfp2bf5vtp
 title: A shaper started on two machines for the same discussion asks the owner the same question twice, because a shaper start takes no claim on origin
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: bug
 created: 2026-12-24

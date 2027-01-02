@@ -54,10 +54,10 @@ def counted(row, n): return n <= row[0] and n not in row[2]
 def fold(name):
     def step(state, e):
         rec, cnt = dict(state[0]), dict(state[1]); w, n = name(e['w'], e['n']); u, l, miss = cnt.get(w, Z)
-        if counted((u, l, miss), n): return state
-        keep = e['kind'] not in ('forget', 'tick')
-        cnt[w] = (max(u, n), l | {n} if keep else l, (miss | set(range(u + 1, n))) - {n})
-        if keep: rec[w, n] = (e['x'], e['kind'], e['w'], e['n'])
+        # an event that leaves no record moves the line on and counts no number
+        if e['kind'] in ('forget', 'tick'): cnt[w] = (max(u, n), l, miss | set(range(u + 1, n + 1)))
+        elif not counted((u, l, miss), n):
+            cnt[w] = (max(u, n), l | {n}, (miss | set(range(u + 1, n))) - {n}); rec[w, n] = (e['x'], e['kind'], e['w'], e['n'])
         for v, k in (name(*d) for d in e['names']):
             rec.pop((v, k), None); u, l, miss = cnt.get(v, Z); cnt[v] = (max(u, k), l - {k}, (miss | set(range(u + 1, k))) - {k})
         return rec, cnt

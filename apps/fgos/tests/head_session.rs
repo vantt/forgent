@@ -236,6 +236,29 @@ fn a_shaper_whose_discussion_the_trunk_does_not_hold_is_refused_and_leaves_no_wo
     let _ = fs::remove_dir_all(&root);
 }
 
+// Why no existing test proves it: the refusal tests look at worktrees; this looks at what a failed start leaves on
+// origin, through the host's own claim and release doors. This fixture has no runner, so every start fails.
+#[test]
+fn starts_that_keep_failing_leave_no_claim_on_origin_and_one_that_stood_before_stays() {
+    let world = World::new("give-back", true);
+    let (root, dir) = (world.root.clone(), "ds-aaaaaaaaaa-topic");
+    // More starts than the planner cap: none of them may leave the discussion held.
+    for _ in 0..3 {
+        let said = world.start("asker", "t-topic");
+        assert!(!said.contains("was not given back"), "{said}");
+        assert_eq!(world.holder(dir), "", "{said}");
+    }
+    // A head that may still be starting keeps what its start claimed.
+    let placement = world.pending_shaper("t-topic");
+    let said = world.start("asker", "t-topic");
+    assert!(world.holder(dir).contains("head:shaper-t-topic"), "{said}");
+    // The claim now stands from before: a later failed start keeps it, with no head of the role left.
+    fs::remove_file(&placement).unwrap();
+    let said = world.start("asker", "t-topic");
+    assert!(world.holder(dir).contains("head:shaper-t-topic"), "{said}");
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_session_start_brings_a_branch_that_lacks_the_discussion_up_to_the_trunk_first() {
     let world = World::new("existing", true);
@@ -753,6 +776,19 @@ impl World {
         tree
     }
 
+    /// Records that a head of `shaper-<name>` was placed and has not ended, so one of it may still be starting: a
+    /// start that fails here keeps what it claimed. Answers the record.
+    fn pending_shaper(&self, name: &str) -> PathBuf {
+        let lineage = self
+            .project
+            .join(format!(".fgos/runtime/session-rotation/shaper-{name}"));
+        fs::create_dir_all(&lineage).unwrap();
+        let record = lineage.join("placement.json");
+        let placed = r#"{"placement":{"host":"terminal","key":"k"},"runDir":"/none"}"#;
+        fs::write(&record, placed).unwrap();
+        record
+    }
+
     pub(crate) fn start_on_row(&self, writer: &str) -> String {
         self.start(writer, &format!("t-{ROW}"))
     }
@@ -811,6 +847,7 @@ fn a_shaper_opens_on_a_row_and_only_a_caller_that_speaks_for_the_owner_records_d
     for (persona, recorded) in [("supervisor", false), ("secretary", true)] {
         let world = World::with_row(&format!("row-{persona}"));
         world.hold("asker", &format!("head:{persona}-miu"));
+        world.pending_shaper(&format!("t-{ROW}"));
         let said = world.start_on_row("asker");
         let tree = world.tree(ROW);
         assert!(tree.is_dir(), "{persona}: {said}");
@@ -839,6 +876,7 @@ fn a_shaper_opens_on_a_row_and_only_a_caller_that_speaks_for_the_owner_records_d
 fn a_restart_of_a_rows_shaper_keeps_its_worktree_and_unlanded_round_after_a_discussion_reaches_main(
 ) {
     let world = World::with_row("row-restart");
+    world.pending_shaper(&format!("t-{ROW}"));
     let first = world.start_on_row("asker");
     let tree = world.tree(ROW);
     assert!(tree.is_dir(), "{first}");
@@ -994,6 +1032,7 @@ fn a_rows_own_work_type_decides_whether_a_shaper_opens_on_it_and_no_word_is_reco
 #[test]
 fn a_row_nobody_holds_goes_to_the_discussion_that_names_it_and_two_or_a_settled_one_are_refused() {
     let world = World::named("row-open", &["ds-cccccccccc-one"]);
+    world.pending_shaper(&format!("t-{ROW}"));
     for _ in 0..2 {
         // A restart stays in the discussion's worktree although it now holds the row too.
         let said = world.start_on_row("asker");

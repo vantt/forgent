@@ -536,8 +536,8 @@ mod tests {
             source: Vec::new(),
             lead: None,
             host: None,
-            prefer_host: None,
             lane: None,
+            halt: None,
             phases,
         }
     }

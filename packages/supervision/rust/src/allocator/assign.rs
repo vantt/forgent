@@ -8,13 +8,16 @@ use sha2::{Digest, Sha256};
 use super::holds;
 use super::limits::{Listed, Person, Queues};
 use super::policy::{value_key, Candidate, Guarded, Offer, Policies};
-use super::snapshot::{Item, Machine, RoomKind, Snapshot, WithPerson};
+use super::snapshot::{Item, Machine, Phase, RoomKind, Snapshot, WithPerson};
 use super::waits::{self, Graph, GIVEN_ROOM, WAIT_ENDED};
 use super::{Decisions, Held, Notice, Reason};
 use crate::ledger::{
     Action, Assigned, Body, Decision, Directed, Entry, FailReason, PhaseKey, PlaceRequest,
     PlaceRequested, Report, Reported, Status,
 };
+
+/// The rule of a pause the owner's hold asks for.
+const HELD: &str = "held";
 
 /// How long a request for a place with the person stands unless renewed, in seconds.
 pub const PLACE_REQUEST_SECS: u64 = 1800;
@@ -76,6 +79,14 @@ impl<'a> Run<'a> {
         holds::on_machine(&s.ledger.holds, s.taken_at, machine).map(|h| h.hold.clone())
     }
 
+    /// Whether this phase starts under a claim an older release does not take, while a machine heard from runs one:
+    /// it publishes no rooms. Discovery and shaping are the starts under a discussion's address that are no planner's.
+    fn older_machine_beside(&self, phase: &Phase) -> bool {
+        matches!(phase.room, RoomKind::Worker | RoomKind::Session)
+            && phase.key.artifact.starts_with("discussion:")
+            && self.machines.values().any(|m| m.fresh && m.rooms.is_none())
+    }
+
     /// Why this phase of this item is not allowed to start anywhere, whatever the load is.
     fn refused(&self, c: &Candidate<'_>) -> Option<Reason> {
         let s = self.snapshot;
@@ -87,6 +98,9 @@ impl<'a> Run<'a> {
         }
         if claimed(c.item, &c.phase.key).is_some() {
             return Some(Reason::ClaimedElsewhere);
+        }
+        if self.older_machine_beside(c.phase) {
+            return Some(Reason::OlderMachine);
         }
         if !c.item.triaged {
             return Some(Reason::NotTriaged);
@@ -205,11 +219,12 @@ fn claimed<'a>(item: &'a Item, phase: &PhaseKey) -> Option<&'a str> {
 
 fn silent_pin(item: &Item, machine: Option<&Machine>, pin: &str) -> Notice {
     let name = machine.and_then(|m| m.name.as_deref()).unwrap_or(pin);
+    let pinned = item.pin_on.as_deref().unwrap_or(&item.id);
     Notice {
         key: format!("pinned-silent:{}:{pin}", item.id),
         item: Some(item.id.clone()),
         text: format!(
-            "{id} waits for {name}, which is silent. To let another machine take it: fgos backlog set {id} --no-host",
+            "{id} waits for {name}, which is silent. To let another machine take it: fgos backlog set {pinned} --no-host",
             id = item.id
         ),
     }
@@ -250,44 +265,42 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         .enumerate()
         .map(|(at, item)| (item.id.as_str(), (at, item)))
         .collect();
-    let started: BTreeSet<&PhaseKey> = s
+    let started: BTreeMap<&PhaseKey, &Entry> = s
         .ledger
         .entries
         .iter()
         .filter(|e| matches!(e.status, Status::Running | Status::Paused))
-        .map(|e| &e.phase)
+        .map(|e| (&e.phase, e))
         .collect();
 
     // Sort the phase rows into what is being started, and what is still open to a decision.
     let mut listed = Listed::default();
     let mut unstarted: Vec<Candidate<'_>> = Vec::new();
-    let mut silent: BTreeSet<&str> = BTreeSet::new();
-    let mut with_person = 0;
+    // The claim of each entry that is worked on with the person.
+    let mut with_person = Vec::new();
     for phase in &s.phases {
         let Some(&(position, item)) = items.get(phase.key.item.as_str()) else {
             continue;
         };
-        let during = u32::from(phase.person == Some(WithPerson::During));
-        if let Some(pin) = item.pin.as_deref() {
-            let wanted = phase.rounds_left
-                && item.triaged
-                && item.approved
-                && item.blocked_by.is_empty()
-                && holds::on_item(&s.ledger.holds, now, item, phase).is_none();
-            if run.heard(pin).is_none() && wanted && silent.insert(&item.id) {
-                out.notices
-                    .push(silent_pin(item, run.machines.get(pin).copied(), pin));
+        let during = phase.person == Some(WithPerson::During);
+        if let Some(entry) = started.get(&phase.key) {
+            if during {
+                with_person.push(entry.claim.as_ref());
             }
-        }
-        if started.contains(&phase.key) {
-            with_person += during;
             continue;
         }
         if let Some(entry) = run.next.get(&phase.key) {
             if claimed(item, &phase.key) == Some(entry.machine.as_str()) {
                 // Its machine has won the claim: the start is under way and is not decided again.
-                listed.take(&entry.machine, phase.room);
-                with_person += during;
+                let held = item
+                    .claims
+                    .iter()
+                    .find(|c| c.artifact == phase.key.artifact)
+                    .map(|c| &c.claim);
+                listed.take_of(&entry.machine, phase.room, held.and_then(|c| s.head_of(c)));
+                if during {
+                    with_person.push(held);
+                }
                 continue;
             }
         }
@@ -296,6 +309,30 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             phase,
             position,
         });
+    }
+    // An item waits for its silent machine while something of it could start, or is claimed or running there.
+    for item in &s.items {
+        let Some(pin) = item.pin.as_deref().filter(|pin| run.heard(pin).is_none()) else {
+            continue;
+        };
+        let waits = item.claims.iter().any(|claim| claim.machine == pin)
+            || s.ledger.entries.iter().any(|e| {
+                e.phase.item == item.id
+                    && e.machine == pin
+                    && matches!(e.status, Status::Running | Status::Paused)
+            })
+            || s.phases.iter().any(|phase| {
+                phase.key.item == item.id
+                    && phase.rounds_left
+                    && item.triaged
+                    && item.approved
+                    && item.blocked_by.is_empty()
+                    && holds::on_item(&s.ledger.holds, now, item, phase).is_none()
+            });
+        if waits {
+            out.notices
+                .push(silent_pin(item, run.machines.get(pin).copied(), pin));
+        }
     }
     unstarted.sort_by_key(|c| value_key(c));
 
@@ -310,11 +347,25 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         .iter()
         .map(|e| (e.entry.as_str(), Action::Resume, WAIT_ENDED))
         .collect();
+    // A standing `pause` hold stops what runs in its scope at its next safe point. A discovery is one short run with
+    // no session to stop: it finishes.
+    for entry in &s.ledger.entries {
+        let told = entry.directed.as_ref().map(|d| d.action);
+        let runs = match entry.status {
+            Status::Running => told != Some(Action::Pause),
+            Status::Paused => told == Some(Action::Resume),
+            _ => false,
+        };
+        let worker = waits::row(s, entry).is_some_and(|row| row.room == RoomKind::Worker);
+        if runs && !worker && holds::pausing(s, entry).is_some() {
+            directed.push((&entry.entry, Action::Pause, HELD));
+        }
+    }
     let mut back: Vec<&Entry> = s
         .ledger
         .entries
         .iter()
-        .filter(|e| e.status == Status::Paused)
+        .filter(|e| e.status == Status::Paused && holds::pausing(s, e).is_none())
         .filter(|e| {
             e.directed
                 .as_ref()
@@ -327,13 +378,18 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         let Some(phase) = waits::row(s, entry) else {
             continue;
         };
+        // Resumed with a sibling of the same head, which already took the room.
+        let head = entry.claim.as_ref().and_then(|c| s.head_of(c));
+        if listed.has_head(&entry.machine, head) {
+            continue;
+        }
         let full = run
             .heard(&entry.machine)
             .and_then(|m| listed.free(m, phase, &s.limits))
             .is_some_and(|free| free <= 0);
         let item = items.get(entry.phase.item.as_str()).map(|(_, item)| *item);
         if let Some(item) = item.filter(|_| full) {
-            let gave = graph.giver(item, |machine, room| {
+            let gave = graph.giver(item, &directed, |machine, room| {
                 machine == entry.machine
                     && run
                         .heard(machine)
@@ -344,9 +400,10 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
                 directed.push((&giver.entry, Action::Pause, GIVEN_ROOM));
             }
         }
-        listed.take(&entry.machine, phase.room);
+        listed.take_of(&entry.machine, phase.room, head);
     }
 
+    let with_person = s.places(with_person);
     let here = s.projects.iter().find(|p| p.id == project);
     let load = here.and_then(|p| p.load);
     let others = || s.projects.iter().filter(|p| p.id != project);
@@ -449,7 +506,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             && awaited.contains(c.item.id.as_str())
             && run.offers(c, &listed, true).is_err())
         .then(|| {
-            graph.giver(c.item, |machine, room| {
+            graph.giver(c.item, &directed, |machine, room| {
                 let Some(m) = run.heard(machine) else {
                     return false;
                 };
@@ -538,6 +595,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
         return out;
     }
     let (step, seat_epoch) = (s.next_step, s.seat.epoch);
+    let directing = guard.item_ref();
     for (entry, action, rule) in directed {
         out.bodies.push(Body::Directed(Directed {
             step,
@@ -547,7 +605,7 @@ pub fn decide(snapshot: &Snapshot, project: &str, policies: &Policies) -> Decisi
             machine: None,
             decision: Decision {
                 rule: rule.to_owned(),
-                policy: None,
+                policy: Some(directing.clone()),
                 snapshot: Some(out.snapshot.clone()),
             },
         }));

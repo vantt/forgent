@@ -47,8 +47,8 @@ If your start carries a `Where the talk stood` section, your first reply says wh
 3. **Write** `plans/<dir>/plan.md` and its phase files per `../_shared/plan-contract.md`, with `<dir>` from
    `fgos convention path --kind plan`. Write no `host` or `base` line: both are facts of the record. Only when the
    discussion or the owner names the machine that must run the plan, pin it with
-   `fgos backlog set plan:<dir> --host <machine-id>`; otherwise set no pin, so any machine may claim it. `base` comes
-   from your claim (step 7). **Unattended run**: per the
+   `fgos backlog set plan:<dir> --host <short name or machine id>`; otherwise set no pin, so any machine may claim it.
+   `base` comes from your claim (step 7). **Unattended run**: per the
    units `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in .fgos/instructions/effective/rules.json) and
    `coding-footprint-tracing` (`domains/coding/instructions/coding-footprint-tracing.md`): trace the footprint and mark
    every criterion as they say.

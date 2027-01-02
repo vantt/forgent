@@ -10,6 +10,7 @@ use std::path::Path;
 
 pub const ROWS: &[&str] = &[
     "supervisor-events-unhandled",
+    "allocator-policy",
     "supervision-pace",
     "machine-pressure-readable",
     "worker-slots-ceiling-usable",
@@ -38,6 +39,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 Some(refusal) => judged(true, format!("warning: {refusal}")),
                 None => match *id {
                     "supervisor-events-unhandled" => events_unhandled(root),
+                    "allocator-policy" => allocator_policy(root),
                     "supervision-pace" => pace(root),
                     "machine-pressure-readable" => machine_pressure(),
                     "worker-slots-ceiling-usable" => worker_slots_ceiling(root),
@@ -60,6 +62,18 @@ fn events_unhandled(root: &Path) -> RowOutcome {
         Err(why) => judged(
             true,
             format!("warning: the event queue is unreadable ({why}); run `fgos supervisor queue`"),
+        ),
+    }
+}
+
+/// Pointer: the policies that did not decide in the last allocator run.
+fn allocator_policy(root: &Path) -> RowOutcome {
+    let main = supervision::main_of(root);
+    match crate::wiring::allocator::record::fell_back(&main).len() {
+        0 => judged(true, "no allocation policy fell back to its default"),
+        n => judged(
+            true,
+            format!("warning: {n} allocation policy fallback(s), run `fgos supervisor board`"),
         ),
     }
 }

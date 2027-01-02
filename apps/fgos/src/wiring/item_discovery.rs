@@ -1076,7 +1076,7 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
         .iter()
         .any(|c| c.item == item && c.running)
     {
-        let _ = head_claim::release_discovery(&root, item);
+        let _ = head_claim::release_discovery(&root, item, started.is_err());
     }
     started
 }

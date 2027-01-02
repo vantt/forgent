@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::holds;
 use super::limits::Listed;
-use super::snapshot::{Item, Phase, RoomKind, Snapshot};
+use super::snapshot::{Item, Judged, Phase, RoomKind, Snapshot};
 use super::{Notice, Reason};
-use crate::ledger::{Action, Condition, Entry, HoldLevel, Status};
+use crate::ledger::{Action, Condition, Entry, Status, Wait};
 
 /// The rule of a resume, and of a pause taken back.
 pub(super) const WAIT_ENDED: &str = "wait-ended";
@@ -37,11 +37,13 @@ pub struct Edge {
 
 /// Every edge of the snapshot, in one order.
 pub fn edges(snapshot: &Snapshot) -> Vec<Edge> {
-    let waits = snapshot
-        .ledger
-        .waits
+    edges_of(&snapshot.ledger.waits, &snapshot.conditions)
+}
+
+fn edges_of(waits: &[Wait], conditions: &Judged) -> Vec<Edge> {
+    let waits = waits
         .iter()
-        .filter(|w| !snapshot.conditions.met_waits.contains(&w.wait))
+        .filter(|w| !conditions.met_waits.contains(&w.wait))
         .map(|w| Edge {
             item: w.item.clone(),
             on: w.on.clone(),
@@ -50,7 +52,7 @@ pub fn edges(snapshot: &Snapshot) -> Vec<Edge> {
                 condition: w.condition,
             },
         });
-    let queued = snapshot.conditions.heavy_queues.iter().flat_map(|queue| {
+    let queued = conditions.heavy_queues.iter().flat_map(|queue| {
         queue.items.windows(2).map(|pair| Edge {
             item: pair[1].clone(),
             on: pair[0].clone(),
@@ -63,6 +65,91 @@ pub fn edges(snapshot: &Snapshot) -> Vec<Edge> {
     let mut all: Vec<Edge> = waits.chain(queued).collect();
     all.sort();
     all
+}
+
+/// Each item's direct successors: the edges, and what `depends_on` adds.
+fn successors<'a>(
+    edges: &[Edge],
+    depends_on: impl Iterator<Item = (&'a String, &'a Vec<String>)>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut after: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for edge in edges {
+        after
+            .entry(edge.item.clone())
+            .or_default()
+            .insert(edge.on.clone());
+    }
+    for (item, on) in depends_on {
+        after
+            .entry(item.clone())
+            .or_default()
+            .extend(on.iter().cloned());
+    }
+    after
+}
+
+fn reachable<'a>(after: &'a BTreeMap<String, BTreeSet<String>>, from: &str) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    let mut open = vec![from];
+    while let Some(node) = open.pop() {
+        for next in after.get(node).into_iter().flatten() {
+            if seen.insert(next.as_str()) {
+                open.push(next);
+            }
+        }
+    }
+    seen
+}
+
+/// Whether `item` runs nowhere and its last entry failed.
+fn has_failed(entries: &[Entry], item: &str) -> bool {
+    let of_it = || entries.iter().filter(|e| e.phase.item == item);
+    !of_it().any(|e| !matches!(e.status, Status::Done | Status::Failed))
+        && of_it()
+            .max_by_key(|e| (e.at, &e.entry))
+            .is_some_and(|e| e.status == Status::Failed)
+}
+
+/// The items with an unmet wait that never ends by itself: the awaited item failed, or the wait is part of a circle.
+/// `depends_on` is each item's open dependencies, which can close a circle with a wait.
+pub fn never_ending(
+    entries: &[Entry],
+    waits: &[Wait],
+    conditions: &Judged,
+    depends_on: &BTreeMap<String, Vec<String>>,
+) -> BTreeSet<String> {
+    let edges = edges_of(waits, conditions);
+    let after = successors(&edges, depends_on.iter());
+    edges
+        .iter()
+        .filter(|e| matches!(e.why, Why::Wait { .. }))
+        .filter(|e| {
+            has_failed(entries, &e.on)
+                || e.on == e.item
+                || reachable(&after, &e.on).contains(e.item.as_str())
+        })
+        .map(|e| e.item.clone())
+        .collect()
+}
+
+/// The holders among `waiting`, each an `(item, holder)` with an open wait, that stopped on purpose: all but those of
+/// an item whose wait never ends by itself. `conditions` is `None` when the waits could not be judged, and then every
+/// one of them counts: none may be disturbed on a guess that its wait is endless.
+pub fn waiting_on_purpose<'a>(
+    waiting: &[(&str, &'a str)],
+    entries: &[Entry],
+    waits: &[Wait],
+    conditions: Option<&Judged>,
+    depends_on: &BTreeMap<String, Vec<String>>,
+) -> Vec<&'a str> {
+    let endless = conditions
+        .map(|judged| never_ending(entries, waits, judged, depends_on))
+        .unwrap_or_default();
+    waiting
+        .iter()
+        .filter(|(item, _)| !endless.contains(*item))
+        .map(|(_, holder)| *holder)
+        .collect()
 }
 
 /// The row of the entry's phase, when the snapshot has one.
@@ -81,19 +168,10 @@ pub(super) struct Graph<'a> {
 impl<'a> Graph<'a> {
     pub(super) fn new(snapshot: &'a Snapshot) -> Self {
         let edges = edges(snapshot);
-        let mut after: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for edge in &edges {
-            after
-                .entry(edge.item.clone())
-                .or_default()
-                .insert(edge.on.clone());
-        }
-        for item in &snapshot.items {
-            after
-                .entry(item.id.clone())
-                .or_default()
-                .extend(item.blocked_by.iter().cloned());
-        }
+        let after = successors(
+            &edges,
+            snapshot.items.iter().map(|i| (&i.id, &i.blocked_by)),
+        );
         Graph {
             snapshot,
             edges,
@@ -145,16 +223,7 @@ impl<'a> Graph<'a> {
     }
 
     fn reachable(&self, from: &str) -> BTreeSet<&str> {
-        let mut seen = BTreeSet::new();
-        let mut open = vec![from];
-        while let Some(node) = open.pop() {
-            for next in self.after.get(node).into_iter().flatten() {
-                if seen.insert(next.as_str()) {
-                    open.push(next);
-                }
-            }
-        }
-        seen
+        reachable(&self.after, from)
     }
 
     /// Each circle of the graph once, its items sorted. A circle of `dependsOn` alone is not ours to report.
@@ -178,23 +247,6 @@ impl<'a> Graph<'a> {
     /// `pause` hold keeps an entry where it is.
     pub(super) fn to_resume(&self) -> Vec<&'a Entry> {
         let s = self.snapshot;
-        let pausing: Vec<_> = s
-            .ledger
-            .holds
-            .iter()
-            .filter(|h| h.level == HoldLevel::Pause)
-            .cloned()
-            .collect();
-        let held = |entry: &Entry| {
-            holds::on_machine(&pausing, s.taken_at, &entry.machine).is_some()
-                || s.items
-                    .iter()
-                    .find(|i| i.id == entry.phase.item)
-                    .zip(row(s, entry))
-                    .is_some_and(|(item, phase)| {
-                        holds::on_item(&pausing, s.taken_at, item, phase).is_some()
-                    })
-        };
         s.ledger
             .entries
             .iter()
@@ -206,7 +258,7 @@ impl<'a> Graph<'a> {
                     _ => false,
                 }
             })
-            .filter(|e| !self.waits(&e.phase.item) && !held(e))
+            .filter(|e| !self.waits(&e.phase.item) && holds::pausing(s, e).is_none())
             .collect()
     }
 
@@ -214,10 +266,12 @@ impl<'a> Graph<'a> {
     /// through other waits, it is not at
     /// a heavy step, and `fits` says the room it frees is one `needed` can use.
     /// What is resumed in this run waits for nothing, so it is never taken here. Nothing is given to an item caught
-    /// in a circle.
+    /// in a circle. A head is one session, so it gives its room once: none of its entries is taken while one is told
+    /// to pause or paused, in the ledger or by `directed`, this run's directions so far.
     pub(super) fn giver(
         &self,
         needed: &Item,
+        directed: &[(&str, Action, &str)],
         fits: impl Fn(&str, RoomKind) -> bool,
     ) -> Option<(&'a Entry, RoomKind)> {
         let s = self.snapshot;
@@ -244,22 +298,49 @@ impl<'a> Graph<'a> {
             })
             .map(|e| e.machine.as_str())
             .collect();
+        // What holds one room: the head of the entry's claim, else the entry itself.
+        let session = |e: &'a Entry| {
+            let head = e.claim.as_ref().and_then(|c| s.head_of(c));
+            (e.machine.as_str(), head.unwrap_or(&e.entry))
+        };
+        let stopping: BTreeSet<(&str, &str)> = s
+            .ledger
+            .entries
+            .iter()
+            .filter(|e| {
+                let told = e.directed.as_ref().map(|d| d.action);
+                (e.status == Status::Running && told == Some(Action::Pause))
+                    || (e.status == Status::Paused && told != Some(Action::Resume))
+                    || directed
+                        .iter()
+                        .any(|(id, action, _)| *id == e.entry && *action == Action::Pause)
+            })
+            .map(session)
+            .collect();
         waiters()
             .filter(|e| e.status == Status::Running)
-            .filter(|e| e.directed.as_ref().map(|d| d.action) != Some(Action::Pause))
+            .filter(|e| !stopping.contains(&session(e)))
             .filter(|e| !coming.contains(e.machine.as_str()))
             .filter(|e| !self.at_heavy_step(&e.machine, &e.phase.item))
             .filter_map(|e| Some((e, row(s, e)?.room)))
+            // A discovery is one short run with no session to stop: it finishes.
+            .filter(|(_, room)| *room != RoomKind::Worker)
             .find(|(e, room)| fits(&e.machine, *room))
     }
 
-    /// The room a pause already told, and not yet taken, will free.
+    /// The room a pause already told, and not yet taken, will free: one for a head, however many of its entries are
+    /// told to pause.
     pub(super) fn give_back_pausing(&self, listed: &mut Listed, resumed: &BTreeSet<&str>) {
+        let mut heads = BTreeSet::new();
         for e in &self.snapshot.ledger.entries {
             if e.status == Status::Running
                 && e.directed.as_ref().map(|d| d.action) == Some(Action::Pause)
                 && !resumed.contains(e.phase.item.as_str())
             {
+                let head = e.claim.as_ref().and_then(|c| self.snapshot.head_of(c));
+                if head.is_some_and(|head| !heads.insert((e.machine.as_str(), head))) {
+                    continue;
+                }
                 if let Some(phase) = row(self.snapshot, e) {
                     listed.give(&e.machine, phase.room);
                 }
@@ -289,8 +370,7 @@ impl<'a> Graph<'a> {
             waiting.entry(&edge.on).or_default().insert(&edge.item);
             let of_it = || s.ledger.entries.iter().filter(|e| e.phase.item == edge.on);
             let open = of_it().any(|e| !matches!(e.status, Status::Done | Status::Failed));
-            let last = of_it().max_by_key(|e| (e.at, &e.entry));
-            if !open && last.is_some_and(|e| e.status == Status::Failed) {
+            if has_failed(&s.ledger.entries, &edge.on) {
                 notices.push(Notice {
                     key: format!("wait-failed:{wait}"),
                     item: Some(edge.on.clone()),

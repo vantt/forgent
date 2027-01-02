@@ -31,6 +31,8 @@ mod presence;
 #[allow(dead_code)]
 #[path = "../src/wiring/store_host.rs"]
 mod store_host;
+#[path = "support/two_machines.rs"]
+mod two_machines;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
@@ -3799,6 +3801,53 @@ fn a_pin_and_a_preference_are_set_and_cleared_on_a_row_and_a_plan_and_a_pin_refu
     assert!(door1.show(PLAN).unwrap().get("host").is_none());
 }
 
+#[test]
+fn a_host_a_plan_file_writes_pins_the_plan_unless_a_claim_wrote_it_or_the_record_pins_it() {
+    let scene = Scene::new("pin-in-file");
+    let (me, claims, pending) = (
+        who("m1", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let dir = scene
+        .project
+        .join("plans")
+        .join(PLAN.strip_prefix("plan:").unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let written = |status: &str, front: &str| {
+        std::fs::write(
+            dir.join("plan.md"),
+            format!("---\nstatus: {status}\n{front}---\n"),
+        )
+        .unwrap();
+        backlog_host::Pins::read(&scene.project).of(&door.view().unwrap(), PLAN)
+    };
+    let pinned = |front: &str| written("ready", front);
+
+    assert_eq!(pinned("host: m9\n").as_deref(), Some("m9"));
+    assert_eq!(pinned(""), None);
+    // A comment is no part of the value.
+    assert_eq!(pinned("host: m9 # why\n").as_deref(), Some("m9"));
+    assert_eq!(pinned("lead: a # x\nhost: m9\n"), None);
+    // The lines a claim rendered, still in the file after the claim ended.
+    assert_eq!(pinned("lead: lead\nhost: m9\nbase: b\n"), None);
+    assert_eq!(written("running", "host: m9\n"), None, "a running plan");
+
+    door.claim(PLAN, "lead", None, None, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(pinned("host: m9\n"), None, "a claimed plan");
+
+    let pin = fgos_work_item::HostFacts {
+        host: Some(Some("m1".to_owned())),
+        prefer_host: None,
+    };
+    door.set_artifact_hosts(PLAN, &pin, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(pinned("host: m9\n").as_deref(), Some("m1"));
+}
+
 /// Three machines over one origin and one record: a clone and a claim door per machine.
 struct Fleet<'a> {
     scene: &'a Scene,
@@ -4458,6 +4507,106 @@ impl Talk {
     }
 }
 
+// Why no existing test proves it: none writes a status with a claim, or releases a claim judged before the next one.
+#[test]
+fn a_reopening_claim_writes_the_status_first_and_a_stale_release_keeps_the_claim() {
+    let talk = Talk::new("reopening-claim");
+    let call = |sub: &str, status: Option<&str>, judged: Option<portfolio::Judged>| {
+        talk.call(portfolio::DoorCall {
+            sub: sub.into(),
+            positional: vec![SHORT_TALK.into()],
+            holder: Some("planner".into()),
+            status: status.map(str::to_owned),
+            release: judged.is_some(),
+            // Every plain take carries one replay key, so a key never tells two claims apart.
+            key: (sub == "claim" && status.is_none() && judged.is_none()).then(|| "same".into()),
+            claim_base: Some(talk.scene.head()),
+            judged,
+            ..Default::default()
+        })
+    };
+    let judge = || {
+        let shown = talk.show(SHORT_TALK);
+        portfolio::Judged {
+            claim: (
+                shown["claim"]["id"].as_str().map(str::to_owned),
+                shown["claim"]["epoch"].as_u64().unwrap(),
+            ),
+            status: shown["status"].as_str().map(str::to_owned),
+        }
+    };
+    call("set", Some("paused"), None).unwrap();
+
+    let other = talk.raw("m2");
+    other.create(SHORT_TALK, "planner", "m2", "base").unwrap();
+    assert_eq!(
+        call("claim", Some("open"), None).unwrap_err(),
+        "held-other-machine:m2"
+    );
+    assert_eq!(talk.show(SHORT_TALK)["status"], "paused");
+    other.delete(SHORT_TALK, "planner").unwrap();
+
+    // A status that cannot be written gives the ref back: nothing of the take is left.
+    call("claim", Some("not-a-status"), None).unwrap_err();
+    assert!(talk.refs().is_empty(), "{:?}", talk.refs());
+    assert!(talk.show(SHORT_TALK)["claim"].is_null());
+
+    call("claim", Some("open"), None).unwrap();
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+    talk.release(SHORT_TALK).unwrap();
+
+    // The same holder takes the claim again with the same replay key. A key is refused twice on one address, so the
+    // second take goes under the short one, which a claim keeps once two directories name the discussion.
+    call("claim", None, None).unwrap();
+    let before = judge();
+    talk.release(SHORT_TALK).unwrap();
+    fs::create_dir(
+        talk.scene
+            .project
+            .join("plans/discussions/ds-aaaaaaaaaa-other"),
+    )
+    .unwrap();
+    call("claim", None, None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
+    // The judged claim, under another status than the judged one.
+    let before = judge();
+    call("set", Some("paused"), None).unwrap();
+    let refused = call("claim", None, Some(before)).unwrap_err();
+    assert!(refused.contains("judged-claim-changed"), "{refused}");
+    assert_eq!(talk.refs().len(), 1);
+    assert_eq!(talk.show(SHORT_TALK)["claim"]["holder"], "planner");
+
+    call("claim", None, Some(judge())).unwrap();
+    assert!(talk.refs().is_empty());
+
+    // A status written while a release deletes the ref waits for that release. Origin holds the delete open here.
+    talk.claim(SHORT_TALK).unwrap();
+    git(
+        &talk.scene.remote,
+        &["config", "core.filesRefLockTimeout", "60000"],
+    );
+    // Two directories name the discussion by now, so the claim is under the short address.
+    let lock = talk.scene.remote.join(format!("{SHORT_REF}.lock"));
+    fs::write(&lock, "").unwrap();
+    let (held, during) = std::thread::scope(|scope| {
+        let pause = || std::thread::sleep(std::time::Duration::from_secs(3));
+        let release = scope.spawn(|| talk.release(SHORT_TALK));
+        pause();
+        let reopen = scope.spawn(|| talk.status(SHORT_TALK, "open"));
+        pause();
+        let held = !release.is_finished();
+        let during = talk.show(SHORT_TALK)["status"].clone();
+        fs::remove_file(&lock).unwrap();
+        release.join().unwrap().unwrap();
+        reopen.join().unwrap();
+        (held, during)
+    });
+    assert!(held, "the delete was not held open");
+    assert_eq!(during, "paused");
+    assert_eq!(talk.show(SHORT_TALK)["status"], "open");
+}
+
 #[test]
 fn an_earlier_releases_planner_claim_excludes_a_claim_under_the_short_address() {
     let talk = Talk::new("old-claims-first");
@@ -4792,6 +4941,157 @@ fn claims_of_origin_are_read_in_as_many_remote_calls_for_six_as_for_one() {
     );
     let refused = reader.read_holder("discussion:forged").unwrap_err();
     assert_eq!(refused.code, "claim-signature-invalid", "{refused:?}");
+    let unreadable: Vec<String> = reader
+        .claim_refs_on_origin(|_| true)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(address, held)| held.is_none().then_some(address))
+        .collect();
+    assert_eq!(unreadable, ["discussion:forged"]);
+}
+
+/// The built binary over two machines and one origin: how a machine is named, and what a pin answers.
+mod pins_in_words {
+    use super::two_machines::{data, git, said, Machine, World};
+    use serde_json::Value;
+
+    fn alias(machine: &Machine, name: &str) {
+        data(&machine.run(&["identity", "machine", "--alias", name, "--json"]));
+    }
+
+    fn set(machine: &Machine, address: &str, flags: &[&str]) -> Value {
+        data(&machine.run(&[&["backlog", "set", address], flags, &["--json"]].concat()))
+    }
+
+    fn show(machine: &Machine, address: &str) -> Value {
+        data(&machine.run(&["backlog", "show", address, "--json"]))
+    }
+
+    fn placement(answer: &Value) -> &str {
+        answer["placement"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{answer}"))
+    }
+
+    /// Both machines named, `b` published on origin, `a` a project the allocator's view can be read in.
+    fn world(tag: &str) -> World {
+        let world = World::new(tag);
+        alias(&world.a, "alpha");
+        alias(&world.b, "beta");
+        data(&world.b.run(&["presence", "heartbeat", "--json"]));
+        world.a.knows(&world.b, &world.b.id);
+        world.a.watch();
+        world
+    }
+
+    #[test]
+    fn a_machine_is_named_by_its_short_name_or_id_and_an_unknown_or_shared_name_writes_nothing() {
+        let world = world("named");
+        let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+        assert!(show(a, item).get("placement").is_none());
+
+        set(a, item, &["--host", "beta"]);
+        assert_eq!(show(a, item)["host"], b.id.as_str());
+        set(a, item, &["--prefer-host", &a.id]);
+        assert_eq!(show(a, item)["preferHost"], a.id.as_str());
+        set(a, item, &["--prefer-host", "alpha"]);
+        assert_eq!(show(a, item)["preferHost"], a.id.as_str());
+
+        let refused = |flags: &[&str], code: &str, carries: &[&str]| {
+            let before = show(a, item)["version"].clone();
+            let out = a.run(&[&["backlog", "set", item], flags, &["--json"]].concat());
+            assert!(!out.status.success(), "{}", said(&out));
+            for part in [code].iter().chain(carries) {
+                assert!(said(&out).contains(part), "{part}: {}", said(&out));
+            }
+            assert_eq!(show(a, item)["version"], before, "nothing is written");
+        };
+        refused(
+            &["--host", "gamma"],
+            "host-unknown",
+            &["alpha", "beta", &a.id, &b.id],
+        );
+        refused(&["--prefer-host", "fg-gone-000000"], "host-unknown", &[]);
+        alias(a, "beta");
+        refused(&["--host", "beta"], "host-ambiguous", &[&a.id, &b.id]);
+    }
+
+    #[test]
+    fn a_pin_answers_in_words_the_machine_the_items_ahead_what_runs_elsewhere_and_the_undo() {
+        let world = world("words");
+        let (a, b, item) = (&world.a, &world.b, world.item.as_str());
+        let row = a.root.join("second.json");
+        std::fs::write(
+            &row,
+            serde_json::json!({ "title": "Paint the door", "why": "It peels.",
+                "doneWhen": "It is painted.", "notes": "fixture", "area": "workflow" })
+            .to_string(),
+        )
+        .unwrap();
+        let added = data(&a.run(&["backlog", "add", "--input", row.to_str().unwrap(), "--json"]));
+        let second = added["id"].as_str().unwrap();
+        for id in [item, second] {
+            set(a, id, &["--ceiling", "execute"]);
+        }
+
+        // A discovery runs here while the owner sends the item to the other machine.
+        let mut running = a.discover_slowly(item, 20);
+        let answer = set(a, item, &["--host", "beta"]);
+        let words = placement(&answer);
+        for part in [
+            format!("{item} is pinned to beta ({}).", b.id),
+            "No item is ahead of it there.".to_owned(),
+            format!(
+                "discussion:{item} still runs on alpha ({}) and ends there.",
+                a.id
+            ),
+            format!("To undo: fgos backlog set {item} --no-host"),
+        ] {
+            assert!(words.contains(&part), "{part}: {words}");
+        }
+        running.wait().unwrap();
+
+        set(a, second, &["--host", "beta"]);
+        let shown = show(a, second);
+        let words = placement(&shown);
+        let behind = placement(&show(a, item)).contains("1 item is ahead of it there.");
+        assert!(
+            behind || words.contains("1 item is ahead of it there."),
+            "one of the two waits behind the other: {words}"
+        );
+
+        // A machine known by its key and never heard from.
+        let silent = "fg-silent-abc123";
+        a.knows(b, silent);
+        let answer = set(a, second, &["--host", silent]);
+        let words = placement(&answer);
+        assert!(
+            words.contains(&format!("{silent} has not been heard from.")),
+            "{words}"
+        );
+
+        // A pin only the plan's file writes: the record's command clears nothing, so the line is named.
+        set(a, second, &["--no-host"]);
+        let dir = "261227-0000-paint";
+        std::fs::create_dir_all(a.root.join("plans").join(dir)).unwrap();
+        std::fs::write(
+            a.root.join("plans").join(dir).join("plan.md"),
+            format!("---\ncontract: plan-v1\ntitle: paint\nstatus: draft\npriority: P2\nhost: {silent}\nsource:\n  - {second}\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Paint\n"),
+        )
+        .unwrap();
+        // The allocator reads the plans trunk holds.
+        git(&a.root, &["add", "plans"]);
+        git(&a.root, &["commit", "-q", "-m", "plan"]);
+        git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+        git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
+        let answer = set(a, &format!("plan:{dir}"), &["--no-host"]);
+        let words = placement(&answer);
+        assert!(
+            words.contains(&format!("remove the `host:` line of plans/{dir}/plan.md")),
+            "{words}"
+        );
+        assert!(!words.contains("--no-host"), "{words}");
+    }
 }
 
 #[test]
