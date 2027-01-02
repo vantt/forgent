@@ -14,7 +14,12 @@ Capability: `code:test`. Criteria: all on the landed tree; 8 is followed up live
 2. When the answer says the stage was run, read its measures yourself, from the files the session wrote, against the stage's pass
    and stop conditions, and put them in `reports/`. A stop condition ends the rehearsal: fix on the branch, start again at stage 0.
 3. Before stage 3, ask the supervisor for the two tiny plans and the pins (`plan.md`, Host steps).
-4. After stage 3 passes, merge main once more, read what main changed in `tend_on_keep`, verify, and land the branch once.
+4. After stage 3 passes, merge main once more, read what main changed in `tend_on_keep`, verify, and land the branch once. Main and the branch
+   each added one doctor row (`strace-available` and `allocator-policy`), and both wrote the count 128, which git keeps without a conflict. The merged count is
+   129, in `apps/fgos/src/wiring/doctor/mod.rs`, `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md` and
+   `docs/how-to/install-fgos-in-a-project-and-use-doctor.md`; prove it by counting the merged registry.
+   Right after the land, `release.apply` goes back (`plan.md`, Host steps: the owner's session or the owner sets it, the supervisor lands it): the lead
+   asks for it, since no head may change that key. Not before the land: a release of main would replace the trial build.
 5. Closing report: name the follow-up of criterion 8, owner `supervisor`, due 24 hours after the release that carries this is
    active on both machines, and stage 4, which starts with that release. Ask the secretary for both rows.
 
