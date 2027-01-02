@@ -20,6 +20,6 @@ src/event-store/config.mjs, consumers.mjs and seal-coalescing.mjs lose their hel
 
 Files listed under event-store in plans/261127-1247-component-authority-layerings/reports/measure-layerings-after.md.
 
-# Closing note
+## Closing note
 
 Landed in a0118819be, fbd494f371; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

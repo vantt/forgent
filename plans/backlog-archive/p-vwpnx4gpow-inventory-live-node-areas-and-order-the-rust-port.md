@@ -15,7 +15,7 @@ created: 2026-11-23
 
 One table (in `plans/discussions` or a plan) lists every Node area still live in `src/` and its tests. Each row has: area, files and tests, what Rust already owns of it, live callers, the Rust component it moves into, and its dependencies. Rows are ordered bottom-up per the owner port order of 2026-11-14: packaging-distribution first, then lower layers before upper. After the table, one plan per area is opened, one at a time, in that order. Dead Node already has its own plan (`261122-2108-delete-dead-node-execution-closure`) and is excluded.
 
-# Constraints
+## Constraints
 
 Owner: the port is clean and causes no impact. Every plan moves all callers and deletes the Node path and its tests in the same change (L10, design principles 1 and 8), never leaves a twin, and sequences around the footprints of running plans so nothing collides (component-authority-doors, heads-stable-and-able).
 

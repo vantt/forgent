@@ -19,6 +19,6 @@ A vector of that capture exists and the composer_state test reads it.
 
 Source: plans/261128-0942-session-type-submits-enter/reports/closing.md, debt item 7. It blocked no criterion of that plan.
 
-# Closing note
+## Closing note
 
 Landed in 3bb09c1328; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

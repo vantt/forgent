@@ -19,6 +19,6 @@ A credential in a remote URL or error text can never reach a tracked file; prove
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-# Closing note
+## Closing note
 
 Landed in a782fd1fb0; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

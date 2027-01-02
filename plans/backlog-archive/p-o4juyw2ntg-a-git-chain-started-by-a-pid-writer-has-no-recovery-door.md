@@ -21,10 +21,10 @@ Evidence: lead:OPC board line d9c4da587. The stale index held a one-line staged 
 
 Likely root cause (lead:OPC, 2026-11-22 18:35): both dead chains of the day (land-50307 at 11:55, land-258313 at 18:24) were pid writers with no session id. The secretary and shaper lands appear to run without FGOS_SESSION_ID, so a land that dies leaves a chain nobody can recover by its own id, and its pushed-or-not commit sits on local main (2a295e00b, cc8bb2699).
 
-# Update 2026-11-25 (supervisor, owner order to fix landing)
+## Update 2026-11-25 (supervisor, owner order to fix landing)
 
 Today 9 dead-writer land candidates kept 46 GB of checkouts under `.fgos/runtime/git-candidates`, and `fgos git recover` kept all of them with `land-authority-mismatch` ("only its writer can recover"); the writers were gone, so nothing could release them and the disk filled to 100% at about 14:08. The recovery door must let an unconfined session settle a chain whose writer is dead. Plan it together with `p-q2dn2cnzlq`.
 
-# Update 2026-11-25 (supervisor, from plan 261124-0004 phase 7)
+## Update 2026-11-25 (supervisor, from plan 261124-0004 phase 7)
 
 The head permission table grants `git recover` as `allow` to the supervisor, but the grant is unusable by any head that is not the chain's writer: recover refuses with `land-authority-mismatch` ("only its writer can recover"). Evidence: `plans/261124-0004-heads-operate-without-owner/reports/integration.md`, gap 2. Sibling gap: `p-nyhaakrsvz` (`session stop` cannot end a head whose request socket is gone).

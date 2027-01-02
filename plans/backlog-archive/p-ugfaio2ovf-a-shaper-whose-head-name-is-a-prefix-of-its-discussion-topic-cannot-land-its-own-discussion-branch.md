@@ -20,6 +20,6 @@ A shaper whose name is a unique prefix of its discussion topic lands its own dis
 
 Supervisor help event dedbbb5b401e9dfb. Workaround used: mail lead:SUPERVISOR to land the branch.
 
-# Closing note
+## Closing note
 
 Landed in 917c8c02d1; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

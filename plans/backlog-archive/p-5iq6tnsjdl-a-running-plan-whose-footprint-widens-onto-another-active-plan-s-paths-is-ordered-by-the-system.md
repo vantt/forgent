@@ -21,6 +21,6 @@ Explicitly out of scope of discussion ds-mzyircswox, whose settled design only r
 
 Owner 2026-11-26 16:12: the rule should tell the kinds of file apart. A file that only gains lines (CHANGELOG.md) or is generated from a source (command-manifest.json) does not block the ready flip or a widen; the plan that lands second rebases and regenerates. Only a hot file with logic is ordered or refused. Seen on plan 261122-0056-orchestration-skeleton refused against 261125-1631 on those two paths.
 
-# Disposition
+## Disposition
 
 Dropped 2026-12-08: superseded by the owner's later decision in `ds-yf3vnbidi6` (2026-11-26 23:11): overlap warns at ready and at admission, conflicts are met at land. Evidence and a fresh count (0 hand-written-source conflicts in 525 merges since that decision): `plans/261208-1153-p2-small-faults-group3/reports/overlap-disposition.md`. Reopen with that count as the baseline if hand-written conflicts become frequent.

@@ -35,7 +35,7 @@ Seen on 2026-11-26 (evidence, not the only case):
   one day, to let other plans run. Each change needed an owner order and a hand edit of the frontmatter and the phase
   rows, because the door that widens or narrows a running plan does not exist (`p-lfsc4czpgh`).
 
-# Options to decide in the discussion
+## Options to decide in the discussion
 
 - **P1, drop the cross-plan block entirely** (the owner's view): plans run on their own branches, the conflict is met
   at land, only phases of one plan that share a path wait for each other.
@@ -63,7 +63,7 @@ The option chosen in the discussion fixes the exact wording.
 - One test shows two plans that share a path are both `ready`, and that two phases of one plan that share a path in
   the same wave are refused.
 
-# Open risk to check in the discussion
+## Open risk to check in the discussion
 
 Whether the land door resolves a conflict in the hot generated files reliably today. If it does not, that gap is the
 real cost of dropping the admission block, and it must be closed in the same change (L10), not left for later.

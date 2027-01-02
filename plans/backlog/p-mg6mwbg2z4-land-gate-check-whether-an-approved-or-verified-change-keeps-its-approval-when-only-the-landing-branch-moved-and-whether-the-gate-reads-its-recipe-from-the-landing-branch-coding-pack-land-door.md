@@ -20,7 +20,7 @@ Archon's landgate (archon-software-factory landgate.yaml, read 2026-12-24) separ
 
 Order position 6 of 7 by value, chosen by the owner on 2026-12-24 (see plans/reports/research-261224-1305-six-structural-differences-archon-vs-fgos.md and the later reading of landgate.yaml). Do not copy: Archon's land policy is prose read by an agent (fgOS prefers machine checks and digest guards); do not copy 'only the repair lands while the branch is red' (fgOS lands when there is no new red against the branch point, D-ADR0086 (done means others can rely on it), Ship Faster). Archon evidence is in the factory pack: landgate/landgate.yaml nodes onto, unchecked, sizes, ruling, policy, gate; policy/land.md; the gate stays in shadow mode (asks every time, records what the policy would have done) until the setting land_gate is policy. Unverified on the fgOS side: everything in doneWhen 1. Related rows: p-ch3ylgdvwj (trunk red detected and owned after the land), p-xq3shspjlt (checkpoint).
 
-# Distillery evidence (added 2026-12-25)
+## Distillery evidence (added 2026-12-25)
 
 Pinned at archon-software-factory@97958297ad02; the lessons are in `docs/distillery/lessons/` (source `archon-software-factory`, status candidate, none decided).
 

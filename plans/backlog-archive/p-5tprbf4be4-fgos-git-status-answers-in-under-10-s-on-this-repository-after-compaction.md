@@ -1,7 +1,8 @@
 ---
 id: p-5tprbf4be4
 title: fgos git status answers in under 10 s on this repository after compaction
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task

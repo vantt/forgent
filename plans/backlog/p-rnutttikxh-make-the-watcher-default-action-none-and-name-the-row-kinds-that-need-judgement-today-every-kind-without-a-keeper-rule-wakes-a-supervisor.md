@@ -22,7 +22,7 @@ defaultAction is none (or the kinds known to be deterministic are listed as none
 
 Do NOT change it before the measure-wakes window (2026-12-22T03:25Z to 2026-12-23T03:25Z, row p-br2dm27rgg) is measured and reported, because a change inside the window would skew it. Code: packages/supervision/rust/src/keep.rs (action, the wake rule near line 369); config: core/config-standard/watcher.yaml, project config watcher.actions. Owner decision 2026-12-22: open the row, do it after the measurement.
 
-# Where data ends and code begins (owner asked to record this, 2026-12-22)
+## Where data ends and code begins (owner asked to record this, 2026-12-22)
 
 Read from core/watcher/README.md, core/config-standard/watcher.yaml, core/config-standard/scheduler.yaml, packages/scheduler/contracts/job-table.v1.json and packages/supervision/rust/src/keep.rs. Not tried by adding a row.
 

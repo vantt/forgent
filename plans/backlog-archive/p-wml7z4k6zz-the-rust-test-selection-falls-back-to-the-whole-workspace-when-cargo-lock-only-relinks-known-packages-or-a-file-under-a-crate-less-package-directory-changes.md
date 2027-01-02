@@ -1,7 +1,8 @@
 ---
 id: p-wml7z4k6zz
 title: The Rust test selection falls back to the whole workspace when Cargo.lock only relinks known packages or a file under a crate-less package directory changes
-status: proposed
+status: done
+statusC: done
 area: coding-pack
 workType: task
 source:

@@ -22,7 +22,7 @@ Delivery latency and loss are measured from Observe evidence per delivery means,
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-# Evidence
+## Evidence
 
 Measured 2026-12-21T02:17Z by `fgos mailbox status --json` and reported by the coach run in `plans/reports/coach-261221-0928-mail-latency-question-default-hook-frames.md` (problem 1); added by the secretary on the owner's yes, as the row's first numbers (scope unchanged).
 

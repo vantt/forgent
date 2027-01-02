@@ -1,7 +1,8 @@
 ---
 id: p-tvljgdrmqy
 title: The live test dependency map in the main checkout is from 2026-12-10, so affected-test runs keep extra picks
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: unplaced
 workType: task

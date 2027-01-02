@@ -20,7 +20,7 @@ fgOS has no number for how right its review is, so a change to review-item, its 
 
 Order position 7 of 7: not urgent, do it only when review reliability becomes a real problem or after p-dwkqrwng6e changes the review shape, so there is a before and an after to compare. Research: plans/reports/research-261224-1305-six-structural-differences-archon-vs-fgos.md and plans/reports/research-261224-1208-archon-refresh-vs-fgos.md section 4 (learning 11). RUL104 (better, not bigger): this adds nothing unless the overturn count shows a real problem, hence doneWhen 1 is a gate. Unverified: where the data for an overturn count lives (ledger, run results, supervisor events) and whether recorded review rounds keep their full inputs.
 
-# Distillery evidence (added 2026-12-25)
+## Distillery evidence (added 2026-12-25)
 
 Pinned at archon-software-factory@97958297ad02; the lessons are in `docs/distillery/lessons/` (source `archon-software-factory`, status candidate, none decided).
 

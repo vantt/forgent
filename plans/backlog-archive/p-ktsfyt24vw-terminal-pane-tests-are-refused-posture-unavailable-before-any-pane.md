@@ -31,7 +31,7 @@ The pane-lifecycle cases reach their pane again. Either the harness's controller
 confined run is, or the posture rule for these launches is settled and the harness follows it. Both files then pass
 on a machine with herdr's fake and bwrap.
 
-# Progress (2026-11-27, fg-server)
+## Progress (2026-11-27, fg-server)
 
 Found and landed: `fgos run` launches a seat only through an invocation a registered bwrap backend confines. The
 controller's executor therefore now has the shape of a passing confined run:
@@ -55,13 +55,12 @@ Left, each needing its case redesigned for confinement:
 - Three cases (never started, limit screen, trust prompt) now fail on their own assertions about the run's exit.
 - One case (`invocations[]` declared flat) still waits for the brief.
 
-# Done (2026-11-27, fg-server)
+## Done (2026-11-27, fg-server)
 
 The remaining cases were adapted, and `terminal-cutover` (10 of 10) and `terminal-crash-matrix` pass:
 - the agent's notes are read while the run is live;
 - the never-started, limit-screen and trust-prompt cases assert the run door's documented exit codes (11, 10, 13);
 - an executor declared by `invocations[]` gives the harness its first invocation's fields.
-
 
 # Notes
 

@@ -1,7 +1,8 @@
 ---
 id: p-cgys5qk6a2
 title: The Rust test selection skips crates that embed or read files outside apps, domains and packages, so a branch can pass its verify with their tests never run
-status: proposed
+status: done
+statusC: done
 area: coding-pack
 workType: task
 source:

@@ -20,6 +20,6 @@ land --paths commits only the paths named on its argv (a named directory only wh
 
 Reported by head:lead-forgent-261124-1853-confinemen in supervisor event ef7c4a7556dfa168. Related: p-xeq6vfva6j (leads leave untracked files under plans/reports).
 
-# Closed by
+## Closed by
 
 Plan 261208-1813-release-land-no-false-fail, fix commit 67ea5177e6 on branch release-land-no-false-fail (hash may change at land). `leftover_reports` retired; `land --paths` commits only named paths plus the door's own files; the owning test leaves untracked report siblings untracked.

@@ -14,7 +14,7 @@ questions (2026-11-19 to 2026-11-26), about 140 came after a plan existed: 40 fo
 requests, 18 cleanups, 8 acceptance deviations. Settled in
 `plans/discussions/ds-que32ftgg6-ready-plan-runs-unattended/DISCUSSION.md` (its decisions and tasks).
 
-# Plan
+## Plan
 
 `plans/261127-0151-ready-plan-runs-unattended/plan.md`.
 

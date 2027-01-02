@@ -1,7 +1,8 @@
 ---
 id: p-ly3lpnt4xk
 title: The pre-land verify of a plan finishes in minutes and does not rerun whole when main moves
-status: proposed
+status: done
+statusC: done
 area: runner
 workType: task
 source:

@@ -29,7 +29,7 @@ Every directory fgOS creates under the Git directory's `fgos/`, and the trusted 
 explicit mode, whatever the umask. `test/rust-host/fgctl-upgrade.test.mjs` and
 `test/rust-host/fgctl-init-download-sources.test.mjs` pass under both umask 002 and umask 022.
 
-# Outcome (2026-11-27)
+## Outcome (2026-11-27)
 
 Traced with `strace`: fgOS's own code creates the `fgos` directory with mode 0700. The group-writable directory came
 from the test fixture. `test/rust-host/fgctl-init-fixture.mjs` snapshots and restores an initialized workspace with
@@ -38,7 +38,6 @@ from the test fixture. `test/rust-host/fgctl-init-fixture.mjs` snapshots and res
 
 The fixture now copies each directory's mode after the files. All four `fgctl` init and upgrade test files pass under
 umask 002 (36 tests). No production change was needed.
-
 
 # Notes
 

@@ -15,7 +15,7 @@ Door rows are debt. A row whose `retiredBy` points to a closed plan, to a report
 
 `grep -h '^retiredBy' packages/component-authority/model/doors/*.yaml` shows no line that lacks an owner at its start (a plan, a phase or a `p-...` id); no row points to a closed plan or to a report; the `NAMED_DOOR_DEBT` guard in `test/architecture.test.mjs` is green; the next release carries the change. Each owning plan lists closing its rows in its acceptance criteria.
 
-# Work and proposed owners
+## Work and proposed owners
 
 The planner of plan `261124-1026-harden-next-round` takes this into its phase 0 (the supervisor asked for it) and confirms each owner; the proposals below come from the supervisor's reading and are not verified.
 

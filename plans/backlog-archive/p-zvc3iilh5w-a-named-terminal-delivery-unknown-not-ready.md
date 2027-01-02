@@ -19,6 +19,6 @@ Wording drift shows up in receipts as a named reason.
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-# Closing note
+## Closing note
 
 Landed in 2692fc0206; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

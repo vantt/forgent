@@ -13,7 +13,7 @@ created: 2026-11-27
 
 Each head start composes its opening again with `fgos internal start-context compose` and prints it into the session (about 14 to 15 KB). Rules used rarely (dispatch, capability routing, run door, driver discipline, gateway, domain doctrine) ride in every opening. The owner asked whether to render per-context text to files first and either inject it or only point to it by path. Miu's view, on reasoning only and not measured: render the fixed part once per (persona, context, digest of `.fgos/instructions/effective/rules.json`), inject it, and load long situational rules by path.
 
-# Options to decide in the discussion
+## Options to decide in the discussion
 
 - **Inject a rendered file:** the fixed opening is read from a file named by its digest; the per-session part (handoff, name, question) is appended at start. Gain: a stable prompt prefix (provider prompt cache), a snapshot that can be checked before a session runs, and the `fgos.start.context` record pointing at the exact file.
 - **Load by path:** long rules used only for one kind of work stay out of the opening, which carries one line with the path and when to read it. Risk: the agent may not read it, and each read costs a tool call, so authority, safety and role-boundary rules must stay inline.

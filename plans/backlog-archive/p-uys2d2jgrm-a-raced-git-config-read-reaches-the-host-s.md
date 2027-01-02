@@ -19,6 +19,6 @@ The cause survives end to end (a `cause` field or an `ErrorCode` variant for the
 
 Migrated from the legacy backlog table. Original status: proposed.
 
-# Closing note
+## Closing note
 
 Landed in 1c10f77b43, f579f10b8c; full release gate green at c5e16e68e8 (release check c-21916-1796300065412). Recorded by the supervisor on 2026-12-03.

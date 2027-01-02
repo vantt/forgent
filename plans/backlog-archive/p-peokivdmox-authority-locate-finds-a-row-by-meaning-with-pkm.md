@@ -16,7 +16,7 @@ created: 2026-11-24
 
 `authority locate` ranks rows by meaning with the same hybrid search `fgos doc locate` uses, and the questions below are answered in the plan's discussion.
 
-# Open questions for the shaper
+## Open questions for the shaper
 
 - Scope: locate only, or also the duplicate check of `declare`.
 - Layer: may component-authority depend on documentation, or must the shared search sit in a lower layer (design principle 2, strict bottom-up).

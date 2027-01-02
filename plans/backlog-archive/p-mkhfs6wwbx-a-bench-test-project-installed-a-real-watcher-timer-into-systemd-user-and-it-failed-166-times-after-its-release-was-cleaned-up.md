@@ -20,6 +20,6 @@ a project under a scratch or bench root cannot install a watcher timer into the 
 
 Both timers are already stopped; this row prevents a repeat.
 
-# Closed by
+## Closed by
 
 Plan 261208-1813-release-land-no-false-fail, fix commit 6eb2986d1c on branch release-land-no-false-fail (hash may change at land). Cause: the timer plan only compared the state root and never the project location. A project under /tmp, /var/tmp or $TMPDIR (and not under home) now plans no timer; the dead-unit sweep in the timer fix already removed units whose binary or directory is gone.

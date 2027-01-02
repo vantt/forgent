@@ -17,5 +17,4 @@ The doc line equals the schema description and the `registry_defaults` test pass
 
 # Notes
 
-
 Done 2026-11-25: fixed by `a2a5934ef` (fix(config): docLocate model source doc line matches its schema render); the `@fgos:doc` line and the schema `description` now carry the same sentence.

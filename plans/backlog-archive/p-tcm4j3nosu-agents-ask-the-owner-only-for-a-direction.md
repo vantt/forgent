@@ -14,7 +14,7 @@ questions; the owner picked the recommended option 89 of 94 times, and the waits
 made them ask defines the approved frame as "which files may change", so every one-file footprint widen became an
 owner question. Settled in `plans/discussions/ds-jxoz3h2qgk-when-to-ask/DISCUSSION.md`, decisions in its §4.
 
-# Plan
+## Plan
 
 `plans/261127-0144-when-to-ask-owner-rule/plan.md`.
 
