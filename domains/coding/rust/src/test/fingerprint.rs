@@ -321,6 +321,10 @@ impl Stand {
 /// `(path, is a directory)` of everything below a directory, sorted.
 type Below = Option<Rc<Vec<(String, bool)>>>;
 
+/// Marks an entry of a list whose file is part of the list's digest and never names a change: its state counts, and
+/// what a change of it reaches is answered elsewhere.
+pub(crate) const DIGEST_ONLY: &str = "digest-only:";
+
 /// The working tree of a checkout, its states read once.
 pub struct WorkTree {
     root: PathBuf,
@@ -414,6 +418,7 @@ impl WorkTree {
 
     /// The state of one entry; `None` when it cannot be read.
     fn state(&self, entry: &str) -> Option<serde_json::Value> {
+        let entry = entry.strip_prefix(DIGEST_ONLY).unwrap_or(entry);
         if entry == "./" {
             return Some(json!(*self.below("")?));
         }
