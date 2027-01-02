@@ -591,6 +591,12 @@ Other named failures and related owners:
 - `kill_append::eight_real_processes_append_with_one_contiguous_sequence_and_identity`
   in the 9aef6606de log: p-mg74o2g2lf — backlog, which explicitly names
   this test. It is the old event-store append group, not sqlite eight_writers.
+  `-p fgos-event-store --test all` was also red, not rerun and with no log, at
+  1b02d331d0: 2 records of this target, the second with an unknown test name.
+- 1b02d331d0, where almost every Rust target was red and not rerun, also adds one
+  record without a log to backlog_add and questions_head (6 each) and to
+  fgos-mailbox (4). With 786ff72197, supervision_verbs was red in 7. The groups
+  above count only the records whose failure is known.
 - `doc_check::a_projects_command_that_crashes_gives_unreadable_answers_or_runs_too_long_follows_its_on_fail`,
   1 red record, a53fcaa887: p-45fna6z7zr — backlog. The row names the
   four-second bound. It also appears in the later successful rerun at 36d72f28c7.
@@ -606,9 +612,10 @@ Other named failures and related owners:
   There is no retained fg-server log proving the date was this record's cause.
 
 For the following recurring groups, no row found that can be confirmed as
-owning the recorded failure. These are the names, commits and numbers for the
-lead to send to the secretary and then replace `no row found` with the answer.
-This worker sent no mail and changed no backlog row.
+owning the recorded failure. Row asked of the secretary: the lead mailed these
+names, commits and numbers, and the store group above, to head:secretary-miu on
+2027-01-02. No answer had come when this report was written. `no row found`
+below means that the row was asked for and is not open yet.
 
 | Tests or target (as recorded) | Records | Commits | Ownership limit |
 |---|---:|---|---|
