@@ -340,7 +340,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-128 rows, in the order the doctor runs them.
+129 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
