@@ -144,14 +144,14 @@ Standing rule.
 
 | item | question |
 |---|---|
-| The land deletes four tracked files. The land door asks the owner about every deletion, also inside an approved footprint, so one yes/no question comes at the land. If an old print adds the files again, deleting them again asks once more. | asked with the approval of this plan |
+| The land deletes four tracked files. The land door asks the owner about every deletion, also inside an approved footprint, so one yes/no question comes at the land. If an old print adds the files again, deleting them again asks once more. | q-bbmhqw5m7o |
 
 ### Split
 One phase and one land: the files must not go before the fix is ready to follow them, and the whole change is small enough for one lead.
 
 ## Owner questions
 
-- The approval of this plan (stage `approve-end-state`); its id is added here once it is asked.
+- `q-bbmhqw5m7o`: approval of this plan, with the deletion of the four files. Answered `Approve` by the owner on 2027-01-02.
 
 ## Reality check
 
@@ -166,7 +166,7 @@ Not checked: the new test (not written or run), whether the verify selects the c
 | The convention test cannot run in a cage without a git addon | accepted: the phase uses `fgos convention check --all`, which was run in a cage and names the four files; the test itself is proven in the host verify |
 | `backlog add` takes no due instant and no owner | accepted: a `backlog set` step was added, with a provisional instant |
 | The rule also covers ids of older schemes | accepted: said in Approach, and the spec text must say it |
-| The Beyond-the-rule item has no answered question yet | accepted: the approval question carries it; its id is written here once answered |
+| The Beyond-the-rule item has no answered question yet | accepted: the approval question `q-bbmhqw5m7o` carries it, answered `Approve` |
 | `plans/backlog.md` links four missing files until the next print | accepted: said in Non-goals |
 
 ## Risks and rollback
