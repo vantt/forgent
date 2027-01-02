@@ -1510,7 +1510,7 @@ fn due_leads(root: &Path) -> Result<BTreeSet<String>, String> {
 /// How many more leads this machine would admit for this project now: the number its presence record publishes.
 /// `None` when a fact it rests on cannot be read, never a guess; an unreadable floor counts as no hold, as in
 /// admission. The fast-lane reserve is left out on purpose: at `maxLeads` it says 0.
-fn free_leads(root: &Path) -> Option<u32> {
+pub(super) fn free_leads(root: &Path) -> Option<u32> {
     let admission = HostAdmission {
         root: root.to_path_buf(),
     };

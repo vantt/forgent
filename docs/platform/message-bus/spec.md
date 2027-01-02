@@ -134,7 +134,7 @@ The list is closed and each channel states its reason. A new event name never ne
 | `mail` | call, one item each | agent-mailbox: same checks as git mail, records it, answers "received" | guaranteed, acknowledged carriage with slots of its own |
 | `broadcast` | cast, merged per machine, project and name | the common channel of events: every subscriber that wants the name (watcher: fetches events and runs one tick; identity: replaces the machine's entry in the register) | every event shares one delivery rule; one run per project directory, held until it begins |
 | `store-sync` | cast, each | store: stores events another clone wrote and compares numbers | Store replication, paced; not the type `event` |
-| `fleet-query` | call | fleet-coordination (not built: answered `not-ready`) | questions about another machine, with their own permissions and record |
+| `fleet-query` | call | fleet-coordination | questions about another machine, with their own permissions and record |
 | `fleet-command` | call | fleet-coordination (not built: answered `not-ready`) | requests to act, apart so neither holds up the other, with their own switch |
 
 When the link to a peer that takes `store-sync` comes up, when that peer has restarted even if the link was never seen

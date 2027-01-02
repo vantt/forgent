@@ -5,11 +5,11 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one door through which another of the owner's machines asks or orders this one
 Design status: Accepted (discussion ds-j63lxb55ws-fleet-coordination, D1 to D27)
-Implementation: Partly built: declarations, allow list, judgement and record fold; no channel is answered and no verb exists yet
+Implementation: Partly built: the listed queries are answered and `fgos fleet ask` exists; `fleet-command` is not answered yet
 Canonical: Yes
 Owner: fleet-coordination component
 Source: packages/fleet-coordination/rust (crate fgos-fleet-coordination)
-Contracts: packages/fleet-coordination/contracts/remote-operations.v1.json, packages/fleet-coordination/contracts/event-streams.v1.json
+Contracts: packages/fleet-coordination/contracts/remote-operations.v1.json, packages/fleet-coordination/contracts/event-streams.v1.json, packages/config/contracts/fleet-operations.v1.json
 Provenance: plans/261229-1210-fleet-coordination
 Writer type: Agent
 Canonical for: Which operations another machine may call, how a request is judged, and the record of the calls
@@ -49,6 +49,23 @@ The component that performs an operation declares it in its `contracts/fleet-ope
 fields, answer fields). A declaration alone is not callable: the name must be listed in
 `contracts/remote-operations.v1.json`, and a change of that list is a change of a trust boundary. Fields are of a
 closed type (id, enum, agent name); no field takes free text or a path.
+
+### Queries
+
+Each answers about the project whose checkout serves the call, with its declared fields only. A fact that cannot be
+read, or does not have its closed shape, is `unknown`.
+
+| Query | Answer |
+|---|---|
+| `distribution.running-builds` | The machine's programs and each project's activated build |
+| `session-host.sessions` | Role, persona, name and state of each head session |
+| `session-host.ticket` | One command ticket, read only from the asking machine's own folder; a runner that is gone reads `unknown` |
+| `supervision.room` | How many more leads the machine would take for the project |
+| `supervision.open-plans` | Id and status of each unfinished plan |
+| `config.effective` | The effective value of each listed setting, a boolean or a number. A configuration that cannot be read makes every one `unknown` |
+
+A reply goes in parts. `fgos fleet ask` keeps them for a day and prints as many as one output holds; `cut` names the
+next part, which `fgos fleet ask --reply <id> --from <n>` reads from disk.
 
 ## 4. Judging a request
 

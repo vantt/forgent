@@ -44,8 +44,9 @@ fn line(id: &str, word: &str, code: Option<&str>, body: Option<Value>) -> Reply 
 
 fn answer(dir: &Path, item: &Item, emit: &mut dyn FnMut(Reply)) {
     let sender = item.from.as_deref().unwrap_or_default();
+    let catalog = Catalog::built_in();
     let admitted = judge::admit(
-        &Catalog::built_in(),
+        &catalog,
         Kind::Query,
         &item.id,
         sender,
@@ -72,23 +73,35 @@ fn answer(dir: &Path, item: &Item, emit: &mut dyn FnMut(Reply)) {
         emit(line(&item.id, "refused", Some(refusal.word()), None));
         return;
     }
-    let listed = admitted.as_ref().map(|r| r.op.as_str()).unwrap_or_default();
-    match (listed, fgos_process::facts::account_home()) {
-        ("distribution.running-builds", Some(home)) => {
-            for part in super::builds::running_builds(&home, &state) {
+    let parts = admitted
+        .as_ref()
+        .ok()
+        .and_then(|request| parts(&catalog, dir, &state, request));
+    match parts {
+        Some(parts) => {
+            for part in parts {
                 emit(line(&item.id, "part", None, Some(part)));
             }
             emit(line(&item.id, "done", None, None));
         }
-        ("distribution.running-builds", None) => {
-            emit(Answer::refusal(&item.id, Refusal::NotReady).into());
-        }
-        // Declared and listed, and this release answers it not yet.
-        _ => {
-            record_refusal(dir, &state, item, admitted.ok(), "not-supported");
-            emit(line(&item.id, "refused", Some("not-supported"), None));
-        }
+        None => emit(Answer::refusal(&item.id, Refusal::NotReady).into()),
     }
+}
+
+/// The bodies that answer an admitted query; `None` when this process cannot answer it now.
+fn parts(catalog: &Catalog, dir: &Path, state: &Path, request: &Request) -> Option<Vec<Value>> {
+    use super::queries;
+    Some(match request.op.as_str() {
+        "distribution.running-builds" => {
+            super::builds::running_builds(&fgos_process::facts::account_home()?, state)
+        }
+        "config.effective" => queries::settings(dir, catalog.callable(&request.op)?),
+        "session-host.sessions" => queries::sessions(dir),
+        "session-host.ticket" => queries::ticket(dir, &request.sender, request.args.get("id")?),
+        "supervision.room" => queries::room(dir),
+        "supervision.open-plans" => queries::open_plans(dir),
+        _ => return None,
+    })
 }
 
 /// One `query-refused` event. A checkout with no readable Store records nothing; the query stays refused.
