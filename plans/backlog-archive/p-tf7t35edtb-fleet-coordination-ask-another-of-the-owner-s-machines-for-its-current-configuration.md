@@ -1,7 +1,8 @@
 ---
 id: p-tf7t35edtb
 title: "fleet-coordination: ask another of the owner's machines for its current configuration"
-status: proposed
+status: done
+statusC: done
 area: fleet-coordination
 workType: task
 created: 2027-01-02

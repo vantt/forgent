@@ -1,7 +1,8 @@
 ---
 id: p-vyyysk5zw4
 title: Discovery throws away a clear verdict when the worker's value-facts line disagrees with its size and rigor, then repeats until round-cap
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 ceiling: execute

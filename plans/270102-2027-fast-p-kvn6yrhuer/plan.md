@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "keepBytes deletes the compiled rule set it just had written, so verify is red in every worktree that lacks the file (regression of 4562265662)"
 lane: fast
-status: ready
+status: done
 blockedBy: []
 base: 08038e38012d32c67da383d1f6f565310981d777
 host: fg-server2-jdp2bv
