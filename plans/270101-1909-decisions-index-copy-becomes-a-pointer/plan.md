@@ -45,6 +45,8 @@ Facts read on `base`:
 2. [core] `docs/enduser-docs-index.json` has no entry whose `docPath` is the copy, still has the entry of
    `docs/decisions/index.md`, and no other `docPath` was added or removed. An other entry may differ only in
    `sourceCaptureId` or `aliases`, which the generator reads from the registry, and the closing report names each one.
+   One more difference is allowed by the owner's answer to `q-wofdrc5x56`: the `title` of
+   `docs/explanation/fgos-preflight-verb.md`, which the committed index had not followed since 2026-11-13.
    Check: the third command there.
 3. [core] `docs/decisions/index.md` is unchanged, and the two index tests of `test/scripts/doc-health.test.mjs` pass.
    Check: the last three commands there, on the plan branch.
@@ -112,7 +114,7 @@ One phase, because the page and the index generated from it must change together
 
 ## Owner questions
 
-None before the approval question. Another session (`forgent-claude-61`) asked by mail that this plan stay `draft` until
+`q-wofdrc5x56` (answered Approve, 2027-01-02): one title difference under criterion 2. None before the approval question. Another session (`forgent-claude-61`) asked by mail that this plan stay `draft` until
 stage 3 of `261226-1826-allocator-ledger-and-board` opens, as a rehearsal; the approval question puts that timing to the
 owner.
 
