@@ -50,6 +50,10 @@ pub(crate) fn kind(k: &OperationKind) -> &'static str {
         OperationKind::PublicationCas => "PublicationCas",
     }
 }
+/// What `inspect_operation` answers about a chain still on disk.
+fn chain_facts(identity: &str, id: &str, c: &wal::Chain) -> Value {
+    json!({"repoIdentity":identity,"operationId":id,"kind":kind(&c.intent().kind),"requestDigest":c.intent().request_digest,"intent":c.intent(),"terminal":c.outcome().is_some(),"compacted":false,"outcome":c.outcome(),"phase":c.last_state()})
+}
 impl GitDriver {
     /// An id with no journal, live or compacted, refuses with the exact cause
     /// `git-operation-unknown`: no attempt exists under it, so a caller may
@@ -81,15 +85,22 @@ impl GitDriver {
             Err(e) if unknown(&e) => return Err(failure("git-operation-unknown")),
             Err(e) => return Err(e.into()),
         };
-        Ok(
-            json!({"repoIdentity":wal.repository_identity(),"operationId":id,"kind":kind(&c.intent().kind),"requestDigest":c.intent().request_digest,"intent":c.intent(),"terminal":c.outcome().is_some(),"compacted":false,"outcome":c.outcome(),"phase":c.last_state()}),
-        )
+        Ok(chain_facts(wal.repository_identity(), id, &c))
     }
     pub fn list_pending(&self, repo: &RepoHandle, bound: usize) -> Result<Value> {
         let wal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem)?;
-        let scan = wal.scan(bound)?;
+        let reading = wal::Reading::unkept(wal.scan(bound)?);
+        self.pending_from(repo, &wal, &reading)
+    }
+    /// The pending listing of a reading already made.
+    pub(crate) fn pending_from(
+        &self,
+        repo: &RepoHandle,
+        wal: &Wal,
+        reading: &wal::Reading,
+    ) -> Result<Value> {
         let mut operations = vec![];
-        for e in &scan.entries {
+        for (n, e) in reading.backlog.entries.iter().enumerate() {
             if let Some(error) = &e.error {
                 return Err(failure(format!(
                     "git-wal-unreadable: {}: {error}",
@@ -97,10 +108,15 @@ impl GitDriver {
                 )));
             }
             if !e.terminal {
-                operations.push(self.inspect_operation(repo, &e.operation_id)?);
+                operations.push(match reading.found.get(n) {
+                    Some(wal::Found::Operation(Some(chain))) => {
+                        chain_facts(wal.repository_identity(), &e.operation_id, chain)
+                    }
+                    _ => self.inspect_operation(repo, &e.operation_id)?,
+                });
             }
         }
-        Ok(json!({"operations":operations,"complete":scan.complete}))
+        Ok(json!({"operations":operations,"complete":reading.backlog.complete}))
     }
     /// Every candidate pin under the operations namespace, read through the
     /// shared ref reader: the direct ones, and separately the symbolic ones, so
@@ -143,25 +159,49 @@ impl GitDriver {
             Err(e) => return Err(e.into()),
         };
         let scan_started = std::time::Instant::now();
-        let scan = wal.scan(bound)?;
+        let reading = wal::Reading::unkept(wal.scan(bound)?);
         let scan_ms = u64::try_from(scan_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let mut listing = self.retained_land_from(repo, &wal, &reading)?;
+        listing["journalEntries"] = json!(reading.backlog.entries.len());
+        listing["scanMs"] = json!(scan_ms);
+        Ok(listing)
+    }
+    /// The retained Land candidates of a reading already made.
+    pub(crate) fn retained_land_from(
+        &self,
+        repo: &RepoHandle,
+        wal: &Wal,
+        reading: &wal::Reading,
+    ) -> Result<Value> {
         let present_pins = self.candidate_pin_names(repo)?;
         let mut candidates = vec![];
-        for e in &scan.entries {
+        for (n, e) in reading.backlog.entries.iter().enumerate() {
             if let Some(error) = &e.error {
                 return Err(failure(format!(
                     "git-wal-unreadable: {}: {error}",
                     e.operation_id
                 )));
             }
-            if !e.terminal || wal.compacted(&e.operation_id)?.is_some() {
+            if !e.terminal {
                 continue;
             }
-            // A chain with no intent record never created a candidate.
-            if !wal.known_id(&e.operation_id)? {
-                continue;
-            }
-            let chain = wal.inspect(&e.operation_id)?;
+            let read;
+            let chain = match reading.found.get(n) {
+                Some(wal::Found::Operation(Some(chain))) => chain,
+                // A ledger entry, a compacted leftover or a directory with no intent.
+                Some(_) => continue,
+                None => {
+                    if wal.compacted(&e.operation_id)?.is_some() {
+                        continue;
+                    }
+                    // A chain with no intent record never created a candidate.
+                    if !wal.known_id(&e.operation_id)? {
+                        continue;
+                    }
+                    read = wal.inspect(&e.operation_id)?;
+                    &read
+                }
+            };
             let OperationKind::Land(land) = &chain.intent().kind else {
                 continue;
             };
@@ -203,12 +243,7 @@ impl GitDriver {
                 "updatedAtMs": updated_at_ms,
             }));
         }
-        Ok(json!({
-            "candidates": candidates,
-            "complete": scan.complete,
-            "journalEntries": scan.entries.len(),
-            "scanMs": scan_ms,
-        }))
+        Ok(json!({"candidates": candidates, "complete": reading.backlog.complete}))
     }
     /// The checkout a scoped commit ran in, found from its intent through this
     /// repository's own topology: Recovery's port sits on the main checkout, the
