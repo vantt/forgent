@@ -3,7 +3,7 @@ contract: plan-v1
 title: "Each verify runs only the tests its change can affect, side by side, with a result per test"
 status: running
 blockedBy: []
-lead: owner-session-d907eb42
+lead: lead:SUPERVISOR
 host: fg-server2-jdp2bv
 footprint:
   - domains/coding/**
@@ -48,7 +48,7 @@ footprint:
   - docs/reading-map.md
   - changelog.d/261229-2303-faster-verify-by-better-test-selection.md
   - plans/261229-2303-faster-verify-by-better-test-selection/**
-base: 914dae3872
+base: 914dae38727755d174686f913be5881110c14699
 source:
   - plans/discussions/ds-manamp7ukt-land-queue/DISCUSSION.md
   - p-ly3lpnt4xk
@@ -213,7 +213,7 @@ that need the activated release.
 | New thing | Model row | Note |
 |---|---|---|
 | Adapter contract and the declared adapter | coding-pack | at: domains/coding/rust/src/test/adapter.rs; survivor: coding-pack; retired: domains/coding/rust/src/test/toolchain.rs |
-| Result store, fingerprint, five outcomes | coding-pack | at: domains/coding/rust/src/test/store.rs; survivor: coding-pack; retired: domains/coding/rust/src/test/depmap.rs |
+| Result store, fingerprint, five outcomes | coding-pack | at: domains/coding/rust/src/test/store.rs (no row in the SQL door, whose scan skips `test/` directories); survivor: coding-pack; retired: domains/coding/rust/src/test/depmap.rs |
 | SQL in the coding pack | sql-on-store-data | one more allowed path with its reason: test results are a cache, not store data |
 | Failing tests in the check report | host-runtime | at: packages/host-runtime/rust/src/verify_contract.rs; survivor: `mark_origins`; retired: the log readers of `release.rs` |
 | Moments and their default orders | coding-pack | at: domains/coding/rust/src/checks.rs; extends the existing reader |
@@ -262,8 +262,13 @@ Standing rule.
 
 ### Split
 
-One land for all code, with no configuration change; one follow-up after every machine has activated the release. The old
-and new release share main in between, and only old forms kept in the code make that safe.
+Two lands for the code, with no configuration change (owner, 2026-12-30): land 1 after phase 8 (phases 1-8, the first
+usable state), land 2 after phase 12. Before land 1: the old-release compatibility check of phase 10 (`release_mix_`), a
+full recording run on this repository showing verify is not slower, and a full `fgos coding verify`; a failed gate means no
+land. The owner approved (2026-12-30 22:45) activating the release on this machine right after a clean land 1.
+
+One follow-up after every machine has activated the release. The old and new release share main in between, and only old
+forms kept in the code make that safe.
 
 ## The follow-up, after activation
 
@@ -343,3 +348,16 @@ Windows; configuration of projects on other machines; the state of fg-server2.
   older release.
 - After follow-up step 4: an older release can no longer judge new trees; go back only by reverting step 4 first.
 - On the plan branch, phase merges are reverted in reverse order.
+
+## Delivered 2026-12-31: option A (owner approval)
+
+The speed investigation replaced phase 8 as the way to speed: Rust tests run side by side under nextest at 24 on the released
+selection. Landed 381b7a0dd9 (code) and 0426a768fe (config); release e0cfa37602e3 activated here; fg-server activated by the
+owner. Full Rust suite on this machine: 837 s with nextest, 2583 s with cargo test in the same day release check. Phases 7-8
+are stopped and kept on the local branches p07 and p08; 9 and 10 are deferred. Next (not yet approved): option B of
+reports/speed-investigation/result.md.
+
+## Owner decisions, 2027-01-01
+
+- Finish the plan in full (all 20 criteria).
+- Phase 8 (answer "A" in chat): input lists are recorded only by the nightly full run, not by every run; a test with no list is selected by the rule in use today. This narrows criterion 14 ("the harness records input lists on every test run") to the nightly full run. Reason: recording with strace made verify slower (full 1,919 s to 3,208 s; documentation only 210 s to 3,174 s).

@@ -6,9 +6,13 @@
 use fgos_coding::branch_point::BuildEnv;
 use fgos_coding::checks::{ladder, Ladder, Moments};
 use fgos_coding::settings::{Moment, VerifyCheck};
+use fgos_coding::test::outcome::{Status, TestResult};
 use fgos_coding::test::run::ChildSpec;
+use fgos_coding::test::store::{self, RunRow};
 use fgos_coding::verify::{render_text, verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
+use fgos_host_runtime::verify_contract::{read_check_report, CheckRead};
 use fgos_process::test_support::Scratch;
+use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,6 +61,23 @@ fn check(name: &str, script: &str) -> VerifyCheck {
     }
 }
 
+/// A report line naming `failing` in the suite `suite`; `whole` says whether that is all of the red.
+fn report_line(suite: &str, failing: &[&str], whole: bool) -> String {
+    let failing: Vec<serde_json::Value> = failing
+        .iter()
+        .map(|name| json!({"adapter": "x", "suite": suite, "classname": "", "name": name}))
+        .collect();
+    json!({"testsRun": 1, "failing": failing, "namesAreWholeFailure": whole}).to_string()
+}
+
+/// A shell command that writes the check's report, naming `failing` as the whole of its red.
+fn report(failing: &[&str]) -> String {
+    format!(
+        "printf '%s\\n' '{}' >> \"$FGOS_VERIFY_REPORT\"",
+        report_line("s", failing, true)
+    )
+}
+
 /// A list without moments: every check is a group of its own.
 fn run(repo: &Path, base: &str, checks: &[VerifyCheck], nested: bool) -> Result<Verified, String> {
     let ladder = Ladder {
@@ -97,6 +118,18 @@ fn run_with_env(
     nested: bool,
     build_env: &BuildEnv,
 ) -> Result<Verified, String> {
+    run_handed(repo, base, ladder, nested, build_env, None)
+}
+
+/// [`run_with_env`] with the report the caller hands the verify.
+fn run_handed(
+    repo: &Path,
+    base: &str,
+    ladder: &Ladder,
+    nested: bool,
+    build_env: &BuildEnv,
+    report: Option<&Path>,
+) -> Result<Verified, String> {
     let now = || "2026-12-17T00:00:00.000Z".to_owned();
     let checkout = |path: &Path, tip: &str| {
         git(
@@ -117,10 +150,12 @@ fn run_with_env(
             root: repo,
             main: repo,
             base,
-            moment: "land",
+            moment: "before-land",
+            dirty: false,
             ladder,
             tests_digest: "tests-digest",
             build_env,
+            report,
         },
         &VerifyPorts {
             spawn: &spawn_captured,
@@ -153,14 +188,15 @@ fn a_clean_tree_runs_matching_checks_in_order_and_records_evidence_keyed_by_its_
     assert_eq!(e["testsDigest"], "tests-digest");
     assert_eq!(e["checks"][1]["name"], "two");
     let digest = e["checksDigest"].as_str().unwrap();
+    let path = verified.path.clone().unwrap();
     assert_eq!(
-        verified.path,
+        path,
         repo.join(EVIDENCE_DIR)
             .join(&tree)
             .join(format!("{merge_base}-{}.json", &digest[..12]))
     );
     let written: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&verified.path).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(&written, e);
 }
 
@@ -178,9 +214,10 @@ fn evidence_for_another_base_or_policy_never_replaces_an_earlier_record_of_the_s
     .unwrap();
     assert_ne!(first.path, other_base.path);
     assert_ne!(first.path, other_policy.path);
-    assert_eq!(first.path.parent(), other_base.path.parent());
+    let parent = |v: &Verified| v.path.as_ref().unwrap().parent().map(Path::to_path_buf);
+    assert_eq!(parent(&first), parent(&other_base));
     for verified in [&first, &other_base, &other_policy] {
-        assert!(verified.path.exists());
+        assert!(verified.path.as_ref().unwrap().exists());
     }
 }
 
@@ -291,7 +328,7 @@ fn argvs(ladder: &Ladder) -> Vec<String> {
 #[test]
 fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_checks_replace_it() {
     let (_repo_scratch, repo) = rust_project("[workspace]\n", &[]);
-    let defaults = ladder(&repo, Vec::new(), Moments::land(None)).unwrap();
+    let defaults = ladder(&repo, Vec::new(), Moments::before_land(None)).unwrap();
     let merge_base = git(&repo, &["rev-parse", "main"]);
     let seen = std::cell::RefCell::new(Vec::new());
     let spawn = |spec: &ChildSpec| {
@@ -305,10 +342,12 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             root: &repo,
             main: &repo,
             base: "main",
-            moment: "land",
+            moment: "before-land",
+            dirty: false,
             ladder: &defaults,
             tests_digest: "t",
             build_env: &BuildEnv::default(),
+            report: None,
         },
         &VerifyPorts {
             spawn: &spawn,
@@ -326,12 +365,12 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             "cargo check --locked --workspace --all-targets".to_owned(),
             "cargo clippy --locked --workspace --all-targets -- -D warnings".to_owned(),
             "cargo build --locked --workspace".to_owned(),
-            format!("fgos coding test run --base {merge_base}"),
+            format!("fgos coding test run --base {merge_base} --compile-cache"),
         ]
     );
     assert_eq!(verified.evidence["checks"][3]["name"], "tests");
     let own = vec![check("own", "true")];
-    let declared = ladder(&repo, own.clone(), Moments::land(None)).unwrap();
+    let declared = ladder(&repo, own.clone(), Moments::before_land(None)).unwrap();
     assert_eq!(declared.groups, [own]);
     assert!(declared.proposals.is_empty());
 }
@@ -349,7 +388,7 @@ fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
         .nth(1)
         .and_then(|l| l.trim().strip_prefix("run: "))
         .expect("the cargo clippy step of ci.yml");
-    let clippy = &ladder(&repo, Vec::new(), Moments::land(None))
+    let clippy = &ladder(&repo, Vec::new(), Moments::before_land(None))
         .unwrap()
         .groups[1][0];
     assert_eq!(clippy.name, "clippy");
@@ -359,7 +398,7 @@ fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
 #[test]
 fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_checks() {
     let (_scratch, repo, _) = repo();
-    assert!(ladder(&repo, Vec::new(), Moments::land(None))
+    assert!(ladder(&repo, Vec::new(), Moments::before_land(None))
         .unwrap()
         .groups
         .is_empty());
@@ -368,13 +407,13 @@ fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_
         Err("verify-checks-undeclared".into())
     );
     fs::write(repo.join("package.json"), "{}\n").unwrap();
-    assert!(argvs(&ladder(&repo, Vec::new(), Moments::land(None)).unwrap()).is_empty());
+    assert!(argvs(&ladder(&repo, Vec::new(), Moments::before_land(None)).unwrap()).is_empty());
 }
 
 #[test]
 fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written() {
     let (_bare_scratch, bare) = rust_project("[workspace]\n", &[]);
-    let proposals = ladder(&bare, Vec::new(), Moments::land(None))
+    let proposals = ladder(&bare, Vec::new(), Moments::before_land(None))
         .unwrap()
         .proposals;
     assert_eq!(proposals.len(), 1);
@@ -399,7 +438,7 @@ fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written
     ] {
         let (_repo_scratch, repo) = rust_project(cargo, &extra);
         assert!(
-            ladder(&repo, Vec::new(), Moments::land(None))
+            ladder(&repo, Vec::new(), Moments::before_land(None))
                 .unwrap()
                 .proposals
                 .is_empty(),
@@ -423,8 +462,9 @@ fn every_check_of_a_group_runs_and_a_red_group_stops_the_later_ones() {
     let red = |name: &str| {
         // Red only on the branch (b.txt), so a new red.
         let script = format!(
-            "echo {name} >> {}; test ! -f b.txt || {{ echo 'not ok 1 - x'; exit 1; }}",
-            log.display()
+            "echo {name} >> {}; test ! -f b.txt || {{ {}; exit 1; }}",
+            log.display(),
+            report(&["x"])
         );
         check(name, &script)
     };
@@ -487,19 +527,19 @@ fn a_written_moment_overrides_defaults_by_name_and_warns_about_what_it_leaves_ou
     let own = ladder(
         &repo,
         declared.clone(),
-        Moments::land(groups(&[&["lint", "clippy"], &["tests"]])),
+        Moments::before_land(groups(&[&["lint", "clippy"], &["tests"]])),
     )
     .unwrap();
     assert_eq!(own.groups[0], [declared[1].clone(), declared[0].clone()]);
     assert_eq!(
         own.groups[1][0].run.join(" "),
-        "fgos coding test run --base {base}"
+        "fgos coding test run --base {base} --compile-cache"
     );
     assert_eq!(
         own.warnings,
         [
             "verify.checks: no moment runs \"idle\"",
-            "verify.moments.land: default checks that do not run: check, build",
+            "verify.moments.before-land: default checks that do not run: check, build",
         ]
     );
     assert!(own.proposals.is_empty());
@@ -512,7 +552,7 @@ fn the_default_order_keeps_the_defaults_a_project_did_not_override() {
     let kept = ladder(
         &repo,
         declared.clone(),
-        Moments::land(Some(Moment::Default)),
+        Moments::before_land(Some(Moment::Default)),
     )
     .unwrap();
     let ran: Vec<&str> = kept.groups.iter().map(|g| g[0].name.as_str()).collect();
@@ -520,7 +560,7 @@ fn the_default_order_keeps_the_defaults_a_project_did_not_override() {
     assert_eq!(kept.groups[2], declared);
     assert_eq!(
         kept.groups[0],
-        ladder(&repo, Vec::new(), Moments::land(None))
+        ladder(&repo, Vec::new(), Moments::before_land(None))
             .unwrap()
             .groups[0]
     );
@@ -534,10 +574,13 @@ fn a_moment_naming_an_unknown_check_is_refused() {
     let refused = ladder(
         &repo,
         Vec::new(),
-        Moments::land(groups(&[&["check", "nope"]])),
+        Moments::before_land(groups(&[&["check", "nope"]])),
     )
     .unwrap_err();
-    assert_eq!(refused, "verify.moments.land: no check is named \"nope\"");
+    assert_eq!(
+        refused,
+        "verify.moments.before-land: no check is named \"nope\""
+    );
 }
 
 #[test]
@@ -568,7 +611,7 @@ fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too(
         groups: vec![
             vec![
                 ran("green", "true"),
-                ran("trunk", "echo 'not ok 1 - alpha'; exit 1"),
+                ran("trunk", &format!("{}; exit 1", report(&["alpha"]))),
             ],
             vec![ran("later", "true")],
         ],
@@ -589,28 +632,24 @@ fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too(
         "{text}"
     );
 
-    // Only the branch's run carries a line a passing Rust test's child printed: it is no failing name.
-    let echoed = "echo 'not ok 1 - alpha'; test -f b.txt && printf 'running 1 test\\nnot ok 2 - beta\\n'; exit 1";
-    let ladder = Ladder {
-        groups: vec![vec![check("echoed", echoed)]],
-        ..Ladder::default()
-    };
-    let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
-    assert_eq!(verified.evidence["passed"], true);
-    assert_eq!(verified.evidence["checks"][0]["origin"], "inherited");
-
     // b.txt is only on the branch: green at the branch point, a further failing name, and a red naming nothing.
     for (script, origin) in [
         (
-            "test ! -f b.txt || { echo 'not ok 1 - gone'; exit 1; }",
+            format!("test ! -f b.txt || {{ {}; exit 1; }}", report(&["gone"])),
             "introduced",
         ),
         (
-            "echo 'not ok 1 - alpha'; test -f b.txt && echo 'not ok 2 - beta'; exit 1",
+            format!(
+                "if test -f b.txt; then {}; else {}; fi; exit 1",
+                report(&["alpha", "beta"]),
+                report(&["alpha"])
+            ),
             "introduced",
         ),
-        ("exit 1", "incomplete"),
+        // A check that writes no report is red without names.
+        ("echo 'not ok 1 - alpha'; exit 1".to_owned(), "incomplete"),
     ] {
+        let script = script.as_str();
         let ladder = Ladder {
             groups: vec![vec![check("red", script)], vec![check("later", "true")]],
             ..Ladder::default()
@@ -639,24 +678,34 @@ fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too(
 fn a_red_with_a_part_that_names_no_test_is_never_the_trunks_red() {
     let (_scratch, repo, _log) = repo();
     // One check, two runners: the first fails as on the trunk. b.txt is only on the branch, where the second one
-    // fails without naming a test: a compile error, then a test binary that aborted. The abort leaves cargo's
-    // section open, so the bare `not ok` a later TAP runner prints is not read as a name either.
-    for second in [
-        "echo 'error: could not compile `x` (lib test) due to 1 previous error' >&2",
-        "printf 'running 1 test\\n'; echo 'not ok 1 - x'; printf 'error: test failed, to rerun pass `-p x --lib`\\n\\nCaused by:\\n  process didn\\047t exit successfully: `x` (signal: 6, SIGABRT)\\n' >&2",
-    ] {
-        let script = format!(
-            "printf 'not ok 1 - alpha\\n  ---\\n'; test -f b.txt && {{ {second}; }}; exit 1"
-        );
-        let ladder = Ladder {
-            groups: vec![vec![check("two-runners", &script)]],
-            ..Ladder::default()
-        };
-        let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
-        assert_eq!(verified.evidence["checks"][0]["origin"], "incomplete", "{second}");
-        assert_eq!(verified.evidence["passed"], false, "{second}");
-        assert_eq!(verified.evidence["checks"][0]["failing"], serde_json::json!(["alpha"]));
-    }
+    // fails without naming a test and says so on its report line. The log is never read.
+    let script = format!(
+        "{}; test -f b.txt && echo '{{\"testsRun\":0}}' >> \"$FGOS_VERIFY_REPORT\"; exit 1",
+        report(&["alpha"])
+    );
+    let ladder = Ladder {
+        groups: vec![vec![check("two-runners", &script)]],
+        ..Ladder::default()
+    };
+    let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+    assert_eq!(verified.evidence["checks"][0]["origin"], "incomplete");
+    assert_eq!(verified.evidence["passed"], false);
+    assert_eq!(verified.evidence["checks"][0]["failing"], json!(["alpha"]));
+}
+
+#[test]
+fn a_red_that_ends_in_another_exit_status_than_the_branch_points_is_never_the_trunks_red() {
+    let (_scratch, repo, _log) = repo();
+    // A composite check: the first runner fails as on the trunk; on the branch the second one fails too, writing no
+    // line at all, and the check ends with its status.
+    let script = format!("{}; r=1; test -f b.txt && r=3; exit $r", report(&["alpha"]));
+    let ladder = Ladder {
+        groups: vec![vec![check("two-runners", &script)]],
+        ..Ladder::default()
+    };
+    let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+    assert_eq!(verified.evidence["checks"][0]["origin"], "incomplete");
+    assert_eq!(verified.evidence["passed"], false);
 }
 
 #[test]
@@ -690,12 +739,53 @@ fn a_test_run_side_that_fails_without_naming_a_test_says_so() {
 }
 
 #[test]
+fn moments_by_name_each_pack_moment_has_its_own_default_order() {
+    let (_scratch, repo) = rust_project("[workspace]\n", &[]);
+    let order = |name| {
+        let moment = Moments {
+            name,
+            order: None,
+            old_key: false,
+            others: Vec::new(),
+        };
+        let resolved = ladder(&repo, Vec::new(), moment).unwrap();
+        assert!(resolved.warnings.is_empty(), "{:?}", resolved.warnings);
+        argvs(&resolved)
+    };
+    let tests = "fgos coding test run --scope";
+    assert_eq!(
+        order("after-unit"),
+        [format!("{tests} own --base {{base}}")]
+    );
+    assert_eq!(
+        order("after-phase"),
+        [format!("{tests} affected --base {{base}}")]
+    );
+    let build = [
+        "cargo check --locked --workspace --all-targets",
+        "cargo clippy --locked --workspace --all-targets -- -D warnings",
+        "cargo build --locked --workspace",
+    ];
+    assert_eq!(order("before-land")[..3], build);
+    assert_eq!(
+        order("before-land")[3],
+        "fgos coding test run --base {base} --compile-cache"
+    );
+    assert_eq!(order("before-release")[..3], build);
+    assert_eq!(
+        order("before-release")[3],
+        format!("{tests} all --base {{base}} --compile-cache")
+    );
+}
+
+#[test]
 fn a_named_moment_runs_exactly_its_own_groups_and_has_no_pack_order() {
     let (_scratch, repo) = rust_project("[workspace]\n", &[]);
     let declared = vec![check("own", "true")];
     let quick = Moments {
         name: "quick",
         order: groups(&[&["own"]]),
+        old_key: false,
         others: Vec::new(),
     };
     let ran = ladder(&repo, declared.clone(), quick).unwrap();
@@ -704,6 +794,7 @@ fn a_named_moment_runs_exactly_its_own_groups_and_has_no_pack_order() {
     let bare = Moments {
         name: "quick",
         order: Some(Moment::Default),
+        old_key: false,
         others: Vec::new(),
     };
     let refused = ladder(&repo, declared, bare).unwrap_err();
@@ -714,8 +805,9 @@ fn a_named_moment_runs_exactly_its_own_groups_and_has_no_pack_order() {
 /// `$TOOL_CACHE` holds before it writes there.
 fn cache_probe(log: &Path) -> Ladder {
     let script = format!(
-        "printf 'not ok 1 - alpha\\n'; test -f b.txt || {{ echo \"$TOOL_CACHE\" \"$CARGO_TARGET_DIR\" \
+        "{}; test -f b.txt || {{ echo \"$TOOL_CACHE\" \"$CARGO_TARGET_DIR\" \
          \"$(cat \"$TOOL_CACHE/kept\" 2>/dev/null)\" >> {}; echo seen > \"$TOOL_CACHE/kept\"; }}; exit 1",
+        report(&["alpha"]),
         log.display()
     );
     Ladder {
@@ -877,7 +969,8 @@ fn a_later_warm_run_keeps_the_dependencies_and_builds_the_projects_own_crate_aga
 
     let log = scratch.join("build.log");
     let script = format!(
-        "printf 'not ok 1 - alpha\\n'; test -f b.txt || {cargo} build --offline --color never 2>> {}; exit 1",
+        "{}; test -f b.txt || {cargo} build --offline --color never 2>> {}; exit 1",
+        report(&["alpha"]),
         log.display()
     );
     let ladder = Ladder {
@@ -902,4 +995,270 @@ fn a_later_warm_run_keeps_the_dependencies_and_builds_the_projects_own_crate_aga
     let again = verify();
     assert_eq!(again.evidence["branchPoint"]["warm"], true);
     assert_eq!((compiled("dep"), compiled("own")), (1, 2));
+}
+
+/// A ladder of one check, and the commit the branch point of the fixture repository is.
+fn one_check(repo: &Path, script: &str) -> (Ladder, String) {
+    let ladder = Ladder {
+        groups: vec![vec![check("tests", script)]],
+        ..Ladder::default()
+    };
+    (ladder, git(repo, &["rev-parse", "main"]))
+}
+
+/// Keeps what a run at `commit` said of the test `name`, as a run of the pack does.
+fn keep_result(repo: &Path, commit: &str, clean: bool, name: &str, status: Status) {
+    let run = RunRow {
+        commit: Some(commit.to_owned()),
+        clean,
+        tests: vec![TestResult::new("x", "s", "", name, status)],
+        ..RunRow::default()
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    store::record(repo, &run, 30, now).unwrap();
+}
+
+#[test]
+fn compare_at_base_a_kept_result_of_a_clean_run_there_answers_without_running_it_again() {
+    for (kept, clean, origin, runs) in [
+        (Status::Failed, true, "inherited", 1),
+        (Status::Passed, true, "introduced", 1),
+        (Status::Flaky, true, "introduced", 1),
+        // A run on a tree that was not that commit says nothing of it: the check runs there.
+        (Status::Passed, false, "inherited", 2),
+    ] {
+        let (_scratch, repo, log) = repo();
+        let (ladder, base) = one_check(
+            &repo,
+            &format!(
+                "echo ran >> {}; {}; exit 1",
+                log.display(),
+                report(&["alpha"])
+            ),
+        );
+        keep_result(&repo, &base, clean, "alpha", kept);
+        let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+        assert_eq!(verified.evidence["checks"][0]["origin"], origin, "{kept:?}");
+        let ran = fs::read_to_string(&log).unwrap().lines().count();
+        assert_eq!(ran, runs, "{kept:?} {clean}");
+    }
+
+    // A result of another commit, the branch's own among them, is not one of the branch point.
+    let (_scratch, repo, log) = repo();
+    let (ladder, _) = one_check(
+        &repo,
+        &format!(
+            "echo ran >> {}; {}; exit 1",
+            log.display(),
+            report(&["alpha"])
+        ),
+    );
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    keep_result(&repo, &head, true, "alpha", Status::Passed);
+    let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+    assert_eq!(verified.evidence["checks"][0]["origin"], "inherited");
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 2);
+}
+
+#[test]
+fn compare_at_base_is_handed_the_red_tests_by_name_and_by_full_identity() {
+    let (_scratch, repo, log) = repo();
+    let (ladder, _) = one_check(
+        &repo,
+        &format!(
+            "test -f b.txt || echo \"$FGOS_TEST_ONLY_NAMES $FGOS_TEST_ONLY_IDS\" >> {}; {}; exit 1",
+            log.display(),
+            report(&["alpha"])
+        ),
+    );
+    run_ladder(&repo, "main", &ladder, false).unwrap();
+    let said = fs::read_to_string(&log).unwrap();
+    let (names, ids) = said.trim().split_once(' ').unwrap();
+    assert_eq!(names, r#"["alpha"]"#, "an older runner reads names");
+    let ids: serde_json::Value = serde_json::from_str(ids).unwrap();
+    assert_eq!(
+        ids,
+        json!([{"adapter": "x", "suite": "s", "classname": "", "name": "alpha"}])
+    );
+}
+
+#[test]
+fn compare_at_base_a_flaky_or_missing_test_there_never_makes_the_red_the_trunks() {
+    // Red there by another test, while the branch's red test only passed on its second run.
+    let test = |name: &str| json!({"adapter": "x", "suite": "s", "classname": "", "name": name});
+    let flaky = json!({"testsRun": 2, "failing": [test("beta")], "namesAreWholeFailure": true,
+        "flaky": [test("alpha")]});
+    // A listed test that gave no result there: its other names are not the whole of that red.
+    let missing = report_line("s", &["alpha"], false);
+    for (there, origin) in [(flaky.to_string(), "introduced"), (missing, "incomplete")] {
+        let (_scratch, repo, _log) = repo();
+        let (ladder, _) = one_check(
+            &repo,
+            &format!(
+                "if test -f b.txt; then {}; else printf '%s\\n' '{there}' >> \"$FGOS_VERIFY_REPORT\"; fi; exit 1",
+                report(&["alpha"])
+            ),
+        );
+        let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+        assert_eq!(verified.evidence["checks"][0]["origin"], origin, "{there}");
+        assert_eq!(verified.evidence["passed"], false, "{there}");
+    }
+}
+
+#[test]
+fn evidence_names_the_tests_that_did_not_simply_pass_and_hands_the_totals_on() {
+    let (scratch, repo, _log) = repo();
+    let test = |suite: &str, name: &str| json!({"adapter": "x", "suite": suite, "classname": "", "name": name});
+    let line =
+        |value: serde_json::Value| format!("printf '%s\\n' '{value}' >> \"$FGOS_VERIFY_REPORT\"");
+    let first = json!({"testsRun": 3, "namesAreWholeFailure": true, "missingJudged": true,
+        "skipped": [test("s", "later")], "flaky": [test("s", "shaky")]});
+    let second = json!({"testsRun": 2, "namesAreWholeFailure": true, "missingJudged": true,
+        "skipped": [test("s", "later")], "deferred": [test("slow", "")], "missing": [test("s", "gone")]});
+    let ladder = Ladder {
+        groups: vec![
+            vec![check("one", &line(first))],
+            vec![check("two", &line(second))],
+            vec![check("lint", "true")],
+        ],
+        ..Ladder::default()
+    };
+    let handed = scratch.join("handed");
+    let verified = run_handed(
+        &repo,
+        "main",
+        &ladder,
+        false,
+        &BuildEnv::default(),
+        Some(&handed),
+    )
+    .unwrap();
+    let tests = &verified.evidence["tests"];
+    assert_eq!(tests["ran"], 5);
+    for (kind, name) in [
+        ("skipped", "x s::later"),
+        ("deferred", "x slow"),
+        ("flaky", "x s::shaky"),
+        ("missing", "x s::gone"),
+    ] {
+        assert_eq!(tests[kind], json!({"count": 1, "names": [name]}), "{kind}");
+    }
+    assert_eq!(tests["unreportedChecks"], json!(["lint"]));
+    let text = render_text(&verified);
+    assert!(
+        text.contains("skipped: 1: x s::later\n") && text.contains("missing: 1: x s::gone\n"),
+        "{text}"
+    );
+    let CheckRead::Reported(total) = read_check_report(&handed) else {
+        panic!("no total was handed on");
+    };
+    assert_eq!(total.tests_run, 5);
+    assert_eq!(total.names.skipped.len(), 1);
+    assert_eq!(total.names.missing.len(), 1);
+}
+
+/// [`run_ladder`] at a moment of the caller's, on the tree as it stands when `dirty`.
+fn run_moment(repo: &Path, moment: &str, dirty: bool, script: &str) -> Result<Verified, String> {
+    let ladder = Ladder {
+        groups: vec![vec![check("tests", script)]],
+        ..Ladder::default()
+    };
+    let now = || "2026-12-17T00:00:00.000Z".to_owned();
+    let no_checkout = |_: &Path, _: &str| Err("no checkout here".to_owned());
+    verify(
+        &VerifyInput {
+            root: repo,
+            main: repo,
+            base: "main",
+            moment,
+            dirty,
+            ladder: &ladder,
+            tests_digest: "tests-digest",
+            build_env: &BuildEnv::default(),
+            report: None,
+        },
+        &VerifyPorts {
+            spawn: &spawn_captured,
+            now: &now,
+            nested: false,
+            checks_to_stderr: false,
+            checkout: &no_checkout,
+            remove_checkout: &no_checkout,
+        },
+    )
+    .map_err(|r| r.code.to_owned())
+}
+
+#[test]
+fn an_uncommitted_tree_is_verified_after_a_unit_or_a_phase_under_a_name_of_its_content() {
+    let (_scratch, repo, log) = repo();
+    fs::write(repo.join("a.txt"), "edited\n").unwrap();
+    fs::write(repo.join("new.txt"), "new\n").unwrap();
+    let listed = format!("cat \"$FGOS_VERIFY_CHANGED_FILES\" > {}", log.display());
+    let tree = git(&repo, &["rev-parse", "HEAD^{tree}"]);
+
+    assert_eq!(
+        run_moment(&repo, "after-unit", false, "true").unwrap_err(),
+        "verify-tree-dirty"
+    );
+    assert_eq!(
+        run_moment(&repo, "before-land", true, "true").unwrap_err(),
+        "verify-dirty-moment"
+    );
+
+    let first = run_moment(&repo, "after-unit", true, &listed).unwrap();
+    assert_eq!(fs::read_to_string(&log).unwrap(), "a.txt\nb.txt\nnew.txt\n");
+    assert_eq!(first.evidence["passed"], true);
+    assert_eq!(first.evidence["dirty"], json!(["a.txt", "new.txt"]));
+    let path = first.path.unwrap();
+    assert!(path.exists());
+    assert!(!path.starts_with(repo.join(EVIDENCE_DIR).join(&tree)));
+
+    // Other content, another place.
+    fs::write(repo.join("new.txt"), "newer\n").unwrap();
+    let second = run_moment(&repo, "after-phase", true, "true").unwrap();
+    assert_ne!(second.path.unwrap().parent(), path.parent());
+
+    // A check that changes an already uncommitted file changes the tree it verifies.
+    assert_eq!(
+        run_moment(&repo, "after-unit", true, "echo more >> new.txt").unwrap_err(),
+        "verify-tree-changed"
+    );
+}
+
+#[test]
+fn an_uncommitted_red_on_the_branch_point_commit_is_compared_with_that_commit() {
+    let (_scratch, repo, _log) = repo();
+    git(&repo, &["checkout", "-q", "main"]);
+    fs::write(repo.join("a.txt"), "edited\n").unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    keep_result(&repo, &head, true, "alpha", Status::Failed);
+    let script = format!("{}; exit 1", report(&["alpha"]));
+    let verified = run_moment(&repo, "after-unit", true, &script).unwrap();
+    assert_eq!(verified.evidence["checks"][0]["origin"], "inherited");
+}
+
+#[test]
+fn a_unit_verify_that_cannot_write_its_evidence_or_make_a_checkout_still_answers() {
+    let (_scratch, repo, _log) = repo();
+    // A file where the evidence directory goes, as a worker that may not write there.
+    fs::create_dir_all(repo.join(".fgos/runtime/coding")).unwrap();
+    fs::write(repo.join(EVIDENCE_DIR), "").unwrap();
+    let verified = run_moment(&repo, "after-unit", false, "true").unwrap();
+    assert_eq!(verified.evidence["passed"], true);
+    assert_eq!(verified.path, None);
+    assert!(verified.notes[0].starts_with("no evidence written: "));
+
+    let red = format!("{}; exit 1", report(&["alpha"]));
+    let verified = run_moment(&repo, "after-phase", false, &red).unwrap();
+    assert_eq!(verified.evidence["passed"], false);
+    assert!(verified
+        .notes
+        .iter()
+        .any(|n| n.contains("no checkout here")));
+
+    assert_eq!(
+        run_moment(&repo, "before-land", false, "true").unwrap_err(),
+        "verify-evidence-unwritable"
+    );
 }

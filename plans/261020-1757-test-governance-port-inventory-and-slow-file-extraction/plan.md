@@ -21,9 +21,6 @@ footprint:
   - test/intake/**
   - test/architecture.test.mjs
   - test/suite-baseline.json
-lead: lead:SUPERVISOR
-host: fg-server2-jdp2bv
-base: d942ddd3f5dfc538e7ecab6ad9d14d2b3800f7d7
 tags: [test, governance, cleanup]
 created: 2026-10-20
 ---

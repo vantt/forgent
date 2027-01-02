@@ -12,7 +12,8 @@ use fgos_execution_engine::unit_run::verify::{
 use fgos_git::{DiffScope, DiffSides, GitDriver, Ignored, Oid, Submodules, TrunkFact, Untracked};
 use fgos_holder_lock::Handle;
 use fgos_host_runtime::verify_contract::{
-    read_report, BASE_ENV, CHANGED_FILES_ENV, REPORT_ENV, SCOPE_ENV, UNIT_SCOPE, WAIT_FILE_ENV,
+    read_report, AFTER_UNIT_MOMENT, BASE_ENV, CHANGED_FILES_ENV, MOMENT_ENV, REPORT_ENV, SCOPE_ENV,
+    UNIT_SCOPE, WAIT_FILE_ENV,
 };
 
 /// The most output a verify command keeps (`maxBuffer`, 10 MiB).
@@ -83,6 +84,7 @@ impl Offer {
         let path = |p: &Path| p.to_string_lossy().into_owned();
         let mut env = vec![
             (SCOPE_ENV.to_owned(), UNIT_SCOPE.to_owned()),
+            (MOMENT_ENV.to_owned(), AFTER_UNIT_MOMENT.to_owned()),
             (BASE_ENV.to_owned(), base),
             (
                 CHANGED_FILES_ENV.to_owned(),

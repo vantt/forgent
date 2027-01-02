@@ -4,9 +4,6 @@ title: "Stop fgOS congesting its own machine: one opportunistic sync at a time, 
 status: done
 priority: P0
 blockedBy: []
-lead: head:lead-forgent-261213-0816-stop-s-ba776
-host: fg-server2-jdp2bv
-base: 10c8f8b106c855ab613cee94a3d81bbe17b391c6
 keepOpen:
   - p-pe3zvyr3sk
   - p-7svdtjfsij

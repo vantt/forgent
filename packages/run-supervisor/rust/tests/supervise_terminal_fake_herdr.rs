@@ -799,7 +799,9 @@ fn a_supervisor_killed_after_the_brief_leaves_the_gate_running_and_adopt_release
 fn a_fifo_named_like_a_result_does_not_stop_the_orphaned_gate_from_enforcing_the_hard_ceiling() {
     let herdr = FakeHerdr::new("fifo-ceiling");
     let mut run = terminal_run_with("tfifo", &herdr, "sleep 600", 1_000, |opts| {
-        opts.ceiling_in_ms = 5_500
+        // The brief is typed and the supervisor killed before the ceiling fires. That takes several seconds on a
+        // busy machine, and a ceiling that fires first stops the agent with nothing typed.
+        opts.ceiling_in_ms = 20_000
     });
     let mut supervisor = run.start_with_env(&herdr.env());
 

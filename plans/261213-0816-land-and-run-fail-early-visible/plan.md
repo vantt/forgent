@@ -4,7 +4,6 @@ title: "Land and run fail early, cheaply and visibly; a head is woken when its t
 status: done
 priority: P0
 blockedBy: []
-base: 1ab5d85e5abd9b15c1d8043497507714ce87e384
 created: 2026-12-13
 source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit.md
@@ -46,8 +45,6 @@ footprint:
   - packages/execution/engine/src/unit_run/verify.rs
   - packages/supervision/rust/observe-kinds.json
   - packages/execution/engine/src/unit_run/host.rs
-lead: head:lead-forgent-261213-0816-land-a-24bb6
-host: fg-server2-jdp2bv
 ---
 
 # Land and run fail early, cheaply and visibly; a head is woken when its ticket settles

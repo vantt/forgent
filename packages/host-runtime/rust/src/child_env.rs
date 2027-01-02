@@ -14,6 +14,10 @@ pub const HOST_BIN_VAR: &str = "FGOS_HOST_BIN";
 /// failed at the tip. A test runner that reads it runs only those; one that does not runs everything, as before.
 pub const ONLY_TESTS_VAR: &str = "FGOS_TEST_ONLY_NAMES";
 
+/// Set beside [`ONLY_TESTS_VAR`]: the same tests as a JSON list of full identities, so a runner that reads it runs
+/// only the languages that hold one.
+pub const ONLY_TEST_IDS_VAR: &str = "FGOS_TEST_ONLY_IDS";
+
 /// Removes what the host set for its own children from `command`'s environment: exactly [`HOST_BIN_VAR`].
 pub fn scrub_host_set(command: &mut Command) {
     command.env_remove(HOST_BIN_VAR);

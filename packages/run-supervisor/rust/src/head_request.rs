@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fgos_host_runtime::verify_contract::TestIdentity;
 use fgos_identity::cli_dirs::{claude_config_dir, read_claude_session};
 use fgos_identity::directory::{CliSessionIds, Ids, MailboxIds};
 use fgos_identity::proc_tree::os_process_tree;
@@ -4568,28 +4569,13 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
     fn log_path(&self) -> Option<PathBuf> {
         Some(self.log_file.clone())
     }
-
-    fn log_len(&self) -> u64 {
-        std::fs::metadata(&self.log_file).map_or(0, |m| m.len())
-    }
-
-    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
-        use std::io::{Seek, SeekFrom};
-        let mut file = std::fs::File::open(&self.log_file).ok()?;
-        file.seek(SeekFrom::Start(from)).ok()?;
-        Some(Box::new(std::io::BufReader::new(file)))
-    }
 }
 
-/// The environment that narrows a check to `names`; empty when there are none.
-fn only_tests_env(names: &[String]) -> Vec<(String, String)> {
-    if names.is_empty() {
-        return Vec::new();
-    }
-    vec![(
-        fgos_host_runtime::child_env::ONLY_TESTS_VAR.to_string(),
-        json!(names).to_string(),
-    )]
+/// What one check of the checks-only door is handed: its report file and, when narrowed, the tests to run.
+fn check_env(only: &[TestIdentity], report: &Path) -> Vec<(String, String)> {
+    let mut env = vec![fgos_session_host::release::report_env(report)];
+    env.extend(fgos_session_host::release::only_tests_env(only));
+    env
 }
 
 /// The checks-only door resolves the worktree's committed tip, then reads the recipe and runs an argv in the check
@@ -4603,12 +4589,18 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         fgos_session_host::release::ReleasePorts::recipe(self)
     }
 
-    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
+    fn run(
+        &self,
+        argv: &[String],
+        dir: &Path,
+        only: &[TestIdentity],
+        report: &Path,
+    ) -> Result<i32, String> {
         fgos_session_host::release::ReleasePorts::run_with_env(
             self,
             argv,
             Some(dir),
-            &only_tests_env(only_tests),
+            &check_env(only, report),
         )
     }
 
@@ -4616,14 +4608,14 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        only_tests: &[String],
+        only: &[TestIdentity],
+        reports: &[PathBuf],
     ) -> Vec<Result<i32, String>> {
-        fgos_session_host::release::ReleasePorts::run_side_by_side(
-            self,
-            checks,
-            dir,
-            &only_tests_env(only_tests),
-        )
+        let envs: Vec<_> = reports
+            .iter()
+            .map(|report| check_env(only, report))
+            .collect();
+        fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &envs)
     }
 
     fn environment(&self) -> Option<String> {
@@ -4739,12 +4731,13 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        env: &[(String, String)],
+        envs: &[Vec<(String, String)>],
     ) -> Vec<Result<i32, String>> {
         std::thread::scope(|scope| {
             let running: Vec<_> = checks
                 .iter()
-                .map(|argv| {
+                .zip(envs)
+                .map(|(argv, env)| {
                     scope.spawn(move || {
                         fgos_session_host::release::ReleasePorts::run_with_env(
                             self,

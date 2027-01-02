@@ -332,6 +332,10 @@ scheduler:
       intervalSec: 86400
       switchKey: watcher.enabled
       leavesProcessesRunning: true
+    - name: observer-clock
+      argv: [fgos, mailbox, send, --to, "head:observer-forgent", --wake, "Time to look: run your observer turn."]
+      intervalSec: 900
+      switchKey: watcher.enabled
 # @fgos:doc Whether the end-user docs index is enforced.
 docRegistry:
   # @fgos:doc When true a stale end-user docs index fails the gate; when false it is only reported. Default: false.
@@ -566,11 +570,6 @@ release:
       - fmt
       - --all
       - --check
-  # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
-  # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
-  apply:
-    - fgctl
-    - upgrade
   # @fgos:doc The command that proves the new release works after apply, a list of words; a non-zero exit runs the rollback.
   # @fgos:why [463e2dd9-5202-4500-9923-e64fac5fee59] release probe test/live/head-grant-probe.live.mjs refuses to run without FGOS_HEAD_REQUEST_SOCKET, which the release runner deliberately scrubs from every step (scrub_agent_env), so no release run could ever pass its probe and every apply was rolled back (run c-3998822). The probe is now a smoke run of the activated release reading project state; the live head-grant probe stays a separate proof. Land-machine lead:SUPERVISOR, owner goal: release every handed-over plan.
   probe:

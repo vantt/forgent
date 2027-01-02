@@ -5,8 +5,8 @@
 //
 // Each run checks the tip out anew in a worktree beside the project; the build output lives in that worktree's
 // cargo target directory beside it, so it is reused from run to run.
-// With no change against its own HEAD, `fgos coding test run` runs everything. `--record` renews the map entries of
-// the passing files, so a test file added since the last refresh stops being selected by every change.
+// With no change against its own HEAD, `fgos coding test run` runs everything. `--record` asks the run to record what
+// each test reads: this is the only scheduled run that does, and later runs select by those lists.
 // Only a run that happened is recorded: a tree that could not be set up, or a run that never got to its tests, leaves
 // the tip to be tried again.
 
