@@ -115,7 +115,7 @@ Standing rule.
 
 | item | question |
 |---|---|
-| The row asks for phase 14 step 1 to be re-run, and that step also covers the other machine that runs heads (fg-server2). This plan re-runs it on the machine of the lead only | the approval question |
+| The row asks for phase 14 step 1 to be re-run, and that step also covers the other machine that runs heads (fg-server2). This plan re-runs it on the machine of the lead only | `q-ux6g3wc23w`: approved 2027-01-02 |
 
 ### Split
 
@@ -123,7 +123,8 @@ One phase and one land; the change is one test, and one revert undoes it.
 
 ## Owner questions
 
-The approval question is asked after the reality check; its id is written here.
+- `q-ux6g3wc23w` (approval): the owner chose `Approve` on 2027-01-02, with the item under Beyond the rule. Run frame: dispatches=8,
+  mutatingDispatches=4, rigorFloor=standard.
 
 ## Reality check
 
