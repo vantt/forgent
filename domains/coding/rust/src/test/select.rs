@@ -1,144 +1,346 @@
-//! The selection rules: which test files a set of changes affects and why, which heavy ones are deferred to the full
-//! run, what an old map's selection would have skipped (the audit), and what the recorded runs say.
+//! The selection rules: whether a unit of choice has to run and why, which heavy ones are deferred to the full run,
+//! and what the recorded runs say.
 //!
-//! Nothing is dropped silently: a test the map has never seen is always selected, a changed test file is always
-//! selected, and the reasons are the texts the Node selector printed.
+//! Lists are recorded only by a run that asks for it (the nightly full run), so a unit with no usable list (none kept,
+//! not whole, or naming the whole checkout), or with one whose inputs moved on since, is chosen by the rule that needs no
+//! list: the adapter's reach (for some the crate graph), or the project's dependency map. A kept list only adds to that,
+//! and only a list that holds (usable and recorded with the inputs the checkout has now) leaves out what that rule
+//! would choose.
 
-use super::changes::Change;
+use super::adapter::{Choice, Reached};
+use super::adapters::run_line::SECONDS_KEYS;
+use super::depmap::{self, DepMap};
+use super::fingerprint::{Difference, WorkTree};
+use super::store::KeptList;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 /// A test selected only through a dependency whose recorded cost is at least this many CPU seconds is left to the
 /// full run on main.
 pub const DEFER_OVER_SECONDS: f64 = 20.0;
 
-/// What a change selects: the tests in discovery order, each one's reason, the ones selected only because the map
-/// has never seen them, and how many were left out.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Selection {
-    pub selected: Vec<String>,
-    pub reasons: BTreeMap<String, String>,
-    pub unmapped: Vec<String>,
-    pub untouched: usize,
+/// The entry of a list that names the content of every file, so any change is on it.
+const EVERYTHING: &str = "**";
+
+/// One changed path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    pub path: String,
+    /// The name appeared or went, so the names of its directory changed.
+    pub named: bool,
 }
 
-/// Selects the tests `changes` affect. `rust_crates`: the packages the change rebuilds, `None` for the whole
-/// workspace.
-pub fn select_affected(
-    map_tests: &BTreeMap<String, Vec<String>>,
-    changes: &[Change],
-    all_tests: &[String],
-    rust_crates: Option<&[String]>,
-) -> Selection {
-    let mut paths: Vec<&str> = Vec::new();
-    let mut seen: HashSet<&str> = HashSet::new();
-    for change in changes {
-        if seen.insert(change.path.as_str()) {
-            paths.push(change.path.as_str());
+/// Why a unit has to run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Why {
+    pub text: String,
+    /// Chosen through what it depends on alone, so a heavy one may wait for the full run.
+    pub deferrable: bool,
+    /// Chosen because no list kept of it holds.
+    pub want_of_list: bool,
+}
+
+impl Why {
+    fn new(text: impl Into<String>, deferrable: bool, want_of_list: bool) -> Why {
+        Why {
+            text: text.into(),
+            deferrable,
+            want_of_list,
         }
     }
-    // A file the importer closure added changed only through a module it imports: a dependency, not its own edit.
-    let edited: HashSet<&str> = changes
-        .iter()
-        .filter(|c| c.source != "importer")
-        .map(|c| c.path.as_str())
-        .collect();
-    let mut out = Selection::default();
-    for test in all_tests {
-        let reason = if !map_tests.contains_key(test) {
-            out.unmapped.push(test.clone());
-            Some("not in the dependency map".to_owned())
-        } else if edited.contains(test.as_str()) {
-            Some("the test file itself changed".to_owned())
-        } else if seen.contains(test.as_str()) {
-            Some("imports a changed module".to_owned())
-        } else {
-            map_tests[test].iter().find_map(|dep| {
-                if let Some(package) = dep.strip_prefix("rust:") {
-                    let hit = match rust_crates {
-                        None => true,
-                        Some(crates) if package == "workspace" => !crates.is_empty(),
-                        Some(crates) => crates.iter().any(|c| c == package),
-                    };
-                    return hit.then(|| format!("uses {dep}, which a Rust change rebuilds"));
-                }
-                let hit = if dep.ends_with('/') {
-                    paths.iter().find(|p| p.starts_with(dep.as_str()))
-                } else {
-                    paths.iter().find(|p| **p == dep.as_str())
-                };
-                hit.map(|p| format!("reads {dep}, changed: {p}"))
-            })
+}
+
+/// What the choice of one adapter's units is made from.
+pub struct Facts<'a> {
+    pub changed: &'a [Changed],
+    pub reached: &'a Reached,
+    /// What the adapter joins to the change for a list, by the commit the list was recorded at.
+    pub joined: &'a BTreeMap<Option<String>, Vec<String>>,
+    /// The checkout's files; `None` when they cannot be read.
+    pub tree: Option<&'a WorkTree>,
+    /// The lists kept of the adapter's units, by unit.
+    pub lists: &'a BTreeMap<String, Vec<KeptList>>,
+    /// The newest run, of any branch, in which each unit was red.
+    pub red: &'a BTreeMap<String, i64>,
+    /// What the adapter's runs depend on beside their lists, as it stands now.
+    pub surroundings: Option<&'a str>,
+    /// The adapter's reach answers for a unit no list was kept of.
+    pub covers_without_list: bool,
+    /// The adapter's lists are recorded only by a run that asks for them.
+    pub lists_on_request: bool,
+    /// The dependency map, where the adapter has one and the project has recorded it.
+    pub map: Option<&'a DepMap>,
+}
+
+impl Facts<'_> {
+    /// Whether the change rebuilds what the group `entry` (`<adapter>:<name>`) stands for.
+    fn rebuilds(&self, entry: &str) -> bool {
+        let Some((adapter, group)) = entry.split_once(':') else {
+            return false;
         };
-        if let Some(reason) = reason {
-            out.selected.push(test.clone());
-            out.reasons.insert(test.clone(), reason);
+        if self.reached.unknown.iter().any(|name| name == adapter) {
+            return true;
+        }
+        let answer = self.reached.units.iter().find(|(name, ..)| name == adapter);
+        match answer {
+            None => false,
+            Some((_, None, _)) => true,
+            Some((_, Some(units), _)) => match group {
+                "workspace" => !units.artifacts.is_empty(),
+                group => units.artifacts.iter().any(|name| name == group),
+            },
         }
     }
-    out.untouched = all_tests.len() - out.selected.len();
-    out
+
+    /// Whether `list` does not hold and the change is one whose narrowed reach only a holding list can prove.
+    fn rebuilds_unproven(&self, entry: &str, list: &KeptList) -> bool {
+        entry.split_once(':').is_some_and(|(adapter, _)| {
+            self.reached
+                .whole_without_lists
+                .iter()
+                .any(|name| name == adapter)
+        }) && !self.holds(list)
+    }
+
+    /// The files that reach the change through a link `list` may not hold.
+    fn joined_for(&self, list: &KeptList) -> &[String] {
+        self.joined.get(&list.commit).map_or(&[], Vec::as_slice)
+    }
+
+    /// The first path `list` names of the changed ones and of those joined to them.
+    fn named_in(&self, list: &KeptList) -> Option<String> {
+        // An entry naming everything says nothing where another rule can choose the unit.
+        let falls_back = self.covers_without_list || self.map.is_some();
+        for entry in list.entries.iter().chain(list.inputs.iter().flatten()) {
+            if falls_back && entry == EVERYTHING {
+                continue;
+            }
+            if self.rebuilds(entry) || self.rebuilds_unproven(entry, list) {
+                return Some(format!("uses {entry}, which the change rebuilds"));
+            }
+            let hit = self
+                .changed
+                .iter()
+                .find(|c| Difference::of(&c.path, c.named).touches(entry));
+            if let Some(change) = hit {
+                return Some(format!("reads {entry}, changed: {}", change.path));
+            }
+            let joined = self
+                .joined_for(list)
+                .iter()
+                .find(|path| Difference::of(path, false).touches(entry));
+            if let Some(path) = joined {
+                return Some(format!("reads {entry}, which reaches a change: {path}"));
+            }
+        }
+        None
+    }
+
+    /// Whether every part of `choice` once ran green with all it read known.
+    fn proven(&self, choice: &Choice) -> bool {
+        choice.kept.iter().all(|unit| {
+            self.lists
+                .get(unit)
+                .is_some_and(|lists| lists.iter().any(|list| list.complete))
+        })
+    }
+
+    /// Whether `choice` has a list that holds for each of its parts, so nothing but what those name can reach it.
+    fn held(&self, choice: &Choice) -> bool {
+        !choice.unprovable
+            && choice.kept.iter().all(|unit| {
+                self.lists
+                    .get(unit)
+                    .is_some_and(|lists| lists.iter().any(|list| self.holds(list)))
+            })
+    }
+
+    /// Whether `choice` has, for each of its parts, a list that holds and does not name everything.
+    fn narrowly_held(&self, choice: &Choice) -> bool {
+        !choice.unprovable
+            && choice.kept.iter().all(|unit| {
+                self.lists.get(unit).is_some_and(|lists| {
+                    lists.iter().any(|list| {
+                        let mut named = list.entries.iter().chain(list.inputs.iter().flatten());
+                        named.all(|entry| entry != EVERYTHING) && self.holds(list)
+                    })
+                })
+            })
+    }
+
+    /// Why the map chooses the unit of choice `name`, one without a list that can leave it out; `None` when what it
+    /// touched is not changed.
+    fn mapped(&self, map: &DepMap, name: &str) -> Option<Why> {
+        let Some(deps) = map.tests.get(name) else {
+            return Some(Why::new("not in the dependency map", false, true));
+        };
+        let joined = self.joined.get(&map.sha).map_or(&[][..], Vec::as_slice);
+        if self.reached.files.iter().chain(joined).any(|f| f == name) {
+            return Some(Why::new("imports a changed module", true, true));
+        }
+        let paths = || {
+            let changed = self.changed.iter().map(|c| &c.path);
+            changed.chain(&self.reached.files).chain(joined)
+        };
+        deps.iter().find_map(|dep| {
+            // A group the change rebuilds, and one only a holding list could show it does not.
+            let unproven = dep.split_once(':').is_some_and(|(adapter, _)| {
+                self.reached
+                    .whole_without_lists
+                    .iter()
+                    .any(|n| n == adapter)
+            });
+            if self.rebuilds(dep) || unproven {
+                let text = format!("uses {dep}, which the change rebuilds");
+                return Some(Why::new(text, true, true));
+            }
+            depmap::hit(dep, paths()).map(|path| {
+                let text = format!("reads {dep}, changed: {path}");
+                Why::new(text, true, true)
+            })
+        })
+    }
+
+    /// Whether `unit`, one with a list kept of it, was red and no later run was green with what it reads now.
+    fn is_red(&self, unit: &str) -> bool {
+        self.red.get(unit).is_some_and(|at| {
+            self.lists
+                .get(unit)
+                .is_some_and(|lists| !lists.iter().any(|list| list.run > *at && self.holds(list)))
+        })
+    }
+
+    fn holds(&self, list: &KeptList) -> bool {
+        list.complete
+            && list.surroundings.is_some()
+            && list.surroundings.as_deref() == self.surroundings
+            && self
+                .tree
+                .zip(list.inputs.as_ref())
+                .zip(list.digest.as_ref())
+                .is_some_and(|((tree, inputs), digest)| {
+                    tree.digest(inputs).as_ref() == Some(digest)
+                })
+    }
 }
 
-/// Splits a selection into the tests run now and the heavy ones left to the full run. A test is deferred only when it
-/// is selected through a dependency and its recorded cost is at least `defer_over` seconds; a changed or unseen test
-/// always runs; `defer_over <= 0` defers nothing.
+/// Why the unit of choice `choice` of `adapter` has to run; `None` when it can be left out.
+pub fn why_chosen(adapter: &str, choice: &Choice, facts: &Facts<'_>) -> Option<Why> {
+    if facts.changed.iter().any(|c| c.path == choice.name) {
+        return Some(Why::new("the test file itself changed", false, false));
+    }
+    if let Some(unit) = choice.kept.iter().find(|unit| facts.is_red(unit)) {
+        let text = format!("{unit} was red and has not passed with these inputs since");
+        return Some(Why::new(text, false, false));
+    }
+    let kept = || {
+        // Every list kept of a suite of it: also of one that no build of this checkout names.
+        facts
+            .lists
+            .iter()
+            .filter(|(unit, _)| holds_suite(choice, unit))
+            .flat_map(|(_, lists)| lists)
+    };
+    // Where a map exists it stands for the lists that cannot leave the unit out.
+    let map = facts.map.filter(|_| !facts.narrowly_held(choice));
+    if let Some(why) = map.and_then(|map| facts.mapped(map, &choice.name)) {
+        return Some(why);
+    }
+    if facts.reached.files.contains(&choice.name)
+        || kept().any(|list| facts.joined_for(list).contains(&choice.name))
+    {
+        return Some(Why::new(
+            "imports a changed module",
+            facts.proven(choice),
+            false,
+        ));
+    }
+    let of = |unit: &String| facts.lists.get(unit).map_or(&[][..], Vec::as_slice);
+    // The first path a kept list of it names says more than the adapter's answer for the whole change.
+    let named = kept().find_map(|list| facts.named_in(list));
+    let answer = facts
+        .reached
+        .units
+        .iter()
+        .find(|(name, ..)| name == adapter);
+    if let Some((_, units, why)) = answer {
+        if units
+            .as_ref()
+            .is_none_or(|u| u.tests.contains(&choice.name))
+        {
+            let text = named.unwrap_or_else(|| format!("the change reaches it ({why})"));
+            return Some(Why::new(text, false, false));
+        }
+    }
+    let unproven = facts
+        .reached
+        .whole_without_lists
+        .iter()
+        .any(|name| name == adapter)
+        && !facts.held(choice);
+    if unproven {
+        let text = "a change to the workspace or to a file of no crate, and no list of it holds to show it is not used";
+        return Some(Why::new(text, false, true));
+    }
+    if let Some(text) = named {
+        // Beside what the map chooses, a list adds a unit that waits like any chosen through what it depends on.
+        let deferrable = map.is_some() || facts.proven(choice);
+        return Some(Why::new(text, deferrable, false));
+    }
+    if facts.covers_without_list || map.is_some() {
+        return None;
+    }
+    for unit in &choice.kept {
+        if !of(unit).iter().any(|list| list.complete) {
+            return Some(Why::new(
+                format!("no complete list of {unit} is kept"),
+                false,
+                true,
+            ));
+        }
+        if !facts.lists_on_request && !of(unit).iter().any(|list| facts.holds(list)) {
+            return Some(Why::new(
+                format!("no complete list of {unit} was recorded with these inputs and tools"),
+                false,
+                true,
+            ));
+        }
+    }
+    None
+}
+
+/// Whether the choice `choice` holds the suite `suite`.
+pub(crate) fn holds_suite(choice: &Choice, suite: &str) -> bool {
+    choice.kept.iter().any(|kept| kept == suite)
+        || suite
+            .strip_prefix(&choice.name)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+}
+
+/// Splits the chosen units into the ones to run now and the heavy ones left to the full run: only one chosen through
+/// what it depends on waits.
 pub fn defer_heavy(
     selected: &[String],
-    reasons: &BTreeMap<String, String>,
+    deferrable: &dyn Fn(&str) -> bool,
     weights: &BTreeMap<String, f64>,
     defer_over: f64,
 ) -> (Vec<String>, Vec<String>) {
-    if defer_over.is_nan() || defer_over <= 0.0 {
-        return (selected.to_vec(), Vec::new());
-    }
-    let must_run = |test: &String| {
-        reasons.get(test).is_some_and(|r| {
-            r.starts_with("the test file itself changed")
-                || r.starts_with("not in the dependency map")
-        })
-    };
-    selected
-        .iter()
-        .cloned()
-        .partition(|test| must_run(test) || weights.get(test).copied().unwrap_or(0.0) < defer_over)
+    selected.iter().cloned().partition(|unit| {
+        !deferrable(unit)
+            || defer_over <= 0.0
+            || weights.get(unit).copied().unwrap_or(0.0) < defer_over
+    })
 }
 
-/// What an old map's selection would have skipped: `selected` what it selects (nothing deferred), `misses` failing
-/// tests outside it, `drift` tests whose new dependencies reach a changed path although the old map did not select
-/// them, each with the reason the new map gives.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AuditSelection {
-    pub selected: Vec<String>,
-    pub misses: Vec<String>,
-    pub drift: Vec<(String, String)>,
-}
-
-pub fn audit_selection(
-    old: &BTreeMap<String, Vec<String>>,
-    new: &BTreeMap<String, Vec<String>>,
-    changes: &[Change],
-    all_tests: &[String],
-    rust_crates: Option<&[String]>,
-    failed: &[String],
-) -> AuditSelection {
-    let before = select_affected(old, changes, all_tests, rust_crates);
-    let chosen: HashSet<&String> = before.selected.iter().collect();
-    let after = select_affected(new, changes, all_tests, rust_crates);
-    AuditSelection {
-        misses: failed
-            .iter()
-            .filter(|t| !chosen.contains(t))
-            .cloned()
-            .collect(),
-        drift: after
-            .selected
-            .iter()
-            .filter(|t| !chosen.contains(t) && new.contains_key(*t))
-            .map(|t| (t.clone(), after.reasons[t].clone()))
-            .collect(),
-        selected: before.selected,
-    }
-}
+/// What a fingerprint does not see, stated beside the numbers on skipping.
+pub const LIMITS: [&str; 6] = [
+    "environment variables other than those an adapter names",
+    "a declared adapter's programs other than those of its list and run commands",
+    "files outside the project, but for the traced test binaries",
+    "a test that aborts only under the trace",
+    "a change made outside the project while a run goes on",
+    "outside the project, even for a traced test binary: a file that appears later where none was found on a search path or under /tmp, the exempt /etc files, whether a directory exists, and a path through /proc",
+];
 
 /// `sorted[min(len - 1, ceil(q * len) - 1)]`, none for an empty list.
 fn quantile(sorted: &[f64], q: f64) -> Option<f64> {
@@ -183,8 +385,9 @@ fn reason_kind(why: &str) -> String {
     out.split(':').next().unwrap_or_default().to_owned()
 }
 
-/// What the run metrics lines say: runs, the share run full and why, wall median and p90, the median selected share
-/// and the deferred files in total.
+/// What the run metrics lines say: runs, the share run full and why, wall median and p90, the median selected share,
+/// the deferred files in total, and of skipping proven tests: the share of the time it would have saved, the runs
+/// over the same inputs and those that answered otherwise.
 pub fn summarize_runs(entries: &[Value]) -> Value {
     let full: Vec<&Value> = entries.iter().filter(|e| e["mode"] == "full").collect();
     let mut kinds: Vec<(String, usize)> = Vec::new();
@@ -199,7 +402,7 @@ pub fn summarize_runs(entries: &[Value]) -> Value {
     let seconds = |v: &Value| v.as_f64().unwrap_or(0.0);
     let mut walls: Vec<f64> = entries
         .iter()
-        .map(|e| seconds(&e["nodeSeconds"]) + seconds(&e["cargoSeconds"]))
+        .map(|e| SECONDS_KEYS.iter().map(|key| seconds(&e[*key])).sum())
         .collect();
     walls.sort_by(f64::total_cmp);
     let mut shares: Vec<f64> = entries
@@ -208,7 +411,17 @@ pub fn summarize_runs(entries: &[Value]) -> Value {
         .map(|e| seconds(&e["counts"]["selected"]) / seconds(&e["counts"]["all"]))
         .collect();
     shares.sort_by(f64::total_cmp);
+    let total = |key: &dyn Fn(&Value) -> &Value| -> u64 {
+        entries.iter().filter_map(|e| key(e).as_u64()).sum()
+    };
+    let saved = total(&|e| &e["wouldSkip"]["millis"]);
+    let timed = total(&|e| &e["wouldSkip"]["totalMillis"]);
+    let share = (timed > 0).then(|| saved as f64 / timed as f64);
     json!({
+        "wouldSkipShare": round(share, 3),
+        "sameInputReruns": total(&|e| &e["sameInputReruns"]),
+        "contradictions": total(&|e| &e["contradictions"]),
+        "limits": LIMITS,
         "runs": entries.len(),
         "fullShare": if entries.is_empty() { Value::Null } else { round(Some(full.len() as f64 / entries.len() as f64), 3) },
         "fullReasons": kinds.iter().map(|(why, count)| json!({"why": why, "count": count})).collect::<Vec<_>>(),
@@ -235,130 +448,20 @@ pub fn read_json_lines(path: &std::path::Path) -> Vec<Value> {
 mod tests {
     use super::*;
 
-    fn map(entries: &[(&str, &[&str])]) -> BTreeMap<String, Vec<String>> {
-        entries
-            .iter()
-            .map(|(t, deps)| (t.to_string(), deps.iter().map(|d| d.to_string()).collect()))
-            .collect()
-    }
-
-    fn changes(paths: &[&str]) -> Vec<Change> {
-        paths
-            .iter()
-            .map(|p| Change::new(p, "M", "committed"))
-            .collect()
-    }
-
-    fn tests(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
-    }
-
     #[test]
-    fn a_change_selects_exactly_the_tests_whose_dependencies_it_touches_and_says_why() {
-        let m = map(&[
-            ("t/a", &["t/a", "scripts/x.mjs"]),
-            ("t/b", &["t/b", "docs/"]),
-            ("t/c", &["t/c", "scripts/y.mjs"]),
-        ]);
-        let all = tests(&["t/a", "t/b", "t/c"]);
-        let got = select_affected(
-            &m,
-            &changes(&["scripts/x.mjs", "docs/a/b.md"]),
-            &all,
-            Some(&[]),
-        );
-        assert_eq!(got.selected, ["t/a", "t/b"]);
-        assert_eq!(
-            got.reasons["t/a"],
-            "reads scripts/x.mjs, changed: scripts/x.mjs"
-        );
-        assert_eq!(got.reasons["t/b"], "reads docs/, changed: docs/a/b.md");
-        assert_eq!(got.untouched, 1);
-        assert!(got.unmapped.is_empty());
-    }
-
-    #[test]
-    fn a_changed_or_unmapped_test_is_always_selected() {
-        let m = map(&[("t/a", &["t/a"]), ("t/b", &["t/b"])]);
-        let all = tests(&["t/a", "t/b", "t/new"]);
-        let mut list = changes(&["t/a"]);
-        list.push(Change::new("t/b", "M", "importer"));
-        let got = select_affected(&m, &list, &all, Some(&[]));
-        assert_eq!(got.reasons["t/a"], "the test file itself changed");
-        assert_eq!(got.reasons["t/b"], "imports a changed module");
-        assert_eq!(got.reasons["t/new"], "not in the dependency map");
-        assert_eq!(got.unmapped, ["t/new"]);
-    }
-
-    #[test]
-    fn a_rust_change_selects_only_tests_using_a_reached_artifact() {
-        let m = map(&[
-            ("t/a", &["t/a", "rust:fgos"]),
-            ("t/b", &["t/b", "rust:fgctl"]),
-            ("t/w", &["t/w", "rust:workspace"]),
-        ]);
-        let all = tests(&["t/a", "t/b", "t/w"]);
-        let reached = tests(&["fgos"]);
-        let got = select_affected(&m, &changes(&["apps/fgos/src/a.rs"]), &all, Some(&reached));
-        assert_eq!(got.selected, ["t/a", "t/w"]);
-        assert_eq!(
-            got.reasons["t/a"],
-            "uses rust:fgos, which a Rust change rebuilds"
-        );
-        let none = select_affected(&m, &changes(&["docs/a.md"]), &all, Some(&[]));
-        assert!(none.selected.is_empty());
-        let whole = select_affected(&m, &changes(&["Cargo.lock"]), &all, None);
-        assert_eq!(whole.selected, ["t/a", "t/b", "t/w"]);
-    }
-
-    #[test]
-    fn a_heavy_dependency_selected_test_is_deferred_and_a_changed_or_unseen_one_runs() {
-        let selected = tests(&["t/heavy", "t/changed", "t/new", "t/light"]);
-        let reasons: BTreeMap<String, String> = [
-            ("t/heavy", "reads x, changed: x"),
-            ("t/changed", "the test file itself changed"),
-            ("t/new", "not in the dependency map"),
-            ("t/light", "reads x, changed: x"),
+    fn a_heavy_unit_waits_only_when_it_was_chosen_through_what_it_depends_on() {
+        let chosen = ["light", "heavy-dependent", "heavy-edited"].map(str::to_owned);
+        let weights = [
+            ("light", 1.0),
+            ("heavy-dependent", 30.0),
+            ("heavy-edited", 30.0),
         ]
+        .map(|(k, v)| (k.to_owned(), v))
         .into_iter()
-        .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .collect();
-        let weights: BTreeMap<String, f64> = [
-            ("t/heavy", 25.0),
-            ("t/changed", 99.0),
-            ("t/new", 99.0),
-            ("t/light", 3.0),
-        ]
-        .into_iter()
-        .map(|(a, b)| (a.to_owned(), b))
-        .collect();
-        let (run, deferred) = defer_heavy(&selected, &reasons, &weights, DEFER_OVER_SECONDS);
-        assert_eq!(run, ["t/changed", "t/new", "t/light"]);
-        assert_eq!(deferred, ["t/heavy"]);
-        let (run, deferred) = defer_heavy(&selected, &reasons, &weights, 0.0);
-        assert_eq!(run, selected);
-        assert!(deferred.is_empty());
-    }
-
-    #[test]
-    fn the_audit_counts_misses_and_drift() {
-        let old = map(&[("t/a", &["t/a", "x"]), ("t/b", &["t/b"])]);
-        let new = map(&[("t/a", &["t/a", "x"]), ("t/b", &["t/b", "x"])]);
-        let all = tests(&["t/a", "t/b", "t/c"]);
-        let got = audit_selection(
-            &old,
-            &new,
-            &changes(&["x"]),
-            &all,
-            Some(&[]),
-            &tests(&["t/b"]),
-        );
-        assert_eq!(got.selected, ["t/a", "t/c"]);
-        assert_eq!(got.misses, ["t/b"]);
-        assert_eq!(
-            got.drift,
-            [("t/b".to_owned(), "reads x, changed: x".to_owned())]
-        );
+        let (run, deferred) = defer_heavy(&chosen, &|unit| unit != "heavy-edited", &weights, 20.0);
+        assert_eq!(run, ["light", "heavy-edited"]);
+        assert_eq!(deferred, ["heavy-dependent"]);
     }
 
     #[test]

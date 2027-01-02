@@ -1,17 +1,20 @@
-//! `fgos coding test` plan, audit and run over real repositories, with the run's children and queue as fakes that
+//! `fgos coding test` plan and run over real repositories, with the run's children and queue as fakes that
 //! record what they were asked (the ports a production run fills with real processes and the `full-suite` lock).
 
+use crate::support::{
+    adapters, args, both, full_plan, git, light_plan, no_pressure, settings, strings, temp, write,
+};
 use fgos_coding::settings::TestSettings;
-use fgos_coding::test::cargo::Affected;
-use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
-use fgos_coding::test::plan::{audit, plan, render_text, Checkout, PlanInput, PlanOutcome};
+use fgos_coding::test::adapter::Unit;
+use fgos_coding::test::adapters::node::FAILED_FILES_ENV;
+use fgos_coding::test::adapters::rust::CompileCache;
+use fgos_coding::test::plan::{plan, render_text, PlanInput, PlanOutcome, Scope};
 use fgos_coding::test::run::{
-    cargo_build_jobs, compile_cache_with, full_suite_queue, run, sccache_version, spawn_child,
-    ChildSpec, CompileCache, Hold, PressureSnapshot, RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT,
-    CARGO_SLOTS, DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV,
+    compile_jobs, full_suite_queue, run, spawn_child, ChildSpec, Hold, PressureSnapshot, RunArgs,
+    RunPorts, Seat, BUILD_SEAT_WAIT, COMPILE_SLOTS, HEAVY_CRATES, HEAVY_FILES, QUEUE_HELD_ENV,
     QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
-use fgos_coding::test::toolchain::{toolchains, Toolchain};
+use fgos_coding::test::seats::TestSeats;
 use fgos_host_runtime::verify_contract::{read_report, Report};
 use fgos_process::facts::{MachinePressure, PressureReading};
 use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
@@ -19,124 +22,43 @@ use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-static DIRS: AtomicUsize = AtomicUsize::new(0);
-
-fn temp(label: &str) -> PathBuf {
-    let dir = fgos_process::test_support::temp_dir().join(format!(
-        "fgos-coding-run-{label}-{}-{}",
-        std::process::id(),
-        DIRS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
-}
-
-fn git(repo: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(["-c", "commit.gpgsign=false"])
-        .args(args)
-        .current_dir(repo)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
-
-fn write(root: &Path, file: &str, text: &str) {
-    let path = root.join(file);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
-
-fn strings(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
-}
-
-/// A repository on `main` (a module, its importer, two tests), a branch `work` that changed the module, and the
-/// map of `main` under `.fgos/runtime` (ignored), or no map.
-fn project(with_map: bool) -> PathBuf {
-    let root = temp("project");
-    git(&root, &["init", "-q", "-b", "main"]);
-    write(&root, ".gitignore", ".fgos/runtime/\n");
-    write(&root, "scripts/lib/a.mjs", "export const a = 1;\n");
-    write(&root, "scripts/b.mjs", "import { a } from './lib/a.mjs';\n");
-    write(&root, "test/a.test.mjs", "import '../scripts/b.mjs';\n");
-    write(&root, "test/c.test.mjs", "\n");
-    git(&root, &["add", "-A"]);
-    git(&root, &["commit", "-q", "-m", "base"]);
-    let sha = git(&root, &["rev-parse", "HEAD"]);
-    if with_map {
-        let stored = depmap::build(
-            &[
-                record("test/a.test.mjs", &["scripts/b.mjs", "scripts/lib/a.mjs"]),
-                record("test/c.test.mjs", &["docs/"]),
-            ],
-            Some(sha),
-            "T0",
-            &BTreeMap::new(),
-        );
-        depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
-    }
-    git(&root, &["checkout", "-q", "-b", "work"]);
-    root
-}
-
-fn record(owner: &str, deps: &[&str]) -> depmap::Record {
-    depmap::Record {
-        owner: owner.into(),
-        deps: strings(deps),
-    }
-}
-
-/// The adapters of a project that uses both languages.
-fn both() -> Vec<Box<dyn Toolchain>> {
-    toolchains(&["rust".to_owned(), "node".to_owned()])
-}
-
-fn checkout<'a>(root: &'a Path, toolchains: &'a [Box<dyn Toolchain>]) -> Checkout<'a> {
-    Checkout {
-        root,
-        graph: &no_graph,
-        toolchains,
-    }
-}
-
-fn no_graph(_: &Path) -> Result<Vec<fgos_coding::test::cargo::Crate>, String> {
-    Ok(Vec::new())
-}
-
 fn plan_of(root: &Path, base: &str) -> PlanOutcome {
-    let weights = BTreeMap::new();
+    let adapters = both();
+    let listed = BTreeMap::from([(
+        "node".to_owned(),
+        vec![Unit {
+            name: "test/a.test.mjs".to_owned(),
+            tests: None,
+        }],
+    )]);
     plan(&PlanInput {
         root,
+        main: root,
         base,
+        scope: Scope::Affected,
         defer_over: 20.0,
-        all_tests: strings(&["test/a.test.mjs", "test/c.test.mjs"]),
-        weights: &weights,
-        map_path: root.join(DEP_MAP_PATH),
-        graph: &no_graph,
-        toolchains: &both(),
+        weights: &BTreeMap::new(),
+        adapters: &adapters,
+        settings: &settings(),
+        listed: &listed,
         named_paths: None,
+        only_names: &[],
+        only_ids: &[],
     })
 }
 
 #[test]
-fn the_plan_runs_everything_with_a_reason_for_a_bad_base_a_missing_map_or_no_change() {
-    let root = project(true);
+fn the_plan_runs_everything_with_a_reason_for_a_bad_base_or_no_change() {
+    let root = temp("project");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, "test/a.test.mjs", "\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
     let bad = plan_of(&root, "no-such-ref");
     assert!(bad.full);
     assert_eq!(
@@ -152,76 +74,6 @@ fn the_plan_runs_everything_with_a_reason_for_a_bad_base_a_missing_map_or_no_cha
         render_text(&none),
         format!("full run: {}\n", none.why.unwrap())
     );
-
-    write(&root, "scripts/lib/a.mjs", "export const a = 2;\n");
-    let selected = plan_of(&root, "main");
-    assert!(!selected.full, "{selected:?}");
-    assert_eq!(selected.selected, ["test/a.test.mjs"]);
-    assert_eq!(
-        selected.reasons["test/a.test.mjs"],
-        "reads scripts/lib/a.mjs, changed: scripts/lib/a.mjs"
-    );
-    assert_eq!(selected.paths, ["scripts/lib/a.mjs"]);
-    assert_eq!(selected.crates, Some(Affected::default()));
-    assert_eq!(selected.rust_why, "no Rust workspace");
-    let json = selected.to_json();
-    assert_eq!(json["untouched"], 1);
-    assert_eq!(json["crates"]["tests"], serde_json::json!([]));
-    assert!(render_text(&selected).starts_with("changed paths: 1; map built at "));
-
-    fs::remove_file(root.join(DEP_MAP_PATH)).unwrap();
-    let missing = plan_of(&root, "main");
-    let why = missing.why.unwrap();
-    assert!(
-        why.starts_with("no readable dependency map at ") && why.ends_with(": ENOENT"),
-        "{why}"
-    );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn the_audit_judges_the_old_map_by_paths_since_its_commit_and_skips_with_a_reason() {
-    let root = project(true);
-    write(&root, "scripts/lib/a.mjs", "export const a = 2;\n");
-    git(&root, &["commit", "-q", "-am", "change"]);
-    let old = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-    let mut new = old.clone();
-    new.tests.insert(
-        "test/c.test.mjs".into(),
-        strings(&["test/c.test.mjs", "scripts/lib/a.mjs"]),
-    );
-    let all = strings(&["test/a.test.mjs", "test/c.test.mjs"]);
-    let head = git(&root, &["rev-parse", "HEAD"]);
-    let failed = strings(&["test/c.test.mjs"]);
-
-    let line = audit(
-        Some(&old),
-        &new,
-        &head,
-        &failed,
-        &all,
-        &checkout(&root, &both()),
-    );
-    assert_eq!(line["changedPaths"], 1, "{line}");
-    assert_eq!(line["selected"], 1);
-    assert_eq!(line["misses"], serde_json::json!(["test/c.test.mjs"]));
-    assert_eq!(
-        line["drift"],
-        serde_json::json!([{"test": "test/c.test.mjs", "via": "reads scripts/lib/a.mjs, changed: scripts/lib/a.mjs"}])
-    );
-    let none = audit(None, &new, &head, &failed, &all, &checkout(&root, &both()));
-    assert_eq!(none["skipped"], "no previous map");
-    let mut nameless = old.clone();
-    nameless.sha = None;
-    let unnamed = audit(
-        Some(&nameless),
-        &new,
-        &head,
-        &failed,
-        &all,
-        &checkout(&root, &both()),
-    );
-    assert_eq!(unnamed["skipped"], "the previous map names no commit");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -233,11 +85,6 @@ impl Drop for Release {
     fn drop(&mut self) {
         self.0.borrow_mut().push("release".into());
     }
-}
-
-/// A machine whose pressure cannot be read.
-fn no_pressure() -> PressureSnapshot {
-    PressureSnapshot::default()
 }
 
 /// The records in the inbox of `root`, taken out of it.
@@ -253,62 +100,6 @@ fn take_inbox(root: &Path) -> Vec<RunRecord> {
             record
         })
         .collect()
-}
-
-fn settings() -> TestSettings {
-    TestSettings {
-        node_run: Some(strings(&["runner", "--flag"])),
-        ..TestSettings::default()
-    }
-}
-
-fn full_plan(tests: usize) -> PlanOutcome {
-    let all: Vec<String> = (0..tests).map(|i| format!("test/t{i}.test.mjs")).collect();
-    PlanOutcome {
-        full: true,
-        why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
-        all_tests: all,
-        paths: vec![],
-        map_sha: None,
-        refreshed_entries: 0,
-        selected: vec![],
-        reasons: BTreeMap::new(),
-        unmapped: vec![],
-        untouched: 0,
-        run: vec![],
-        deferred: vec![],
-        crates: None,
-        rust_why: String::new(),
-    }
-}
-
-fn light_plan(run: &[&str]) -> PlanOutcome {
-    let mut plan = full_plan(3);
-    plan.full = false;
-    plan.why = None;
-    plan.selected = strings(run);
-    plan.run = strings(run);
-    plan.reasons = run
-        .iter()
-        .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
-        .collect();
-    plan.crates = Some(Affected {
-        artifacts: strings(&["one"]),
-        tests: strings(&["one"]),
-    });
-    plan
-}
-
-fn args(record: bool, rest: &[&str]) -> RunArgs {
-    RunArgs {
-        shared: false,
-        base: "main".into(),
-        only: None,
-        record,
-        rest: strings(rest),
-        only_tests: Vec::new(),
-        report: None,
-    }
 }
 
 fn env_of<'a>(spec: &'a ChildSpec, key: &str) -> Option<&'a str> {
@@ -391,12 +182,10 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         root: root.clone(),
         main: root.clone(),
         compile_cache: &compile_cache,
-        toolchains: &both(),
+        seats: &TestSeats::off(),
+        adapters: &both(),
     };
-    assert_eq!(
-        run(&full_plan(120), &args(false, &[]), &settings(), &ports),
-        Ok(0)
-    );
+    assert_eq!(run(&full_plan(120), &args(&[]), &settings(), &ports), Ok(0));
     assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
     let taken = specs.borrow().clone();
     assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), Some("1"));
@@ -424,18 +213,26 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     );
     // The cargo child shares the machine's cores with the other builds the queue admits; a suite-sized run's cargo
     // child builds in the suite seat it holds and takes no build seat.
-    let jobs = cargo_build_jobs().to_string();
+    let jobs = compile_jobs(COMPILE_SLOTS as u64).to_string();
     assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
     assert_eq!(
-        cargo_build_jobs(),
-        (std::thread::available_parallelism().unwrap().get() / CARGO_SLOTS).max(1)
+        compile_jobs(COMPILE_SLOTS as u64),
+        (std::thread::available_parallelism().unwrap().get() / COMPILE_SLOTS).max(1)
     );
     assert_eq!(env_of(&taken[0], "CARGO_BUILD_JOBS"), None);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
     // With the compile cache off the cargo child gets the job bound and nothing else: the run is today's.
+    let own = std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|n| n.parse::<u64>().ok());
+    let parallel = TestSeats::off().wanted("rust", &settings());
+    let threads = own.map_or(parallel, |own| own.min(parallel));
     assert_eq!(
         taken[1].env,
-        [("CARGO_BUILD_JOBS".to_owned(), jobs.clone())],
+        [
+            ("CARGO_BUILD_JOBS".to_owned(), jobs.clone()),
+            ("RUST_TEST_THREADS".to_owned(), threads.to_string()),
+        ],
         "no cache env when the cache is off"
     );
     assert_eq!(*cache_asked.borrow(), 1);
@@ -479,7 +276,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     assert_eq!(
         run(
             &light_plan(&["test/t1.test.mjs"]),
-            &args(false, &["--x"]),
+            &args(&["--x"]),
             &settings(),
             &ports
         ),
@@ -539,25 +336,20 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     // The run line names the sccache version that served the cargo child.
     assert!(lines[0]["cargoCompileCache"].is_null(), "{}", lines[0]);
     assert_eq!(lines[1]["cargoCompileCache"], "0.21.0");
-    assert_eq!(
-        lines[1]["rust"],
-        serde_json::json!({"artifacts": 1, "tests": 1})
-    );
+    assert_eq!(lines[1]["rust"], serde_json::json!({"tests": 1}));
 
-    // A selection of HEAVY_NODE_FILES files and HEAVY_CRATES crates is suite-sized: queued, the runner gets the
+    // A selection of HEAVY_FILES files and HEAVY_CRATES crates is suite-sized: queued, the runner gets the
     // selected files (not the whole suite) and the crates.
-    let files: Vec<String> = (0..HEAVY_NODE_FILES)
+    let files: Vec<String> = (0..HEAVY_FILES)
         .map(|i| format!("test/t{i}.test.mjs"))
         .collect();
     let crates: Vec<String> = (0..HEAVY_CRATES).map(|i| format!("crate-{i}")).collect();
     let mut many = light_plan(&files.iter().map(String::as_str).collect::<Vec<_>>());
-    many.crates = Some(Affected {
-        artifacts: crates.clone(),
-        tests: crates.clone(),
-    });
+    many.adapters[0].units = Some(crates.clone());
+    many.adapters[0].choices = crates.len() + 1;
     log.borrow_mut().clear();
     specs.borrow_mut().clear();
-    assert_eq!(run(&many, &args(false, &[]), &settings(), &ports), Ok(0));
+    assert_eq!(run(&many, &args(&[]), &settings(), &ports), Ok(0));
     assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
     let taken = specs.borrow().clone();
     assert_eq!(
@@ -566,16 +358,16 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
             .iter()
             .filter(|a| a.ends_with(".test.mjs"))
             .count(),
-        HEAVY_NODE_FILES
+        HEAVY_FILES
     );
     assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), Some("1"));
 
     // A few files beside `cargo test --workspace` is the whole workspace on the Rust side: heavy.
     let mut whole = light_plan(&["test/t1.test.mjs"]);
-    whole.crates = None;
+    whole.adapters[0].units = None;
     log.borrow_mut().clear();
     specs.borrow_mut().clear();
-    assert_eq!(run(&whole, &args(false, &[]), &settings(), &ports), Ok(0));
+    assert_eq!(run(&whole, &args(&[]), &settings(), &ports), Ok(0));
     assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
     assert_eq!(
         specs.borrow()[1].args,
@@ -586,8 +378,9 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     take_inbox(&root);
     let node_only = RunArgs {
         shared: false,
+        record: false,
         only: Some("node".into()),
-        ..args(false, &[])
+        ..args(&[])
     };
     log.borrow_mut().clear();
     assert_eq!(run(&whole, &node_only, &settings(), &ports), Ok(0));
@@ -612,7 +405,8 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     specs.borrow_mut().clear();
     let shared = RunArgs {
         shared: true,
-        ..args(false, &[])
+        record: false,
+        ..args(&[])
     };
     assert_eq!(run(&full_plan(120), &shared, &settings(), &ports), Ok(0));
     assert_eq!(*log.borrow(), ["build-seat", "runner", "cargo", "release"]);
@@ -647,13 +441,11 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        seats: &TestSeats::off(),
+        adapters: &both(),
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
-    assert_eq!(
-        run(&plan, &args(false, &["--x"]), &settings(), &ports),
-        Ok(0)
-    );
+    assert_eq!(run(&plan, &args(&["--x"]), &settings(), &ports), Ok(0));
     let calls = calls.borrow();
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[1].args, ["--flag", "test/t1.test.mjs", "--x"]);
@@ -690,9 +482,10 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            seats: &TestSeats::off(),
+            adapters: &both(),
         };
-        assert_eq!(run(&plan, &args(false, &[]), &settings(), &ports), Ok(red));
+        assert_eq!(run(&plan, &args(&[]), &settings(), &ports), Ok(red));
         assert_eq!(*ran.borrow(), 1, "status {red}");
     }
 
@@ -720,14 +513,16 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            seats: &TestSeats::off(),
+            adapters: &both(),
         };
         let asked = RunArgs {
             shared: false,
+            record: false,
             only: Some("rust".into()),
             only_tests: strings(&["m::t"]),
             report: None,
-            ..args(false, &[])
+            ..args(&[])
         };
         let status = run(&plan, &asked, &settings(), &ports).unwrap();
         let line: Value = serde_json::from_str(
@@ -773,67 +568,6 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
 }
 
 #[test]
-fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_records_nothing() {
-    let root = temp("record");
-    let stored = depmap::build(
-        &[
-            record("test/t1.test.mjs", &["old"]),
-            record("test/t2.test.mjs", &["old"]),
-        ],
-        Some("s".into()),
-        "T0",
-        &BTreeMap::new(),
-    );
-    depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
-    let recorded: RefCell<Vec<Option<String>>> = RefCell::new(Vec::new());
-    let spawn = |spec: &ChildSpec| {
-        let record_to = env_of(spec, DEP_RECORD_ENV).map(str::to_owned);
-        recorded.borrow_mut().push(record_to.clone());
-        if let Some(file) = record_to {
-            fs::write(
-                &file,
-                "{\"owner\":\"test/t1.test.mjs\",\"deps\":[\"new\"]}\n{\"owner\":\"test/t2.test.mjs\",\"deps\":[\"new\"]}\n",
-            )
-            .unwrap();
-            let log = env_of(spec, FAILED_FILES_ENV).unwrap();
-            fs::write(
-                log,
-                format!("{}\n", root.join("test/t2.test.mjs").display()),
-            )
-            .unwrap();
-            return 1;
-        }
-        1
-    };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
-    assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
-    let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
-    assert_eq!(map.tests["test/t1.test.mjs"], ["new", "test/t1.test.mjs"]);
-    assert_eq!(map.tests["test/t2.test.mjs"], ["old", "test/t2.test.mjs"]);
-    assert_eq!(map.sha.as_deref(), Some("s"));
-
-    recorded.borrow_mut().clear();
-    let _ = run(&full_plan(3), &args(true, &["--x"]), &settings(), &ports);
-    assert_eq!(
-        recorded.borrow()[0],
-        None,
-        "a full run with runner arguments records nothing"
-    );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
 fn a_metrics_write_that_fails_only_warns() {
     let root = temp("metrics");
     fs::create_dir_all(root.join(RUN_METRICS_PATH)).unwrap();
@@ -849,95 +583,17 @@ fn a_metrics_write_that_fails_only_warns() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        seats: &TestSeats::off(),
+        adapters: &both(),
     };
     assert_eq!(
         run(
             &light_plan(&["test/t1.test.mjs"]),
-            &args(false, &[]),
+            &args(&[]),
             &settings(),
             &ports
         ),
         Ok(0)
-    );
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target() {
-    // No other test drives a red cargo child: the green tests cannot see whether the run line names red targets.
-    let root = temp("cargo-red");
-    write(&root, "Cargo.toml", "");
-    let specs: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
-    let spawn = |spec: &ChildSpec| {
-        specs.borrow_mut().push(spec.clone());
-        if spec.program != "cargo" {
-            return 0;
-        }
-        // The rerun of each named target stays red.
-        let Some(copy) = &spec.stderr_copy else {
-            return 101;
-        };
-        // What cargo writes to stderr when two binaries fail under --no-fail-fast.
-        let stderr = "error: test failed, to rerun pass `-p one --lib`\n\
-                      error: test failed, to rerun pass `-p one --test all`\n\
-                      error: 2 targets failed:\n    `-p one --lib`\n    `-p one --test all`\n";
-        fs::write(copy, stderr).unwrap();
-        101
-    };
-    let queue = |seat: Seat| -> Result<Hold, String> {
-        assert_ne!(seat, Seat::Suite, "a light run takes only a build seat");
-        Ok(Box::new(()))
-    };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    assert_eq!(
-        run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
-        Ok(101)
-    );
-    let cargo = specs.borrow()[0].clone();
-    assert_eq!(cargo.program, "cargo");
-    assert_eq!(cargo.args, ["test", "--no-fail-fast", "-p", "one"]);
-    let line: Value = serde_json::from_str(
-        fs::read_to_string(root.join(RUN_METRICS_PATH))
-            .unwrap()
-            .lines()
-            .last()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(line["cargoStatus"], 101);
-    // Facts that cannot be read are null, never 0, and a red cargo run is no standard run.
-    assert_eq!(
-        line["pressure"],
-        serde_json::json!({"disk": null, "memory": null, "cpu": null})
-    );
-    assert_eq!(
-        line["agents"],
-        serde_json::json!({"start": null, "end": null})
-    );
-    let records = take_inbox(&root);
-    assert_eq!(records.len(), 1, "{records:?}");
-    assert_eq!(
-        (records[0].pressure.disk, records[0].agents.start),
-        (None, None)
-    );
-    assert!(!records[0].standard);
-    assert_eq!(
-        line["cargoFailedTargets"],
-        serde_json::json!(["-p one --lib", "-p one --test all"])
-    );
-    assert!(
-        !cargo.stderr_copy.unwrap().exists(),
-        "the stderr copy is scratch, removed after the run"
     );
     let _ = fs::remove_dir_all(&root);
 }
@@ -968,12 +624,14 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            seats: &TestSeats::off(),
+            adapters: &both(),
         };
         let asked = RunArgs {
             shared: false,
+            record: false,
             report: Some(report.clone()),
-            ..args(false, &[])
+            ..args(&[])
         };
         let plan = light_plan(&["test/t1.test.mjs"]);
         assert_eq!(run(&plan, &asked, &settings(), &ports), Ok(0));
@@ -990,7 +648,7 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
     let empty = temp("nothing");
     let refused = run(
         &full_plan(0),
-        &args(false, &[]),
+        &args(&[]),
         &settings(),
         &RunPorts {
             spawn: &|_| panic!("nothing is declared, so nothing runs"),
@@ -1000,7 +658,8 @@ fn a_run_reports_how_many_tests_ran_for_the_verify_contract_and_a_project_with_n
             root: empty.clone(),
             main: empty.clone(),
             compile_cache: &|| None,
-            toolchains: &both(),
+            seats: &TestSeats::off(),
+            adapters: &both(),
         },
     );
     assert_eq!(refused.unwrap_err().code, "no-tests-declared");
@@ -1057,64 +716,6 @@ fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root()
     let _ = fs::remove_dir_all(&root);
 }
 
-#[test]
-fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run() {
-    let root = temp("no-runner");
-    let spawned = RefCell::new(0);
-    let spawn = |_: &ChildSpec| {
-        *spawned.borrow_mut() += 1;
-        0
-    };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    let refusal = run(
-        &light_plan(&["test/t1.test.mjs"]),
-        &args(false, &[]),
-        &TestSettings::default(),
-        &ports,
-    )
-    .unwrap_err();
-    assert_eq!(refusal.code, "node-runner-undeclared");
-    assert_eq!(*spawned.borrow(), 0);
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
-    let root = temp("no-artifacts");
-    write(&root, "Cargo.toml", "");
-    let spawn = |_: &ChildSpec| -> i32 { panic!("no child may start") };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &both(),
-    };
-    let refusal = run(
-        &light_plan(&["test/t1.test.mjs"]),
-        &args(true, &[]),
-        &settings(),
-        &ports,
-    )
-    .unwrap_err();
-    assert_eq!(refusal.code, "artifacts-undeclared");
-    let _ = fs::remove_dir_all(&root);
-}
-
 const QUEUE_ROLE_ENV: &str = "FGOS_CODING_TEST_QUEUE_ROLE";
 
 /// Takes the production queue in a child of this test binary whose state root is `state`, with `env` added; the
@@ -1131,6 +732,7 @@ fn queue_child(state: &Path, env: &[(&str, &str)]) -> std::process::Child {
         .env("FGOS_STATE_ROOT", state)
         .env_remove(QUEUE_HELD_ENV)
         .env_remove(QUEUE_SWITCH_ENV)
+        .env_remove(fgos_coding::test::seats::SEATS_ENV)
         .stderr(fs::File::create(state.join("stderr")).unwrap());
     for (key, value) in env {
         command.env(key, value);
@@ -1152,7 +754,7 @@ fn wait_for(path: &Path, seconds: u64) -> bool {
 #[test]
 fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     if let Ok(state) = std::env::var(QUEUE_ROLE_ENV) {
-        let _hold = full_suite_queue(Seat::Suite, None).unwrap();
+        let _hold = full_suite_queue(Seat::Suite, COMPILE_SLOTS as u64, None).unwrap();
         fs::write(Path::new(&state).join("taken"), "").unwrap();
         std::thread::sleep(Duration::from_secs(20));
         return;
@@ -1205,6 +807,7 @@ fn seat_child(state: &Path, tag: &str, seat: &str) -> std::process::Child {
         .env("FGOS_STATE_ROOT", state)
         .env_remove(QUEUE_HELD_ENV)
         .env_remove(QUEUE_SWITCH_ENV)
+        .env_remove(fgos_coding::test::seats::SEATS_ENV)
         .stderr(fs::File::create(state.join(format!("stderr-{tag}"))).unwrap())
         .spawn()
         .unwrap()
@@ -1228,7 +831,7 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
                 wait: Duration::from_millis(ms.parse().unwrap()),
             },
         };
-        let _hold = full_suite_queue(seat, None).unwrap();
+        let _hold = full_suite_queue(seat, COMPILE_SLOTS as u64, None).unwrap();
         fs::write(Path::new(state).join(format!("taken-{tag}")), "").unwrap();
         std::thread::sleep(Duration::from_secs(30));
         return;
@@ -1237,8 +840,8 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
     let said = |tag: &str| fs::read_to_string(state.join(format!("stderr-{tag}"))).unwrap();
     let mut children = vec![seat_child(&state, "suite", "suite")];
     assert!(wait_for(&state.join("taken-suite"), 30), "no suite seat");
-    // A held suite seat does not hold the build seats: CARGO_SLOTS - 1 builds start beside it.
-    for k in 1..CARGO_SLOTS {
+    // A held suite seat does not hold the build seats: COMPILE_SLOTS - 1 builds start beside it.
+    for k in 1..COMPILE_SLOTS {
         let tag = format!("b{k}");
         children.push(seat_child(&state, &tag, "30000"));
         assert!(
@@ -1258,7 +861,7 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
     assert!(
         said("over").contains(&format!(
             "waiting for a build slot, {} running",
-            CARGO_SLOTS - 1
+            COMPILE_SLOTS - 1
         )),
         "{}",
         said("over")
@@ -1286,77 +889,6 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
         let _ = child.wait();
     }
     let _ = fs::remove_dir_all(&state);
-}
-
-/// The opt-in compile cache's gate: a missing or pre-0.21 sccache counts as absent; a usable one gets a user-only
-/// cache directory, a server started without `SCCACHE_BASEDIRS` of its own (a base set on the server would win over
-/// each build's own checkout, measured in phase 7), and a cargo env that strips the build's checkout.
-#[cfg(unix)]
-#[test]
-fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_bases() {
-    assert_eq!(sccache_version("sccache 0.21.0\n"), Some([0, 21, 0]));
-    assert_eq!(sccache_version("sccache 0.10.0"), Some([0, 10, 0]));
-    assert_eq!(sccache_version("sccache 1.2.3-beta"), Some([1, 2, 3]));
-    assert_eq!(sccache_version("sccache"), None);
-    assert_eq!(sccache_version("sccache x.y"), None);
-
-    let at = temp("sccache");
-    let fake = |version: &str| {
-        let bin = at.join(format!("sccache-{version}"));
-        let log = at.join(format!("calls-{version}.txt"));
-        let script = format!(
-            "#!/bin/sh\necho \"$1 basedirs=${{SCCACHE_BASEDIRS-unset}} idle=$SCCACHE_IDLE_TIMEOUT\" >> {}\n\
-             case \"$1\" in --version) echo \"sccache {version}\";; esac\nexit 0\n",
-            log.display()
-        );
-        fgos_process::test_support::install_script(&bin, script.as_bytes());
-        (bin, log)
-    };
-    let (root, main) = (at.join("wt"), at.join("main"));
-    for old in ["0.20.9", "0.10.0"] {
-        let (bin, log) = fake(old);
-        let refused = compile_cache_with(&bin, &at.join("dir-old"), &root, &main).unwrap_err();
-        assert!(refused.contains("older than 0.21.0"), "{refused}");
-        assert_eq!(
-            fs::read_to_string(&log).unwrap().lines().count(),
-            1,
-            "only --version ran"
-        );
-        assert!(!at.join("dir-old").exists());
-    }
-
-    let (bin, log) = fake("0.21.0");
-    let dir = at.join("cache-dir");
-    let cache = compile_cache_with(&bin, &dir, &root, &main).unwrap();
-    assert_eq!(cache.version, "0.21.0");
-    let env: BTreeMap<String, String> = cache.env.into_iter().collect();
-    assert_eq!(env["RUSTC_WRAPPER"], bin.display().to_string());
-    assert_eq!(env["CARGO_INCREMENTAL"], "0");
-    assert_eq!(
-        env["SCCACHE_BASEDIRS"],
-        format!("{}:{}", root.display(), main.display())
-    );
-    assert_eq!(env["SCCACHE_DIR"], dir.join("cache").display().to_string());
-    assert_eq!(
-        env["SCCACHE_SERVER_UDS"],
-        dir.join("server.sock").display().to_string()
-    );
-    assert_eq!(env["SCCACHE_IGNORE_SERVER_IO_ERROR"], "1");
-    let idle: u64 = env["SCCACHE_IDLE_TIMEOUT"].parse().unwrap();
-    assert!(idle > 0, "the server always exits when idle");
-    use std::os::unix::fs::PermissionsExt;
-    assert_eq!(
-        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-        0o700,
-        "the cache directory and its socket are the user's own"
-    );
-    assert_eq!(
-        fs::read_to_string(&log).unwrap(),
-        format!(
-            "--version basedirs=unset idle=\n--start-server basedirs=unset idle={idle}\n\
-             --show-stats basedirs=unset idle={idle}\n"
-        )
-    );
 }
 
 /// Owns the narrowed run of a whole plan: the files that quote a failing name, a name pattern for the runner (on the
@@ -1389,17 +921,18 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &both(),
+        seats: &TestSeats::off(),
+        adapters: &both(),
     };
-    let mut plan = full_plan(2);
-    plan.crates = None;
+    let plan = full_plan(2);
     let narrowed = |names: &[&str]| {
         calls.borrow_mut().clear();
         let asked = RunArgs {
             shared: false,
+            record: false,
             only_tests: strings(names),
             report: None,
-            ..args(false, &[])
+            ..args(&[])
         };
         run(&plan, &asked, &settings(), &ports).unwrap();
         calls
@@ -1441,69 +974,6 @@ fn a_whole_run_given_failing_names_runs_only_those_tests() {
     let _ = fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_junit_runner_is_counted_from_its_report_reruns_the_failed_names_once_and_leaves_doctests_to_cargo(
-) {
-    let root = temp("junit-runner");
-    write(&root, "Cargo.toml", "[workspace]\n");
-    let report = root.join("out/junit.xml");
-    fs::create_dir_all(root.join("out")).unwrap();
-    let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            // Relative to the project root, where nextest writes, wherever cargo builds.
-            report: "out/junit.xml".into(),
-        }),
-        ..TestSettings::default()
-    };
-    let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
-    let spawn = |spec: &ChildSpec| {
-        let mut call = vec![spec.program.clone()];
-        call.extend(spec.args.clone());
-        calls.borrow_mut().push(call);
-        if spec.program != "fake-runner" {
-            return 0;
-        }
-        let again = spec.args.iter().any(|a| a == "--exact");
-        let red = if again { "" } else { "<failure/>" };
-        fs::write(
-            &report,
-            format!("<testsuite><testcase name=\"m::t\">{red}</testcase></testsuite>"),
-        )
-        .unwrap();
-        if again {
-            0
-        } else {
-            100
-        }
-    };
-    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
-    let ports = RunPorts {
-        spawn: &spawn,
-        queue: &queue,
-        pressure: &no_pressure,
-        agents: &|| None,
-        root: root.clone(),
-        main: root.clone(),
-        compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
-    };
-    assert_eq!(
-        run(&full_plan(0), &args(false, &[]), &settings, &ports),
-        Ok(0),
-        "green on the second run is flaky, not red"
-    );
-    assert_eq!(
-        *calls.borrow(),
-        [
-            strings(&["fake-runner", "run", "--workspace"]),
-            strings(&["fake-runner", "run", "--workspace", "--", "--exact", "m::t"]),
-            strings(&["cargo", "test", "--no-fail-fast", "--doc", "--workspace"]),
-        ]
-    );
-    let _ = fs::remove_dir_all(&root);
-}
-
 /// Owns the doctest side of a junit runner: `cargo test --doc` takes the runner's own package choice but no name
 /// filter (a doctest name holds spaces, which `--exact` never matches), and a red doctest is named by its own lines,
 /// so it is not reported as a failure without a name.
@@ -1512,10 +982,13 @@ fn doctests_beside_a_junit_runner_follow_its_selection_and_filters() {
     let root = temp("junit-doc");
     write(&root, "Cargo.toml", "[workspace]\n");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let calls: RefCell<Vec<Vec<String>>> = RefCell::new(Vec::new());
@@ -1535,13 +1008,14 @@ fn doctests_beside_a_junit_runner_follow_its_selection_and_filters() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
+        seats: &TestSeats::off(),
+        adapters: &adapters(&["rust"]),
     };
     let mut plan = light_plan(&[]);
     plan.all_tests = Vec::new();
     let asked = RunArgs {
         only_tests: strings(&["src/lib.rs - f (line 3)"]),
-        ..args(false, &[])
+        ..args(&[])
     };
     run(&plan, &asked, &settings, &ports).unwrap();
     assert_eq!(
@@ -1583,10 +1057,13 @@ fn a_junit_rerun_that_stays_red_still_records_the_names_that_passed_as_flaky() {
     let root = temp("junit-flaky");
     write(&root, "Cargo.toml", "[workspace]\n");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let spawn = |spec: &ChildSpec| {
@@ -1614,12 +1091,10 @@ fn a_junit_rerun_that_stays_red_still_records_the_names_that_passed_as_flaky() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
+        seats: &TestSeats::off(),
+        adapters: &adapters(&["rust"]),
     };
-    assert_eq!(
-        run(&full_plan(0), &args(false, &[]), &settings, &ports),
-        Ok(100)
-    );
+    assert_eq!(run(&full_plan(0), &args(&[]), &settings, &ports), Ok(100));
     let lines = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
     let last: serde_json::Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
     assert_eq!(last["cargoRerun"]["flaky"], serde_json::json!(["m::shaky"]));
@@ -1636,10 +1111,13 @@ fn junit_run(
     let root = temp(label);
     write(&root, "Cargo.toml", "[workspace]\n");
     let settings = TestSettings {
-        rust_junit: Some(fgos_coding::settings::JunitRunner {
-            run: strings(&["fake-runner", "run"]),
-            report: "junit.xml".into(),
-        }),
+        tools: fgos_coding::settings::ToolSettings {
+            rust_junit: Some(fgos_coding::settings::JunitRunner {
+                run: strings(&["fake-runner", "run"]),
+                report: "junit.xml".into(),
+            }),
+            ..Default::default()
+        },
         ..TestSettings::default()
     };
     let calls = std::cell::Cell::new(0);
@@ -1668,9 +1146,10 @@ fn junit_run(
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
+        seats: &TestSeats::off(),
+        adapters: &adapters(&["rust"]),
     };
-    let status = run(&full_plan(0), &args(false, &[]), &settings, &ports).unwrap();
+    let status = run(&full_plan(0), &args(&[]), &settings, &ports).unwrap();
     let lines = fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap();
     let last = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
     let _ = fs::remove_dir_all(&root);
@@ -1693,8 +1172,10 @@ fn a_junit_run_cut_short_stays_red_and_is_not_rerun() {
     }
     // A test's own output, indented by the runner, says nothing about the run.
     let echoed = "    warning: 1/2 tests were not run due to signal\n";
-    let (status, calls, _) = junit_run("junit-echo", (RED, echoed, 100), (GREEN, "", 0));
-    assert_eq!((status, calls), (0, 2));
+    // The rerun still happens. This runner gives no list of its tests, so its green clears nothing.
+    let (status, calls, line) = junit_run("junit-echo", (RED, echoed, 100), (GREEN, "", 0));
+    assert_eq!((status, calls), (100, 2));
+    assert!(!line["cargoRerun"].is_null(), "{line}");
 }
 
 /// Owns what clears a junit red: the rerun's report shows every failed name ran and passed.
@@ -1737,13 +1218,14 @@ fn a_narrowed_cargo_run_that_names_a_doctest_runs_the_doctests_unfiltered() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
-        toolchains: &toolchains(&strings(&["rust"])),
+        seats: &TestSeats::off(),
+        adapters: &adapters(&["rust"]),
     };
     let mut plan = light_plan(&[]);
     plan.all_tests = Vec::new();
     let asked = RunArgs {
         only_tests: strings(&["src/lib.rs - f (line 3)"]),
-        ..args(false, &[])
+        ..args(&[])
     };
     assert_eq!(
         run(&plan, &asked, &TestSettings::default(), &ports),
@@ -1774,10 +1256,13 @@ fn a_nextest_runner_the_checkout_cannot_use_falls_back_to_cargo_test() {
     };
     let program_of = |program: String| {
         let settings = TestSettings {
-            rust_junit: Some(fgos_coding::settings::JunitRunner {
-                run: vec![program, "nextest".into(), "run".into()],
-                report: "junit.xml".into(),
-            }),
+            tools: fgos_coding::settings::ToolSettings {
+                rust_junit: Some(fgos_coding::settings::JunitRunner {
+                    run: vec![program, "nextest".into(), "run".into()],
+                    report: "junit.xml".into(),
+                }),
+                ..Default::default()
+            },
             ..TestSettings::default()
         };
         let first: RefCell<Option<String>> = RefCell::new(None);
@@ -1795,12 +1280,10 @@ fn a_nextest_runner_the_checkout_cannot_use_falls_back_to_cargo_test() {
             root: root.clone(),
             main: root.clone(),
             compile_cache: &|| None,
-            toolchains: &toolchains(&strings(&["rust"])),
+            seats: &TestSeats::off(),
+            adapters: &adapters(&["rust"]),
         };
-        assert_eq!(
-            run(&full_plan(0), &args(false, &[]), &settings, &ports),
-            Ok(0)
-        );
+        assert_eq!(run(&full_plan(0), &args(&[]), &settings, &ports), Ok(0));
         let program = first.borrow().clone().unwrap();
         program
     };
@@ -1819,5 +1302,42 @@ fn a_nextest_runner_the_checkout_cannot_use_falls_back_to_cargo_test() {
     );
     assert_eq!(program_of(works.clone()), works);
     assert_eq!(program_of(runner(2)), "cargo", "flags refused");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn evidence_names_the_units_a_plan_deferred_on_its_report_line() {
+    let root = temp("deferred-names");
+    let report = root.join("report");
+    let spawn = |spec: &ChildSpec| {
+        if let Some(file) = env_of(spec, "FGOS_VERIFY_REPORT") {
+            fs::write(file, "{\"testsRun\":1}\n").unwrap();
+        }
+        0
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        seats: &TestSeats::off(),
+        adapters: &both(),
+    };
+    let mut asked = args(&[]);
+    asked.report = Some(report.clone());
+    let mut plan = light_plan(&["test/t1.test.mjs"]);
+    let node = plan.adapters.iter_mut().find(|a| a.name == "node").unwrap();
+    node.deferred = vec!["test/slow.test.mjs".to_owned()];
+    run(&plan, &asked, &settings(), &ports).unwrap();
+    let line: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(
+        line["deferred"],
+        serde_json::json!([{"adapter": "node", "suite": "test/slow.test.mjs", "classname": "", "name": ""}])
+    );
     let _ = fs::remove_dir_all(&root);
 }

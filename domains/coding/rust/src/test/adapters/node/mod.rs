@@ -1,18 +1,30 @@
 //! The Node adapter of test selection: the project's test files (by the globs `verify.tests.node.files` declares),
 //! the import graph of the checkout's JavaScript, and the importers a changed module reaches through an import edge
-//! the recorded map cannot know.
+//! new since the merge base, or since the commit a kept list was recorded at.
 //!
-//! The recorded map says what a test loaded when it was recorded; the import graph says who imports whom now, so a
-//! module that gained an import since the recording still reaches the tests of its importers.
+//! A test's list says what it loaded when it was recorded; the import graph says who imports whom now, so a module
+//! that gained an import still reaches the tests of its importers. Every run records again (`record`), and reads its
+//! results from the runner's JUnit file where the runner writes one (`report`).
 
-use super::changes::{text_at_revision, ReadAt};
-use super::plan::PlanOutcome;
-use super::run::{ChildSpec, RunArgs};
-use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
+pub(crate) mod record;
+pub(crate) mod report;
+pub(crate) mod run;
+
+pub(crate) use run::require_runner;
+pub use run::{DEP_RECORD_ENV, FAILED_FILES_ENV, JUNIT_ENV};
+
 use crate::settings::TestSettings;
+use crate::test::adapter::{
+    Adapter, Inputs, Reach, ReachRequest, ReadyRequest, RunIdentity, RunOutcome, RunRequest, Unit,
+    UnitRecord,
+};
+use crate::test::changes::{text_at_revision, ReadAt};
+use crate::test::depmap::Recorded;
+use crate::test::outcome::TestResult;
+use crate::test::run::Refusal;
 use regex::Regex;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -22,7 +34,7 @@ const SKIP_DIRS: [&str; 4] = ["node_modules", "target", ".git", ".fgos"];
 const EXTENSIONS: [&str; 6] = ["", ".mjs", ".js", ".cjs", "/index.mjs", "/index.js"];
 
 /// importee -> the files that import it by a relative specifier, each list in walk order.
-pub type Importers = BTreeMap<String, Vec<String>>;
+pub(crate) type Importers = BTreeMap<String, Vec<String>>;
 
 /// A relative module specifier in `import ... from`, `import(...)`, `import '...'` and `require(...)`.
 fn specifier() -> &'static Regex {
@@ -36,7 +48,7 @@ fn specifier() -> &'static Regex {
 }
 
 /// Whether `path` is a JavaScript module.
-pub fn is_js(path: &str) -> bool {
+pub(crate) fn is_js(path: &str) -> bool {
     path.ends_with(".mjs") || path.ends_with(".js") || path.ends_with(".cjs")
 }
 
@@ -77,12 +89,19 @@ fn import_bases<'a>(file: &'a str, source: &'a str) -> impl Iterator<Item = Stri
 
 /// Every file under `root` a glob of `globs` matches, repo-relative with `/`, sorted and deduplicated. The walk
 /// starts at each glob's literal prefix and never descends a symlinked directory; a symlinked file is a file.
-pub fn discover_tests(root: &Path, globs: &[String]) -> Vec<String> {
+pub(crate) fn discover_tests(root: &Path, globs: &[String]) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for glob in globs {
         let Ok(glob) = fgos_write_scope::canonicalize(glob) else {
             continue;
         };
+        if !glob.contains('*') {
+            match root.join(&glob).is_file() {
+                true => found.push(glob),
+                false => eprintln!("coding test: verify.tests.node.files names no file: {glob}"),
+            }
+            continue;
+        }
         let start = fgos_write_scope::prefix(&glob);
         let scope = [glob.clone()];
         walk(root, &start, &mut |rel, is_dir| {
@@ -140,13 +159,16 @@ fn js_files(root: &Path) -> Vec<String> {
 }
 
 /// The current import graph of the checkout's JavaScript.
-pub fn importer_graph(root: &Path) -> Importers {
+pub(crate) fn importer_graph(root: &Path) -> Importers {
     let files = js_files(root);
     importer_graph_of(&files, &|rel| std::fs::read_to_string(root.join(rel)).ok())
 }
 
 /// The import graph of `files`, `read` giving each one's text (an unreadable file imports nothing).
-pub fn importer_graph_of(files: &[String], read: &dyn Fn(&str) -> Option<String>) -> Importers {
+pub(crate) fn importer_graph_of(
+    files: &[String],
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Importers {
     let known: HashSet<&str> = files.iter().map(String::as_str).collect();
     let mut importers = Importers::new();
     for file in files {
@@ -167,10 +189,10 @@ pub fn importer_graph_of(files: &[String], read: &dyn Fn(&str) -> Option<String>
     importers
 }
 
-/// `paths` plus the files whose import of them, direct or through other files, the recorded map may not hold. The
+/// `paths` plus the files whose import of them, direct or through other files, the recorded lists may not hold. The
 /// walk goes up the whole importer graph; an importer joins when `is_new(importer, imported)` says that edge is new
-/// since the map was recorded. `paths` come first, then the importers in the order they joined.
-pub fn with_importers(
+/// since the commit compared with. `paths` come first, then the importers in the order they joined.
+pub(crate) fn with_importers(
     paths: &[String],
     importers: &Importers,
     is_new: &dyn Fn(&str, &str) -> bool,
@@ -208,11 +230,11 @@ fn imports_target(file: &str, source: &str, target: &str) -> bool {
 }
 
 /// Answers whether the edge "`importer` imports `imported`" is new.
-pub type EdgeIsNew = Box<dyn Fn(&str, &str) -> bool>;
+pub(crate) type EdgeIsNew = Box<dyn Fn(&str, &str) -> bool>;
 
-/// Whether the edge "`importer` imports `imported`" is new since the map's commit: true when the importer is absent
+/// Whether the edge "`importer` imports `imported`" is new since the commit `read_at` reads: true when the importer is absent
 /// there, did not import that file there, or cannot be read there. No reader (no commit): every edge is new.
-pub fn import_edge_new_since(read_at: Option<ReadAt>) -> EdgeIsNew {
+pub(crate) fn import_edge_new_since(read_at: Option<ReadAt>) -> EdgeIsNew {
     let Some(read_at) = read_at else {
         return Box::new(|_, _| true);
     };
@@ -255,7 +277,7 @@ fn tap_name(printed: &str) -> String {
 
 /// The `--test-name-pattern` arguments that keep the runner to `names`; none (run everything) when there are no
 /// names or one of them is a test file, which the runner reports when a file fails as a whole.
-pub fn name_filters(names: &[String]) -> Vec<String> {
+pub(crate) fn name_filters(names: &[String]) -> Vec<String> {
     if names.iter().any(|name| is_js(name)) {
         return Vec::new();
     }
@@ -309,79 +331,143 @@ fn files_declaring(root: &Path, all: &[String], names: &[String]) -> Vec<String>
     }
 }
 
-pub struct NodeToolchain;
+/// The adapter of the project's Node tests: test files by glob, importers of changed JavaScript, the declared runner.
+#[derive(Default)]
+pub(crate) struct NodeAdapter {
+    /// The input lists of the files of the last run.
+    recorded: RefCell<record::Lists>,
+}
 
-/// The language id of the Node adapter.
-pub const ID: &str = "node";
+/// The name of the Node adapter, its language id.
+pub(crate) const ID: &str = "node";
 
-impl Toolchain for NodeToolchain {
-    fn id(&self) -> &'static str {
+/// The runner arguments of a run: the name filters, the chosen files (a whole run gives the runner none: it runs its
+/// whole suite), then the caller's own.
+fn runner_args(request: &RunRequest<'_>) -> Vec<String> {
+    let filters = name_filters(request.only_tests);
+    let files = match request.units {
+        Some(units) => units.to_vec(),
+        None if filters.is_empty() => Vec::new(),
+        None => files_declaring(request.root, request.listed, request.only_tests),
+    };
+    filters
+        .into_iter()
+        .chain(files)
+        .chain(request.rest.iter().cloned())
+        .collect()
+}
+
+impl Adapter for NodeAdapter {
+    fn name(&self) -> &str {
         ID
     }
 
-    fn discover_tests(&self, root: &Path, settings: &TestSettings) -> Vec<String> {
-        discover_tests(root, &settings.node_files)
+    /// A unit is a test file; the names in it are not known before it runs.
+    fn list(&self, root: &Path, settings: &TestSettings) -> Result<Option<Vec<Unit>>, String> {
+        Ok(Some(
+            discover_tests(root, &settings.tools.node_files)
+                .into_iter()
+                .map(|name| Unit { name, tests: None })
+                .collect(),
+        ))
     }
 
-    fn reach(&self, request: &ReachRequest<'_>) -> Reached {
-        let js: Vec<String> = request.paths.iter().filter(|p| is_js(p)).cloned().collect();
-        let mut importers = Vec::new();
-        if !js.is_empty() {
-            // The map's records already hold every import edge that existed at its commit, so only the importer of
-            // an edge new since then joins the change.
-            let is_new = import_edge_new_since(
-                request
-                    .map_sha
-                    .map(|sha| text_at_revision(request.root, sha)),
-            );
-            for path in with_importers(&js, &importer_graph(request.root), &*is_new) {
-                if !request.paths.contains(&path) {
-                    importers.push(path);
-                }
-            }
-        }
-        Reached {
-            rust: None,
-            importers,
-        }
+    fn surroundings(&self, root: &Path, settings: &TestSettings) -> Option<RunIdentity> {
+        Some(run::surroundings(root, settings))
     }
 
-    fn runs(&self, plan: &PlanOutcome, args: &RunArgs, _root: &Path) -> bool {
-        args.only.as_deref().is_none_or(|only| only == ID)
-            && !plan.all_tests.is_empty()
-            && (plan.full || !plan.run.is_empty())
+    fn run(&self, request: &RunRequest<'_>) -> Result<RunOutcome, Refusal> {
+        let (outcome, recorded) = run::run_node(request, runner_args(request));
+        *self.recorded.borrow_mut() = recorded;
+        Ok(outcome)
     }
 
-    /// The chosen files (a whole run gives the runner none: it runs its whole suite) then the runner arguments.
-    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> Vec<String> {
-        let filters = name_filters(&args.only_tests);
-        let files = if !plan.full {
-            plan.run.clone()
-        } else if filters.is_empty() {
-            Vec::new()
-        } else {
-            files_declaring(root, &plan.all_tests, &args.only_tests)
+    fn build_output(&self) -> &'static [&'static str] {
+        &["**/node_modules"]
+    }
+
+    fn reports_every_unit(&self) -> bool {
+        true
+    }
+
+    fn narrows(&self) -> bool {
+        true
+    }
+
+    fn inputs(&self, _root: &Path, unit: &str, _settings: &TestSettings) -> Inputs {
+        self.recorded
+            .borrow()
+            .complete
+            .get(unit)
+            .map_or(Inputs::Unknown, |list| Inputs::Known(list.clone()))
+    }
+
+    fn records(
+        &self,
+        _root: &Path,
+        _settings: &TestSettings,
+        _results: &[TestResult],
+    ) -> Vec<UnitRecord> {
+        let lists = self.recorded.borrow();
+        let of = |lists: &BTreeMap<String, Vec<String>>, complete| {
+            lists
+                .iter()
+                .map(|(unit, entries)| UnitRecord {
+                    unit: unit.clone(),
+                    entries: entries.clone(),
+                    complete,
+                    compile: false,
+                })
+                .collect::<Vec<_>>()
         };
-        filters
-            .into_iter()
-            .chain(files)
-            .chain(args.rest.iter().cloned())
-            .collect()
+        [of(&lists.complete, true), of(&lists.partial, false)].concat()
     }
 
-    /// The runner over `args`.
-    fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec {
-        let run = request.settings.node_run.clone().unwrap_or_default();
-        ChildSpec {
-            program: run.first().cloned().unwrap_or_default(),
-            args: run.iter().skip(1).cloned().chain(request.args).collect(),
-            env: request.env,
-            cwd: request.root.to_path_buf(),
-            scrub: true,
-            stdout_copy: None,
-            stderr_copy: request.stderr_copy,
-            stdout_to_stderr: false,
+    fn ready(&self, request: &ReadyRequest<'_>) -> Result<(), Refusal> {
+        require_runner(request.settings, request.listed)
+    }
+
+    fn lists_on_request(&self) -> bool {
+        true
+    }
+
+    fn has_map(&self) -> bool {
+        true
+    }
+
+    fn map_entries(&self) -> Recorded {
+        self.recorded.borrow().map.clone()
+    }
+
+    fn reach(&self, request: &ReachRequest<'_>) -> Reach {
+        let base = request.base.map(str::to_owned);
+        let mut joined = self.joined_since(request, &BTreeSet::from([base.clone()]));
+        Reach::Files(joined.remove(&base).unwrap_or_default())
+    }
+
+    // A list recorded at a commit holds every import edge of then, so only the importer of an edge new since joins
+    // the change; with no commit known, every importer does.
+    fn joined_since(
+        &self,
+        request: &ReachRequest<'_>,
+        since: &BTreeSet<Option<String>>,
+    ) -> BTreeMap<Option<String>, Vec<String>> {
+        let js: Vec<String> = request.paths.iter().filter(|p| is_js(p)).cloned().collect();
+        if js.is_empty() {
+            return BTreeMap::new();
         }
+        let graph = importer_graph(request.root);
+        since
+            .iter()
+            .map(|commit| {
+                let read_at = commit
+                    .as_deref()
+                    .map(|sha| text_at_revision(request.root, sha));
+                let mut joined = with_importers(&js, &graph, &*import_edge_new_since(read_at));
+                joined.retain(|path| !request.paths.contains(path));
+                (commit.clone(), joined)
+            })
+            .collect()
     }
 }
 
@@ -430,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn an_importer_joins_only_through_an_edge_new_since_the_maps_commit() {
+    fn an_importer_joins_only_through_an_edge_new_since_the_merge_base() {
         let importers = graph(&[
             ("a.mjs", ""),
             ("b.mjs", "import './a.mjs';"),
@@ -481,6 +567,18 @@ mod tests {
             expected.sort();
         }
         assert_eq!(found, expected);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_test_file_named_by_itself_is_found() {
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-literal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("test")).unwrap();
+        std::fs::write(root.join("test/one.test.mjs"), "").unwrap();
+        let found = discover_tests(&root, &files(&["test/one.test.mjs", "test/gone.test.mjs"]));
+        assert_eq!(found, ["test/one.test.mjs"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

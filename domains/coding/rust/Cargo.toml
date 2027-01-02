@@ -40,10 +40,14 @@ fgos-semantic-search = { path = "../../../packages/semantic-search/rust", featur
 fgos-session-host = { path = "../../../packages/session-host/rust" }
 fgos-write-scope = { path = "../../../packages/write-scope" }
 fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
-# The import-specifier pattern of the Node adapter (src/test/node.rs); already in the workspace lock.
+# The import-specifier pattern of the Node adapter (src/test/adapters/node/mod.rs); already in the workspace lock.
 regex = { version = "=1.13.1", default-features = false, features = ["std"] }
+# The cache of test results (src/test/store.rs), not store data: the store adapter's version and features.
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 serde = { workspace = true }
 sha2 = { workspace = true }
+# The ids git gives content the commit does not hold.
+sha1_smol = "1.0.1"
 # The host's features, so the envelope the pack prints keeps the bytes the host printed.
 serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }
 thiserror = { workspace = true }

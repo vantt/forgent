@@ -2,7 +2,7 @@
   "schema": "git-one-door-declarations.v1",
   "declarations": [
     {
-      "path": "domains/coding/rust/src/test/cargo.rs",
+      "path": "domains/coding/rust/src/test/adapters/rust/mod.rs",
       "siteId": "child_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "class": "configured-binary",
       "reason": "the Rust test runner: cargo test, or the command the project's verify.tests.rust.run names; it is never git",
@@ -156,29 +156,50 @@
       "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     },
     {
-      "path": "domains/coding/rust/src/test/node.rs",
-      "siteId": "child_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
+      "path": "domains/coding/rust/src/test/adapters/node/run.rs",
+      "siteId": "runner_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "class": "configured-binary",
       "reason": "the project's Node test runner, verify.tests.node.run of the main checkout's config (for example node scripts/run-tests.mjs), started by fgos coding test with the chosen test files; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     },
     {
-      "path": "domains/coding/rust/src/test/run.rs",
-      "siteId": "run_body:e38d28406dcdef4a71b80eb5af3f4b09452157e13c8200140b19d60a3e8bc43d",
+      "path": "domains/coding/rust/src/test/adapters/declared.rs",
+      "siteId": "list_tests:628336543107c76cbbac87e6f5cd226e47585e2a8d02bcc1d4d872bfb634f84f",
+      "class": "configured-binary",
+      "reason": "the list command of a declared test adapter, verify.tests.adapters.<name>.list of the main checkout's config, run with no shell by fgos coding test; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
+    },
+    {
+      "path": "domains/coding/rust/src/test/adapters/declared.rs",
+      "siteId": "run:896aad33fd9227cf743dc7fb11e99a3f741be8ff77891ce0e2afc8e0e1238ea8",
+      "class": "configured-binary",
+      "reason": "the run command of a declared test adapter, verify.tests.adapters.<name>.run of the main checkout's config, started by fgos coding test with the chosen tests; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
+    },
+    {
+      "path": "domains/coding/rust/src/test/adapters/rust/run.rs",
+      "siteId": "run_cargo:370a6889427a72b41a415927e748341a4098bee108939b466216fbdf944adf15",
       "class": "configured-binary",
       "reason": "the project's declared verify.tests.rust.run, when it is a nextest runner, asked with --help whether it accepts its own flags before fgos coding test runs it; it is never git",
       "retireWhen": "the scanner follows a program read from verify.tests config"
     },
     {
-      "path": "domains/coding/rust/src/test/run.rs",
-      "siteId": "compile_cache:d964f4857426db16376b15ede470b04c46a695994ed682ded20bb35a5b2aac3f",
+      "path": "domains/coding/rust/src/test/adapters/rust/run.rs",
+      "siteId": "compile_cache:b486350e5f231514bbcc27f31e4bd9820fbc37e993989265167155612a4ee4dd",
       "class": "configured-binary",
-      "reason": "sccache found on the search path when the global-only verify.compileCache is sccache, run bounded with --version, --start-server and --show-stats before the cargo child of fgos coding test; it is never git",
+      "reason": "sccache found on the search path when a run asks for the compile cache and the global-only verify.compileCache allows it, run bounded with --version, --start-server and --show-stats before the cargo child of fgos coding test; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary found on the search path"
     },
     {
+      "path": "domains/coding/rust/src/test/adapters/rust/run.rs",
+      "siteId": "build_only:d8ee2810320c116011d7bb35467280c888d3ef9eb682590813213f924eed163d",
+      "class": "configured-binary",
+      "reason": "cargo, or the project's declared nextest runner from verify.tests.rust.run, building the test binaries before fgos coding test takes its test seats; it is never git",
+      "retireWhen": "the scanner follows a program read from verify.tests config"
+    },
+    {
       "path": "domains/coding/rust/src/verify.rs",
-      "siteId": "verify:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
+      "siteId": "verify:040167155969efaa6c28224508b2a32f22ab6452cb66002aece3c06c086321d9",
       "class": "configured-binary",
       "reason": "a check of verify.checks from the main checkout's config, run by fgos coding verify as its declared argv with no shell, in the worktree and, when red, in a checkout of the merge base; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"

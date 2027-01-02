@@ -1,0 +1,20 @@
+{
+  "request": "Correct the three comments about the CACHEDIR.TAG writer so they say what the code does; only comment lines change.",
+  "slices": [
+    {
+      "id": "correct-the-comments",
+      "objective": "Phase 1 of the plan, acceptance criteria 1 to 4: correct the comment above the writer's test, the doc of write_cachedir_tag and the docs of mark_head_dir and mark_real_dir as the phase file says. Change comment lines only.",
+      "writes": [
+        "packages/git/rust/src/land.rs",
+        "packages/git/rust/tests/land.rs",
+        "packages/distribution/rust/src/targets.rs"
+      ],
+      "verify": "cargo fmt --check -p fgos-git -p fgos-distribution",
+      "dependsOn": [],
+      "inputs": [
+        "plans/270101-1732-cachedir-marker-comments-match-the-code/plan.md",
+        "plans/270101-1732-cachedir-marker-comments-match-the-code/phase-01-correct-the-comments.md"
+      ]
+    }
+  ]
+}

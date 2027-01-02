@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The stale copy of the decisions index becomes a pointer to the live one"
-status: draft
+status: ready
 blockedBy: []
 base: e4ede120194692704fba9136efd961f6460a7cac
 footprint:
