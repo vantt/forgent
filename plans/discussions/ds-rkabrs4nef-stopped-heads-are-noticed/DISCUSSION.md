@@ -25,7 +25,7 @@ discussion: open
 **Acceptance criteria.**
 
 1. [core] Bốn tiêu chí của kế hoạch 1246 giữ nguyên.
-2. [core] Agent trưởng của kế hoạch `done` gọi `session finish` thì phiên được đóng và dọn mà không đọc màn hình. Kế hoạch chưa `done`, việc chạy nền, câu hỏi treo, hoặc worktree của kế hoạch còn thay đổi chưa lên main thì bị từ chối và nêu tên từng thứ. Không đóng được agent khác.
+2. [core] Agent trưởng của kế hoạch `done` gọi `session finish` thì phiên được đóng và dọn mà không đọc màn hình. Kế hoạch chưa `done`, phần chưa `done` hoặc chưa rút, việc chạy nền, câu hỏi treo, hoặc worktree của kế hoạch còn thay đổi chưa lên main thì bị từ chối và nêu tên từng thứ. Không đóng được agent khác.
 3. [core] Sau khi lệnh được nhận, cửa sổ còn mở khoảng 1 phút rồi mới đóng. Skill của agent trưởng nói khi nào gọi lệnh, và in thông báo có biểu tượng chỉ sau khi lệnh được nhận.
 4. [core] Agent trưởng còn việc, đã nghỉ quá thời hạn: lần keeper chạy kế tiếp gửi đúng một thư và không báo giám sát. Thư không tới, hoặc quá thời hạn lần nữa mà agent không có lượt nào, thì có đúng một sự kiện cho kỳ nghỉ đó, tính cả `session-idle` và `idle-nudge`. Một lượt ngắn giữa hai lần keeper chạy được tính là có lượt. Agent chờ chủ, tạm dừng hoặc còn việc chạy nền thì không có thư và không có sự kiện. Thời hạn đọc từ cấu hình, mặc định 300 giây.
 5. [core] Việc chạy nền kết thúc sau khi agent đã dừng lượt mà thư bị rơi: hồ sơ ghi thư không tới, và keeper vẫn gõ agent.
@@ -41,7 +41,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Domain: coding. Sáu vòng ngày 2027-01-02. Nguyên nhân nêu ở vòng 1 đã bị bác và sửa (V1, V2). Chủ đã chốt hướng D1-D4. Hai lượt đọc độc lập đã được xử lý. Trạng thái đích được hỏi duyệt ở câu hỏi của chính thảo luận này.
+Domain: coding. Bảy vòng ngày 2027-01-02. Nguyên nhân nêu ở vòng 1 đã bị bác và sửa (V1, V2). Chủ đã chốt hướng D1-D5. Hai lượt đọc độc lập đã được xử lý. Trạng thái đích được hỏi duyệt ở câu hỏi của chính thảo luận này.
 
 ## 2. Mục tiêu & đề bài
 
@@ -72,6 +72,7 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 | D2 | Ba dòng việc làm trong một kế hoạch: sửa lại kế hoạch 1246, ghi cả ba dòng ở `source` | Lệnh của chủ 2027-01-02, ghi trong lý do `draft` của kế hoạch 1246 |
 | D3 | Agent trưởng tự khai xong bằng `session finish`; code kiểm hồ sơ rồi đóng và dọn. Khi lệnh được nhận, agent in một thông báo nổi bật có biểu tượng làm dòng cuối; việc in nằm trong skill. Đọc màn hình chỉ còn là lưới an toàn | Chủ gợi ý ở vòng 3, đồng ý ở vòng 4, 2027-01-02. Quyền mới: nêu rõ trong câu hỏi duyệt |
 | D4 | Agent trưởng đang nghỉ, còn việc, không có việc chạy nền, không chờ chủ: keeper gõ thẳng nó sau 5 phút, chỉnh được bằng khoá cấu hình riêng. Giám sát chỉ được báo khi thư không tới, hoặc thêm 5 phút nữa mà agent vẫn nằm im | Chủ nêu hướng ở vòng 4, chốt 5 phút ở vòng 5, 2027-01-02. Mốc 5 phút thứ hai là đề xuất, nêu trong câu duyệt |
+| D5 | `session finish` của agent trưởng còn từ chối khi kế hoạch có phần nào chưa `done` hoặc chưa rút; phần đang tạm dừng cũng là chưa xong | Chủ đồng ý ở vòng 7, 2027-01-02. Lệnh ghi kế hoạch `done` chỉ thấy kiểm kế hoạch đã trên main và các dòng việc đóng được, không thấy kiểm các phần (tra nhanh, `apps/fgos/src/wiring/backlog_host.rs`) |
 
 ## 5. Q&A log
 
@@ -83,6 +84,7 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 - 2027-01-02, chủ: đồng ý agent trưởng tự khai xong, in thông báo nổi bật kèm biểu tượng (D3); việc nhắc nếu là tất định thì keeper gõ thẳng agent, không qua giám sát (V11); băn khoăn giám sát ngày càng làm nhiều việc (V12).
 - 2027-01-02, chủ: keeper gõ sau 5 phút (D4; tôi đã khuyên 2 phút).
 - 2027-01-02, vòng 6, người đọc độc lập thứ hai: cửa sổ đóng sau 1 giây nên thông báo không kịp hiện (nhận, đã kiểm `STOP_GRACE`); `session-idle` và `idle-nudge` vẫn báo giám sát (nhận); kiểm worktree của agent trưởng sẽ không kiểm gì (nhận, đã kiểm); một câu hỏi treo làm im agent còn việc (nhận); 5 phút không đúng với nhịp keeper (nhận, ghi ở Giới hạn); D4 đảo lệnh 2026-12-13 (nhận); agent mở bằng tay và kế hoạch có mọi phần đã xong bị sót (nhận); chỗ hẹp hơn dòng việc (nhận). Các sửa đổi này chưa được đọc lại. Không có phép thử nào được chạy.
+- 2027-01-02, vòng 7, chủ hỏi còn bao nhiêu cơ chế phát hiện xong và ai đọc màn hình. Trả lời: tự khai là nguồn khẳng định, hồ sơ để kiểm, màn hình chỉ còn là lưới an toàn khi agent quên khai (đề xuất giữ, nêu trong câu duyệt). Chủ đồng ý cho `session finish` kiểm các phần của kế hoạch (D5). Câu duyệt `q-wcahjkmaji` được thay bằng câu mới.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -92,7 +94,7 @@ Bản đề xuất, chưa được duyệt. Code nói sự thật và chuyển t
 2. **Thư báo việc xong nói thật.** Cả hai chỗ gửi ghi thư đã tới agent hay chỉ nằm chờ, theo cùng các giá trị kế hoạch 1246 dùng.
 3. **Việc chạy nền xong mở một kỳ nghỉ mới**, để lần gõ ở mục 6 chạy lại được sau một thư rơi. Không thêm vòng gửi lại.
 4. **Đo trước khi đụng tới `done`.** Đọc chữ gốc của herdr trên một agent thật đang nghỉ mà bị đọc là "không biết". Nếu là `done` thì coi nó là đang nghỉ và kiểm từng nơi ở V8; nếu không thì bỏ mục này.
-5. **Agent trưởng tự khai xong (D3).** Ghi kế hoạch `done`, gọi `session finish`. Code từ chối và nêu tên nếu kế hoạch chưa `done`, còn việc chạy nền, còn câu hỏi treo, hoặc worktree của kế hoạch (nhánh kế hoạch và các phần) còn thay đổi chưa lên main. Agent trưởng chạy ở thư mục chính nên phải xét các worktree đó, không phải thư mục của phiên; main được đọc bằng `known_trunk`. Được nhận thì cửa sổ ở lại khoảng 1 phút (nay 1 giây) để agent in thông báo và người kịp thấy, rồi code đóng phiên và dọn.
+5. **Agent trưởng tự khai xong (D3).** Ghi kế hoạch `done`, gọi `session finish`. Code từ chối và nêu tên nếu kế hoạch chưa `done`, còn phần nào chưa xong hoặc chưa rút (D5), còn việc chạy nền, còn câu hỏi treo, hoặc worktree của kế hoạch (nhánh kế hoạch và các phần) còn thay đổi chưa lên main. Agent trưởng chạy ở thư mục chính nên phải xét các worktree đó, không phải thư mục của phiên; main được đọc bằng `known_trunk`. Được nhận thì cửa sổ ở lại khoảng 1 phút (nay 1 giây) để agent in thông báo và người kịp thấy, rồi code đóng phiên và dọn.
 6. **Keeper gõ thẳng (D4).** "Còn việc" gồm cả kế hoạch có mọi phần đã xong mà chưa ghi `done`. "Chờ chủ" nghĩa là không còn phần nào làm tiếp được; một câu hỏi treo không làm im agent còn phần khác để làm. Lần keeper chạy đầu tiên sau 5 phút nghỉ thì gửi thư cho chính agent. Chỉ báo giám sát khi thư không tới, hoặc thêm 5 phút nữa mà agent không có lượt nào. Với agent trưởng thuộc luật này, `session-idle` và `idle-nudge` không báo thêm. Thư chỉ nói sự thật; lời dặn làm gì tiếp nằm trong skill (V9).
 7. **Hai dòng việc cũ cần bằng chứng, không cần cơ chế mới.** `p-6uykgsw5m3`: một test ở bước đóng cho agent đã xong còn để lại file `.log`. `p-l3g343fgc6`: một test cho việc chạy nền kết thúc sau khi agent đã dừng lượt.
 
@@ -109,7 +111,7 @@ Bản đề xuất, chưa được duyệt. Code nói sự thật và chuyển t
 ### Stopped heads are noticed {#task-stopped-heads-are-noticed}
 
 - Mục tiêu: §6, trong kế hoạch 1246 được viết lại.
-- Quyết định: D1, D2, D3, D4.
+- Quyết định: D1, D2, D3, D4, D5.
 - Nguồn: `p-izxxegvpuq` (mục 1), `p-6uykgsw5m3` (mục 4, 5 và 7), `p-l3g343fgc6` (mục 2, 3, 6 và 7).
 - Liên quan, không làm ở đây: `p-zudfbjlg6h`, `p-66dwu3t67z`, `p-uakc3mczcz`, `p-e5vp5rab62`.
 - Lệnh kiểm nháp: `cargo test -p fgos-supervision`, `cargo test -p fgos --test supervision_verbs`, rồi `fgos coding verify --base main`.
