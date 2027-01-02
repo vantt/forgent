@@ -91,6 +91,9 @@ pub struct JournalFacts {
 /// counts beside each list stay exact, so the whole document fits one head-request reply.
 pub const STATUS_LIST_LIMIT: usize = 20;
 
+/// How many linked worktrees a status checks at a time.
+const WORKTREES_AT_ONCE: usize = 4;
+
 /// A finished operation chain still on disk, with the journal's own reason it is still there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,28 +180,51 @@ pub fn journal_counts(repo: &RepoHandle) -> Result<JournalFacts, FactError> {
     journal_facts_with(repo, false)
 }
 
-fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts, FactError> {
-    match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(JournalFacts {
-                initialized: false,
-                complete: true,
-                pending_count: 0,
-                retained_bytes: 0,
-                retained_chains: 0,
-                oldest_retained_at_ms: None,
-                ledger_entries: 0,
-                ledger_capacity_warning: false,
-                ledger_bytes: None,
-                ledger_oldest_at_ms: None,
-                ledger_days_left: None,
-                oldest_unresolved: None,
-                errors: Vec::new(),
-                chains: Vec::new(),
-            });
+impl JournalFacts {
+    /// The facts of a repository nothing was ever journalled in.
+    fn absent() -> Self {
+        Self {
+            initialized: false,
+            complete: true,
+            pending_count: 0,
+            retained_bytes: 0,
+            retained_chains: 0,
+            oldest_retained_at_ms: None,
+            ledger_entries: 0,
+            ledger_capacity_warning: false,
+            ledger_bytes: None,
+            ledger_oldest_at_ms: None,
+            ledger_days_left: None,
+            oldest_unresolved: None,
+            errors: Vec::new(),
+            chains: Vec::new(),
         }
-        Err(error) => return Err(plain(error)),
+    }
+}
+
+fn journal_present(repo: &RepoHandle) -> Result<bool, FactError> {
+    match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(plain(error)),
+    }
+}
+
+/// The one verified reading a status answers from; none when the repository has no journal.
+fn status_journal(repo: &RepoHandle) -> Result<Option<(Wal, wal::Reading)>, FactError> {
+    if !journal_present(repo)? {
+        return Ok(None);
+    }
+    let journal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem).map_err(plain)?;
+    let reading = journal
+        .scan_keeping_chains(crate::wal::WAL_SCAN_BOUND)
+        .map_err(plain)?;
+    Ok(Some((journal, reading)))
+}
+
+fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts, FactError> {
+    if !journal_present(repo)? {
+        return Ok(JournalFacts::absent());
     }
     let journal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem).map_err(plain)?;
     let scan = if per_chain {
@@ -207,41 +233,56 @@ fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts
         journal.scan_counts(crate::wal::WAL_SCAN_BOUND)
     }
     .map_err(plain)?;
+    let reading = wal::Reading::unkept(scan);
+    Ok(journal_facts_from(&journal, &reading, per_chain))
+}
+
+fn journal_facts_from(journal: &Wal, reading: &wal::Reading, per_chain: bool) -> JournalFacts {
+    let scan = &reading.backlog;
     let now_ms = unix_millis(std::time::SystemTime::now()) as u64;
     let ledger_oldest_at_ms = scan.oldest_ledger.map(|time| unix_millis(time) as u64);
     let mut chains = Vec::new();
     if per_chain && scan.retained_terminal > 0 && scan.complete {
         // Only the newest finished chains are read: a chain that will not be listed costs one directory stat,
         // not a read. A chain that cannot be read already shows in the scan's errors.
-        let mut finished: Vec<(std::time::SystemTime, &str)> = scan
+        let mut finished: Vec<(std::time::SystemTime, &str, usize)> = scan
             .entries
             .iter()
-            .filter(|entry| entry.terminal && entry.error.is_none())
-            .filter_map(|entry| {
+            .enumerate()
+            .filter(|(_, entry)| entry.terminal && entry.error.is_none())
+            .filter_map(|(n, entry)| {
                 let at = journal.last_change(&entry.operation_id)?;
-                Some((at, entry.operation_id.as_str()))
+                Some((at, entry.operation_id.as_str(), n))
             })
             .collect();
         finished.sort_by(|a, b| b.cmp(a));
-        for (at, id) in finished {
+        for (at, id, n) in finished {
             if chains.len() >= STATUS_LIST_LIMIT {
                 break;
             }
-            let Ok(chain) = journal.inspect(id) else {
-                continue;
+            let read;
+            let chain = match reading.found.get(n) {
+                Some(wal::Found::Operation(Some(chain))) => chain,
+                _ => {
+                    let Ok(chain) = journal.inspect(id) else {
+                        continue;
+                    };
+                    read = chain;
+                    &read
+                }
             };
             if chain.outcome().is_none() {
                 continue;
             }
             chains.push(RetainedChain {
                 kind: chain.intent().kind.name().to_owned(),
-                cause: retained_cause(&chain),
+                cause: retained_cause(chain),
                 last_written_at_ms: Some(unix_millis(at) as u64),
                 operation_id: id.to_owned(),
             });
         }
     }
-    Ok(JournalFacts {
+    JournalFacts {
         ledger_oldest_at_ms,
         ledger_days_left: ledger_days_left(
             scan.ledger_entries,
@@ -259,18 +300,18 @@ fn journal_facts_with(repo: &RepoHandle, per_chain: bool) -> Result<JournalFacts
         ledger_entries: scan.ledger_entries,
         ledger_capacity_warning: scan.ledger_capacity_warning,
         ledger_bytes: Some(scan.ledger_bytes),
-        oldest_unresolved: scan
-            .oldest_unresolved
-            .map(|(operation_id, time)| OldestUnresolved {
-                operation_id,
-                unix_millis: unix_millis(time).to_string(),
-            }),
+        oldest_unresolved: scan.oldest_unresolved.as_ref().map(|(operation_id, time)| {
+            OldestUnresolved {
+                operation_id: operation_id.clone(),
+                unix_millis: unix_millis(*time).to_string(),
+            }
+        }),
         errors: scan
             .entries
-            .into_iter()
-            .filter_map(|entry| entry.error)
+            .iter()
+            .filter_map(|entry| entry.error.clone())
             .collect(),
-    })
+    }
 }
 
 /// The native Git locks a crash left behind: the repository's own lock files, and the `candidate.lock` a crash
@@ -311,32 +352,66 @@ pub fn worktree_recovery_facts(
     driver: &GitDriver,
     repo: &RepoHandle,
 ) -> Result<WorktreeFacts, FactError> {
-    let issues = driver.inspect_worktree_orphans(repo)?;
-    let mut pending_operations = Vec::new();
-    match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
-        Ok(_) => {
-            let journal =
-                Wal::open_existing(repo.common_dir(), wal::OsFileSystem).map_err(plain)?;
-            for chain in journal.active(crate::wal::WAL_SCAN_BOUND).map_err(plain)? {
-                if matches!(
-                    chain.intent().kind,
-                    wal::OperationKind::WorktreeCreate { .. }
-                        | wal::OperationKind::WorktreeMove { .. }
-                        | wal::OperationKind::WorktreeRemove { .. }
-                ) {
-                    pending_operations.push(
-                        json!({"operationId": chain.last().operation_id, "kind": chain.intent().kind}),
-                    );
-                }
-            }
+    worktree_facts(driver, repo, 1, || {
+        if !journal_present(repo)? {
+            return Ok(Vec::new());
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(plain(error)),
-    }
+        let journal = Wal::open_existing(repo.common_dir(), wal::OsFileSystem).map_err(plain)?;
+        Ok(journal
+            .active(crate::wal::WAL_SCAN_BOUND)
+            .map_err(plain)?
+            .iter()
+            .filter_map(worktree_operation)
+            .collect())
+    })
+}
+
+/// The registrations first, then the worktree operations still open as `open_operations` reads them.
+fn worktree_facts(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    at_once: usize,
+    open_operations: impl FnOnce() -> Result<Vec<Value>, FactError>,
+) -> Result<WorktreeFacts, FactError> {
+    let issues = driver.inspect_worktrees(repo, at_once)?;
     Ok(WorktreeFacts {
         issues,
-        pending_operations,
+        pending_operations: open_operations()?,
     })
+}
+
+fn worktree_operation(chain: &wal::Chain) -> Option<Value> {
+    matches!(
+        chain.intent().kind,
+        wal::OperationKind::WorktreeCreate { .. }
+            | wal::OperationKind::WorktreeMove { .. }
+            | wal::OperationKind::WorktreeRemove { .. }
+    )
+    .then(|| json!({"operationId": chain.last().operation_id, "kind": chain.intent().kind}))
+}
+
+/// What `Wal::active` answers, from a reading already made: only operation directories count, and the first one
+/// that could not be read fails the part.
+fn open_worktree_operations(reading: &wal::Reading) -> Result<Vec<Value>, FactError> {
+    if !reading.operations_complete {
+        return Err(plain(wal::WalError::RecoveryRequired));
+    }
+    let mut operations = Vec::new();
+    for (entry, found) in reading.backlog.entries.iter().zip(&reading.found) {
+        let wal::Found::Operation(chain) = found else {
+            continue;
+        };
+        if let Some(error) = &entry.error {
+            return Err(plain(error));
+        }
+        operations.extend(
+            chain
+                .as_ref()
+                .filter(|chain| chain.outcome().is_none())
+                .and_then(worktree_operation),
+        );
+    }
+    Ok(operations)
 }
 
 /// One part of a status: what was read, or why it could not be.
@@ -540,14 +615,18 @@ fn merge_head(driver: &GitDriver, repo: &RepoHandle) -> Option<String> {
         .map(|oid| oid.as_str().to_owned())
 }
 
+fn operations_of(listing: Value) -> Vec<Value> {
+    listing["operations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// The operations the journal has not finished, as the driver lists them. A repository nothing was ever
 /// journalled in has no journal to list; any other listing failure is the caller's to see.
 fn pending(driver: &GitDriver, repo: &RepoHandle) -> Result<Vec<Value>, FactError> {
     match driver.list_pending(repo, crate::wal::WAL_SCAN_BOUND) {
-        Ok(listing) => Ok(listing["operations"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()),
+        Ok(listing) => Ok(operations_of(listing)),
         Err(error) => {
             if journal_facts(repo)?.initialized {
                 Err(error.into())
@@ -602,11 +681,23 @@ pub fn read_git_status(state_root: &Path, cwd: &Path) -> GitStatus {
         }
         Err(error) => return unreadable(error),
     };
-    let journal = match journal_facts(&repo) {
-        Ok(journal) => journal,
+    // Read once: every part below describes the journal at this one moment.
+    let read = match status_journal(&repo) {
+        Ok(read) => read,
         Err(error) => return unreadable(error),
     };
-    let pending_operations = pending(&driver, &repo).map(|operations| {
+    let journal = match &read {
+        Some((wal, reading)) => journal_facts_from(wal, reading, true),
+        None => JournalFacts::absent(),
+    };
+    let pending_operations = match &read {
+        Some((wal, reading)) => driver
+            .pending_from(&repo, wal, reading)
+            .map(operations_of)
+            .map_err(FactError::from),
+        None => Ok(Vec::new()),
+    }
+    .map(|operations| {
         operations
             .iter()
             .map(|operation| PendingOperation {
@@ -616,10 +707,19 @@ pub fn read_git_status(state_root: &Path, cwd: &Path) -> GitStatus {
             })
             .collect()
     });
-    let retained_land = driver
-        .list_retained_land(&repo, crate::wal::WAL_SCAN_BOUND)
-        .map(|listing| newest_candidates(&listing))
-        .map_err(FactError::from);
+    let retained_land = match &read {
+        Some((wal, reading)) => driver
+            .retained_land_from(&repo, wal, reading)
+            .map_err(FactError::from),
+        None => Ok(json!({"candidates":[],"complete":true})),
+    }
+    .map(|listing| newest_candidates(&listing));
+    let worktrees = worktree_facts(&driver, &repo, WORKTREES_AT_ONCE, || {
+        read.as_ref().map_or_else(
+            || Ok(Vec::new()),
+            |(_, reading)| open_worktree_operations(reading),
+        )
+    });
     GitStatus::Report(Box::new(StatusReport {
         repository: Part::Read(RepositoryFacts {
             not_a_repository: false,
@@ -629,7 +729,7 @@ pub fn read_git_status(state_root: &Path, cwd: &Path) -> GitStatus {
         journal: Part::Read(journal.into()),
         pending_operations: pending_operations.into(),
         retained_land: retained_land.into(),
-        worktrees: worktree_recovery_facts(&driver, &repo).into(),
+        worktrees: worktrees.into(),
         native_locks: Part::Read(native_lock_names(&repo)),
         merge_in_progress: merge_head(&driver, &repo),
     }))

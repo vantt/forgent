@@ -1,0 +1,1 @@
+- Fixed: `fgos git status` reads the Git journal once instead of up to five times, so it opens each ledger entry and operation record once, and checks up to 4 worktrees at a time; the report is the same.

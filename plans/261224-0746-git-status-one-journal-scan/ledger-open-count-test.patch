@@ -1,0 +1,54 @@
+diff --git a/packages/git/rust/src/wal.rs b/packages/git/rust/src/wal.rs
+index 299567c60d..9510c4a507 100644
+--- a/packages/git/rust/src/wal.rs
++++ b/packages/git/rust/src/wal.rs
+@@ -4346,6 +4346,37 @@ mod tests {
+             Ok(())
+         }
+     }
++    /// How often one file is opened, as the kernel reports it. Closes are watched too: the kernel merges
++    /// identical neighbouring events, so opens alone would read as one.
++    #[cfg(target_os = "linux")]
++    struct OpenCount(std::fs::File);
++    #[cfg(target_os = "linux")]
++    impl OpenCount {
++        fn of(path: &std::path::Path) -> Self {
++            use std::os::fd::{AsRawFd, FromRawFd};
++            use std::os::unix::ffi::OsStrExt;
++            let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
++            // SAFETY: the descriptor is new and owned by the `File`; `path` is NUL-terminated.
++            unsafe {
++                let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
++                assert!(fd >= 0);
++                let events = std::fs::File::from_raw_fd(fd);
++                let mask = libc::IN_OPEN | libc::IN_CLOSE;
++                assert!(libc::inotify_add_watch(events.as_raw_fd(), path.as_ptr(), mask) >= 0);
++                Self(events)
++            }
++        }
++        fn take(mut self) -> usize {
++            use std::io::Read;
++            let mut buffer = [0u8; 4096];
++            let read = self.0.read(&mut buffer).unwrap_or(0);
++            // A watch on a file carries no name, so each event is the bare header: wd, mask, cookie, len.
++            buffer[..read]
++                .chunks(std::mem::size_of::<libc::inotify_event>())
++                .filter(|e| u32::from_ne_bytes(e[4..8].try_into().unwrap()) & libc::IN_OPEN != 0)
++                .count()
++        }
++    }
+     struct Temp(PathBuf);
+     impl Temp {
+         fn new() -> Self {
+@@ -5608,7 +5639,11 @@ mod tests {
+         assert!(w.known_id("leftover").unwrap());
+         // The reading a status keeps reuses that entry's verification and reports what a scan reports.
+         let scanned = w.scan(WAL_SCAN_BOUND).unwrap();
++        #[cfg(target_os = "linux")]
++        let opens = OpenCount::of(&w.ledger.path().join("leftover"));
+         let kept = w.scan_keeping_chains(WAL_SCAN_BOUND).unwrap();
++        #[cfg(target_os = "linux")]
++        assert_eq!(opens.take(), 1, "the entry is opened once by one reading");
+         assert_eq!(format!("{:?}", kept.backlog), format!("{scanned:?}"));
+         assert_eq!(scanned.ledger_entries, 1);
+         // A new chain takes the archived id; restoring must leave the old receipt archived.
