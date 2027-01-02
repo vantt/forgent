@@ -18,7 +18,7 @@ discussion: open
 
 Domain: coding. Vòng 2 (2027-01-02): một người đọc độc lập đã bác nguyên nhân nêu ở vòng 1, và kiểm lại thì người đó đúng. Hai trong ba sự cố có lỗi đã được sửa trên main ngày 27/12 giải thích được. Phần chắc chắn còn thiếu là hai chỗ: khai chờ một lượt chạy (kế hoạch `261229-1246-waiting-head-hears-a-continued-run`, đã được duyệt một lần), và lần đánh thức bị rơi khi việc chạy nền kết thúc.
 
-Vòng 3: chủ muốn code đóng agent khi đã chắc chắn xong, và gợi ý agent tự khẳng định (V10, chưa đưa vào §6). Đang chờ chủ về V10 và lời dặn trong thư nhắc (V9). Chưa xin duyệt trạng thái đích.
+Vòng 4: chủ chốt D3 và cho hướng ở V11. Còn mở: thời gian chờ trước khi gõ (V11), lời dặn trong thư (V9). Chưa xin duyệt trạng thái đích.
 
 ## 2. Mục tiêu & đề bài
 
@@ -36,8 +36,10 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 | V6 | Chờ một lượt chạy do người khác chạy tiếp thì chưa khai được | Rõ | Kế hoạch 1246, mục Cause |
 | V7 | Gõ đánh thức thất bại vì ô nhập | Rõ, việc riêng | `p-zudfbjlg6h`, `p-66dwu3t67z` |
 | V8 | Đọc `done` là đang nghỉ ảnh hưởng những ai | Cần kiểm nếu làm V3 | Đóng agent đã xong, thay giám sát, cho ngủ, chuyển bản phát hành, nhắc thư. Chỉ việc chạy nền qua fgOS được tính là đang làm; shell nền hay agent con của chính agent thì không. Agent trưởng và giám sát không có điều kiện giữ lại |
-| V9 | Ranh giới code và doctrine | Một nửa đã có ý chủ: khi chắc chắn agent đã xong thì code đóng, vì kèm dọn dẹp hệ thống. Nửa còn lại (lời dặn trong thư nhắc) đang giải thích lại | `process-outside-code`; `wake_idle_lead` |
-| V10 | Agent trưởng chưa có cách tự khẳng định "phiên của tôi xong" | Rõ; đề xuất mở `session finish` cho agent trưởng | Lệnh này chỉ cho planner và shaper (`docs/platform/session-host/spec.md:222`). Agent trưởng chỉ ghi kế hoạch `done`, sau đó việc đóng phải chờ đọc màn hình là đang nghỉ (`wake.rs:616`). Đây là quyền mới, cần chủ duyệt |
+| V9 | Lời dặn trong thư nhắc | Đề xuất: chuyển sang skill, thư chỉ còn sự thật; chủ chưa nói riêng về điểm này | `process-outside-code`; `wake_idle_lead` |
+| V10 | Agent trưởng chưa có cách tự khẳng định "phiên của tôi xong" | Đã chốt hướng: D3 | `docs/platform/session-host/spec.md:222`, `packages/run-supervisor/rust/src/head_relay.rs:1420` |
+| V11 | Ai gõ cửa agent trưởng dừng giữa chừng | Ý chủ: keeper gõ thẳng, không qua giám sát. Tạm ghi, chờ ở câu duyệt | Nay keeper vừa gửi thư vừa báo `lead-turn-ended` cho giám sát ngay lần đầu thấy (`raise_ended_leads`). Chưa chốt: gõ sau bao lâu (nay 15 phút) |
+| V12 | Giám sát bị gọi dậy quá nhiều nói chung | Ngoài thảo luận này | `p-47pu2chrur`: 236 lần trong 24 giờ trên fg-server, trong 103 lần được chấm có 84 lần thừa; mục tiêu `p-emxdvcabfq`: dưới 10% |
 
 ## 4. Quyết định đã chốt
 
@@ -45,6 +47,7 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 |---|---|---|
 | D1 | Giữ nguyên thiết kế của kế hoạch 1246: agent tự khai đang chờ lượt chạy nào bằng `--lifts`; code chỉ nhận ra lượt đó đã dừng và đánh thức kèm kết quả; đóng câu hỏi hay chạy tiếp là do agent quyết theo skill | Chủ chọn hướng A trong chat và duyệt ở `q-llh5vvzct2`, 2026-12-29 |
 | D2 | Ba dòng việc làm trong một kế hoạch: sửa lại kế hoạch 1246, ghi cả ba dòng ở `source` | Lệnh của chủ 2027-01-02, ghi trong lý do `draft` của kế hoạch 1246 |
+| D3 | Agent trưởng tự khai xong bằng `session finish`; code kiểm hồ sơ rồi đóng và dọn. Khi lệnh được nhận, agent in một thông báo nổi bật có biểu tượng làm dòng cuối; việc in nằm trong skill. Đọc màn hình chỉ còn là lưới an toàn | Chủ gợi ý ở vòng 3, đồng ý ở vòng 4, 2027-01-02. Quyền mới: nêu rõ trong câu hỏi duyệt |
 
 ## 5. Q&A log
 
@@ -53,6 +56,7 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 - 2027-01-02, chủ yêu cầu nhắc lại nguyên tắc phân việc giữa harness và doctrine trước khi bắt đầu. Đã phát biểu lại, soi vào thiết kế và hỏi về V9; chưa có câu trả lời.
 - 2027-01-02, vòng 2, người đọc độc lập: bác nguyên nhân vòng 1 (nhận, đã kiểm lại bằng commit và file trên máy); thiếu danh sách nơi bị ảnh hưởng (nhận, V8); "không cần gửi lại" sai khi kỳ nghỉ không được mở lại (nhận, V5); chỗ gửi thư thứ hai bị bỏ sót (nhận, V4); kết quả thư phải dùng cùng các giá trị với kế hoạch 1246 (nhận, §6). Không có phép thử nào được chạy.
 - 2027-01-02, chủ: làm sao chắc chắn agent đã xong, có bao nhiêu tầng phát hiện, có nên để agent tự khẳng định; khi đã chắc chắn rõ ràng thì để code đóng vì kèm dọn dẹp hệ thống; chưa hiểu phần nhắc agent đang nghỉ. Tra được: V10. Đề xuất `session finish` cho agent trưởng, luật đọc màn hình lùi về làm lưới an toàn.
+- 2027-01-02, chủ: đồng ý agent trưởng tự khai xong, in thông báo nổi bật kèm biểu tượng (D3); việc nhắc nếu là tất định thì keeper gõ thẳng agent, không qua giám sát (V11); băn khoăn giám sát ngày càng làm nhiều việc (V12).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -62,18 +66,20 @@ Bản đề xuất, chưa được duyệt. Code nói sự thật và chuyển t
 2. **Thư báo việc xong nói thật.** Cả hai chỗ gửi ghi thư đã tới agent hay chỉ nằm chờ, theo cùng các giá trị kế hoạch 1246 dùng.
 3. **Việc chạy nền xong mở một kỳ nghỉ mới.** Luật báo giám sát và gửi thư đã có sẽ chạy lại cho agent trưởng còn việc. Không thêm vòng gửi lại.
 4. **Đo trước khi đụng tới `done`.** Đọc chữ gốc của herdr trên một agent thật đang nghỉ mà bị đọc là "không biết". Nếu là `done` thì coi nó là đang nghỉ và kiểm từng nơi ở V8; nếu không thì bỏ mục này.
-5. **Hai dòng việc cũ cần bằng chứng, không cần cơ chế mới.** `p-6uykgsw5m3`: một test ở bước đóng cho agent đã xong còn để lại file `.log`. `p-l3g343fgc6`: một test cho việc chạy nền kết thúc sau khi agent đã dừng lượt.
+5. **Agent trưởng tự khai xong (D3).** Ghi kế hoạch `done`, gọi `session finish`. Code từ chối và nêu tên nếu kế hoạch chưa `done`, còn việc chạy nền, còn câu hỏi treo, còn thay đổi chưa lên main. Được nhận thì agent in thông báo, code đóng phiên và dọn.
+6. **Keeper gõ thẳng (V11).** Agent trưởng đang nghỉ, còn việc, không có việc chạy nền, không chờ chủ: keeper gửi thư cho chính nó. Chỉ báo giám sát khi thư không tới hoặc agent vẫn nằm im sau đó. Agent đang chờ chủ thì không gõ và không báo.
+7. **Hai dòng việc cũ cần bằng chứng, không cần cơ chế mới.** `p-6uykgsw5m3`: một test ở bước đóng cho agent đã xong còn để lại file `.log`. `p-l3g343fgc6`: một test cho việc chạy nền kết thúc sau khi agent đã dừng lượt.
 
-**Dùng lại từ 1246:** toàn bộ. **Còn thiếu ở 1246:** mục 2, 3 và 5; mục 4 nếu phép đo xác nhận.
+**Dùng lại từ 1246:** toàn bộ. **Còn thiếu ở 1246:** mục 2, 3, 5, 6 và 7; mục 4 nếu phép đo xác nhận.
 
-**Vẫn im lặng, có chủ đích:** mọi phần còn lại của kế hoạch đang tạm dừng (mục 1 lo phần chờ lượt chạy), agent dừng có chủ đích. Agent đang có câu hỏi chờ chủ thì giám sát được báo nhưng agent không bị gửi thư.
+**Vẫn im lặng, có chủ đích:** mọi phần còn lại của kế hoạch đang tạm dừng (mục 1 lo phần chờ lượt chạy), agent dừng có chủ đích. 
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### Stopped heads are noticed {#task-stopped-heads-are-noticed}
 
 - Mục tiêu: §6, trong kế hoạch 1246 được viết lại.
-- Quyết định: D1, D2.
-- Nguồn: `p-izxxegvpuq` (mục 1), `p-6uykgsw5m3` (mục 4 và 5), `p-l3g343fgc6` (mục 2, 3 và 5).
+- Quyết định: D1, D2, D3.
+- Nguồn: `p-izxxegvpuq` (mục 1), `p-6uykgsw5m3` (mục 4, 5 và 7), `p-l3g343fgc6` (mục 2, 3, 6 và 7).
 - Liên quan, không làm ở đây: `p-zudfbjlg6h`, `p-66dwu3t67z`, `p-uakc3mczcz`, `p-e5vp5rab62`.
 - Lệnh kiểm nháp: `cargo test -p fgos-supervision`, `cargo test -p fgos --test supervision_verbs`, rồi `fgos coding verify --base main`.
