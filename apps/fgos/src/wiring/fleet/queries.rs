@@ -75,8 +75,13 @@ pub(super) fn ticket(root: &Path, sender: &str, id: &str) -> Vec<Value> {
         })];
     };
     let runner_gone = ticket["state"] == "running"
-        && !ticket["runner"].is_null()
-        && judge_here(&Record::from_json(&ticket["runner"])) == Verdict::Dead;
+        && if ticket["runner"].is_null() {
+            super::never_started(&ticket)
+        } else {
+            judge_here(&Record::from_json(&ticket["runner"])) == Verdict::Dead
+        };
+    // The keeper settles a dead runner's ticket `failed`; how far the command got is still not known.
+    let runner_gone = runner_gone || ticket["code"] == head_ticket::RUNNER_GONE;
     let state = match ticket["state"].as_str() {
         Some(state @ ("running" | "done" | "failed")) if !runner_gone => state,
         _ => UNKNOWN,

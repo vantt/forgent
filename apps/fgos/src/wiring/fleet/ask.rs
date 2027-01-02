@@ -13,9 +13,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The sub-verbs of `fgos fleet`.
-pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["ask"];
-
 const CHANNEL: &str = "fleet-query";
 /// How long one ask waits, over every project it tries.
 const WAIT: Duration = Duration::from_secs(30);
@@ -121,7 +118,7 @@ pub fn project_ask_request(args: &[OsString]) -> Result<AskCall, CategorisedRefu
 }
 
 /// The role of the head that asks, when a head does.
-fn head_role() -> Option<String> {
+pub(super) fn head_role() -> Option<String> {
     std::env::var(fgos_run_supervisor::head_request_names::HEAD_ROLE_ENV)
         .ok()
         .filter(|role| !role.is_empty())
@@ -185,9 +182,9 @@ fn carriers(home: &Path, state: &Path, main: &Path, shared: &[String]) -> Vec<(S
 
 /// What the reply of one call says.
 #[derive(Debug, PartialEq)]
-struct Ended {
+pub(super) struct Ended {
     /// The call whose reply is kept on disk; empty when none was sent.
-    id: String,
+    pub(super) id: String,
     answer: String,
     code: Option<String>,
     parts: Vec<Value>,
@@ -256,8 +253,20 @@ fn refused(word: &str) -> Ended {
     }
 }
 
+/// One call to another machine. A `lifetime` of its own bounds how late the other machine may still take it;
+/// without one the call lives as long as this verb waits.
+pub(super) struct Outgoing<'a> {
+    pub channel: &'a str,
+    pub machine: &'a str,
+    pub op: &'a str,
+    pub args: &'a BTreeMap<String, String>,
+    pub target_project: Option<&'a str>,
+    pub lifetime: Option<Duration>,
+    pub wait: Duration,
+}
+
 /// One call through the checkout `carrier`, waited for until `until`, and cancelled when given up on.
-fn call(home: &Path, carrier: &Path, ask: &Question, until: Instant) -> Result<Ended, String> {
+fn call(home: &Path, carrier: &Path, out: &Outgoing<'_>, until: Instant) -> Result<Ended, String> {
     let lock = Machine::of_home(home)
         .lock_root()
         .join("message-bus-open.lock");
@@ -267,16 +276,18 @@ fn call(home: &Path, carrier: &Path, ask: &Question, until: Instant) -> Result<E
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
     };
-    let life = until.saturating_duration_since(Instant::now());
+    let life = out
+        .lifetime
+        .unwrap_or_else(|| until.saturating_duration_since(Instant::now()));
     let route = Route {
-        to: Some(&ask.machine),
+        to: Some(out.machine),
         ..Route::default()
     };
-    let body = json!({ "op": ask.query, "args": ask.args, "requestedBy": requested_by() });
+    let body = json!({ "op": out.op, "args": out.args, "requestedBy": requested_by() });
     let sent = outbox::submit_lasting(
         &lock,
         &outbox,
-        CHANNEL,
+        out.channel,
         route,
         u64::try_from(life.as_millis()).unwrap_or(u64::MAX),
         body,
@@ -289,29 +300,122 @@ fn call(home: &Path, carrier: &Path, ask: &Question, until: Instant) -> Result<E
     let replies = super::replies(carrier);
     drop_old_replies(&replies);
     let dir = replies.join(&id);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let pending = json!({ "machine": ask.machine }).to_string();
-    fgos_durable_file::replace_unsynced(&dir, "pending.json", pending.as_bytes())
+    let cancel = || {
+        let _ = outbox::cancel(&lock, &outbox, out.channel, &id, now_ms());
+    };
+    // The call is out: nothing that fails from here on may lose its id or leave it to run.
+    let ended = await_reply(&dir, out.machine, until, &cancel).unwrap_or_else(|why| {
+        eprintln!("fgos fleet: call {id} was sent and its reply cannot be waited for: {why}");
+        cancel();
+        refused("wait-failed")
+    });
+    Ok(Ended { id, ..ended })
+}
+
+/// The reply of a sent call, kept in `dir`, waited for until `until`.
+fn await_reply(
+    dir: &Path,
+    machine: &str,
+    until: Instant,
+    cancel: &dyn Fn(),
+) -> Result<Ended, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let pending = json!({ "machine": machine }).to_string();
+    fgos_durable_file::replace_unsynced(dir, "pending.json", pending.as_bytes())
         .map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Watched from before the first read, so no reply can land unseen.
+    let arrivals = Arrivals::watch(dir)?;
     let mut gap_since = None;
     loop {
-        let (numbered, unnumbered) = read_replies(&dir);
+        let (numbered, unnumbered) = read_replies(dir);
         match assemble(&numbered, unnumbered.as_ref()) {
-            Some(Some(ended)) => return Ok(Ended { id, ..ended }),
+            Some(Some(ended)) => return Ok(ended),
             Some(None) if gap_since.get_or_insert_with(Instant::now).elapsed() >= GAP_GRACE => {
                 return Ok(refused("incomplete"));
             }
             Some(None) | None => {}
         }
         if Instant::now() >= until {
-            let _ = outbox::cancel(&lock, &outbox, CHANNEL, &id, now_ms());
+            cancel();
             return Ok(refused(if numbered.is_empty() {
                 "expired"
             } else {
                 "incomplete"
             }));
         }
-        std::thread::sleep(Duration::from_millis(20));
+        let left = until.saturating_duration_since(Instant::now());
+        let gap = gap_since.map(|since: Instant| GAP_GRACE.saturating_sub(since.elapsed()));
+        arrivals.wait(gap.map_or(left, |gap| gap.min(left)))?;
+    }
+}
+
+/// The wait for a reply file: the kernel says when one lands.
+#[cfg(target_os = "linux")]
+struct Arrivals(std::os::fd::OwnedFd);
+
+#[cfg(target_os = "linux")]
+impl Arrivals {
+    fn watch(dir: &Path) -> Result<Self, String> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _};
+        use std::os::unix::ffi::OsStrExt as _;
+        let failed = || format!("{}: {}", dir.display(), std::io::Error::last_os_error());
+        let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        // SAFETY: inotify_init1 with valid flags; the returned descriptor is owned below.
+        let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+        if raw < 0 {
+            return Err(failed());
+        }
+        // SAFETY: raw is a new, valid descriptor nothing else owns.
+        let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+        let mask = libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE;
+        // SAFETY: a valid inotify descriptor and a NUL-terminated path.
+        if unsafe { libc::inotify_add_watch(fd.as_raw_fd(), path.as_ptr(), mask) } < 0 {
+            return Err(failed());
+        }
+        Ok(Self(fd))
+    }
+
+    /// Returns when a file has landed since the last wait, or after `limit`.
+    fn wait(&self, limit: Duration) -> Result<(), String> {
+        use std::io::Read as _;
+        use std::os::fd::AsRawFd as _;
+        let mut watched = libc::pollfd {
+            fd: self.0.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Rounded up: a wait under a millisecond must not spin.
+        let millis = i32::try_from(limit.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
+        // SAFETY: one valid pollfd.
+        if unsafe { libc::poll(&mut watched, 1, millis) } < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error.to_string());
+            }
+        }
+        // Drained, so the next wait sleeps again; what landed is read from the directory.
+        let Ok(copy) = self.0.try_clone() else {
+            return Ok(());
+        };
+        let mut events = [0_u8; 4096];
+        let mut file = std::fs::File::from(copy);
+        while file.read(&mut events).is_ok_and(|n| n > 0) {}
+        Ok(())
+    }
+}
+
+/// No file watch off Linux: a short sleep between reads.
+#[cfg(not(target_os = "linux"))]
+struct Arrivals;
+
+#[cfg(not(target_os = "linux"))]
+impl Arrivals {
+    fn watch(_: &Path) -> Result<Self, String> {
+        Ok(Self)
+    }
+    fn wait(&self, limit: Duration) -> Result<(), String> {
+        std::thread::sleep(limit.min(Duration::from_millis(20)));
+        Ok(())
     }
 }
 
@@ -332,47 +436,59 @@ fn joined(parts: Vec<Value>) -> Value {
     Value::Object(all)
 }
 
-fn send(root: &Path, ask: &Question) -> Result<Value, String> {
+/// Sends `out` through a project both machines have and waits: the project that carried it, and what was said.
+/// The one machine-wide query may use any shared project; every other call stays in the target project.
+pub(super) fn dispatch(root: &Path, out: &Outgoing<'_>) -> Result<(Option<String>, Ended), String> {
     let home = fgos_process::facts::account_home().ok_or("this account has no home directory")?;
     let state = fgos_holder_lock::state_root().0;
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| e.cause)?
-        .ok_or("fleet ask needs a repository")?;
+        .ok_or("fleet needs a repository")?;
     let peers = fgos_identity::bridge::usable_peers(&state)
         .map_err(|r| format!("{}: {}", r.reason, r.detail))?;
-    let mut project = None;
-    let ended = match peers.iter().find(|peer| peer.machine == ask.machine) {
-        None => refused("unreachable"),
-        Some(peer) => {
-            let mut carriers = carriers(&home, &state, &main, &peer.projects);
-            match &ask.target_project {
-                Some(target) => carriers.retain(|(id, _)| id == target),
-                None if ask.query != MACHINE_WIDE => {
-                    let here = fgos_identity::project::project_info(&state, &main).ok();
-                    carriers.retain(|(id, _)| here.as_ref().is_some_and(|here| &here.id == id));
-                }
-                None => {}
-            }
-            let until = Instant::now() + wait_of(head_role().as_deref());
-            let mut ended = refused(if ask.query == MACHINE_WIDE {
-                "not-supported"
-            } else {
-                "no-project"
-            });
-            for (id, carrier) in carriers {
-                let said = call(&home, &carrier, ask, until)?;
-                // An older release has no such channel, and a checkout may be unable to take it now.
-                let next = ask.query == MACHINE_WIDE
-                    && matches!(said.answer.as_str(), "unknown-channel" | "not-ready");
-                if !next {
-                    project = Some(id);
-                    ended = said;
-                    break;
-                }
-            }
-            ended
-        }
+    let Some(peer) = peers.iter().find(|peer| peer.machine == out.machine) else {
+        return Ok((None, refused("unreachable")));
     };
+    let mut carriers = carriers(&home, &state, &main, &peer.projects);
+    match out.target_project {
+        Some(target) => carriers.retain(|(id, _)| id == target),
+        None if out.op != MACHINE_WIDE => {
+            let here = fgos_identity::project::project_info(&state, &main).ok();
+            carriers.retain(|(id, _)| here.as_ref().is_some_and(|here| &here.id == id));
+        }
+        None => {}
+    }
+    let until = Instant::now() + out.wait;
+    for (id, carrier) in carriers {
+        let said = call(&home, &carrier, out, until)?;
+        // An older release has no such channel, and a checkout may be unable to take it now.
+        let next = out.op == MACHINE_WIDE
+            && matches!(said.answer.as_str(), "unknown-channel" | "not-ready");
+        if !next {
+            return Ok((Some(id), said));
+        }
+    }
+    let word = if out.op == MACHINE_WIDE {
+        "not-supported"
+    } else {
+        "no-project"
+    };
+    Ok((None, refused(word)))
+}
+
+fn send(root: &Path, ask: &Question) -> Result<Value, String> {
+    let (project, ended) = dispatch(
+        root,
+        &Outgoing {
+            channel: CHANNEL,
+            machine: &ask.machine,
+            op: &ask.query,
+            args: &ask.args,
+            target_project: ask.target_project.as_deref(),
+            lifetime: None,
+            wait: wait_of(head_role().as_deref()),
+        },
+    )?;
     Ok(said(
         json!({
             "machine": ask.machine,
@@ -385,7 +501,7 @@ fn send(root: &Path, ask: &Question) -> Result<Value, String> {
 }
 
 /// The answer to print: `head` and what the reply says, its parts from `from` on as far as one output holds.
-fn said(mut head: Value, ended: Ended, from: usize) -> Value {
+pub(super) fn said(mut head: Value, ended: Ended, from: usize) -> Value {
     let total = ended.parts.len();
     let size =
         |result: &Value| serde_json::to_string_pretty(result).map_or(usize::MAX, |text| text.len());
@@ -461,6 +577,49 @@ mod tests {
     fn only_a_head_waits_up_to_fifty_seconds() {
         assert_eq!(wait_of(None), Duration::from_secs(30));
         assert_eq!(wait_of(Some("lead")), Duration::from_secs(50));
+    }
+
+    // The command proofs never break the wait itself. A reply directory that cannot be made stands for any failure
+    // between the send and the reply.
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_that_fails_after_the_send_cancels_the_call_and_keeps_its_id() {
+        use fgos_holder_lock::port::{acquire, Acquire, Mode, Resource, Wait};
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fleet-ask-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (home, carrier) = (root.join("home"), root.join("carrier"));
+        let locks = Machine::of_home(&home).lock_root();
+        std::fs::create_dir_all(&locks).unwrap();
+        std::fs::create_dir_all(carrier.join(".fgos/runtime/fleet")).unwrap();
+        std::fs::write(carrier.join(".fgos/runtime/fleet/replies"), "").unwrap();
+        // The bus that takes the call is up while this lock is held.
+        let bus = Resource::new("message-bus-open", locks.join("message-bus-open.lock"));
+        let Acquire::Acquired(_bus) = acquire(&bus, Mode::Ex, Wait::Try, 0) else {
+            panic!("the stand-in bus lock")
+        };
+        let args = BTreeMap::new();
+        let out = Outgoing {
+            channel: "fleet-command",
+            machine: "m-other",
+            op: "session-host.stop",
+            args: &args,
+            target_project: None,
+            lifetime: None,
+            wait: WAIT,
+        };
+        let ended = call(&home, &carrier, &out, Instant::now() + WAIT).unwrap();
+        assert_eq!(ended.answer, "wait-failed");
+        assert!(!ended.id.is_empty());
+        let outbox = Outbox::of_checkout(&carrier);
+        let cancels = outbox
+            .list()
+            .iter()
+            .filter_map(|entry| outbox.take(entry))
+            .filter(|item| item.cancels.as_deref() == Some(ended.id.as_str()))
+            .count();
+        assert_eq!(cancels, 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

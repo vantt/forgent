@@ -435,6 +435,15 @@ fn main() {
                 .collect();
             std::process::exit(wiring::message_bus::internal(&rest));
         }
+        // `fleet run --dir <project> --sender <machine> --id <call>`: the detached runner of one command another
+        // machine sent (see `wiring::fleet::runner`).
+        if args.get(2).is_some_and(|a| a == "fleet") && args.get(3).is_some_and(|a| a == "run") {
+            let rest: Vec<String> = args[4..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::fleet::runner::main(&rest));
+        }
         // `git drain-ref-chains`: the way back of the claim, presence and mail-body ref locks (see
         // `wiring::backlog_door::drain_ref_chains`).
         if args.get(2).is_some_and(|a| a == "git")

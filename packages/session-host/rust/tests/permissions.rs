@@ -1107,6 +1107,34 @@ fn every_head_may_ask_another_machine_and_the_host_runs_it() {
     }
 }
 
+/// A row binds heads only: these two keep every head but the supervisor and the secretary from ordering another
+/// machine, and let each head read the record.
+#[test]
+fn only_the_supervisor_and_secretary_may_start_or_stop_a_head_on_another_machine() {
+    let decision = |persona: &str, line: &str| {
+        decide(persona, &argv(line))
+            .expect("known persona")
+            .decision
+    };
+    for persona in ["head", "lead", "planner", "shaper", "coach", "observer"] {
+        for sub in ["start", "stop"] {
+            let line = format!("fleet {sub} gamma-abcdef --persona lead --name x");
+            assert_eq!(decision(persona, &line), Decision::Deny, "{persona} {sub}");
+        }
+        assert_eq!(
+            decision(persona, "fleet record"),
+            Decision::Allow,
+            "{persona}"
+        );
+    }
+    for persona in ["supervisor", "secretary"] {
+        for sub in ["start", "stop"] {
+            let line = format!("fleet {sub} gamma-abcdef --persona lead --name x");
+            assert_eq!(decision(persona, &line), Decision::Allow, "{persona} {sub}");
+        }
+    }
+}
+
 // No other test proves the observer's row: it looks at other sessions and records, and touches nobody's work.
 #[test]
 fn the_observer_reads_screens_and_records_and_changes_nobodys_work() {

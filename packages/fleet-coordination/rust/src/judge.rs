@@ -21,6 +21,7 @@ pub enum Refusal {
     Held,
     NotAdmitted,
     FactUnknown,
+    Expired,
 }
 
 impl Refusal {
@@ -38,6 +39,7 @@ impl Refusal {
             Refusal::Held => "held",
             Refusal::NotAdmitted => "not-admitted",
             Refusal::FactUnknown => "fact-unknown",
+            Refusal::Expired => "expired",
         }
     }
 }
@@ -224,6 +226,31 @@ fn start(persona: &str, facts: &StartFacts) -> Result<(), Refusal> {
     }
 }
 
+/// What this machine knows of whoever runs `fleet start|stop`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sender<'a> {
+    /// The head role the host set, `head:<persona>-<name>` or a short role; `None` for no head.
+    pub head_role: Option<&'a str>,
+    /// An agent session id is in the environment.
+    pub agent_session: bool,
+    /// An agent CLI is among the caller's ancestors.
+    pub agent_ancestor: bool,
+    /// The verb runs for an agent channel of the gateway.
+    pub agent_channel: bool,
+}
+
+/// Who may order another machine: a supervisor or secretary head, or the owner, who is no head and no agent.
+/// This guards against mistakes, not a hostile local process, which the design trusts.
+pub fn may_order(sender: &Sender<'_>) -> bool {
+    match sender.head_role {
+        Some(role) => role
+            .strip_prefix("head:")
+            .and_then(|rest| rest.split_once('-'))
+            .is_some_and(|(persona, _)| matches!(persona, "supervisor" | "secretary")),
+        None => !(sender.agent_session || sender.agent_ancestor || sender.agent_channel),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +348,45 @@ mod tests {
         .unwrap();
         facts.commands_enabled = false;
         assert_eq!(judge(&query, &facts), Verdict::Run);
+    }
+
+    // The verb's own guard: a permission row binds heads only, and the owner's case cannot be run by a test that
+    // itself runs under an agent CLI.
+    #[test]
+    fn only_a_supervisor_or_secretary_head_and_the_owner_may_order_another_machine() {
+        let head = |role| Sender {
+            head_role: Some(role),
+            ..Sender::default()
+        };
+        for role in ["head:supervisor-main", "head:secretary-miu"] {
+            assert!(may_order(&head(role)), "{role}");
+        }
+        for role in [
+            "head:lead-p-x",
+            "head:planner-p-x",
+            "head:shaper-a",
+            "head:coach-a",
+            "lead:MAIL",
+            "head:supervisor",
+        ] {
+            assert!(!may_order(&head(role)), "{role}");
+        }
+        assert!(may_order(&Sender::default()));
+        let session = Sender {
+            agent_session: true,
+            ..Sender::default()
+        };
+        let ancestor = Sender {
+            agent_ancestor: true,
+            ..Sender::default()
+        };
+        let channel = Sender {
+            agent_channel: true,
+            ..Sender::default()
+        };
+        for sender in [session, ancestor, channel] {
+            assert!(!may_order(&sender), "{sender:?}");
+        }
     }
 
     #[test]
