@@ -1,1 +1,1 @@
-{"kind":"merge","machineId":"fg-server-sqs7es","parents":["eb971d045a9b48f16999ff13d079a0ab81a56510","0d74b62038686678843360b72bf2ebb191063456"],"v":1}
+{"count":1,"firstSeq":16662,"kind":"seal","lastSeq":16662,"machineId":"fg-server-sqs7es","origin":"b4be6b4b536d5b71195ab878c6ec43e0","scope":"project","sha256":"b01756c3d5238f481f02678467ffe60a68dc5b0e170a9ef60c86fa878673f400","stream":"project","v":1}
