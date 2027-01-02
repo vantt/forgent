@@ -195,10 +195,10 @@ Standing rule.
 
 | item | question |
 |---|---|
-| The commit half is not in the settled discussion; it was added to the row on 2027-01-02 | pending: the approval question |
-| The row asks that the macOS node-suite plan's refresh succeeds. That plan is done, so the tests and criterion 7 stand in for it | pending: the approval question |
-| D3 says an absent hidden file "stays absent". A1 narrows that: this change never creates one, but Git itself writes the trunk's version during the merge, as today | pending: the approval question |
-| A2: a run of a plan commits every hidden `.fgos/` file the plan's footprint names by exact path, even when the unit's own `--writes` leaves it out | pending: the approval question |
+| The commit half is not in the settled discussion; it was added to the row on 2027-01-02 | `q-tt65z4fycy` (Approve, 2027-01-02) |
+| The row asks that the macOS node-suite plan's refresh succeeds. That plan is done, so the tests and criterion 7 stand in for it | `q-tt65z4fycy` (Approve, 2027-01-02) |
+| D3 says an absent hidden file "stays absent". A1 narrows that: this change never creates one, but Git itself writes the trunk's version during the merge, as today | `q-tt65z4fycy` (Approve, 2027-01-02) |
+| A2: a run of a plan commits every hidden `.fgos/` file the plan's footprint names by exact path, even when the unit's own `--writes` leaves it out | `q-tt65z4fycy` (Approve, 2027-01-02) |
 
 ### Split
 
@@ -206,7 +206,7 @@ Two serial phases and one land: both edit the same test file and spec section, a
 
 ## Owner questions
 
-The approval question; its id is added once asked.
+`q-tt65z4fycy`, the approval question: answered `Approve` by the owner on 2027-01-02. It approves the run frame and the four items above.
 
 ## Reality check
 
