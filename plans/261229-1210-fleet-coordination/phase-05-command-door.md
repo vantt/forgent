@@ -1,7 +1,5 @@
 # Phase 5: the command door
 
-Starts only when `plans/261226-1826-allocator-ledger-and-board` is done.
-
 ## Inputs
 Design choices 3 to 10 of `plan.md`; discussion D7, D9, D10, D12, D20; `head_ticket.rs`;
 `apps/fgos/src/wiring/head_session/start.rs` and `head-session-refusals.v1.json`; the admission, own-list and hold functions the
@@ -24,8 +22,11 @@ The footprint of row 5.
    session name rule. Resolve the plan with the resolver `session start` uses and refuse a lead unless its status is
    `ready` or `running` (`session start` accepts `draft` and falls back to a `done` plan). Judge a planner on
    `task_of_head`: kind `plan` only, else refuse. A shaper has no plan rule. Ask the hold and, for a lead,
-   the automatic-start admission immediately before starting. If the allocator plan left no callable function for
-   "would an automatic start of this plan be admitted here now", stop and report; do not write a second one.
+   the automatic-start admission immediately before starting. The allocator left no single function for
+   "would an automatic start of this plan be admitted here now": make one out of the checks the automatic path runs
+   (`wake::admit_ready`, `wake::ready_plan_hold`, `pull_order::commitment_hold`, the machine's own list in
+   `wiring/allocator/run.rs`, holds in `wiring/allocator/holds.rs`), and have the automatic path call it too, so the rule
+   stays in one place. A `running` plan is judged by what the keeper does to restart its lead.
 5. `fgos fleet start|stop` (design choices 3, 4, 9): the sender check, command lifetime 30 s, wait for the reply, cancel
    on give-up, print the call id and how to read the ticket; done within 50 s, no poll loop. `fgos fleet record`. Make `session-host.ticket` follow the claim to its checkout.
 6. Permission rows (design choice 9) and their tests.

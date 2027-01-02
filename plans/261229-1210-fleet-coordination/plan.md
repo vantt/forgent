@@ -10,6 +10,8 @@ footprint:
   - packages/distribution/contracts/fleet-operations.v1.json
   - packages/session-host/contracts/fleet-operations.v1.json
   - packages/supervision/contracts/fleet-operations.v1.json
+  - packages/config/contracts/fleet-operations.v1.json
+  - packages/supervision/rust/**
   - packages/message-bus/rust/service/**
   - packages/message-bus/contracts/channels.v1.json
   - packages/component-authority/model/**
@@ -54,6 +56,7 @@ footprint:
 source:
   - plans/discussions/ds-j63lxb55ws-fleet-coordination/DISCUSSION.md
   - p-npjpgarwkb
+  - p-tf7t35edtb
 created: 2026-12-29
 lead: lead:FLEET
 host: fg-server2-jdp2bv
@@ -156,7 +159,12 @@ Operations (D24), each declared by its owner and listed again in the door's allo
 | `distribution.running-builds` | query | distribution |
 | `session-host.sessions`, `session-host.ticket` | query | session-host |
 | `supervision.room`, `supervision.open-plans` | query | supervision |
+| `config.effective` | query | config |
 | `session-host.start`, `session-host.stop` | command | session-host |
+
+`config.effective` answers the machine's effective value for the keys its declaration lists, and nothing else: no secret,
+no path, no free text; an unreadable value is `unknown`. Asking only: no operation changes a configuration (owner, in
+chat, 2027-01-02, row `p-tf7t35edtb`).
 
 ## Outcome
 
@@ -198,6 +206,9 @@ release, with commands switched off by default.
 11. [core][live-proof: supervisor] Between fg-server and fg-server2 on the activated release, the build question is
     answered in under 5 s with no agent session on the far machine, and a head is started and stopped from the other.
 
+12. [core] A query for `config.effective` answers only the declared keys, and a test proves a secret-shaped key, a path and
+    an undeclared key are never in the answer: `cargo test -p fgos --test fleet_query`.
+
 ## Non-goals
 
 The link, message types, subscribers and fan-out (plan 0955); guaranteed delivery and heavy freight; a lead starting a
@@ -213,6 +224,7 @@ claim between machines; a query from a confined dispatched worker (it has no req
 | allow list and request shape | declare: contract fleet-remote-operations | contract fleet-coordination/remote-operations.v1 |
 | call record events | declare: contract fleet-call-events | contract fleet-coordination/event-streams.v1 |
 | build operation declaration | declare: contract distribution-fleet-operations | contract distribution/fleet-operations.v1, declared by its owner (D24) |
+| configuration operation declaration | declare: contract config-fleet-operations | contract config/fleet-operations.v1, declared by its owner (D24) |
 | session operation declarations | declare: contract session-host-fleet-operations | contract session-host/fleet-operations.v1 |
 | room and open-plan declarations | declare: contract supervision-fleet-operations | contract supervision/fleet-operations.v1 |
 | per-call lifetime on the sender door | message-bus | |
@@ -225,19 +237,17 @@ claim between machines; a query from a confined dispatched worker (it has no req
 | 1 | [Component, declarations and the pure judgement](phase-01-component.md) | - | docs/platform/fleet-coordination/**, packages/fleet-coordination/**, packages/distribution/contracts/fleet-operations.v1.json, packages/session-host/contracts/fleet-operations.v1.json, packages/supervision/contracts/fleet-operations.v1.json, packages/component-authority/model/**, Cargo.toml, Cargo.lock, test/architecture.test.mjs | 1 | done |
 | 2 | [A caller bounds a call's lifetime](phase-02-call-lifetime.md) | - | packages/message-bus/rust/service/**, packages/message-bus/contracts/channels.v1.json, docs/platform/message-bus/spec.md | 1 | done |
 | 3 | [Ask a machine what it runs](phase-03-first-query.md) | 1, 2 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/store_host.rs, apps/fgos/src/wiring/kept_rules.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/Cargo.toml, apps/fgos/tests/fleet_query.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs | 2 | done |
-| 4 | [The other listed questions](phase-04-other-queries.md) | 3 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/fleet_query.rs | 3 | parked |
-| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | parked |
+| 4 | [The other listed questions](phase-04-other-queries.md) | 3 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/fleet_query.rs, packages/config/contracts/fleet-operations.v1.json, packages/component-authority/model/**, packages/fleet-coordination/**, docs/platform/fleet-coordination/** | 3 | parked |
+| 5 | [The command door](phase-05-command-door.md) | 4 | apps/fgos/src/wiring/fleet/**, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/**, apps/fgos/src/main.rs, apps/fgos/Cargo.toml, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/fleet_command.rs, packages/config/rust/src/bundle.rs, packages/fleet-coordination/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/config/contracts/fixtures/**, core/config-standard/fleetCoordination.yaml, core/config-schema/fleetCoordination.schema.yaml | 4 | parked |
 | 6 | [Independent security review of the command door](phase-06-security-review.md) | 5 | plans/261229-1210-fleet-coordination/reports/security-review.md | 5 | parked |
 | 7 | [Review fixes, docs, skills and integration](phase-07-integration.md) | 6 | docs/**, core/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, changelog.d/261229-1210-fleet-coordination.md, apps/fgos/**, packages/fleet-coordination/**, plans/261229-1210-fleet-coordination/** | 6 | parked |
 
 The first query is usable and could land after phase 3. Phases 3 to 5 share the wiring directory and stay serial.
 Estimated size about 3000 lines with tests, the figure the approval question gave.
 
-**Where it stands (2026-12-30).** Phases 1 to 3 are on main (`3196cd3a17`), released on both machines and proven both
-ways (`reports/live-proof-running-builds.md`). Phases 4 to 7 are parked on the allocator plan, which the owner paused on
-2026-12-30 (`q-fwnx55fkd3`), so the wait has no end date. The owner was offered building the session-list and ticket
-queries ahead of it and chose to keep the whole of phases 4 to 7 parked. Open items: `p-2mkyikghv7`, `p-oor3otdl4c`,
-`p-5hzzluxivh`.
+**Where it stands (2027-01-02).** Phases 1 to 3 are on main (`3196cd3a17`), released on both machines and proven both
+ways (`reports/live-proof-running-builds.md`). The allocator plan is done and on main (`53380dbda8`), so phases 4 to 7
+are no longer parked. Open items: `p-2mkyikghv7`, `p-oor3otdl4c`, `p-5hzzluxivh`.
 
 ## Overlap with other plans
 
@@ -290,6 +300,8 @@ reverse path is the branch revert before the land and the switch (off) after it.
   with its permission rows, and the run frame `Run frame: dispatches=28, mutatingDispatches=12, rigorFloor=standard`.
 - Raised run frame: `q-p4e3vffvao`, answered Approve on 2026-12-30, for this plan only, scope and grants unchanged:
   `Run frame: dispatches=48, mutatingDispatches=22, rigorFloor=standard`.
+- 2027-01-02, in chat: add `config.effective` to the query list (phase 4); and phase 5 makes one admission function out
+  of the checks the automatic path runs, used by both, since the allocator left none.
 - Turning the switch on, on each machine, stays the owner's own act at the live proof.
 
 ## Reality check
