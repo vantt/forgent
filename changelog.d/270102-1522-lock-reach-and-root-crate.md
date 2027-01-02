@@ -1,0 +1,2 @@
+- Fixed: a `Cargo.lock` change that only moves links no longer makes test selection run the whole Rust workspace; it reaches the crates whose links moved and what depends on them. A lock that cannot be read in full still runs everything.
+- Fixed: a change to the files of a crate at the workspace root now selects that crate's tests; it selected none before.

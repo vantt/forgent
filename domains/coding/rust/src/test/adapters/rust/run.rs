@@ -1791,8 +1791,8 @@ fn told_env() -> Vec<(String, String)> {
         .collect()
 }
 
-/// What surrounds a cargo run before one: the toolchain, the declared runner and the variables. The lock file and the
-/// toolchain file are in each binary's list.
+/// What surrounds a cargo run before one: the toolchain, the declared runner and the variables. The toolchain file is
+/// in each binary's list; a change of the lock file is answered by the dependency reach.
 pub(super) fn surroundings(root: &Path, settings: &TestSettings) -> RunIdentity {
     let mut tools = vec![
         said_by(root, "rustc", &["-vV"]).unwrap_or_default(),

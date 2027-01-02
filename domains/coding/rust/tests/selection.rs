@@ -926,3 +926,123 @@ fn a_unit_that_was_red_runs_until_it_is_green_with_the_inputs_it_has_now() {
     assert!(chosen(&weighted(&root, 20.0), "node").is_empty());
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A lock of the named packages, each with the packages it links.
+#[cfg(unix)]
+fn lock_of(packages: &[(&str, &str, &[&str])]) -> String {
+    let mut out = "version = 4\n".to_owned();
+    for (name, version, deps) in packages {
+        out += &format!("\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n");
+        if !deps.is_empty() {
+            let deps: String = deps.iter().map(|d| format!(" \"{d}\",\n")).collect();
+            out += &format!("dependencies = [\n{deps}]\n");
+        }
+    }
+    out
+}
+
+/// [`workspace`] with a committed lock, and every unit kept with the list a run stores: a crate's group spelled out
+/// by the adapter, beside the group itself.
+#[cfg(unix)]
+fn locked_workspace(packages: &[(&str, &str, &[&str])]) -> PathBuf {
+    let root = workspace();
+    git(&root, &["checkout", "-q", "main"]);
+    write(&root, "Cargo.lock", &lock_of(packages));
+    commit(&root, "lock");
+    git(&root, &["checkout", "-q", "-B", "work"]);
+    root
+}
+
+#[cfg(unix)]
+fn keep_spelled_out(root: &Path) {
+    let adapters = both();
+    let rust = adapters.iter().find(|a| a.name() == "rust").unwrap();
+    let compiled: BTreeMap<String, Vec<String>> = ["a", "b"]
+        .map(|n| (format!("rust:{n}"), vec![format!("crates/{n}/src/lib.rs")]))
+        .into();
+    for (adapter, unit, group) in [
+        ("rust", "a", "a"),
+        ("rust", "b", "b"),
+        ("node", "test/starts.test.mjs", "a"),
+        ("node", "test/reads.test.mjs", "b"),
+    ] {
+        let mut list = vec![format!("rust:{group}")];
+        list.extend(rust.expand(root, group, &compiled).unwrap());
+        let list: Vec<&str> = list.iter().map(String::as_str).collect();
+        keep_list(root, adapter, unit, &list, false);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn rust_adapter_a_changed_lock_selects_in_the_plan_only_what_the_dependency_reach_says() {
+    let packages: [(&str, &str, &[&str]); 4] = [
+        ("a", "0.1.0", &[]),
+        ("b", "0.1.0", &[]),
+        ("external", "1.0.0", &[]),
+        ("other", "1.0.0", &[]),
+    ];
+    let relinked = |at: usize| {
+        let mut out = packages;
+        out[at].2 = &["other"];
+        lock_of(&out)
+    };
+    let mut upgraded = packages;
+    upgraded[2].1 = "1.1.0";
+    let root = locked_workspace(&packages);
+    let picked = |lock: &str| {
+        write(&root, "Cargo.lock", lock);
+        let plan = planned(&root, "main");
+        (chosen(&plan, "rust"), chosen(&plan, "node"))
+    };
+    let none = || (Vec::new(), Vec::new());
+    let of_a = || (strings(&["a"]), strings(&["test/starts.test.mjs"]));
+    let both_tests = || strings(&["test/reads.test.mjs", "test/starts.test.mjs"]);
+
+    // No list kept yet: only the reach of the lock speaks, and no node test has a list to name a crate.
+    assert_eq!(picked(&relinked(2)), none(), "a link no crate reaches");
+    assert_eq!(picked(&relinked(0)).0, ["a"], "a relinked crate");
+
+    write(&root, "Cargo.lock", &lock_of(&packages));
+    keep_spelled_out(&root);
+    assert_eq!(picked(&relinked(2)), none(), "a link no crate reaches");
+    assert_eq!(picked(&relinked(0)), of_a(), "a relinked crate");
+
+    for doubt in [
+        lock_of(&upgraded),
+        "not a lock\n".to_owned(),
+        lock_of(&packages).replace("version = 4", "version = 9"),
+    ] {
+        let (rust, node) = picked(&doubt);
+        assert_eq!(
+            (rust, node),
+            (strings(&["a", "b"]), both_tests()),
+            "{doubt}"
+        );
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn rust_adapter_a_crate_at_the_workspace_root_is_chosen_for_a_change_of_its_files() {
+    let root = temp("selection-root-crate");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/\n");
+    write(
+        &root,
+        "Cargo.toml",
+        "[package]\nname = \"solo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    for file in ["src/lib.rs", "tests/t.rs", "data/read-by-a-test.txt"] {
+        write(&root, file, "\n");
+    }
+    commit(&root, "base");
+    git(&root, &["checkout", "-q", "-b", "work"]);
+    for file in ["src/lib.rs", "tests/t.rs", "data/read-by-a-test.txt"] {
+        write(&root, file, "// changed\n");
+        assert_eq!(chosen(&planned(&root, "main"), "rust"), ["solo"], "{file}");
+        write(&root, file, "\n");
+    }
+    let _ = fs::remove_dir_all(&root);
+}

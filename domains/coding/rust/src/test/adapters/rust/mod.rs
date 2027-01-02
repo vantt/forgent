@@ -3,7 +3,7 @@
 //!
 //! What counts as Rust source is derived from the workspace itself: the first path segment of every crate directory
 //! is a source prefix, plus the workspace files of [`RUST_SOURCE_FILES`]. A top-level directory that holds no crate is
-//! never Rust source.
+//! never Rust source. With a crate at the workspace root every path is.
 
 mod inputs;
 mod libtest;
@@ -74,8 +74,8 @@ pub(crate) struct CrateDirs {
 pub struct RustReach {
     pub crates: Option<Affected>,
     pub why: String,
-    /// `crates` leaves out crates that only a list that holds shows are not affected: a lock whose links alone
-    /// changed, or a path of no crate. Without one the whole workspace is reached.
+    /// `crates` leaves out crates that only a list that holds shows are not affected: a path of no crate. Without one
+    /// the whole workspace is reached.
     pub whole_without_lists: bool,
 }
 
@@ -220,12 +220,15 @@ pub(crate) fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>
         .collect()
 }
 
-/// The distinct first path segments of the crate directories, each with a trailing `/`.
+/// The distinct first path segments of the crate directories, each with a trailing `/`; the empty prefix, which every
+/// path has, for a crate at the workspace root.
 pub(crate) fn source_prefixes(crates: &[Crate]) -> Vec<String> {
     let set: BTreeSet<String> = crates
         .iter()
-        .filter_map(|c| c.dir.split('/').next().filter(|s| !s.is_empty()))
-        .map(|first| format!("{first}/"))
+        .map(|c| match c.dir.split('/').next().unwrap_or_default() {
+            "" => String::new(),
+            first => format!("{first}/"),
+        })
         .collect();
     set.into_iter().collect()
 }
@@ -239,7 +242,7 @@ pub(crate) fn is_rust_source(path: &str, prefixes: &[String]) -> bool {
 /// first two segments) but outside any crate belongs to every crate of that package; a path under a package root
 /// that `is_other_workspace` names (a Cargo workspace of its own), or under a directory with no crate, reaches no
 /// crate here: only the input lists of the tests can say who uses it. A workspace file widens to the whole
-/// workspace.
+/// workspace. A crate at the workspace root (the empty directory) has every path no deeper crate holds.
 pub(crate) fn changed_crate_dirs(
     paths: &[String],
     crate_dirs: &[String],
@@ -263,10 +266,11 @@ pub(crate) fn changed_crate_dirs(
         }
         let owner = crate_dirs
             .iter()
-            .filter(|dir| path == *dir || path.starts_with(&format!("{dir}/")))
+            .filter(|dir| dir.is_empty() || path == *dir || path.starts_with(&format!("{dir}/")))
             .max_by_key(|dir| dir.len());
         if let Some(owner) = owner {
-            let inside = path.get(owner.len() + 1..).unwrap_or_default();
+            let inside = path.strip_prefix(owner.as_str()).unwrap_or_default();
+            let inside = inside.trim_start_matches('/');
             if CRATE_TEST_DIRS.iter().any(|d| inside.starts_with(d)) {
                 add(&mut tests, owner);
             } else {
@@ -475,8 +479,7 @@ pub fn rust_reach_from(
         return all("a file built into the root package changed".to_owned());
     }
     let mut paths = paths.to_vec();
-    let mut narrowed = paths.iter().any(|p| p == LOCK_FILE);
-    if narrowed {
+    if paths.iter().any(|p| p == LOCK_FILE) {
         let now = std::fs::read_to_string(root.join(LOCK_FILE)).ok();
         let before = base.and_then(|base| text_at_revision(root, base)(LOCK_FILE).ok().flatten());
         let (Some(before), Some(now)) = (before, now) else {
@@ -489,7 +492,10 @@ pub fn rust_reach_from(
             );
         }
         let Some(relinked) = lock::relinked(&before, &now) else {
-            return all("Cargo.lock changed the set of packages".to_owned());
+            return all(
+                "Cargo.lock changed the set of packages, or is in a form this reader does not know"
+                    .to_owned(),
+            );
         };
         // The root package has no directory of its own to name: all of it is the workspace.
         if crates
@@ -515,7 +521,8 @@ pub fn rust_reach_from(
     );
     let other = |dir: &str| root.join(dir).join(LOCK_FILE).exists();
     let dirs: Vec<String> = crates.iter().map(|c| c.dir.clone()).collect();
-    narrowed |= changed_crate_dirs(&paths, &dirs, &prefixes, &other).is_some_and(|c| c.stray);
+    // The links of a lock are read in full, so what they leave out needs no list to prove it.
+    let narrowed = changed_crate_dirs(&paths, &dirs, &prefixes, &other).is_some_and(|c| c.stray);
     match affected_crates(&paths, &crates, &prefixes, &other) {
         None => all("a workspace manifest changed".to_owned()),
         Some(affected) => RustReach {
@@ -739,8 +746,11 @@ impl Adapter for RustAdapter {
             name => BTreeSet::from([name]),
         };
         let mut waiting: Vec<&str> = names.iter().copied().collect();
+        // Not the lock: what a change of it reaches is for the dependency reach alone, which rebuilds the groups it
+        // touches. Naming the file would choose every list on any change of it.
         let mut out: BTreeSet<String> = RUST_SOURCE_FILES
             .into_iter()
+            .filter(|file| *file != LOCK_FILE)
             // The build reads these too, and no run records it.
             .chain([
                 ".cargo/config.toml",
