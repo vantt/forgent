@@ -10,6 +10,8 @@ use fgos_coding::test::adapter::Unit;
 #[cfg(unix)]
 use fgos_coding::test::depmap;
 #[cfg(unix)]
+use fgos_coding::test::fingerprint::{Stand, WorkTree};
+#[cfg(unix)]
 use fgos_coding::test::plan::{plan, PlanInput, PlanOutcome, Scope};
 #[cfg(unix)]
 use fgos_coding::test::store::{self, RunRow, UnitRow, UnitStatus};
@@ -924,5 +926,239 @@ fn a_unit_that_was_red_runs_until_it_is_green_with_the_inputs_it_has_now() {
     assert_eq!(chosen(&weighted(&root, 20.0), "node"), [heavy]);
     keep_list(&root, "node", heavy, &["rust:a"], false);
     assert!(chosen(&weighted(&root, 20.0), "node").is_empty());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A lock of the named packages, each with the packages it links.
+#[cfg(unix)]
+fn lock_of(packages: &[(&str, &str, &[&str])]) -> String {
+    let mut out = "version = 4\n".to_owned();
+    for (name, version, deps) in packages {
+        out += &format!("\n[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n");
+        if !deps.is_empty() {
+            let deps: String = deps.iter().map(|d| format!(" \"{d}\",\n")).collect();
+            out += &format!("dependencies = [\n{deps}]\n");
+        }
+    }
+    out
+}
+
+/// [`workspace`] with a committed lock, and every unit kept with the list a run stores: a crate's group spelled out
+/// by the adapter, beside the group itself.
+#[cfg(unix)]
+fn locked_workspace(packages: &[(&str, &str, &[&str])]) -> PathBuf {
+    let root = workspace();
+    git(&root, &["checkout", "-q", "main"]);
+    write(&root, "Cargo.lock", &lock_of(packages));
+    commit(&root, "lock");
+    git(&root, &["checkout", "-q", "-B", "work"]);
+    root
+}
+
+#[cfg(unix)]
+fn keep_spelled_out(root: &Path) {
+    let adapters = both();
+    let rust = adapters.iter().find(|a| a.name() == "rust").unwrap();
+    let compiled: BTreeMap<String, Vec<String>> = ["a", "b"]
+        .map(|n| (format!("rust:{n}"), vec![format!("crates/{n}/src/lib.rs")]))
+        .into();
+    for (adapter, unit, group) in [
+        ("rust", "a", "a"),
+        ("rust", "b", "b"),
+        ("node", "test/starts.test.mjs", "a"),
+        ("node", "test/reads.test.mjs", "b"),
+    ] {
+        let mut list = vec![format!("rust:{group}")];
+        list.extend(rust.expand(root, group, &compiled).unwrap());
+        let list: Vec<&str> = list.iter().map(String::as_str).collect();
+        keep_list(root, adapter, unit, &list, false);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn rust_adapter_a_changed_lock_selects_in_the_plan_only_what_the_dependency_reach_says() {
+    let packages: [(&str, &str, &[&str]); 4] = [
+        ("a", "0.1.0", &[]),
+        ("b", "0.1.0", &[]),
+        ("external", "1.0.0", &[]),
+        ("other", "1.0.0", &[]),
+    ];
+    let relinked = |at: usize| {
+        let mut out = packages;
+        out[at].2 = &["other"];
+        lock_of(&out)
+    };
+    let mut upgraded = packages;
+    upgraded[2].1 = "1.1.0";
+    let root = locked_workspace(&packages);
+    let picked = |lock: &str| {
+        write(&root, "Cargo.lock", lock);
+        let plan = planned(&root, "main");
+        (chosen(&plan, "rust"), chosen(&plan, "node"))
+    };
+    let none = || (Vec::new(), Vec::new());
+    let of_a = || (strings(&["a"]), strings(&["test/starts.test.mjs"]));
+    let both_tests = || strings(&["test/reads.test.mjs", "test/starts.test.mjs"]);
+
+    // No list kept yet: only the reach of the lock speaks, and no node test has a list to name a crate.
+    assert_eq!(picked(&relinked(2)), none(), "a link no crate reaches");
+    assert_eq!(picked(&relinked(0)).0, ["a"], "a relinked crate");
+
+    write(&root, "Cargo.lock", &lock_of(&packages));
+    keep_spelled_out(&root);
+    assert_eq!(picked(&relinked(2)), none(), "a link no crate reaches");
+    assert_eq!(picked(&relinked(0)), of_a(), "a relinked crate");
+
+    for doubt in [
+        lock_of(&upgraded),
+        "not a lock\n".to_owned(),
+        lock_of(&packages).replace("version = 4", "version = 9"),
+    ] {
+        let (rust, node) = picked(&doubt);
+        assert_eq!(
+            (rust, node),
+            (strings(&["a", "b"]), both_tests()),
+            "{doubt}"
+        );
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn rust_adapter_a_crate_at_the_workspace_root_is_chosen_for_a_change_of_its_files() {
+    let root = temp("selection-root-crate");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/\n");
+    write(
+        &root,
+        "Cargo.toml",
+        "[package]\nname = \"solo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    for file in ["src/lib.rs", "tests/t.rs", "data/read-by-a-test.txt"] {
+        write(&root, file, "\n");
+    }
+    commit(&root, "base");
+    git(&root, &["checkout", "-q", "-b", "work"]);
+    for file in ["src/lib.rs", "tests/t.rs", "data/read-by-a-test.txt"] {
+        write(&root, file, "// changed\n");
+        assert_eq!(chosen(&planned(&root, "main"), "rust"), ["solo"], "{file}");
+        write(&root, file, "\n");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn rust_adapter_a_crate_at_the_workspace_root_only_adds_to_what_member_crates_select() {
+    let root = temp("selection-root-members");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/\n");
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
+    write(
+        &root,
+        "Cargo.toml",
+        &format!(
+            "{}[workspace]\nmembers = [\"crates/a\", \"packages/p/rust\", \"packages/q/rust\"]\n",
+            package("solo")
+        ),
+    );
+    write(&root, "src/lib.rs", "\n");
+    for (dir, manifest) in [
+        ("crates/a", package("a")),
+        ("packages/p/rust", package("p")),
+        (
+            "packages/q/rust",
+            package("q") + "[dependencies]\np = { path = \"../../p/rust\" }\n",
+        ),
+    ] {
+        write(&root, &format!("{dir}/Cargo.toml"), &manifest);
+        write(&root, &format!("{dir}/src/lib.rs"), "\n");
+    }
+    commit(&root, "base");
+    git(&root, &["checkout", "-q", "-b", "work"]);
+    for (file, expected) in [
+        // Beside a member crate, in its package: that crate and what links it, and the root.
+        ("packages/p/contracts/x.json", &["p", "q", "solo"][..]),
+        // Under a folder of crates and of none of them: any of them may embed it.
+        ("crates/shared/x.json", &["a", "p", "q", "solo"][..]),
+        // In a member crate: nothing is added.
+        ("packages/p/rust/src/lib.rs", &["p", "q"][..]),
+    ] {
+        let before = fs::read_to_string(root.join(file)).ok();
+        write(&root, file, "// changed\n");
+        assert_eq!(chosen(&planned(&root, "main"), "rust"), expected, "{file}");
+        match before {
+            Some(text) => write(&root, file, &text),
+            None => fs::remove_file(root.join(file)).unwrap(),
+        }
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Keeps a run in which `unit` of `adapter` was red.
+#[cfg(unix)]
+fn keep_red(root: &Path, adapter: &str, unit: &str) {
+    let row = UnitRow {
+        adapter: adapter.to_owned(),
+        unit: unit.to_owned(),
+        status: Some(UnitStatus::Failed),
+        ..UnitRow::default()
+    };
+    let run = RunRow {
+        units: vec![row],
+        ..RunRow::default()
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    store::record(root, &run, 30, now).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn rust_adapter_a_green_on_another_lock_is_no_proof_of_the_same_inputs() {
+    let old: [(&str, &str, &[&str]); 3] = [
+        ("a", "0.1.0", &[]),
+        ("b", "0.1.0", &[]),
+        ("external", "1.0.0", &[]),
+    ];
+    let mut new = old;
+    new[2].1 = "1.1.0";
+    let root = locked_workspace(&new);
+    let adapters = both();
+    let rust = adapters.iter().find(|a| a.name() == "rust").unwrap();
+    let compiled = BTreeMap::from([("rust:a".to_owned(), Vec::new())]);
+    let inputs = rust.expand(&root, "a", &compiled).unwrap();
+    let digest = || {
+        let stand = Stand::read(&root).unwrap();
+        WorkTree::read(&root, &stand, &[])
+            .unwrap()
+            .digest(&inputs)
+            .unwrap()
+    };
+    let on_new = digest();
+    write(&root, "Cargo.lock", &lock_of(&old));
+    assert_ne!(digest(), on_new, "the fingerprint of the same sources");
+
+    // Red on the new lock, then green on the old one, as another branch would have it.
+    keep_red(&root, "rust", "a");
+    keep_red(&root, "node", "test/starts.test.mjs");
+    keep_spelled_out(&root);
+    write(&root, "Cargo.lock", &lock_of(&new));
+    write(&root, "notes.txt", "2\n");
+    let plan = planned(&root, "main");
+    assert_eq!(chosen(&plan, "rust"), ["a"], "{plan:?}");
+    assert_eq!(chosen(&plan, "node"), ["test/starts.test.mjs"], "{plan:?}");
+
+    // Green on the lock it was red with.
+    keep_spelled_out(&root);
+    let plan = planned(&root, "main");
+    assert!(chosen(&plan, "rust").is_empty(), "{plan:?}");
+    assert!(chosen(&plan, "node").is_empty(), "{plan:?}");
     let _ = fs::remove_dir_all(&root);
 }

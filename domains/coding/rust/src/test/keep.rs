@@ -3,7 +3,7 @@
 //! not change while it ran. Whatever fails here is one printed line and changes no answer of the run.
 
 use super::adapter::{self, Adapter, Inputs, RunOutcome, UnitRecord};
-use super::fingerprint::{self, Difference, Files, Stand, WorkTree};
+use super::fingerprint::{self, Difference, Files, Stand, WorkTree, DIGEST_ONLY};
 use super::outcome::{Status, TestResult};
 use super::store::{self, Proof, RunRow, UnitRow, UnitStatus};
 use crate::settings::{machine_settings, MachineSettings, TestSettings};
@@ -60,6 +60,8 @@ impl Checked {
             .zip(self.touched.as_ref())
             .is_some_and(|(changed, touched)| {
                 !inputs.iter().any(|entry| {
+                    // One that changed under the run is not what the tests ran with, whatever it counts for.
+                    let entry = entry.strip_prefix(DIGEST_ONLY).unwrap_or(entry);
                     changed.iter().any(|path| fingerprint::covers(entry, path))
                         || touched.iter().any(|difference| difference.touches(entry))
                 })
