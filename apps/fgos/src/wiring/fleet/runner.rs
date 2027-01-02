@@ -60,6 +60,10 @@ fn run(main: &Path, sender: &str, id: &str) -> Result<(), String> {
     if ticket["state"] != "running" || !ticket["runner"].is_null() {
         return Err("the ticket was run before".to_owned());
     }
+    // The ticket already reads as abandoned: a command never runs late.
+    if super::never_started(&ticket) {
+        return Err("the ticket waited too long for its runner".to_owned());
+    }
     let me = fgos_process::facts::self_identity().ok_or("this process cannot be identified")?;
     ticket["runner"] = me.to_record().to_json();
     head_ticket::write(&file, &ticket, false).map_err(|e| e.to_string())?;

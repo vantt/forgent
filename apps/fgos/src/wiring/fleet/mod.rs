@@ -72,6 +72,24 @@ fn ticket_role(sender: &str) -> String {
     format!("head:fleet-{sender}")
 }
 
+/// How long a command's ticket may wait for its runner to record itself.
+const RUNNER_GRACE_MS: i64 = 60_000;
+
+/// Whether the command of `ticket` was handed to no runner: still `running` with none recorded past the grace, as
+/// when the door or the runner died between the two. It never runs after that.
+pub(crate) fn never_started(ticket: &Value) -> bool {
+    use fgos_host_runtime::civil_time::parse_rfc3339_millis;
+    let now = || parse_rfc3339_millis(&fgos_identity::text::iso_utc_now());
+    ticket["fleet"].is_object()
+        && ticket["state"] == "running"
+        && ticket["runner"].is_null()
+        && ticket["startedAt"]
+            .as_str()
+            .and_then(parse_rfc3339_millis)
+            .zip(now())
+            .is_some_and(|(started, now)| now - started > RUNNER_GRACE_MS)
+}
+
 /// `fleetCoordination.commands.enabled` of the machine's own configuration: no project file can turn it on. Off
 /// when it cannot be read.
 fn commands_enabled() -> bool {

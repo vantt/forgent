@@ -240,6 +240,10 @@ fn a_command_needs_the_machines_own_switch_and_runs_once_across_clones_and_redel
     assert!(settled_as[0].1.starts_with(ran()), "{settled_as:?}");
     assert_eq!(record(&world, &other, "command-accepted"), []);
 
+    // Delivered again past its lifetime, a taken command still answers its ticket.
+    let late_again = taken(&deliver(&world, &main, "c-1", stop(), true));
+    assert_eq!(late_again, json!({ "ticket": "c-1", "outcome": ran() }));
+
     // A command past its lifetime never runs, and is recorded.
     let late = deliver(&world, &main, "c-late", stop(), true);
     assert_eq!(late[0]["code"], "expired", "{late:?}");
@@ -252,6 +256,13 @@ fn a_command_needs_the_machines_own_switch_and_runs_once_across_clones_and_redel
     gone["code"] = json!("runner-gone");
     std::fs::write(&file, gone.to_string()).unwrap();
     assert_eq!(read_ticket(&world, &main, "q-2", "c-1")["state"], "unknown");
+    // Nor is a command whose runner never recorded itself, long after the hand-off, shown as running.
+    gone["state"] = json!("running");
+    gone["code"] = Value::Null;
+    gone["runner"] = Value::Null;
+    gone["startedAt"] = json!("2026-01-01T00:00:00Z");
+    std::fs::write(&file, gone.to_string()).unwrap();
+    assert_eq!(read_ticket(&world, &main, "q-3", "c-1")["state"], "unknown");
 
     // Two clones write the ledger in turn; each keeps its own events and reads them back.
     world.b.global_config("");
@@ -342,6 +353,27 @@ fn a_remote_start_passes_no_plan_rule_or_hold_and_each_refusal_is_recorded() {
     }
     // Once the allocator lists the plan for this machine, the same admission takes it, and the remote start with it.
     list(&world, "261203-0000-ready");
+    // A claim only origin knows of leaves the plan listed, and the automatic take would still refuse it.
+    let other_machine = world.a.main();
+    git(&other_machine, &["pull", "-q", "origin", "main"]);
+    let claim = [
+        "backlog",
+        "claim",
+        "plan:261203-0000-ready",
+        "--holder",
+        "head:lead-other",
+    ];
+    world.a.ok(&claim);
+    let claimed = command_body(START, "lead", "demo-261203-0000-ready");
+    assert_eq!(refused(&world, "r-claimed", claimed), "not-admitted");
+    git(
+        &world.root().join("origin.git"),
+        &[
+            "update-ref",
+            "-d",
+            "refs/fgos/claims/plan/261203-0000-ready",
+        ],
+    );
     let start = command_body(START, "lead", "demo-261203-0000-ready");
     let admitted = taken(&deliver(&world, &main, "r-admitted", start, false));
     assert_eq!(admitted["outcome"], "accepted", "{admitted}");
@@ -361,7 +393,7 @@ fn a_remote_start_passes_no_plan_rule_or_hold_and_each_refusal_is_recorded() {
         .into_iter()
         .map(|(_, word)| word)
         .collect();
-    assert_eq!(words.len(), 9, "{words:?}");
+    assert_eq!(words.len(), 10, "{words:?}");
     assert_eq!(words.last().unwrap(), "held");
 }
 

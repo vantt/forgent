@@ -304,6 +304,8 @@ fn call(home: &Path, carrier: &Path, out: &Outgoing<'_>, until: Instant) -> Resu
     let pending = json!({ "machine": out.machine }).to_string();
     fgos_durable_file::replace_unsynced(&dir, "pending.json", pending.as_bytes())
         .map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Watched from before the first read, so no reply can land unseen.
+    let arrivals = Arrivals::watch(&dir)?;
     let mut gap_since = None;
     loop {
         let (numbered, unnumbered) = read_replies(&dir);
@@ -329,7 +331,79 @@ fn call(home: &Path, carrier: &Path, out: &Outgoing<'_>, until: Instant) -> Resu
                 ..refused(word)
             });
         }
-        std::thread::sleep(Duration::from_millis(20));
+        let left = until.saturating_duration_since(Instant::now());
+        let gap = gap_since.map(|since: Instant| GAP_GRACE.saturating_sub(since.elapsed()));
+        arrivals.wait(gap.map_or(left, |gap| gap.min(left)))?;
+    }
+}
+
+/// The wait for a reply file: the kernel says when one lands.
+#[cfg(target_os = "linux")]
+struct Arrivals(std::os::fd::OwnedFd);
+
+#[cfg(target_os = "linux")]
+impl Arrivals {
+    fn watch(dir: &Path) -> Result<Self, String> {
+        use std::os::fd::{AsRawFd as _, FromRawFd as _};
+        use std::os::unix::ffi::OsStrExt as _;
+        let failed = || format!("{}: {}", dir.display(), std::io::Error::last_os_error());
+        let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        // SAFETY: inotify_init1 with valid flags; the returned descriptor is owned below.
+        let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+        if raw < 0 {
+            return Err(failed());
+        }
+        // SAFETY: raw is a new, valid descriptor nothing else owns.
+        let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
+        let mask = libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE;
+        // SAFETY: a valid inotify descriptor and a NUL-terminated path.
+        if unsafe { libc::inotify_add_watch(fd.as_raw_fd(), path.as_ptr(), mask) } < 0 {
+            return Err(failed());
+        }
+        Ok(Self(fd))
+    }
+
+    /// Returns when a file has landed since the last wait, or after `limit`.
+    fn wait(&self, limit: Duration) -> Result<(), String> {
+        use std::io::Read as _;
+        use std::os::fd::AsRawFd as _;
+        let mut watched = libc::pollfd {
+            fd: self.0.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Rounded up: a wait under a millisecond must not spin.
+        let millis = i32::try_from(limit.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
+        // SAFETY: one valid pollfd.
+        if unsafe { libc::poll(&mut watched, 1, millis) } < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error.to_string());
+            }
+        }
+        // Drained, so the next wait sleeps again; what landed is read from the directory.
+        let Ok(copy) = self.0.try_clone() else {
+            return Ok(());
+        };
+        let mut events = [0_u8; 4096];
+        let mut file = std::fs::File::from(copy);
+        while file.read(&mut events).is_ok_and(|n| n > 0) {}
+        Ok(())
+    }
+}
+
+/// No file watch off Linux: a short sleep between reads.
+#[cfg(not(target_os = "linux"))]
+struct Arrivals;
+
+#[cfg(not(target_os = "linux"))]
+impl Arrivals {
+    fn watch(_: &Path) -> Result<Self, String> {
+        Ok(Self)
+    }
+    fn wait(&self, limit: Duration) -> Result<(), String> {
+        std::thread::sleep(limit.min(Duration::from_millis(20)));
+        Ok(())
     }
 }
 

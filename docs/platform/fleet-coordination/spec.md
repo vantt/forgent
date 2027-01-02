@@ -83,17 +83,20 @@ The receiving machine takes commands only with `fleetCoordination.commands.enabl
 clones of a project run it once; records `command-accepted`; writes a ticket under the role `head:fleet-<sender>`; and
 starts a detached runner. The runner checks the operation against the list again, judges a start again, runs this
 release's `session start` or `session stop` with arguments built from the named fields, records `command-settled` and
-settles the ticket. A taken command runs to its end. A runner that died is never run again; its ticket reads
-`unknown`.
+settles the ticket. A taken command runs to its end. A runner that died, or that recorded itself nowhere within
+60 s of the hand-off, is never run afterwards: its ticket reads `unknown`, and the keeper closes it `runner-gone` and
+raises a tending failure for `head:fleet-<sender>`.
 
 ## 4. Judging a request
 
 In order, each step with its own refusal word: the body is a request; the operation is declared and listed; its kind
 matches the channel; the fields match exactly; the call id and the proven sender machine have their closed shapes;
 the project is present; for a command, the machine's own switch is on and the call id is new (a claimed id answers
-the earlier ticket and runs nothing). A command past its deadline is refused `expired`. A remote start is never a person's override: a lead only for a `ready` or
+the earlier ticket and runs nothing). A command past its deadline is refused `expired`, unless it was already
+claimed, which is answered its ticket. A remote start is never a person's override: a lead only for a `ready` or
 `running` plan that an automatic start would admit now, a planner only for an unfinished plan, and a lead, planner or
-shaper never past a hold. Admission of a `ready` plan is the wake door's own admission run with every effect left out;
+shaper never past a hold. Admission of a `ready` plan is the wake door's own admission run with every effect left out,
+and it asks what the automatic take asks before it writes: the holds and the plan's claim at origin;
 a `running` plan is judged by whether the keeper would restart its lead and has a seat for it. A fact that cannot be read refuses.
 
 ## 5. Record

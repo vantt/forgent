@@ -1590,12 +1590,9 @@ impl wake::Admission for DryWake {
         wake::Admission::machine(&self.real)
     }
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), wake::AdmitRefusal> {
-        // The one check the real take makes before it writes: the owner's holds.
         let main = main_of(&self.real.root);
+        may_take(&main, plan, role, super::allocator::holds::machine_start)?;
         let address = format!("plan:{}", plan.dir);
-        if let Some(why) = super::allocator::holds::machine_start(&main, &address, role) {
-            return Err(why.into());
-        }
         if address == self.subject {
             self.admitted.set(true);
         }
@@ -2042,13 +2039,35 @@ impl HostAdmission {
             .ok_or("land-root-not-a-repository")?;
         let base = trunk_tip(&driver, &repo)?;
         // Read immediately before the plan is taken: a hold placed since the list was composed stops it here.
-        let address = format!("plan:{}", plan.dir);
-        if let Some(why) = barred(&main, &address, role) {
-            return Err(why.into());
-        }
+        may_take(&main, plan, role, &mut barred)?;
         let record = DoorRecord::resolved(&main)?;
         let why = self.admitted_order(plan);
         wake::admit_on_record(&record, plan, role, base.as_str(), &why)
+    }
+}
+
+/// Whether `role` may take `plan` in the checkout `main` now: what refuses a take before it writes anything, the
+/// holds `barred` reads and the plan's claim at origin. The automatic take and the remote-start judgement both ask
+/// it. The claim is judged as the door judges it; this role's own claim does not refuse.
+fn may_take(
+    main: &Path,
+    plan: &Plan,
+    role: &str,
+    mut barred: impl FnMut(&Path, &str, &str) -> Option<String>,
+) -> Result<(), wake::AdmitRefusal> {
+    let address = format!("plan:{}", plan.dir);
+    if let Some(why) = barred(main, &address, role) {
+        return Err(why.into());
+    }
+    let machine = machine_id()?;
+    match super::head_claim::origin_holder(main, &machine, &address)? {
+        Some(held) if held.host != machine => {
+            Err(fgos_work_item::held_other_machine_text(&held.host).into())
+        }
+        Some(held) if held.holder != role => {
+            Err(fgos_work_item::held_claimed_text(&held.holder).into())
+        }
+        _ => Ok(()),
     }
 }
 
@@ -3853,11 +3872,20 @@ fn close_dead_runner_tickets(
             let Some(ticket) = head_ticket::read_file(&path) else {
                 continue;
             };
-            if ticket["state"] != "running" || !runner_is_dead(&ticket["runner"]) {
+            // A fleet command whose runner never recorded itself has no process to judge: its age says it is gone.
+            if ticket["state"] != "running"
+                || !(runner_is_dead(&ticket["runner"]) || super::fleet::never_started(&ticket))
+            {
                 continue;
             }
             let (code, detail) = match settle_dead_runner(&path, &ticket) {
-                Ok(Settled::Changed | Settled::Stored(None)) => continue,
+                Ok(Settled::Changed) => continue,
+                // Nothing else tells that a command another machine gave ended with no runner.
+                Ok(Settled::Stored(None)) if ticket["fleet"].is_object() => (
+                    fgos_run_supervisor::head_ticket::RUNNER_GONE,
+                    "the command's runner is gone; how far it got is unknown".to_owned(),
+                ),
+                Ok(Settled::Stored(None)) => continue,
                 Ok(Settled::Stored(Some(left))) => ("ticket-process-left", left),
                 Err(e) => ("ticket-write-failed", e.to_string()),
             };
@@ -12012,6 +12040,44 @@ mod tests {
             offered: RefCell::default(),
             plans: RefCell::new(Vec::new()),
         };
+    }
+
+    #[test]
+    fn a_command_whose_runner_is_gone_or_never_came_is_closed_and_raised() {
+        struct Sink(RefCell<Vec<String>>);
+        impl keeper::Raise for Sink {
+            fn raise(&self, decision: &keeper::Decision, _: i64) -> Result<(), String> {
+                self.0.borrow_mut().push(decision.item.clone());
+                Ok(())
+            }
+        }
+        let root = scratch_root("fleet-tickets");
+        let tickets = root.join(".fgos/runtime/head-tickets/fleet-m1");
+        std::fs::create_dir_all(&tickets).unwrap();
+        let write = |name: &str, runner: Value, started: &str| {
+            let ticket = json!({"id": name, "verb": "session start", "state": "running",
+                "runner": runner, "startedAt": started, "fleet": {}});
+            std::fs::write(tickets.join(name), ticket.to_string()).unwrap();
+        };
+        let state_of = |name: &str| {
+            let text = std::fs::read_to_string(tickets.join(name)).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()["state"].clone()
+        };
+        write("dead.json", json!({"mark": "dead"}), "2026-01-01T00:00:00Z");
+        write("never.json", Value::Null, "2026-01-01T00:00:00Z");
+        let now = fgos_identity::text::iso_utc_now();
+        write("starting.json", Value::Null, &now);
+        let sink = Sink(RefCell::default());
+        close_dead_runner_tickets(&root, &sink, &|runner| runner["mark"] == "dead");
+        assert_eq!(state_of("dead.json"), "failed");
+        assert_eq!(state_of("never.json"), "failed");
+        assert_eq!(state_of("starting.json"), "running");
+        let raised = sink.0.into_inner();
+        assert_eq!(raised.len(), 2, "{raised:?}");
+        assert!(
+            raised.iter().all(|item| item.contains("head:fleet-m1")),
+            "{raised:?}"
+        );
     }
 
     #[test]

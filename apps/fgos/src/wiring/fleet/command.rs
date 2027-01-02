@@ -39,17 +39,18 @@ pub(super) fn deliver(dir: &Path, item: &Item, emit: &mut dyn FnMut(Reply)) {
         Ok(request) => request,
         Err(refusal) => return refuse(dir, &state, item, None, refusal, emit),
     };
-    // The bus stamps the deadline on this machine's clock: a command never runs late.
+    let claimed = claims::read(&state, &request.sender, &request.call_id).is_some();
+    // The bus stamps the deadline on this machine's clock: a command never runs late. One already claimed runs
+    // nothing however late it comes again, and is answered its ticket.
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(u64::MAX, |d| {
             u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
         });
-    if item.deadline_ms <= now {
+    if !claimed && item.deadline_ms <= now {
         return refuse(dir, &state, item, Some(request), Refusal::Expired, emit);
     }
     let enabled = super::commands_enabled();
-    let claimed = claims::read(&state, &request.sender, &request.call_id).is_some();
     let facts = Facts {
         project_present: fgos_identity::project::project_info(&state, dir).is_ok(),
         commands_enabled: enabled,
