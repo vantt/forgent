@@ -58,9 +58,15 @@ A test is chosen when a list kept of it names a changed path, when it was last
 red, or when its adapter's own rule reaches it:
 
 - Rust: the crate graph and what each crate was built from (an embedded file, a
-  build script's input). A change to `Cargo.lock` or to a file of no crate
-  reaches the whole workspace, except that a crate whose lists all still hold
-  is left out where the change cannot reach it (only links of the lock moved).
+  build script's input). A change to `Cargo.lock` that only moves links reaches
+  the crates whose links moved and what depends on them; any other change of it
+  (a package added, removed or upgraded, or a form that cannot be read) reaches
+  the whole workspace. A file of no crate reaches the whole workspace, except a
+  crate whose lists all still hold. A crate at the workspace root holds every
+  path no deeper crate holds, beside what the other rules choose. The lock is
+  part of what a kept result is proven for, but its name in a list chooses
+  nothing. One limit: a test that reads `Cargo.lock` while it runs and has no
+  recorded list is not chosen when only links of the lock moved.
 - Node: a test with no usable list (none, not complete, or one naming every
   file, `**`) is chosen and deferred as the dependency map says: the map
   (`.fgos/runtime/test-deps.json` of the main checkout) holds what each test

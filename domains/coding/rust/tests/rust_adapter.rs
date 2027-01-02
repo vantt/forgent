@@ -1285,14 +1285,31 @@ fn rust_adapter_a_lock_that_only_relinks_or_a_file_of_no_crate_leaves_the_rest_o
     relinked[3].2 = &["base", "external"];
     write(&root, "Cargo.lock", &locked(&relinked));
     assert_eq!(tests(&["Cargo.lock"]), Some(strings(&["middle", "top"])));
-    // Only lists that hold prove the narrowing: a crate without them is reached with the whole workspace.
-    assert!(reach(&["Cargo.lock"], Some("main")).whole_without_lists);
+    // The dependency reach of a lock needs no list to prove it; a file of no crate still does.
+    assert!(!reach(&["Cargo.lock"], Some("main")).whole_without_lists);
     assert!(reach(&["crates/nobody/data.json"], Some("main")).whole_without_lists);
     assert!(!reach(&["crates/base/src/lib.rs"], Some("main")).whole_without_lists);
     assert_eq!(reach(&["Cargo.lock"], None).crates, None);
 
     let added = format!("{before}{}", locked(&[("more", "1.0.0", &[])]));
     for after in [before.replace("1.0.0", "1.1.0"), added] {
+        write(&root, "Cargo.lock", &after);
+        assert_eq!(tests(&["Cargo.lock"]), None, "{after}");
+    }
+    // A form this reader does not know shows nothing, so it reaches everything.
+    let now = locked(&relinked);
+    for after in [
+        String::new(),
+        "not a lock\n".to_owned(),
+        format!("version = 9\n{now}"),
+        format!("{now}\n[metadata]\n\"checksum external 1.0.0\" = \"0\"\n"),
+        now.replace(
+            "name = \"apart\"",
+            "name = \"apart\"\nreplace = \"x 1.0.0\"",
+        ),
+        now.replace(" \"external\",\n]", " \"external\",\n"),
+        now.replace(" \"external\",", " \"missing\","),
+    ] {
         write(&root, "Cargo.lock", &after);
         assert_eq!(tests(&["Cargo.lock"]), None, "{after}");
     }

@@ -1,7 +1,8 @@
 ---
 id: p-e5hfbk7yuj
 title: Redesign the checkpoint mechanism so that a head closes its own work with no other head and no other machine
-status: proposed
+status: done
+statusC: done
 area: work-state
 workType: task
 source:

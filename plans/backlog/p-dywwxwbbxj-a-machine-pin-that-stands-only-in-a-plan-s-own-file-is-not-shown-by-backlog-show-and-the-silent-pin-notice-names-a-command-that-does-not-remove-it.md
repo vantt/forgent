@@ -5,6 +5,7 @@ status: proposed
 area: work-item
 workType: task
 discoveredFrom: p-6l2wynngvu
+ceiling: plan
 created: 2027-01-02
 createdBy: lead:fgos-yotg@fg-server2
 ---

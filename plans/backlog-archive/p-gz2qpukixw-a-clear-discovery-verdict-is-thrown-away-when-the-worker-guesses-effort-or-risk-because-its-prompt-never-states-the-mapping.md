@@ -1,9 +1,11 @@
 ---
 id: p-gz2qpukixw
 title: A clear discovery verdict is thrown away when the worker guesses effort or risk, because its prompt never states the mapping
-status: proposed
+status: wontfix
+statusC: dropped
 area: workflow
 workType: task
+mergedInto: p-vyyysk5zw4
 created: 2026-12-24
 createdBy: supervisor:fgos-feen@fg-server
 ---

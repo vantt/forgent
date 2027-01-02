@@ -480,6 +480,22 @@ function upsertLedgerEntry(ledger, entry) {
   return next;
 }
 
+/** Remembers each file's bytes, or that it is absent; the returned call puts back whatever changed. */
+function keepBytes(projectRoot, relativePaths) {
+  const kept = relativePaths.map((relative) => {
+    const file = path.join(projectRoot, relative);
+    return { file, bytes: fs.existsSync(file) ? fs.readFileSync(file) : null };
+  });
+  return () => {
+    for (const { file, bytes } of kept) {
+      if (bytes === null) fs.rmSync(file, { force: true });
+      else if (!fs.existsSync(file) || !fs.readFileSync(file).equals(bytes)) {
+        replaceDurably(path.dirname(file), path.basename(file), bytes, 0o644);
+      }
+    }
+  };
+}
+
 export function computeInstructionProjection(projectRoot, options = {}) {
   const host = options.host ?? PORTABLE_HOST;
   if (host !== PORTABLE_HOST) {
@@ -494,11 +510,25 @@ export function computeInstructionProjection(projectRoot, options = {}) {
   // `capture: false` and never moves a project file.
   const outside = options.capture === false ? undefined : captureOutsideText(projectRoot);
   if (outside) relabelPending(projectRoot, outside);
-  compileRuleSet(projectRoot);
-  writeShippedRules(projectRoot);
-  const effectiveSetContent = fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8');
-  const effectiveSet = readEffectiveRules(effectiveSetContent);
-  const { selected, outsideBlocks } = selectRulesForSetup(projectRoot, effectiveSet);
+  // The compiler writes into the project. A read-only inspection (`capture: false`) judges that fresh compile and
+  // then puts the tracked sets back: a test or a check must not leave its checkout changed.
+  const restore = options.capture === false
+    ? keepBytes(projectRoot, [EFFECTIVE_RULES_RELATIVE_PATH, SHIPPED_RULES_RELATIVE_PATH])
+    : () => {};
+  let effectiveSetContent;
+  let effectiveSet;
+  let selection;
+  try {
+    compileRuleSet(projectRoot);
+    writeShippedRules(projectRoot);
+    effectiveSetContent = fs.readFileSync(path.join(projectRoot, EFFECTIVE_RULES_RELATIVE_PATH), 'utf8');
+    effectiveSet = readEffectiveRules(effectiveSetContent);
+    // The host selects from the file on disk, so the sets are put back only after it.
+    selection = selectRulesForSetup(projectRoot, effectiveSet);
+  } finally {
+    restore();
+  }
+  const { selected, outsideBlocks } = selection;
   const projectionContent = renderPortableAgentsProjection(effectiveSet, selected, outsideBlocks);
   assertNoManagedMarkerLiterals(projectionContent, destinationRelativePath);
   const ledgerEntry = Object.freeze({

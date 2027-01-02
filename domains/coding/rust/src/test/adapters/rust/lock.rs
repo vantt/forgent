@@ -17,22 +17,33 @@ fn value(line: &str, key: &str) -> Option<String> {
     Some(rest.strip_suffix('"')?.to_owned())
 }
 
-fn packages(text: &str) -> BTreeMap<Id, Package> {
-    let mut out = BTreeMap::new();
-    for block in text.split("[[package]]").skip(1) {
-        let (mut id, mut package, mut in_deps) = (Id::default(), Package::default(), false);
-        for line in block.lines().map(str::trim) {
-            // A later table (`[[patch.unused]]`, `[metadata]`) is no part of the package.
-            if line.starts_with('[') {
-                break;
-            } else if in_deps {
-                match line.strip_prefix('"') {
-                    Some(dep) => package
-                        .deps
-                        .push(dep.trim_end_matches([',', '"']).to_owned()),
-                    None => in_deps = false,
-                }
-            } else if let Some(name) = value(line, "name") {
+/// The packages of a lock, `None` for any line, table or link this reader does not know: what it cannot read in full
+/// shows nothing about what stayed the same.
+fn packages(text: &str) -> Option<BTreeMap<Id, Package>> {
+    let mut read: Vec<(Id, Package)> = Vec::new();
+    // Inside `[[patch.unused]]`, which no build uses, and inside a list of dependencies.
+    let (mut unused, mut in_deps) = (false, false);
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if in_deps {
+            match line.strip_prefix('"').and_then(|l| l.strip_suffix("\",")) {
+                Some(dep) => read.last_mut()?.1.deps.push(dep.to_owned()),
+                None if line == "]" => in_deps = false,
+                None => return None,
+            }
+        } else if line == "[[package]]" {
+            unused = false;
+            read.push(Default::default());
+        } else if line == "[[patch.unused]]" {
+            unused = true;
+        } else if line.starts_with('[') {
+            return None;
+        } else if unused {
+            continue;
+        } else if let Some((id, package)) = read.last_mut() {
+            if let Some(name) = value(line, "name") {
                 id.0 = name;
             } else if let Some(version) = value(line, "version") {
                 id.1 = version;
@@ -42,11 +53,23 @@ fn packages(text: &str) -> BTreeMap<Id, Package> {
                 package.checksum = checksum;
             } else if line == "dependencies = [" {
                 in_deps = true;
+            } else {
+                return None;
             }
+        } else if !matches!(line, "version = 3" | "version = 4") {
+            return None;
         }
-        out.insert(id, package);
     }
-    out
+    let count = read.len();
+    let out: BTreeMap<Id, Package> = read.into_iter().collect();
+    let whole = !in_deps
+        && count > 0
+        && out.len() == count
+        && out.iter().all(|(id, package)| {
+            let linked = |dep: &String| out.keys().any(|other| names(dep, other));
+            !id.0.is_empty() && !id.1.is_empty() && package.deps.iter().all(linked)
+        });
+    whole.then_some(out)
 }
 
 /// Whether the dependency `dep` (`name`, `name version` or `name version (source)`) is the package `id`.
@@ -55,9 +78,10 @@ fn names(dep: &str, id: &Id) -> bool {
     words.next() == Some(id.0.as_str()) && words.next().is_none_or(|version| version == id.1)
 }
 
-/// The workspace packages a change from `old` to `new` reaches, `None` when the sets of packages differ.
+/// The workspace packages a change from `old` to `new` reaches, `None` when the sets of packages differ or either
+/// cannot be read.
 pub(super) fn relinked(old: &str, new: &str) -> Option<BTreeSet<String>> {
-    let (old, new) = (packages(old), packages(new));
+    let (old, new) = (packages(old)?, packages(new)?);
     let same = old.len() == new.len()
         && old
             .iter()

@@ -19,6 +19,7 @@ import {
   MANAGED_BLOCK_END,
   PROJECTION_LEDGER_RELATIVE_PATH,
   EFFECTIVE_RULES_RELATIVE_PATH,
+  SHIPPED_RULES_RELATIVE_PATH,
   readEffectiveRules,
   spliceManagedProjection,
 } from '../../scripts/lib/instruction-projections.mjs';
@@ -354,10 +355,19 @@ test('inspectInstructionProjection is read-only and reports an unmaterialized pr
   fs.writeFileSync(path.join(root, 'AGENTS.md'), '# Human content\n', 'utf8');
   projectionLaw(root);
 
+  // A compiled set and a shipped set older than the rules: both are tracked files in the fgOS source tree.
+  const compiled = [EFFECTIVE_RULES_RELATIVE_PATH, SHIPPED_RULES_RELATIVE_PATH].map((relative) => path.join(root, relative));
+  for (const file of compiled) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'stale\n', 'utf8');
+  }
+
   const before = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
   const inspected = inspectInstructionProjection(root);
   assert.equal(inspected.passed, true);
   assert.equal(inspected.materialized, false);
+  assert.deepEqual(compiled.map((file) => fs.readFileSync(file, 'utf8')), ['stale\n', 'stale\n'], 'inspection must not rewrite the compiled sets');
+  assert.match(inspected.computed.effectiveSetContent, /projection-law/, 'and still judges a fresh compile');
   assert.equal(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8'), before, 'inspection must not write');
   assert.equal(fs.existsSync(path.join(root, PROJECTION_LEDGER_RELATIVE_PATH)), false, 'inspection must not write the ledger');
 });
