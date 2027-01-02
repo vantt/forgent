@@ -43,6 +43,12 @@ cargo clippy -p fgos --all-targets -- -D warnings
 fgos coding test run --base <branch point>
 ```
 
+For criterion 5 (row `p-frl6p3k3yq`), the lead also runs this and keeps its output in `reports/`:
+
+```bash
+git show main:plans/261230-1740-locate-marks-registered-units/reports/live-proof-270101-retro-rerun.md | grep -F 'Verdict: criterion 4 met.'
+```
+
 Pass: all green, the red output of step 3 is in `reports/`, and the live run of step 1 meets criteria 3 and 4.
 
 ## Rollback

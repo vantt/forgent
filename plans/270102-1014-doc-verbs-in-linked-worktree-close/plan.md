@@ -9,6 +9,7 @@ footprint:
   - apps/fgos/src/invocation_doors.rs
 source:
   - p-n3vhv4psyw
+  - p-frl6p3k3yq
 created: 2027-01-02
 ---
 
@@ -20,7 +21,7 @@ live evidence that closes the row. `tiny` would not cover the proof that the tes
 ## Outcome
 
 `fgos doc locate`, `doc check` and `doc ticket` keep working from a linked worktree with no `.fgos/`, a test fails if the declaration that allows
-it is lost, and row `p-n3vhv4psyw` is closed with evidence.
+it is lost, and row `p-n3vhv4psyw` is closed with evidence. Row `p-frl6p3k3yq`, whose live proof is already on main, is closed with it.
 
 ## Facts found while planning
 
@@ -50,6 +51,9 @@ it is lost, and row `p-n3vhv4psyw` is closed with evidence.
   the live self-check in `test/scripts/doc-health.test.mjs`): from reading, they turn red without `storeless` only when the checkout they run in has
   no `.fgos/`, and they say nothing about `locate` and `ticket`.
 - **A worktree gains `.fgos/` through use** (test and build runs write there), so the live run comes before any of them.
+- **The second row, `p-frl6p3k3yq`,** needs only its close. Its live proof ran on 2027-01-01 and is on main (`7d8f75a362`,
+  `plans/261230-1740-locate-marks-registered-units/reports/live-proof-270101-retro-rerun.md`): two claims, both ended in an
+  `outside the registry:` line, no slip refused. It did not show an accepted attest on a registered page live; only a test covers that.
 - `impact-analysis: degraded`: GitNexus is present, its tool is not in this session. The change is inside one test, so callers were not traced.
 
 ## Approach
@@ -79,6 +83,9 @@ a second proof at a higher, slower layer. A new test: the owning one exists.
 4. [core] Step 1 of phase 14 of the door plan passes again on this machine: the lead, one read-only worker and one writing worker each get `state: ready`
    with candidates from `fgos doc locate --json` in a linked worktree, `git status` of main shows nothing new from the calls, and each call left one
    record naming its run or session (in the store for the workers, in the attempt's outbox for the lead). Raw answers are in `reports/`.
+5. [core] The live proof that `p-frl6p3k3yq` asks for is on main and says its criterion is met:
+   `git show main:plans/261230-1740-locate-marks-registered-units/reports/live-proof-270101-retro-rerun.md | grep -F 'Verdict: criterion 4 met.'`
+   prints the line. The proof is not run again.
 
 ## Non-goals
 
@@ -125,6 +132,8 @@ One phase and one land; the change is one test, and one revert undoes it.
 
 - `q-ux6g3wc23w` (approval): the owner chose `Approve` on 2027-01-02, with the item under Beyond the rule. Run frame: dispatches=8,
   mutatingDispatches=4, rigorFloor=standard.
+- `q-v4emtshaea` (merge): the owner chose on 2027-01-02 to close `p-frl6p3k3yq` through this plan: one more source row and criterion 5. Everything
+  approved before, the run frame included, stays as it was.
 
 ## Reality check
 
