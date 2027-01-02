@@ -18,6 +18,8 @@ const rulesPath = 'packages/convention/contracts/convention.rules.v1.json';
 const env = { ...process.env, FGOS_HOST_BIN: builtHost };
 delete env.CLAUDE_CODE_SESSION_ID;
 delete env.FGOS_SESSION_ID;
+// Only the hook may mark a documentation check as the commit moment's: an inherited mark would hide a hook that does not.
+delete env.FGOS_DOC_CHECK_MOMENT;
 
 function fixture(t, { marker = true } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-root-guard-'));
@@ -230,7 +232,7 @@ function docHost(f, name, answer, { exit = 0 } = {}) {
   const host = path.join(f.temp, `${name}.mjs`);
   fs.writeFileSync(host, `#!/usr/bin/env node
 import fs from 'node:fs';
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), moment: process.env.FGOS_DOC_CHECK_MOMENT ?? null }) + '\\n');
 process.stdout.write(JSON.stringify({ contract: 'fgos.v1', data: ${JSON.stringify(answer)} }));
 process.exit(${exit});
 `, { mode: 0o755 });
@@ -248,7 +250,7 @@ test('Documentation hook asks the host once with the staged scope, prints its wa
   const result = f.commit(f.repo, { FGOS_HOST_BIN: clean.host });
   passed(result);
   assert.match(result.stderr, /warning: plans\/reports\/-đổi-tên\.md:1: convention-pattern-mismatch: bad fixture name/);
-  assert.deepEqual(clean.calls(), [['doc', 'check', '--staged', '--json']], 'one host call for every staged document');
+  assert.deepEqual(clean.calls(), [{ args: ['doc', 'check', '--staged', '--json'], moment: 'commit' }], 'one host call for every staged document, marked as the commit moment');
 
   f.put('plans/reports/more.md', '# more\n');
   f.git(['add', 'plans/reports/more.md']);
@@ -333,6 +335,10 @@ test('Documentation hook with the built host: an edit inside a section passes: a
     cwd: d.f.repo, env: { ...env, ...d.agent }, encoding: 'utf8',
   })).data;
   assert.equal(recorded.rows[0].count, 1, 'only the grown place of 40 words or more is a judged change');
+  const byMoment = JSON.parse(execFileSync(builtHost, ['metrics', 'query', '--kind', 'fgos.doc.write-check', '--by', 'fgos.doc.write-check.moment', '--json'], {
+    cwd: d.f.repo, env: { ...env, ...d.agent }, encoding: 'utf8',
+  })).data;
+  assert.equal(byMoment.rows[0].group['fgos.doc.write-check.moment'], 'commit', 'the hook marks the record of a real commit');
   d.stopSearch();
 });
 
