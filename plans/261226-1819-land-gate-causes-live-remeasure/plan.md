@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Measure again, on real verify runs, the land-gate failure causes that plan 1525 fixed, and close the row"
-status: ready
+status: done
 base: 13a29414d52e1ebc0295409dca1e26fa55024e0a
 blockedBy: []
 footprint:
