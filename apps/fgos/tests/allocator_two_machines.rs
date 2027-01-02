@@ -124,6 +124,45 @@ fn a_keeper_run_gives_back_a_gone_planners_claim_once_its_plan_left_its_hands() 
     assert_eq!(world.claim_ref(dir), None, "{report}");
 }
 
+// A close appends the release before it deletes the claim ref: a delete origin refuses, or a process that dies
+// between the two, leaves a ref no claim of the record names.
+#[test]
+fn close_plan_claim_ref_left_on_origin_is_given_back_by_the_keeper() {
+    let world = World::new("close-left");
+    let dir = "261226-0000-door";
+    let address = format!("plan:{dir}");
+    let plan = world.a.root.join("plans").join(dir);
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(
+        plan.join("plan.md"),
+        "---\ncontract: plan-v1\nstatus: running\nsource: []\n---\n\n# Door\n",
+    )
+    .unwrap();
+    git(&world.a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    git(&world.a.root, &["add", "plans/261226-0000-door"]);
+    git(&world.a.root, &["commit", "-q", "-m", "plan"]);
+    git(&world.a.root, &["push", "-q", "origin", "HEAD:main"]);
+    data(&world.a.run(&[
+        "backlog", "claim", &address, "--holder", "lead:S1", "--json",
+    ]));
+    let reference = format!("refs/fgos/claims/plan/{dir}");
+    let held = || git(&world.remote, &["for-each-ref", &reference]);
+    let lock = world.remote.join(format!("{reference}.lock"));
+    fs::write(&lock, "").unwrap();
+
+    let answer = data(
+        &world
+            .a
+            .run(&["backlog", "set", &address, "--status", "done", "--json"]),
+    );
+    assert!(answer["claimRefLeft"].is_string(), "{answer}");
+    assert!(!held().is_empty(), "the ref is left");
+
+    fs::remove_file(&lock).unwrap();
+    let report = world.a.keep();
+    assert_eq!(held(), "", "{report}");
+}
+
 // The pin sits on the row only: its discussion address carries none of its own.
 #[test]
 fn a_row_pinned_elsewhere_refuses_the_claim_of_its_discussion_address() {
@@ -1269,8 +1308,8 @@ exit 0"##,
     );
 }
 
-// No proof owns a claim no write ended: its plan is closed by a machine that does not hold it, by a checkpoint, or
-// while the claim is one written before claims carried an epoch.
+// No proof owns a claim no write ended: its plan is closed by a machine that does not hold it, before the claim was
+// taken, or while the claim is one written before claims carried an epoch.
 #[test]
 fn a_claim_of_closed_work_is_given_back_at_its_machines_next_keeper_run() {
     let world = World::new("closed");
@@ -1309,7 +1348,21 @@ fn a_claim_of_closed_work_is_given_back_at_its_machines_next_keeper_run() {
             e.phase.artifact == address(n) && e.status == fgos_supervision::ledger::Status::Running
         })
     };
-    // 1 is closed on the other machine, 2 by a checkpoint, 3 has a legacy ref; 4 to 6 stay open, 7 is reopened.
+    // 1 is closed on the other machine, 2 before its claim, 3 has a legacy ref; 4 to 6 stay open, 7 is reopened.
+    // A plan is closed only from its file on the trunk.
+    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
+    for n in [1, 2, 7, 8] {
+        let dir = a.root.join("plans").join(plan(n));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plan.md"),
+            "---\ncontract: plan-v1\ntitle: door\nstatus: running\nsource: []\n---\n\n# Door\n",
+        )
+        .unwrap();
+    }
+    git(&a.root, &["add", "plans"]);
+    git(&a.root, &["commit", "-q", "-m", "plans"]);
+    git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
     set(a, 1, "running", &[]);
     set(a, 4, "running", &[]);
     set(a, 5, "draft", &[]);
@@ -1334,36 +1387,12 @@ fn a_claim_of_closed_work_is_given_back_at_its_machines_next_keeper_run() {
     }
     assert!(running(1), "the claim opens an entry: {:?}", entries(a));
 
-    let dir = a.root.join("plans").join(plan(2));
-    fs::create_dir_all(&dir).unwrap();
-    let path = format!("plans/{}/plan.md", plan(2));
-    let landed = |message: &str| {
-        git(&a.root, &["add", &path]);
-        git(&a.root, &["commit", "-q", "-m", message]);
-        git(&a.root, &["push", "-q", "origin", "HEAD:main"]);
-    };
-    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
-    fs::write(
-        a.root.join(&path),
-        "---\ncontract: plan-v1\ntitle: door\nstatus: running\npriority: P2\nfootprint:\n  - src/**\ncreated: 2026-01-01\n---\n\n# Door\n",
-    )
-    .unwrap();
-    landed("a plan");
-    set(a, 2, "running", &[]);
+    // Claimed once it is closed: no write is left that would end this claim.
+    set(a, 2, "done", &[]);
     claim(2);
-    data(&a.run(&["backlog", "checkpoint", "--json"]));
-    git(&a.root, &["pull", "-q", "--rebase", "origin", "main"]);
-    let rendered = fs::read_to_string(a.root.join(&path)).unwrap();
-    fs::write(
-        a.root.join(&path),
-        rendered.replace("status: running", "status: done"),
-    )
-    .unwrap();
-    landed("closed by hand");
-    data(&a.run(&["backlog", "checkpoint", "--json"]));
     let held = data(&a.run(&["backlog", "show", &address(2), "--json"]));
     assert_eq!(held["status"], "done", "{held}");
-    assert!(claimed(2), "a checkpoint leaves the claim");
+    assert!(claimed(2), "the claim stands until the keeper run");
 
     let tree = git(&a.root, &["hash-object", "-t", "tree", "/dev/null"]);
     let message = json!({ "holder": "lead:S1", "host": a.id, "base": "old",

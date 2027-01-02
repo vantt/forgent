@@ -433,7 +433,9 @@ fn load(request: &ResourceCheckRequest) -> Result<Loaded, Refused> {
             let (bytes, _) = read_beneath(&root, Path::new("plan.md"), &label)?;
             let text = String::from_utf8(bytes)
                 .map_err(|_| refuse("input-not-utf8", "plan.md is not UTF-8 text"))?;
-            let plan = fgos_supervision::portfolio::read_plan(&name, &text).map_err(|why| {
+            // Which phases still claim their paths is the record's to say.
+            let record = record_of(&request.cwd)?;
+            let plan = read_under(record.as_ref(), &name, &text).map_err(|why| {
                 refuse(
                     "phase-table",
                     format!("{} in plan {}", why.code(), escape_text(&name)),
@@ -486,8 +488,32 @@ fn code_of_refusal(message: &str) -> &str {
     message.split(": ").nth(1).unwrap_or("plan-unreadable")
 }
 
+type PlanFacts = std::collections::BTreeMap<String, fgos_supervision::portfolio::ArtifactFacts>;
+
+/// The plan facts of the work-item record of the clone `cwd` is in; `None` outside a repository, where there is no
+/// record and a plan is what its file says.
+fn record_of(cwd: &Path) -> Result<Option<PlanFacts>, Refused> {
+    let Some(main) = fgos_git::main_checkout_root(cwd).ok().flatten() else {
+        return Ok(None);
+    };
+    super::supervision::facts_on_record(&main, "resource-check")
+        .map(Some)
+        .map_err(|why| refuse("record-unreadable", escape_text(&why)))
+}
+
+fn read_under(
+    record: Option<&PlanFacts>,
+    name: &str,
+    text: &str,
+) -> Result<fgos_supervision::portfolio::Plan, fgos_supervision::portfolio::PlanRefusal> {
+    match record {
+        Some(record) => fgos_supervision::portfolio::read_plan_on_record(name, text, record),
+        None => fgos_supervision::portfolio::read_plan(name, text),
+    }
+}
+
 /// Every plan directory beneath `plans/` of the working directory that holds a `plan.md`, read through the
-/// portfolio reader, in name order, each footprint widened by the pending widens of its plan (the footprint
+/// portfolio reader, in name order, each with the record laid over it: status, claim and widens (the footprint
 /// admission sees). A directory whose plan cannot be read does not stop the run: it is listed in `refused` and
 /// stays a read-only node of the verdict.
 fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
@@ -500,13 +526,7 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     names.sort();
-    // The pending-widen store of the project: the main checkout's, shared by every worktree (as the supervision
-    // reader resolves it).
-    let main = fgos_git::main_checkout_root(cwd)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| cwd.to_path_buf());
-    let store = fgos_supervision::pending::PendingStore::under(&main);
+    let record = record_of(cwd)?;
     let mut read = PortfolioRead {
         plans: Vec::new(),
         refused: Vec::new(),
@@ -521,18 +541,11 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
                         format!("plan.md of {} is not UTF-8 text", escape_text(&name)),
                     )
                 })?;
-                fgos_supervision::portfolio::read_plan(&name, &text)
+                read_under(record.as_ref(), &name, &text)
                     .map_err(|why| refuse(why.code(), format!("plan {}", escape_text(&name))))
             });
         match outcome {
-            Ok(mut plan) => {
-                let pending = store
-                    .read(&name)
-                    .map_err(|e| refuse("pending-widen-unreadable", escape_text(&e)))?;
-                plan.footprint =
-                    fgos_supervision::portfolio::effective_footprint(&plan.footprint, &pending);
-                read.plans.push(plan);
-            }
+            Ok(plan) => read.plans.push(plan),
             Err(Refused(message)) if message.contains("input-missing") => {}
             Err(Refused(message)) => read
                 .refused

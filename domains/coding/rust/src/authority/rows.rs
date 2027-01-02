@@ -1,6 +1,7 @@
 //! The backlog rows an `exceptions` line of the model may cite, for `fgos coding authority check --diff`: the ids of
 //! the tracked `plans/backlog/*.md` files of the checked tree (a row new on the branch counts), each read from its
-//! frontmatter `id`. Read once, the first time a line asks; no host call.
+//! frontmatter `id` once, the first time a line asks; and, for an id no file names, the rows the work-item record
+//! holds, asked through the host.
 
 use super::check::BacklogRows;
 use super::git::Checkout;
@@ -11,32 +12,47 @@ use std::path::Path;
 /// The directory whose markdown files are the backlog rows.
 const BACKLOG_DIR: &str = "plans/backlog/";
 
-/// The tracked backlog rows of one checked tree.
+/// Whether the record holds a row.
+pub type RowOnRecord<'a> = dyn Fn(&str) -> Result<bool, String> + 'a;
+
+/// The backlog rows of one checked tree and of the record.
 pub struct TrackedRows<'a> {
     root: &'a Path,
+    record: &'a RowOnRecord<'a>,
     ids: OnceCell<Result<BTreeSet<String>, String>>,
+    unanswered: OnceCell<String>,
 }
 
 impl<'a> TrackedRows<'a> {
-    pub fn new(root: &'a Path) -> Self {
+    pub fn new(root: &'a Path, record: &'a RowOnRecord<'a>) -> Self {
         Self {
             root,
+            record,
             ids: OnceCell::new(),
+            unanswered: OnceCell::new(),
         }
     }
 
     /// The cause when the rows could not be read: a row that could not be looked up is not an unknown row.
     pub fn unreadable(&self) -> Option<&str> {
-        self.ids.get()?.as_ref().err().map(String::as_str)
+        self.ids
+            .get()
+            .and_then(|ids| ids.as_ref().err())
+            .or_else(|| self.unanswered.get())
+            .map(String::as_str)
     }
 }
 
 impl BacklogRows for TrackedRows<'_> {
     fn exists(&self, row_id: &str) -> bool {
-        self.ids
-            .get_or_init(|| row_ids(self.root))
-            .as_ref()
-            .is_ok_and(|ids| ids.contains(row_id))
+        match self.ids.get_or_init(|| row_ids(self.root)) {
+            Ok(ids) if ids.contains(row_id) => true,
+            Ok(_) => (self.record)(row_id).unwrap_or_else(|why| {
+                let _ = self.unanswered.set(why);
+                false
+            }),
+            Err(_) => false,
+        }
     }
 }
 

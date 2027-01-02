@@ -133,11 +133,17 @@ pub fn render_index(
 
 /// Whether two index texts show the same rows: the header, and every row's cells but the Priority column, in any
 /// order. The order and the tier come from the record (the owner lens), so a reader that only has the files compares
-/// what the files hold.
+/// what the files hold. What only a print adds (its marker line and the sections after the table) is not compared.
 pub fn same_index(a: &str, b: &str) -> bool {
     let rows = |text: &str| {
         let (mut head, mut rows) = (Vec::new(), Vec::new());
-        for line in text.trim().lines() {
+        let table = text
+            .lines()
+            .take_while(|line| !line.starts_with("## "))
+            .filter(|line| !line.starts_with("<!-- fgos-print: "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for line in table.trim().lines() {
             if line.starts_with("| [") {
                 let mut cells: Vec<&str> = line.split(" | ").collect();
                 if cells.len() > 3 {

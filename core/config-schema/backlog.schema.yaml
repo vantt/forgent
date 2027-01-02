@@ -1,0 +1,19 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:backlog:v1
+$comment: "owner: work-item"
+description: "The backlog on main: a dated copy of the record that fgos backlog print renders and lands."
+type: object
+additionalProperties: false
+properties:
+  print:
+    description: The print of the record to the backlog files.
+    type: object
+    additionalProperties: false
+    properties:
+      intervalSec:
+        description: Seconds between two runs of the scheduler's backlog-print job; 0 turns the job off. The doctor row warns when the last print is older than three of them.
+        type: integer
+        minimum: 0
+      enabled:
+        description: Whether the scheduler runs the print. A print asked by hand runs either way.
+        type: boolean

@@ -58,6 +58,11 @@ pub struct LandCommand {
     pub target: Option<String>,
     pub message: String,
     pub squash: bool,
+    /// A branch land never moves the local target or the main checkout: a local target behind origin refuses
+    /// `land-target-behind`, and the land ends once origin holds the candidate, with no publish attempted, the
+    /// session released as an abandoned one is and the merge slot freed. It is delivered with the local target
+    /// behind, which the ordinary catch-up closes. A paths land does not read it.
+    pub leave_local_behind: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -329,8 +334,8 @@ pub struct ConsentRefusal {
 /// What the composition root supplies to ask for the consent of a land onto the trunk.
 pub type ConsentFn<'a> = dyn Fn(&TrunkChange) -> Result<(), ConsentRefusal> + 'a;
 
-/// The target's merge slot, held by a caller across its own work and a paths land: taken by
-/// [`with_target_slot`], lent to [`land_paths_held`] and [`sync_held`], freed when the closure returns.
+/// The target's merge slot while it is held: taken by [`with_target_slot`], lent to [`sync_held`] (the only use
+/// is [`catch_up`]), freed when the closure returns.
 pub struct HeldSlot {
     target: String,
     slot: MergeSlot,
@@ -371,6 +376,7 @@ pub fn land_with(command: &LandCommand, ports: &LandPorts<'_>, hooks: LandHooks<
         hooks,
         ..Lander::new(ports)
     };
+    set_aside_half_made_registrations(ports);
     // A paths land with nothing to change needs no merge slot. The look made nothing, so it has no closing work.
     if let (None, Some(paths)) = (&command.branch, &command.paths) {
         if let Some(found) = lander.already_on_trunk(command, paths) {
@@ -411,9 +417,7 @@ pub fn land_with(command: &LandCommand, ports: &LandPorts<'_>, hooks: LandHooks<
 }
 
 /// Take the merge slot of `target` (absent: the trunk), which the main checkout must have checked out, waiting up to
-/// `wait_ms`, and run `work` while it is held. The slot is freed when `work` returns. A paths land given the held
-/// slot (`land_paths_held`) commits and pushes under it without taking it again, so a client can sync, write its own
-/// files and land them as one serialised step.
+/// `wait_ms`, and run `work` while it is held. The slot is freed when `work` returns.
 pub fn with_target_slot<R>(
     ports: &LandPorts<'_>,
     target: Option<&str>,
@@ -427,32 +431,13 @@ pub fn with_target_slot<R>(
     Ok(work(&held))
 }
 
-/// A paths land under a slot the caller already holds: sync the target, commit exactly `command.paths` and push.
-/// The slot stays held when this returns; a `command.target` other than the held slot's is `land-request-invalid`.
-pub fn land_paths_held(
-    command: &LandCommand,
-    ports: &LandPorts<'_>,
-    held: &HeldSlot,
-) -> Result<LandOutcome, LandRefusal> {
-    let Some(paths) = command.paths.as_ref().filter(|_| command.branch.is_none()) else {
-        return Err(refuse(
-            "land-request-invalid",
-            "a land under a held slot takes a set of paths, never a branch",
-        ));
-    };
-    let lander = Lander::new(ports);
-    lander
-        .paths_held(command, paths, held)
-        .map_err(|refusal| lander.say_state(refusal))
-}
-
 /// The first step of a paths land on its own, under a slot the caller holds: fetch the target and fast-forward
 /// the main checkout to the remote tip. Nothing is committed or pushed. A local branch with commits the remote
 /// lacks is `land-target-ahead`.
 pub fn sync_held(ports: &LandPorts<'_>, held: &HeldSlot) -> Result<(), LandRefusal> {
     let lander = Lander::new(ports);
     lander
-        .sync_target(held.target(), &|| held.lend())
+        .sync_target(held.target(), &|| held.lend(), true)
         .map_err(|refusal| lander.say_state(refusal))
 }
 
@@ -490,6 +475,14 @@ pub fn delete_merged_branch(
     outcome: &mut LandOutcome,
 ) {
     Lander::new(ports).delete_merged_branch(branch, target_branch, outcome);
+}
+
+/// The first thing a land does: a `git worktree add` a dead writer left half made would refuse it at its first look
+/// at the registrations. What the door does not set aside the land goes on refusing, so its answer is not read.
+fn set_aside_half_made_registrations(ports: &LandPorts<'_>) {
+    let _ = ports
+        .git
+        .set_aside_half_made_registrations(ports.repo, vec![]);
 }
 
 /// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort. A
@@ -536,8 +529,9 @@ fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<
 #[allow(clippy::large_enum_variant)]
 enum Attempt {
     Landed(LandOutcome),
-    /// Origin holds the commit but the local target is not known to hold it (the publish failed, or the target
-    /// could not be read after it): delivered, with the branch and its worktree left in place.
+    /// Origin holds the commit but the local target is not known to hold it (the publish failed, the target could
+    /// not be read after it, or the caller asked for no publish): delivered, with the branch and its worktree left
+    /// in place.
     LandedLocalBehind(LandOutcome),
     /// The remote moved first: the push was rejected and nothing was published.
     RemoteMoved,
@@ -994,14 +988,16 @@ impl Lander<'_> {
         &self,
         branch: &str,
         held: &dyn Fn() -> Held<'h>,
+        may_move: bool,
     ) -> Result<(), LandRefusal> {
-        in_step("sync", self.fetch_and_fast_forward(branch, held))
+        in_step("sync", self.fetch_and_fast_forward(branch, held, may_move))
     }
 
     fn fetch_and_fast_forward<'h>(
         &self,
         branch: &str,
         held: &dyn Fn() -> Held<'h>,
+        may_move: bool,
     ) -> Result<(), LandRefusal> {
         let p = self.ports;
         let tracking = format!("refs/remotes/{}/{}", p.remote.name, branch);
@@ -1059,6 +1055,17 @@ impl Lander<'_> {
                 .ancestry(p.repo, &local_tip, &remote_tip)
                 .map_err(from_git)?
             {
+                if !may_move {
+                    return Err(refuse(
+                        "land-target-behind",
+                        format!(
+                            "local {dest} at {} is behind the remote tip {}, and this land does not move it; land \
+                             again once it has caught up",
+                            local_tip.as_str(),
+                            remote_tip.as_str()
+                        ),
+                    ));
+                }
                 self.may_move_target();
                 p.git
                     .catch_up_main_checkout_settling(
@@ -1704,8 +1711,9 @@ impl Lander<'_> {
         // No merge slot is held yet, so none is lent: a dead writer's chain this catch-up settles
         // runs under the slot the settle takes itself, and a busy slot keeps the original refusal.
         self.progress("sync");
-        self.hold
-            .outside_step("sync", || self.sync_target(target_branch, &|| Ok(vec![])))?;
+        self.hold.outside_step("sync", || {
+            self.sync_target(target_branch, &|| Ok(vec![]), !command.leave_local_behind)
+        })?;
         let source = self
             .resolve(&format!(
                 "refs/heads/{}",
@@ -1766,7 +1774,12 @@ impl Lander<'_> {
             Err(refusal) => return Err(refusal),
         };
         let mut live = Some(prepared);
-        let attempt = self.drive((&target, &dest, target_branch), &mut live, races);
+        let attempt = self.drive(
+            (&target, &dest, target_branch),
+            &mut live,
+            races,
+            command.leave_local_behind,
+        );
         if let Some((session, id)) = live.take() {
             // Nothing may stay pending after a refusal or a lost race: the door settles its own
             // operation. A crash never reaches here, and `fgos git recover` owns that case.
@@ -1924,13 +1937,14 @@ impl Lander<'_> {
         name_recovery(refusal)
     }
 
-    /// Everything after prepare: push, publish. `live` holds the session until it publishes; whatever is still in
-    /// it when this returns is settled by the caller.
+    /// Everything after prepare: push, then publish unless `leave_local_behind`. `live` holds the session until it
+    /// is published or released; whatever is still in it when this returns is settled by the caller.
     fn drive(
         &self,
         (target, dest, target_branch): (&Oid, &str, &str),
         live: &mut Option<(fgos_git::LandSession, String)>,
         races: u32,
+        leave_local_behind: bool,
     ) -> Result<Attempt, LandRefusal> {
         let p = self.ports;
         let no_candidate = || {
@@ -1976,6 +1990,26 @@ impl Lander<'_> {
                 }
             }
             Err(refusal) => return Err(self.unsettled(live, refusal)),
+        }
+        if leave_local_behind {
+            // Nothing is published, so no target attempt exists: a process that dies here leaves a chain any
+            // later land may settle.
+            let (session, id) = live.take().ok_or_else(no_candidate)?;
+            let released = self.abandon(session, &id);
+            self.note_release_load();
+            let mut outcome = outcome(&candidate.candidate, changed, races);
+            outcome.push_record_warning = push_record_warning;
+            // Origin holds the commit, so a release that fails never turns the land into a refusal.
+            outcome.checkout_warning = released.err().map(|e| {
+                format!(
+                    "the land is delivered, but its candidate was not released ({}: {})",
+                    e.code, e.detail
+                )
+            });
+            outcome.slot_wait_ms = self.hold.wait_millis();
+            outcome.slot_held_ms = self.hold.millis();
+            self.progress("tail");
+            return Ok(Attempt::LandedLocalBehind(outcome));
         }
         // The evidence is the candidate alone: land verifies nothing, so no gate run is part of it.
         let digest = Sha256::digest(candidate.candidate.as_bytes());
@@ -2399,7 +2433,7 @@ impl Lander<'_> {
         held: &dyn Fn() -> Held<'h>,
         retries: u32,
     ) -> Result<Option<LandOutcome>, LandRefusal> {
-        self.sync_target(target, held)?;
+        self.sync_target(target, held, true)?;
         let tip = self
             .resolve(dest)?
             .ok_or_else(|| refuse("land-target-unknown", format!("{dest} is absent")))?;

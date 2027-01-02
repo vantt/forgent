@@ -4,6 +4,7 @@ title: plain `fgos doc locate|check` in a linked worktree is refused with '.fgos
 status: proposed
 area: documentation
 workType: task
+ceiling: execute
 created: 2026-12-29
 createdBy: agent:claude-33tl@fg-server
 ---

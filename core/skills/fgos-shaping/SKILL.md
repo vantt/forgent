@@ -143,7 +143,8 @@ question is refused.
    [`references/new-discussion.md`](references/new-discussion.md).
 2. **Name the source row** of a new discussion before its first round: use the row you are bound to or were sent, else
    open one with `fgos backlog add --input -`. It goes under `source:` in the file, and on the row
-   (`fgos backlog link <id> --source discussion:<ds-id>`) once the discussion has landed.
+   (`fgos backlog link <id> --source discussion:<ds-id>`) as soon as the discussion is saved
+   ([`references/new-discussion.md`](references/new-discussion.md), Make it, step 5).
 3. **Scout, then discuss.** Scout product source, docs and related work and
    cite it, and lead the conversation as above. Update §1/§3/§5 after every exchange that changes them.
    When the discussion names a component, contract or door
@@ -182,7 +183,7 @@ question is refused.
 - splitting a discussion without the owner's yes, or copying content instead of moving it
 - leaving §6 stale after a shape-changing decision
 - acking an answered question without moving the outcome into the decision log (the approval question excepted)
-- setting `settled` before the owner chose `Approve`, or landing a file that says `settled`
+- setting `settled` before the owner chose `Approve`, or landing before that a file that says `settled`
 - assuming a domain instead of asking one line
 - jumping to implementation
 
@@ -190,5 +191,5 @@ Friction met while shaping is recorded per `../_shared/friction-capture.md`; rec
 
 Violating the letter of the rules is violating the spirit of the rules.
 
-`DISCUSSION.md` landed saying `open`; the discussion `settled` (after `Approve`) or
+`DISCUSSION.md` landed once with its final status; the discussion `settled` (after `Approve`) or
 `paused` through the door; `fgos session finish` answered `FINISHED`.

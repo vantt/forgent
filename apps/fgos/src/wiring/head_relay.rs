@@ -31,6 +31,7 @@ use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGR
 use fgos_run_supervisor::head_ticket;
 use fgos_supervision::plan_guard::{self, PlanModel, PlanRules};
 use fgos_supervision::portfolio;
+use fgos_work_item::model::view::View;
 use serde_json::{json, Value};
 
 const EXIT_DONE: i32 = 0;
@@ -1307,6 +1308,29 @@ pub fn frontmatter_status(text: &str) -> String {
     frontmatter_field(text, "status")
 }
 
+/// The status of plan `dir` as the work-item record holds it. The file's line counts only for a plan the record
+/// does not know, and such a plan is never `ready` (`portfolio::plan_on_record`'s rule).
+pub(super) fn plan_status(view: &View, dir: &str, text: &str) -> String {
+    let recorded = view
+        .artifacts
+        .get(&format!("plan:{dir}"))
+        .and_then(|a| a.status.clone());
+    recorded.unwrap_or_else(|| match frontmatter_status(text) {
+        file if file == "ready" => "draft".to_owned(),
+        file => file,
+    })
+}
+
+/// The record `plan_status` reads.
+fn record_view(root: &Path) -> Result<View, Refusal> {
+    super::backlog_host::view(root, "head-task").map_err(|r| {
+        refusal(
+            "claim-unreadable",
+            format!("the work-item record could not be read ({})", r.code),
+        )
+    })
+}
+
 /// The tag rule of `portfolio::head_name`, for a directory too long to stand whole in a head name: when `rest` (the
 /// `name` without its project prefix) ends in a tag, the cut directory it carries and the `dirs` whose head name is
 /// exactly `name`; `None` when it ends in no tag.
@@ -1421,9 +1445,10 @@ fn plan_text_of_head(root: &Path, persona: &str, name: &str) -> Result<(String, 
         refusal("plan-not-found", "this project has no minted handle (.fgos/project.json), so no head name can be resolved to a plan")
     })?;
     let mut texts = plan_texts(root)?;
+    let view = record_view(root)?;
     let plans: Vec<(String, String)> = texts
         .iter()
-        .map(|(dir, text)| (dir.clone(), frontmatter_status(text)))
+        .map(|(dir, text)| (dir.clone(), plan_status(&view, dir, text)))
         .collect();
     let dir = resolve_plan(&handle, &prefix, persona, name, &plans)?;
     let text = texts.remove(&dir).unwrap_or_default();
@@ -1548,7 +1573,9 @@ pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Tas
                 }
                 Err(e) if persona == "planner" && e.code == "discussion-not-found" => {
                     match plan_text_of_head(root, persona, name) {
-                        Ok(found) if frontmatter_status(&found.1) == "draft" => {
+                        Ok(found)
+                            if plan_status(&record_view(root)?, &found.0, &found.1) == "draft" =>
+                        {
                             Ok(Some(plan_task(found)))
                         }
                         Ok(_) => Err(e),
@@ -1727,8 +1754,12 @@ fn is_row_key(key: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c))
 }
 
-/// The backlog row file `plans/backlog/<id>-*.md` of the project checkout.
+/// The task of a head on row `id`, taken from the work-item record: what it reads is the row's file in the project
+/// checkout, else (no file printed on this machine) `fgos backlog show <id>`. A row the record does not know is its
+/// file alone.
 fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
+    let mut view = record_view(root)?;
+    let recorded = view.items.remove(id);
     let dir = root.join("plans/backlog");
     let mut files: Vec<String> = std::fs::read_dir(&dir)
         .into_iter()
@@ -1739,24 +1770,35 @@ fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
         .filter(|f| f.starts_with(&format!("{id}-")) && f.ends_with(".md"))
         .collect();
     files.sort();
+    let task = |path: String, domain: Option<String>| {
+        Ok(Task {
+            kind: "backlog",
+            dir: id.to_owned(),
+            path,
+            domain,
+            row: None,
+        })
+    };
+    let of_record = recorded
+        .as_ref()
+        .map(|item| Some(item.domain.clone()).filter(|d| !d.is_empty()));
     match files.as_slice() {
-        [] => Err(refusal(
-            "row-not-found",
-            format!("no backlog row plans/backlog/{id}-*.md"),
-        )),
+        [] => match of_record {
+            Some(domain) => task(format!("fgos backlog show {id}"), domain),
+            None => Err(refusal(
+                "row-not-found",
+                format!("no backlog row {id} in the record or under plans/backlog/"),
+            )),
+        },
         [one] => {
             let path = format!("plans/backlog/{one}");
-            let domain = std::fs::read_to_string(root.join(&path))
-                .ok()
-                .as_deref()
-                .and_then(domain_of);
-            Ok(Task {
-                kind: "backlog",
-                dir: id.to_owned(),
-                path,
-                domain,
-                row: None,
-            })
+            let domain = of_record.flatten().or_else(|| {
+                std::fs::read_to_string(root.join(&path))
+                    .ok()
+                    .as_deref()
+                    .and_then(domain_of)
+            });
+            task(path, domain)
         }
         many => Err(refusal(
             "task-ambiguous",
@@ -2663,6 +2705,76 @@ mod tests {
     fn plan_text(footprint: &str, marked: bool) -> String {
         let marker = if marked { "contract: plan-v1\n" } else { "" };
         format!("---\n{marker}title: demo\nstatus: running\nfootprint:\n  - {footprint}\n---\n\n# Demo\n")
+    }
+
+    // No other test resolves a head name against a trunk whose plan files contradict the record.
+    #[cfg(unix)]
+    #[test]
+    fn a_lead_or_planner_name_finds_its_plan_by_the_recorded_status_whatever_the_files_say() {
+        let Some(machines) = crate::wiring::record_fixture::machines(
+            module_path!(),
+            "a_lead_or_planner_name_finds_its_plan_by_the_recorded_status_whatever_the_files_say",
+        ) else {
+            return;
+        };
+        let root = &machines.project;
+        std::fs::create_dir_all(root.join(".fgos")).unwrap();
+        std::fs::write(
+            root.join(".fgos/project.json"),
+            "{\"v\":1,\"projectId\":\"0123456789abcdef0123456789abcdef\",\"handle\":\"demo\",\"createdAt\":\"2026-01-01T00:00:00Z\"}\n",
+        )
+        .unwrap();
+        for (dir, file) in [
+            ("tidy-old", "running"),
+            ("tidy-new", "done"),
+            ("sweep", "running"),
+        ] {
+            std::fs::create_dir_all(root.join("plans").join(dir)).unwrap();
+            std::fs::write(
+                root.join(format!("plans/{dir}/plan.md")),
+                format!("---\nstatus: {file}\n---\n"),
+            )
+            .unwrap();
+        }
+        git(root, &["add", "-f", "plans", ".fgos/project.json"]);
+        git(root, &["commit", "-qm", "plans"]);
+        git(root, &["push", "-q", "origin", "main"]);
+        machines.record_status(root, "plan:tidy-old", "done");
+        machines.record_status(root, "plan:tidy-new", "running");
+        machines.record_status(root, "plan:sweep", "draft");
+
+        let prefix = handle_prefix(root).expect("a project handle").1;
+        let found = |persona: &str, plan: &str| {
+            task_of_head(root, persona, &format!("{prefix}-{plan}"))
+                .map(|task| task.map(|task| task.dir))
+                .map_err(|refused| refused.code)
+        };
+
+        assert_eq!(found("lead", "tidy"), Ok(Some("tidy-new".to_owned())));
+        assert_eq!(found("planner", "sweep"), Ok(Some("sweep".to_owned())));
+    }
+
+    // No other test opens a head on a row of which this checkout holds no file.
+    #[cfg(unix)]
+    #[test]
+    fn a_head_on_a_row_with_no_file_is_told_to_show_the_row_of_the_record() {
+        let Some(machines) = crate::wiring::record_fixture::machines(
+            module_path!(),
+            "a_head_on_a_row_with_no_file_is_told_to_show_the_row_of_the_record",
+        ) else {
+            return;
+        };
+        machines.add_row("p-abcdefghij", "Ship the newsletter");
+
+        let task = backlog_row_task(&machines.project, "p-abcdefghij").unwrap();
+
+        assert_eq!(task.path, "fgos backlog show p-abcdefghij");
+        assert_eq!(
+            backlog_row_task(&machines.project, "p-bbbbbbbbbb")
+                .map(|task| task.path)
+                .map_err(|refused| refused.code),
+            Err("row-not-found".into())
+        );
     }
 
     // No other test reaches the port: the frame vectors fake it and the guard's tests read bytes only. It owns the

@@ -97,8 +97,8 @@ fn function(path: &str, name: &str) -> String {
 
 fn constructors(text: &str) -> BTreeSet<String> {
     // Host refusals are defined at their literal constructor sites, not in the model registry.
-    // `refusal(` is the checkpoint's own constructor (`wiring/backlog_checkpoint.rs`).
-    let mut codes: BTreeSet<String> = ["Refusal::new(", "code:", "refusal("]
+    // `refused(` is the print's (`wiring/backlog_print.rs`).
+    let mut codes: BTreeSet<String> = ["Refusal::new(", "code:", "refused("]
         .into_iter()
         .flat_map(|marker| text.split(marker).skip(1))
         .filter_map(|tail| tail.trim_start().strip_prefix('"'))
@@ -135,7 +135,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
     const ARTIFACT: &str = "packages/work-item/rust/src/model/artifact.rs";
     const LAYER: &str = "packages/work-item/rust/src/model/layer.rs";
     const ITEM: &str = "packages/work-item/rust/src/render/item.rs";
-    const CHECKPOINT: &str = "apps/fgos/src/wiring/backlog_checkpoint.rs";
+    const PRINT: &str = "apps/fgos/src/wiring/backlog_print.rs";
     let schema = contract("backlog-door.v1.json");
     let registry = contract("work-item-refusals.v1.json");
     let model_codes: BTreeSet<&str> = registry["refusals"]
@@ -150,17 +150,17 @@ fn every_refusal_code_the_schema_names_is_registered() {
         source(ORIGIN),
         source(HOST),
         source(PORTFOLIO),
-        source(CHECKPOINT)
+        source(PRINT)
     ));
     for verb in schema["verbs"].as_array().unwrap() {
         let name = verb["verb"].as_str().unwrap();
-        // The checkpoint is not a door call: its refusals sit on its own paths in `backlog_checkpoint.rs`.
-        let mut paths = if name == "checkpoint" {
+        // The print is not a door call: its refusals sit on its own path.
+        let mut paths = if name == "print" {
             Vec::new()
         } else {
             vec![(DOOR, name)]
         };
-        if !matches!(name, "show" | "query" | "checkpoint") {
+        if !matches!(name, "show" | "query" | "print") {
             paths.extend([
                 (PORTFOLIO, "resolve_caller"),
                 (HOST, "serialize_write"),
@@ -173,6 +173,15 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (DOOR, "envelope"),
                 (CHECKS, "check_base_version"),
                 (CHECKS, "check_idempotency"),
+            ]);
+        }
+        if name == "set" {
+            paths.extend([
+                (DOOR, "set_text"),
+                (DOOR, "given_text"),
+                (DOOR, "closed_fences"),
+                (HOST, "text_write"),
+                (HOST, "row_file_body"),
             ]);
         }
         match name {
@@ -192,6 +201,9 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (HOST, "check_ready"),
                 (HOST, "resolve_hosts"),
                 (HOST, "serve_call"),
+                (DOOR, "item_parts<'f>"),
+                (HOST, "plan_at_tip"),
+                (DOOR, "judge_close"),
                 (DOOR, "set_artifact"),
                 (DOOR, "set_artifact_hosts"),
                 (DOOR, "check_hosts"),
@@ -217,6 +229,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
             "import" => paths.extend([
                 (HOST, "run_call"),
                 (DOOR, "import_new"),
+                (DOOR, "closed_fences"),
                 (ITEM, "item_of_text"),
                 (ITEM, "refuse_by_hand"),
                 (CHECKS, "check_item_exists"),
@@ -257,13 +270,29 @@ fn every_refusal_code_the_schema_names_is_registered() {
                     "check_claim_fact_path",
                 ),
             ]),
-            "show" => paths.push((DOOR, "show_over")),
-            "checkpoint" => paths.extend([
-                (CHECKPOINT, "under_slot"),
-                (CHECKPOINT, "render"),
-                (CHECKPOINT, "open_record"),
-                (CHECKPOINT, "checkpoint_load"),
-            ]),
+            "show" => paths.extend([(DOOR, "show_over"), (HOST, "row_file_body")]),
+            "print" => paths.extend(
+                [
+                    "run",
+                    "door_refusal",
+                    "print",
+                    "open",
+                    "target",
+                    "fetch",
+                    "git_failed",
+                    "lock",
+                    "record_positions",
+                    "in_worktree",
+                    "write_failed",
+                    "row_files",
+                    "render",
+                    "last_print",
+                    "commit",
+                    "repo_at",
+                    "land_print",
+                ]
+                .map(|function| (PRINT, function)),
+            ),
             _ => panic!("no refusal path recorded for {name}"),
         }
         let used = paths

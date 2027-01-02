@@ -4,9 +4,6 @@ title: "fgos coding authority declare --approved-by discussion:<ds-id>#<D> resol
 lane: fast
 status: done
 blockedBy: []
-base: 83336a8d002b6258f48d219acc8d19cdd24fcb80
-lead: head:lead-forgent-261221-1051-fast-p-15aad
-host: fg-server-sqs7es
 source:
   - p-j5xazjxf7x
 footprint:

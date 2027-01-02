@@ -3978,6 +3978,7 @@ impl MailHost {
                 "FGOS_STATE_ROOT": root, "FGOS_SESSION_ID": writer}}],
         });
         let publisher = WritePublisher {
+            refuses_write: Arc::new(|_, _| unreachable!("no session write")),
             catch_up: Arc::new(|_, _| unreachable!("no session write")),
             path_clean: Arc::new(|_, _| unreachable!("no session write")),
             path_oid: Arc::new(|_, _| unreachable!("no session write")),

@@ -135,6 +135,27 @@
       "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     },
     {
+      "path": "domains/coding/rust/src/authority/verb.rs",
+      "siteId": "judge_diff:7f62821f5bcc1e56a9c4e7db6d1de865045d287e2806c1c964e10f1c89d6b96c",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record, or the caller's host (FGOS_HOST_BIN), asked through the pack's one host door (`ask`) for `backlog show <row id>` when a backlog row has no file on the judged branch; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
+    },
+    {
+      "path": "domains/coding/rust/src/plan/port.rs",
+      "siteId": "records:b384af7a50e99fe927bd498971ab8c6c112371d76107d2d723355e74989287cc",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record, or the caller's host (FGOS_HOST_BIN), asked through the pack's one host door (`ask`) for `backlog show plan:<name>`; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
+    },
+    {
+      "path": "domains/coding/rust/src/cli.rs",
+      "siteId": "plan_check_verb:f795a7469c592ed793a25e74e3158d2fb52e26f2f0d87ecb9c5acf60ba7736b7",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record, or the caller's host (FGOS_HOST_BIN), handed to the plan check's port, which asks it through the pack's one host door (`ask`); it is never git",
+      "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
+    },
+    {
       "path": "domains/coding/rust/src/test/adapters/node/run.rs",
       "siteId": "runner_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "class": "configured-binary",

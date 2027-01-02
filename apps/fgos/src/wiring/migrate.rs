@@ -106,6 +106,8 @@ pub struct MigrateRequest {
     pub root: PathBuf,
     /// Describe what would change and write nothing.
     pub dry_run: bool,
+    /// The ids of the rows the record holds, with or without a file.
+    pub recorded: BTreeSet<String>,
 }
 
 /// Reads a call of `migrate portfolio` (`args[0]` is the verb) through the shared parser.
@@ -125,6 +127,7 @@ pub fn project_migrate_request(
     Ok(MigrateRequest {
         root: root?,
         dry_run: args.iter().any(|a| a == "--dry-run"),
+        recorded: BTreeSet::new(),
     })
 }
 
@@ -1029,7 +1032,7 @@ fn write_atomic(path: &Path, content: &str) -> Result<(), MigrateError> {
 
 fn pointer_text(index: &str) -> String {
     format!(
-        "# Product Backlog\n\n{POINTER_MARKER}\n\nThe backlog moved: one file per item under `plans/backlog/`, indexed in [`{index}`](../{index}).\nThis file is a pointer only; add items with `fgos session write`, never here.\n"
+        "# Product Backlog\n\n{POINTER_MARKER}\n\nThe backlog moved: one file per item under `plans/backlog/`, indexed in [`{index}`](../{index}).\nThis file is a pointer only; add items with `fgos backlog add`, never here.\n"
     )
 }
 
@@ -1230,6 +1233,7 @@ pub fn migrate_portfolio(request: &MigrateRequest) -> Result<MigrateReport, Migr
             root,
             &CheckOptions {
                 check_index: false,
+                recorded: request.recorded.clone(),
                 ..CheckOptions::default()
             },
         )
@@ -1292,21 +1296,20 @@ fn id_of_stem(stem: &str, dir: &Path) -> String {
 
 // ---- provider ---------------------------------------------------------------------------------------------------
 
+/// Reads the ids of the rows the project's record holds.
+pub type RecordedRows = fn(&Path) -> BTreeSet<String>;
+
 pub struct MigrateProvider {
     descriptor: ProviderDescriptor,
+    recorded_rows: RecordedRows,
 }
 
 impl MigrateProvider {
-    pub fn new() -> Self {
+    pub fn new(recorded_rows: RecordedRows) -> Self {
         Self {
             descriptor: DESCRIPTOR,
+            recorded_rows,
         }
-    }
-}
-
-impl Default for MigrateProvider {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -1324,13 +1327,14 @@ impl OperationProvider for MigrateProvider {
     ) -> Pin<Box<dyn Future<Output = Result<ProviderOutcome, ProviderError>> + Send + 'a>> {
         Box::pin(async move {
             events.record_event(&format!("{OPERATION_ID}.invoked"));
-            let request = request
+            let mut request = request
                 .input
                 .downcast_ref::<MigrateRequest>()
                 .ok_or_else(|| {
                     ProviderError::SemanticValidation("input is not MigrateRequest".into())
                 })?
                 .clone();
+            request.recorded = (self.recorded_rows)(&request.root);
             let served = tokio::task::spawn_blocking(move || migrate_portfolio(&request))
                 .await
                 .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?;

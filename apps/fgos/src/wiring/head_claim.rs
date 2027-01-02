@@ -938,37 +938,31 @@ pub fn claim_head(args: &[String]) -> i32 {
         Err(code) => return refuse(&code),
     };
     if let Some(row) = &row {
-        // The row file name is resolved from this checkout, so read origin's rows first. A failed catch-up is
-        // not fatal by itself (the edit below catches up again), but when the row file is then missing the
-        // catch-up's refusal is the honest answer, not row-not-found.
+        // A row not copied into the record yet is read from its file, so read origin's rows first. A failed catch-up
+        // is not fatal by itself (the edit below catches up again), but when the row is then unknown the catch-up's
+        // refusal is the honest answer, not row-not-found.
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
         let caught = super::session_write_publish::catch_up_main_within(&main, &writer, wait_ms);
-        let path = match backlog_row_path(&main, row) {
-            Ok(path) => path,
-            Err(code) => {
-                use fgos_run_supervisor::route::CatchUpRefusal;
-                return refuse(&match caught {
-                    Err(CatchUpRefusal::BranchAhead(_)) if code == "row-not-found" => {
-                        "write-branch-ahead".to_owned()
-                    }
-                    Err(CatchUpRefusal::Busy { code: busy, .. }) if code == "row-not-found" => busy,
-                    Err(CatchUpRefusal::Refused(why)) if code == "row-not-found" => why.code,
-                    _ => code.to_owned(),
-                });
-            }
+        let body = match backlog_host::row_body(&main, &writer, row) {
+            Ok(body) => body,
+            Err(why) if why.code == "row-file-broken" => return refuse("claim-usage"),
+            Err(why) => return refuse(&why.code),
         };
-        // A row needs its `Done when` heading, which the record does not hold: the row file's body is read, never
-        // its frontmatter. Status and claim come from the record.
+        let recorded =
+            || backlog_host::view(&main, &writer).is_ok_and(|view| view.items.contains_key(row));
+        if body.is_none() && !recorded() {
+            use fgos_run_supervisor::route::CatchUpRefusal;
+            return refuse(&match caught {
+                Err(CatchUpRefusal::BranchAhead(_)) => "write-branch-ahead".to_owned(),
+                Err(CatchUpRefusal::Busy { code: busy, .. }) => busy,
+                Err(CatchUpRefusal::Refused(why)) => why.code,
+                _ => "row-not-found".to_owned(),
+            });
+        }
+        // A row needs its `Done when` heading.
         if let Some(input) = input_of("backlog") {
             if let Some(heading) = input.needs_heading {
-                let ready = std::fs::read_to_string(main.join(&path))
-                    .ok()
-                    .and_then(|text| {
-                        portfolio::split_frontmatter(&text)
-                            .map(|(_, body)| portfolio::body_has_heading(body, heading))
-                    })
-                    .unwrap_or(false);
-                if !ready {
+                if !body.is_some_and(|body| portfolio::body_has_heading(&body, heading)) {
                     return refuse(input.not_ready);
                 }
             }
@@ -995,21 +989,6 @@ pub(super) fn is_row_id(id: &str) -> bool {
     id.strip_prefix("p-").is_some_and(|rest| {
         rest.len() == 10 && rest.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))
     })
-}
-
-/// The one `plans/backlog/<id>-*.md` of the main checkout: `row-not-found` for none, `claim-usage` for several.
-fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
-    let prefix = format!("{id}-");
-    let entries = std::fs::read_dir(main.join("plans/backlog")).map_err(|_| "row-not-found")?;
-    let mut found: Vec<String> = entries
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with(&prefix) && name.ends_with(".md"))
-        .collect();
-    match found.len() {
-        0 => Err("row-not-found"),
-        1 => Ok(format!("plans/backlog/{}", found.remove(0))),
-        _ => Err("claim-usage"),
-    }
 }
 
 #[cfg(test)]

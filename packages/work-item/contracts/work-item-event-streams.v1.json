@@ -110,7 +110,7 @@
       "folds": [
         {
           "name": "view",
-          "ruleVersion": 3,
+          "ruleVersion": 4,
           "fields": [
             {
               "name": "kind",
@@ -129,6 +129,11 @@
               "type": "boolean"
             }
           ]
+        },
+        {
+          "name": "text",
+          "ruleVersion": 1,
+          "fields": []
         }
       ]
     }

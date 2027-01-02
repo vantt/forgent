@@ -2900,6 +2900,74 @@ fn a_discussion_cut_off_before_its_status_was_recorded_is_finished_by_the_next_s
     );
 }
 
+// No other test gives the record a status while an interrupted write is being finished.
+#[test]
+fn finishing_an_interrupted_discussion_keeps_the_status_the_record_already_holds() {
+    let d = Discovery::new("wf_item_known");
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    );
+    d.start(&[]).failed();
+    let case = d.p.runs()[0].clone();
+    let path = "plans/discussions/ds-bbbbbbbbbb-known/DISCUSSION.md";
+    fs::create_dir_all(d.p.root.join(path).parent().unwrap()).unwrap();
+    fs::write(
+        d.p.root.join(path),
+        format!(
+            "---\nid: ds-bbbbbbbbbb\nstatus: open\nsource: [{}]\ncase: {case}\n---\n",
+            d.item
+        ),
+    )
+    .unwrap();
+    git_in(&d.p.root, &["add", "-f", path]);
+    git_in(&d.p.root, &["commit", "-q", "-m", "docs: the discussion"]);
+    git_in(&d.p.root, &["push", "-q", "origin", "main"]);
+    let go = d.worker.with_file_name("go");
+    d.judge(
+        &format!("while [ ! -f {} ]; do sleep 0.1; done", go.display()),
+        &clear_claim(),
+    );
+    let mut command = Command::new(fgos_bin());
+    d.p.prepare(&mut command);
+    let child = command
+        .args([
+            "workflow",
+            "start",
+            "coding/discover",
+            "--item",
+            &d.item,
+            "--json",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The failed start reserved one dispatch; the second reservation is the judge now running.
+    wait_until(
+        "the judge to be admitted again",
+        Duration::from_secs(60),
+        || {
+            let events = d.p.event_types(&case);
+            events.iter().filter(|e| *e == "reservation").count() == 2
+        },
+    );
+    d.p.fgos(&[
+        "backlog",
+        "set",
+        "discussion:ds-bbbbbbbbbb",
+        "--status",
+        "settled",
+        "--json",
+    ])
+    .data();
+    fs::write(&go, "").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let shown = d.show("discussion:ds-bbbbbbbbbb");
+    assert_eq!(shown["status"], "settled", "{shown}");
+}
+
 #[test]
 fn only_a_discussion_its_open_case_is_still_writing_leaves_its_item_to_the_keeper() {
     let d = Discovery::new("wf_item_holds");

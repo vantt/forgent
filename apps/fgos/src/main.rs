@@ -50,11 +50,16 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
         }
         // `gate ask|grant|require|risk` read a `-` file flag from stdin.
         "gate.read" | "gate.write" => wiring::human_gate::reads_stdin(cli_args),
-        // `backlog add --input -` carries the row on stdin.
+        // `backlog add --input -` carries the row on stdin, and a text command of `backlog set` its text.
         "backlog.write" => {
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
-            Call::new(cli_args).parsed().flag("input")
-                == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
+            let call = Call::new(cli_args);
+            let parsed = call.parsed();
+            parsed.flag("input") == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
+                || call.sub_word() == Some("set")
+                    && ["append-note", "replace", "rewrite"]
+                        .iter()
+                        .any(|flag| parsed.flag(flag).is_some())
         }
         _ => false,
     }
@@ -759,7 +764,13 @@ fn main() {
         active_payload_root,
     )));
     service.register_provider(Arc::new(wiring::init::InitProvider::new()));
-    service.register_provider(Arc::new(wiring::migrate::MigrateProvider::new()));
+    service.register_provider(Arc::new(wiring::migrate::MigrateProvider::new(|root| {
+        wiring::backlog_host::index_inputs(root)
+            .1
+            .items
+            .into_keys()
+            .collect()
+    })));
     for descriptor in [
         wiring::dispatch_decide::DECIDE_DESCRIPTOR,
         wiring::dispatch_decide::EXPLAIN_DESCRIPTOR,
@@ -814,9 +825,9 @@ fn main() {
                 wiring::backlog_host::add_env(active_payload_root),
             )
             .with_door(Arc::new(|root, call, caller| {
-                // The checkpoint takes the merge slot before the record lock, so it is not a door call.
-                if call.sub == "checkpoint" {
-                    return wiring::backlog_checkpoint::run(root, caller);
+                // The print takes the merge slot in its own land, so it is not a door call either.
+                if call.sub == "print" {
+                    return wiring::backlog_print::run(root);
                 }
                 wiring::backlog_host::run_call(root, active_payload_root, call, caller)
             })),

@@ -6,6 +6,8 @@ source:
   - p-e3arjew7jh
 created: 2026-12-24
 case: wf-run-1798081200423-c3568642
+planner: head:planner-ds-so2h4lo3zf
+host: fg-server2-jdp2bv
 ---
 
 # Discovery: A unit's --sync refresh fails when the trunk changed a file the worktree hides with skip-worktree and modified or deleted locally
@@ -17,6 +19,12 @@ Discovery judged the request clear: it can be planned. The quoted text below is 
 **Summary**
 
 > start_sync_inner (packages/git/rust/src/sync.rs) calls git merge --no-commit with no step for skip-worktree paths whose disk bytes differ from the index; its store-path handling runs only after the merge. The land candidate already clears the flag and restores committed .fgos bytes (materialize_committed_state), so that is the precedent to reuse. No change to sync.rs since 2026-12-18 addresses this. The plan 261217-2011 named in the item now reads status: done, so the acceptance rests on the owning test.
+
+## 3. Câu hỏi mở
+
+**Gap found while planning (2027-01-02).** On 2027-01-02 the row gained a second half that D1 to D5 do not cover: a unit's commit silently leaves out a
+hidden `.fgos/` file it declared. Checked: the cause is the same flag, in the same component (`packages/git/rust/src/scoped_commit.rs`), and no decision
+here speaks against it. Plan `270102-1313-sync-and-commit-hidden-state-files` proposes to include it; its approval question asks the owner.
 
 ## 4. Quyết định đã chốt
 
