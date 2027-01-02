@@ -1,7 +1,7 @@
 ---
 id: ds-rkabrs4nef
 title: "An agent that finished or waits is noticed without a person looking"
-status: open
+status: settled
 domain: coding
 source:
   - p-izxxegvpuq
@@ -10,7 +10,7 @@ source:
 created: 2027-01-02
 ---
 
-discussion: open
+discussion: settled
 
 # An agent that finished or waits is noticed without a person looking
 
@@ -85,6 +85,7 @@ Một agent trưởng (agent phụ trách một kế hoạch) đã làm xong, ho
 - 2027-01-02, chủ: keeper gõ sau 5 phút (D4; tôi đã khuyên 2 phút).
 - 2027-01-02, vòng 6, người đọc độc lập thứ hai: cửa sổ đóng sau 1 giây nên thông báo không kịp hiện (nhận, đã kiểm `STOP_GRACE`); `session-idle` và `idle-nudge` vẫn báo giám sát (nhận); kiểm worktree của agent trưởng sẽ không kiểm gì (nhận, đã kiểm); một câu hỏi treo làm im agent còn việc (nhận); 5 phút không đúng với nhịp keeper (nhận, ghi ở Giới hạn); D4 đảo lệnh 2026-12-13 (nhận); agent mở bằng tay và kế hoạch có mọi phần đã xong bị sót (nhận); chỗ hẹp hơn dòng việc (nhận). Các sửa đổi này chưa được đọc lại. Không có phép thử nào được chạy.
 - 2027-01-02, vòng 7, chủ hỏi còn bao nhiêu cơ chế phát hiện xong và ai đọc màn hình. Trả lời: tự khai là nguồn khẳng định, hồ sơ để kiểm, màn hình chỉ còn là lưới an toàn khi agent quên khai (đề xuất giữ, nêu trong câu duyệt). Chủ đồng ý cho `session finish` kiểm các phần của kế hoạch (D5). Câu duyệt `q-wcahjkmaji` được thay bằng câu mới.
+- 2027-01-02, q-7ltfy3qs6o, Approve
 
 ## 6. Thiết kế đã chốt {#design}
 
