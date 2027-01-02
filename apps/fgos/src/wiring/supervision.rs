@@ -12061,7 +12061,7 @@ mod tests {
         let tickets = root.join(".fgos/runtime/head-tickets/fleet-m1");
         std::fs::create_dir_all(&tickets).unwrap();
         let write = |name: &str, runner: Value, started: &str| {
-            let ticket = json!({"id": name, "verb": "session start", "state": "running",
+            let ticket = json!({"id": name, "verb": "fleet-command session start", "state": "running",
                 "runner": runner, "startedAt": started, "fleet": {}});
             std::fs::write(tickets.join(name), ticket.to_string()).unwrap();
         };
@@ -12074,7 +12074,15 @@ mod tests {
         let now = fgos_identity::text::iso_utc_now();
         write("starting.json", Value::Null, &now);
         let sink = Sink(RefCell::default());
-        close_dead_runner_tickets(&root, &sink, &|runner| runner["mark"] == "dead");
+        // A test running beside this one can hold a forked copy of the folder lock for an instant; the keeper then
+        // leaves that ticket for its next look, so the proof looks again.
+        for _ in 0..50 {
+            close_dead_runner_tickets(&root, &sink, &|runner| runner["mark"] == "dead");
+            if state_of("dead.json") == "failed" && state_of("never.json") == "failed" {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         assert_eq!(state_of("dead.json"), "failed");
         assert_eq!(state_of("never.json"), "failed");
         assert_eq!(state_of("starting.json"), "running");

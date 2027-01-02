@@ -7,6 +7,9 @@ mod message_bus_world;
 #[allow(dead_code)]
 mod allocation_ledger;
 
+#[path = "support/release.rs"]
+mod release_fixture;
+
 use fgos_fgosd::files::{Machine as Account, ProjectEntry};
 use message_bus_world::*;
 use serde_json::{json, Value};
@@ -618,7 +621,11 @@ fn serve_heads(world: &World) -> Panes {
         .as_bytes(),
     );
     // The environment the machine daemon lends the project's deliveries names the terminal.
+    // A test binary has no release beside it, so the head it starts is pointed at a fake one.
+    release_fixture::release(world.root(), &[]);
+    let release = world.root().join("release");
     let env = [
+        ("FGOS_ACTIVE_RELEASE_PATH", release.to_str().unwrap()),
         ("FGOS_HERDR_BIN", wrapper.to_str().unwrap()),
         ("FAKE_HERDR_DIR", dir.to_str().unwrap()),
         ("HERDR_SOCKET_PATH", socket.to_str().unwrap()),

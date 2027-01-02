@@ -1,4 +1,5 @@
 {
+  "version": 1,
   "contract": { "id": "config/fleet-operations", "version": 1 },
   "description": "Held here until config's own contracts directory takes it: config is the owner of this declaration.",
   "operations": [
