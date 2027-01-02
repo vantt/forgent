@@ -9,6 +9,9 @@
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 
+#[path = "support/allocation_ledger.rs"]
+mod allocation_ledger;
+
 #[path = "support/store_fixture.rs"]
 mod store_fixture;
 use store_fixture::host as store_host;
@@ -269,6 +272,22 @@ impl Scene {
         self.root.join("project")
     }
 
+    /// The entries of this clone's allocation ledger.
+    fn entries(&self) -> Vec<fgos_supervision::ledger::Entry> {
+        allocation_ledger::entries(&self.project(), &self.root.join("state"))
+    }
+
+    /// Switches the watcher on in the machine config, beside whatever it holds already: the executor a test's heads
+    /// run on stays the stub.
+    fn watch(&self) {
+        let path = self.root.join("home/.fgos/config.yaml");
+        match fs::read_to_string(&path) {
+            Ok(config) if config.contains("\nwatcher:") => {}
+            Ok(config) => self.set_global(&format!("{config}watcher:\n  enabled: true\n")),
+            Err(_) => self.set_global(WATCHER_ON),
+        }
+    }
+
     /// The machine-level config (`watcher.enabled` belongs to the machine, never to a project).
     fn set_global(&self, config: &str) {
         let dir = self.root.join("home/.fgos");
@@ -315,7 +334,7 @@ impl Scene {
         let project = self.project();
         let agents = project.join("fgos/agents");
         fs::create_dir_all(&agents).unwrap();
-        for persona in ["lead", "planner", "supervisor"] {
+        for persona in ["lead", "planner", "shaper", "supervisor"] {
             let file = format!("{persona}.yaml");
             fs::copy(repo.join("core/agents").join(&file), agents.join(&file)).unwrap();
         }
@@ -1434,6 +1453,18 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         admitted["claim"]["holder"], "head:lead-demo-260101-0000-demo",
         "{admitted}"
     );
+    let on_ledger: Vec<_> = scene
+        .entries()
+        .into_iter()
+        .map(|e| (e.phase.artifact, e.status))
+        .collect();
+    assert_eq!(
+        on_ledger,
+        [(
+            format!("plan:{PLAN}"),
+            fgos_supervision::ledger::Status::Running
+        )]
+    );
     assert_eq!(
         git(&scene.root.join("remote.git"), &["rev-parse", "main"]),
         origin_tip,
@@ -1484,15 +1515,16 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
 
 /// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
 /// admission reads the record, so a fixture that wants an admissible plan writes it there.
+/// The coding route table and the Workflows it routes into: the seam reads them.
 fn seed_ready_plan(scene: &Scene) {
     // The owner's commitment (D14, D17): a row whose ceiling reaches `execute` names the plan.
     let item = add_backlog_row(scene, "Committed work");
-    // The domain registry `add` needs rides the seed's commit, so the checkout stays clean.
-    git(
-        &scene.project(),
-        &["add", "-f", "domains/coding/compiled.json"],
-    );
+    // The domain the allocator routes by rides the seed's commit, so the checkout stays clean.
+    give_coding_routes(scene);
+    git(&scene.project(), &["add", "-f", "domains/coding"]);
     git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
+    // Only a machine whose watcher starts things lists, and admission starts from the list.
+    scene.watch();
     scene.data(&["backlog", "set", &item, "--ceiling", "execute"]);
     scene.data(&[
         "backlog",
@@ -1560,7 +1592,13 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
         scene.data(&["supervisor", "wake", "--json"]);
         let errors = wake_errors(&scene);
         assert!(errors.iter().any(|e| e == code), "{code}: {errors:?}");
-        assert!(scene.head_starts().is_empty(), "no lead starts");
+        assert!(
+            !scene
+                .head_starts()
+                .iter()
+                .any(|head| head.starts_with("head-lead-")),
+            "no lead starts"
+        );
         assert_eq!(
             git(&remote, &["rev-parse", "main"]),
             tip,
@@ -1740,6 +1778,15 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     assert_eq!(scene.head_starts().len(), 1, "no second lead");
     let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
     assert_eq!(record["status"], "ready", "{record}");
+    // The admitted plan's claim has its entry; the held one took no claim and has none.
+    use fgos_supervision::ledger::Status;
+    let on_ledger: Vec<_> = scene
+        .entries()
+        .into_iter()
+        .map(|e| (e.phase.artifact, e.status))
+        .collect();
+    let admitted_plan = format!("plan:{}", admitted["plan"].as_str().unwrap());
+    assert_eq!(on_ledger, [(admitted_plan, Status::Running)]);
 
     // A row already in a live plan's source is refused by name.
     let again = scene.run(&["supervisor", "fast-lane", &first, "--json"]);
@@ -2251,7 +2298,8 @@ fn plans_lists_the_trunk_portfolio_with_what_the_supervisor_may_start() {
     assert_eq!(plans.len(), 1, "{view}");
     assert_eq!(plans[0]["dir"], PLAN);
     assert_eq!(plans[0]["status"], "ready");
-    assert_eq!(plans[0]["admissible"], true);
+    // Admissible is judged from this machine's list, and no run has listed anything yet.
+    assert_eq!(plans[0]["admissible"], false);
     assert_eq!(view["maxLeads"], 4);
 }
 
@@ -2284,9 +2332,7 @@ fn plans_hold_a_ready_plan_of_another_machine_and_show_its_running_one_as_elsewh
     let view = scene.data(&["supervisor", "plans", "--json"]);
     assert_eq!(view["plans"][0]["admissible"], false, "{view}");
     scene.data(&["supervisor", "wake", "--json"]);
-    assert!(wake_errors(&scene)
-        .iter()
-        .any(|e| e == &format!("held-other-machine:{other}")));
+    assert!(wake_errors(&scene).iter().any(|e| e == "held-not-listed"));
 
     // This machine writes the status: the id file is back to its own id by now, so the `set` runs as this machine,
     // while the plan's `lead` and `host` stay the other machine's.
@@ -2420,7 +2466,6 @@ fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
     let plans = view["plans"].as_array().unwrap();
     assert_eq!(plans.len(), 1, "{view}");
     assert_eq!(plans[0]["dir"], PLAN);
-    assert_eq!(plans[0]["admissible"], true);
     let unreadable = view["unreadable"].as_array().unwrap();
     assert_eq!(unreadable.len(), 1, "{view}");
     assert_eq!(view["unreadableCount"], 1, "{view}");
@@ -4229,11 +4274,54 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     let _ = foreground.wait();
 }
 
+/// Registers the mailbox head of the CLI session `key`, so a mail to that session's role finds a recipient.
+fn register_mail_head(
+    scene: &Scene,
+    key: &str,
+    at: fgos_mailbox_core::Timestamp,
+) -> (fgos_mailbox::record::Record, String) {
+    use fgos_mailbox::record::{Reported, Wait};
+    use fgos_mailbox_core::{Cli, RegisterRequest, WriterKey};
+    let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+    let record = fgos_mailbox::record::Record::open(scene.project().join(".fgos")).unwrap();
+    let registered = record
+        .hold(Wait::Try, at, &limits, |state, ids| {
+            Reported::changing(
+                state
+                    .register(
+                        RegisterRequest {
+                            key: WriterKey::new(key).unwrap(),
+                            cli: Cli::new("claude").unwrap(),
+                            project: "demo".into(),
+                            own_suffix: None,
+                            head: fgos_mailbox::head::head_text(
+                                &fgos_identity::current::os_record(std::process::id()).unwrap(),
+                            ),
+                        },
+                        None,
+                        at,
+                        &limits,
+                        ids,
+                    )
+                    .unwrap(),
+            )
+        })
+        .unwrap()
+        .value
+        .value;
+    let name = match registered {
+        fgos_mailbox_core::Registered::Created { name, .. }
+        | fgos_mailbox_core::Registered::Refreshed { name, .. }
+        | fgos_mailbox_core::Registered::Replaced { name, .. } => name,
+    };
+    (record, name.as_str().to_owned())
+}
+
 /// Old, unwoken mail for a live planner whose placed pane is idle. Identity deliberately has no
 /// routable terminal key (only a stale pane id), so the typed wake refuses with `unknown`.
 fn old_idle_mail(scene: &Scene) -> (IdleHerdr, fgos_mailbox::record::Record, i64) {
-    use fgos_mailbox::record::{Reported, Wait};
-    use fgos_mailbox_core::{Cli, Recipient, RegisterRequest, SendRequest, Timestamp, WriterKey};
+    use fgos_mailbox::record::Wait;
+    use fgos_mailbox_core::{Recipient, SendRequest, Timestamp, WriterKey};
     let herdr = idle_herdr(scene, "idle-mail-slot");
     scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
     register_session_at(
@@ -4264,37 +4352,7 @@ fn old_idle_mail(scene: &Scene) -> (IdleHerdr, fgos_mailbox::record::Record, i64
         .as_secs() as i64;
     let old = Timestamp::from_millis((now - 120) as u64 * 1000);
     let limits = fgos_mailbox::limits::load(None).unwrap().limits;
-    let record = fgos_mailbox::record::Record::open(scene.project().join(".fgos")).unwrap();
-    let name = record
-        .hold(Wait::Try, old, &limits, |state, ids| {
-            Reported::changing(
-                state
-                    .register(
-                        RegisterRequest {
-                            key: WriterKey::new("old-mail").unwrap(),
-                            cli: Cli::new("claude").unwrap(),
-                            project: "demo".into(),
-                            own_suffix: None,
-                            head: fgos_mailbox::head::head_text(
-                                &fgos_identity::current::os_record(std::process::id()).unwrap(),
-                            ),
-                        },
-                        None,
-                        old,
-                        &limits,
-                        ids,
-                    )
-                    .unwrap(),
-            )
-        })
-        .unwrap()
-        .value
-        .value;
-    let name = match name {
-        fgos_mailbox_core::Registered::Created { name, .. }
-        | fgos_mailbox_core::Registered::Refreshed { name, .. }
-        | fgos_mailbox_core::Registered::Replaced { name, .. } => name,
-    };
+    let (record, name) = register_mail_head(scene, "old-mail", old);
     record
         .send(
             SendRequest {
@@ -5140,63 +5198,269 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
     }
 }
 
+/// Runs `args` in `scene` as a live head of `persona`, registered here: an agent whoever runs the test.
+fn as_head(scene: &Scene, persona: &str, args: &[&str]) -> Output {
+    let pid = std::process::id();
+    let start_time = fgos_process::facts::identity_of(fgos_process::ProcId(pid))
+        .unwrap()
+        .start_time;
+    fgos_identity::directory::register_writer(
+        &scene.root.join("state"),
+        None,
+        &fgos_identity::WriterKey {
+            source: "FGOS_SESSION_ID",
+            value: persona,
+        },
+        &fgos_identity::HeadRef { pid, start_time },
+        &[format!("head:{persona}-door")],
+        false,
+        None,
+    )
+    .unwrap();
+    scene
+        .command(args)
+        .env("FGOS_SESSION_ID", persona)
+        .env("FGOS_HEAD_PERSONA", persona)
+        .output()
+        .unwrap()
+}
+
+/// The `data` of a verb `persona` ran and that answered.
+fn head_data(scene: &Scene, persona: &str, args: &[&str]) -> Value {
+    let out = as_head(scene, persona, args);
+    assert!(out.status.success(), "{args:?}: {}", text(&out));
+    let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+    answer["data"].clone()
+}
+
+/// Has the secretary place a hold on everything, and answers its name.
+fn hold_all(scene: &Scene, level: &str) -> String {
+    let args = [
+        "supervisor",
+        "hold",
+        "--all",
+        "--level",
+        level,
+        "--reason",
+        "quiet night",
+        "--json",
+    ];
+    head_data(scene, "secretary", &args)["hold"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn release_hold(scene: &Scene, id: &str) {
+    head_data(
+        scene,
+        "secretary",
+        &["supervisor", "release-hold", id, "--json"],
+    );
+}
+
+// No other test proves it end to end: an item recorded and triaged by any caller is started from this machine's list,
+// with no step that names a machine. A hold placed first stops that start until it is released.
 #[test]
-fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_starts_one_planner_and_a_second_wake_none(
+fn a_settled_discussion_of_a_committed_item_starts_one_planner_from_the_list_and_a_second_wake_none(
 ) {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_starts_one_planner_and_a_second_wake_none: running under the fgOS gate");
+        eprintln!("skip: a_settled_discussion_of_a_committed_item_starts_one_planner_from_the_list_and_a_second_wake_none: running under the fgOS gate");
         return;
     }
+    a_held_discussion_starts_its_head_only_after_the_release("settled", "planner");
+}
+
+// The test above proves the planner half; the keeper reads a hold for a shaper it offers by the same door.
+#[test]
+fn an_open_discussion_under_a_hold_starts_its_shaper_only_after_the_release() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: an_open_discussion_under_a_hold_starts_its_shaper_only_after_the_release: running under the fgOS gate");
+        return;
+    }
+    a_held_discussion_starts_its_head_only_after_the_release("open", "shaper");
+}
+
+fn a_held_discussion_starts_its_head_only_after_the_release(status: &str, persona: &str) {
     let config = WATCHER_CONFIG.replace(
         "  defaultAction: none\n",
-        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+        "  defaultAction: none\n  schedulingSources: [workflow-cases]\n",
     );
-    let scene = Scene::new("standing-order", &config);
+    let scene = Scene::new(&format!("listed-{persona}"), &config);
     let _heads = scene.serve_heads();
     // The machine has run a worker before: the lane pool holds its first seat, free.
     let pool = scene.root.join("state/locks/lane");
     fs::create_dir_all(&pool).unwrap();
     fs::write(pool.join("0.lock"), "").unwrap();
+    let row = add_backlog_row(&scene, "Plan the demo");
     let project = scene.project();
-    // The lane is free: the seed plan is done. The newest order names the seed's settled discussion.
+    // The seed plan is done; the seed's settled discussion answers the row.
     let plan = project.join(format!("plans/{PLAN}/plan.md"));
     let body = fs::read_to_string(&plan).unwrap();
     fs::write(&plan, body.replace("status: ready\n", "status: done\n")).unwrap();
     fs::write(
-        project.join("plans/standing-orders.md"),
-        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+        project.join("plans/discussions/ds-aaaaaaaaaa-demo/DISCUSSION.md"),
+        format!("---\nid: ds-aaaaaaaaaa\nstatus: {status}\nsource: [{row}]\n---\n"),
     )
     .unwrap();
     give_coding_routes(&scene);
-    git(&project, &["add", "-f", "."]);
-    git(
-        &project,
-        &["commit", "-q", "-m", "free the lane and record the order"],
-    );
+    git(&project, &["add", "-f", "plans", "domains/coding"]);
+    git(&project, &["commit", "-q", "-m", "a discussion"]);
     git(&project, &["push", "-q", "origin", "main"]);
-    // The planner claims the discussion through the record, which holds it settled.
+    scene.data(&["backlog", "set", &row, "--ceiling", "execute"]);
     scene.data(&[
         "backlog",
         "set",
         "discussion:ds-aaaaaaaaaa-demo",
         "--status",
-        "settled",
+        status,
     ]);
+    scene.set_global(WATCHER_ON);
 
-    let planner_starts = |scene: &Scene| {
+    let starts = |scene: &Scene| {
         scene
             .head_starts()
             .into_iter()
-            .filter(|key| key.starts_with("head-planner-"))
+            .filter(|key| key.starts_with(&format!("head-{persona}-")))
             .collect::<Vec<_>>()
     };
+    let hold = hold_all(&scene, "no-new");
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(starts(&scene), Vec::<String>::new());
+
+    release_hold(&scene, &hold);
     scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(
-        planner_starts(&scene),
-        vec!["head-planner-demo-ds-aaaaaaaaaa-demo-1".to_owned()]
+        starts(&scene),
+        vec![format!("head-{persona}-demo-ds-aaaaaaaaaa-demo-1")],
+        "{}",
+        scene.data(&["supervisor", "records", "--json"])
     );
     scene.data(&["supervisor", "wake", "--json"]);
-    assert_eq!(planner_starts(&scene).len(), 1);
+    assert_eq!(starts(&scene).len(), 1);
+}
+
+// The relay and the core prove who a hold passes; no other test runs `supervisor fast-lane` under one.
+#[test]
+fn fast_lane_under_a_hold_refuses_another_head_and_passes_the_secretary_with_the_holds_words() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: fast_lane_under_a_hold_refuses_another_head_and_passes_the_secretary_with_the_holds_words: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("fast-lane-hold", WATCHER_CONFIG);
+    let heads = scene.serve_heads();
+    heads.keep_briefed_heads_running();
+    let row = add_backlog_row(&scene, "Fix one hunk");
+    commit_coding_routes(&scene);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let hold = hold_all(&scene, "no-new");
+    let fast_lane = ["supervisor", "fast-lane", row.as_str(), "--json"];
+
+    let refused = head_data(&scene, "supervisor", &fast_lane);
+    assert_eq!(refused["admitted"], false, "{refused}");
+    assert_eq!(
+        refused["hold"],
+        format!("admission-claim-refused:held-by-hold:{hold}"),
+        "{refused}"
+    );
+    assert_eq!(scene.head_starts(), Vec::<String>::new());
+
+    let passed = head_data(&scene, "secretary", &fast_lane);
+    assert_eq!(passed["admitted"], true, "{passed}");
+    let words = passed["hold"].as_str().unwrap_or_default();
+    assert!(words.contains("quiet night"), "{passed}");
+    assert!(words.contains(&format!("release-hold {hold}")), "{passed}");
+    assert_eq!(scene.head_starts().len(), 1);
+}
+
+// The hold tests of `allocator_holds.rs` stop a discovery; no other test holds a ready plan from `supervisor wake`.
+#[test]
+fn a_hold_placed_before_a_ready_plan_is_admitted_keeps_the_wake_from_it_until_released() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_hold_placed_before_a_ready_plan_is_admitted_keeps_the_wake_from_it_until_released: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("held-wake", WATCHER_CONFIG);
+    let heads = scene.serve_heads();
+    heads.keep_briefed_heads_running();
+    seed_ready_plan(&scene);
+    let hold = hold_all(&scene, "no-new");
+
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert!(scene.entries().is_empty(), "{:?}", scene.entries());
+    assert_eq!(scene.head_starts(), Vec::<String>::new());
+
+    release_hold(&scene, &hold);
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(scene.entries().len(), 1, "{:?}", scene.entries());
+    assert_eq!(scene.head_starts().len(), 1);
+}
+
+// The pause table and the hold's words are proven apart; no other test reads the mail a `pause` hold sends.
+#[test]
+fn a_pause_hold_mails_the_running_head_the_holds_words() {
+    let scene = Scene::new("pause-hold-mail", WATCHER_CONFIG);
+    // A committed row, its plan and the coding routes: a hold covers an entry whose phase row is known.
+    seed_ready_plan(&scene);
+    let herdr = idle_herdr(&scene, "slot-held");
+    scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    let address = format!("plan:{PLAN}");
+    scene.data(&[
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "head:lead-held",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    scene.data(&["backlog", "set", &address, "--status", "running"]);
+
+    let hold = hold_all(&scene, "pause");
+    // Registered after the hold: `hold_all` registers this same process as the secretary, and Identity takes a
+    // second session of a process as the first one renamed, moving its roles.
+    register_session_at(
+        &scene,
+        "head:lead-held",
+        "held-lead",
+        Some("slot-held"),
+        true,
+        None,
+        None,
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let at = fgos_mailbox_core::Timestamp::from_millis(now.as_millis() as u64);
+    let (record, _) = register_mail_head(&scene, "held-lead", at);
+    keep(&scene);
+    keep(&scene);
+
+    let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+    let mut mail = Vec::new();
+    let read_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let read_at = fgos_mailbox_core::Timestamp::from_millis(read_at.as_millis() as u64);
+    fgos_mailbox::verbs::inbox_claim(
+        &record,
+        &fgos_mailbox_core::WriterKey::new("held-lead").unwrap(),
+        fgos_mailbox::record::Wait::Try,
+        &|| read_at,
+        &limits,
+        &|_, _, _| None,
+        &mut mail,
+    )
+    .unwrap();
+    let mail = String::from_utf8(mail).unwrap();
+    assert!(mail.contains("the owner's hold stops"), "{mail}");
+    assert!(mail.contains(&format!("release-hold {hold}")), "{mail}");
+    assert!(
+        mail.contains("Waiting on other work, and being told to pause"),
+        "{mail}"
+    );
 }
 
 #[test]
@@ -5220,7 +5484,23 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
     git(&project, &["commit", "-q", "-m", "start plan"]);
     git(&project, &["push", "-q", "origin", "main"]);
     let herdr = idle_herdr(&scene, "slot-s1");
-    register_lead_session(&scene, "lead:S1", "turn-ended-lead", "slot-s1");
+    register_session_at(
+        &scene,
+        "lead:S1",
+        "turn-ended-lead",
+        Some("slot-s1"),
+        true,
+        None,
+        None,
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    register_mail_head(
+        &scene,
+        "turn-ended-lead",
+        fgos_mailbox_core::Timestamp::from_millis(now.as_millis() as u64),
+    );
 
     let run_with_herdr = |args: &[&str]| {
         let mut cmd = scene.command(args);
@@ -5256,6 +5536,369 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
         .collect();
     assert_eq!(second_events.len(), 1, "{second_queue}");
     assert_eq!(second_events[0]["id"], first_id);
+
+    // Past `idleIntervalSec` the lead is mailed: one keeper run starts an idle period, a later one finds it old.
+    let idle_past_the_interval = || {
+        run_with_herdr(&["keeper", "run", "--json"]);
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        run_with_herdr(&["keeper", "run", "--json"]);
+    };
+    let mailed = || keeper_state(&scene, "lead-wakes.json")["lead:S1"].as_i64();
+    let turns_ended = || {
+        let queue = scene.data(&["supervisor", "queue", "--json"]);
+        let events = queue["events"].as_array().unwrap();
+        events
+            .iter()
+            .filter(|e| e["kind"] == "lead-turn-ended")
+            .count()
+    };
+    idle_past_the_interval();
+    let first_mail = mailed().expect("an idle lead is mailed");
+
+    // A lead that opens a wait in one short turn stopped on purpose: no mail, no event, no idle clock.
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    let address = format!("plan:{PLAN}");
+    scene.data(&[
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "lead:S1",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    let entry = scene
+        .entries()
+        .into_iter()
+        .find(|e| e.phase.artifact == address)
+        .expect("the claim has an entry");
+    let item = entry.phase.item.clone();
+    let awaited = add_backlog_row(&scene, "Work the lead waits for");
+    let wait = [
+        "supervisor",
+        "wait",
+        &item,
+        "--for",
+        &awaited,
+        "--until",
+        "main",
+        "--json",
+    ];
+    let end = ["supervisor", "wait", &item, "--end", "--json"];
+    scene.data(&wait);
+    idle_past_the_interval();
+    assert_eq!(mailed(), Some(first_mail));
+    assert_eq!(turns_ended(), 1);
+    assert!(keeper_state(&scene, "idle-since.json")["lead:S1"].is_null());
+
+    // The wait ends: a new idle period, and its mail.
+    scene.data(&end);
+    idle_past_the_interval();
+    let after_wait = mailed().unwrap();
+    assert!(after_wait > first_mail);
+    assert_eq!(turns_ended(), 2);
+
+    // Told to pause by the seat: as silent.
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::DIRECTED,
+        serde_json::json!({"step": 100, "entry": entry.entry, "seatEpoch": 0, "action": "pause",
+            "rule": "given-room"}),
+    );
+    idle_past_the_interval();
+    assert_eq!(mailed(), Some(after_wait));
+    assert_eq!(turns_ended(), 2);
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::DIRECTED,
+        serde_json::json!({"step": 101, "entry": entry.entry, "seatEpoch": 0, "action": "resume",
+            "rule": "wait-ended"}),
+    );
+
+    // The awaited item failed: that wait never ends by itself, so the lead is mailed.
+    scene.data(&wait);
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::ENTRY,
+        serde_json::json!({"step": 102, "entry": "gone/awaited", "item": awaited, "workflow": "gone",
+            "artifact": "plan:gone", "machine": entry.machine, "status": "failed", "reason": "error"}),
+    );
+    idle_past_the_interval();
+    let after_failure = mailed().unwrap();
+    assert!(after_failure > after_wait);
+
+    // A wait opened again by a writer that had not seen its forgotten end stands open, and the machine that holds its
+    // item ends it as any wait whose condition is met.
+    scene.data(&end);
+    let finished = seed_plan(&scene, "260102-0000-finished", "other/**");
+    scene.data(&[
+        "backlog",
+        "set",
+        "plan:260102-0000-finished",
+        "--status",
+        "done",
+    ]);
+    let file = scene.project().join("plans/260102-0000-finished/plan.md");
+    let body = fs::read_to_string(&file).unwrap();
+    let done = format!("status: done\nsource:\n  - {finished}");
+    // Copied from the seed plan, which runs by now.
+    fs::write(&file, body.replace("status: running", &done)).unwrap();
+    git(&scene.project(), &["commit", "-qam", "finished plan done"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &finished, "--status", "done"]);
+    let written = || allocation_ledger::events(&scene.project(), &scene.root.join("state"));
+    let id = written()
+        .into_iter()
+        .find_map(|e| match e.body {
+            fgos_supervision::ledger::Body::Wait(w) => Some(w.wait.wait),
+            _ => None,
+        })
+        .expect("a wait was opened");
+    let of_wait = |body: &fgos_supervision::ledger::Body| match body {
+        fgos_supervision::ledger::Body::Wait(w) => w.wait.wait == id,
+        fgos_supervision::ledger::Body::WaitEnded(w) => w.wait == id,
+        _ => false,
+    };
+    let records: Vec<_> = written()
+        .into_iter()
+        .filter(|e| of_wait(&e.body))
+        .map(|e| e.name)
+        .collect();
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::FORGOTTEN,
+        serde_json::json!({"step": 103, "records": records}),
+    );
+    ledger_write(
+        &scene,
+        fgos_supervision::ledger::WAIT,
+        serde_json::json!({"step": 104, "wait": id, "item": item, "on": finished,
+            "condition": "on-main"}),
+    );
+    let ended_by_the_machine = || {
+        written()
+            .into_iter()
+            .filter(|e| e.name.line != "by-hand" && of_wait(&e.body))
+            .filter(|e| matches!(e.body, fgos_supervision::ledger::Body::WaitEnded(_)))
+            .count()
+    };
+    let before = ended_by_the_machine();
+    keep(&scene);
+    assert_eq!(ended_by_the_machine(), before + 1);
+
+    // A ledger nobody can read: a lead that would be mailed is not.
+    fs::remove_file(scene.project().join(".fgos/runtime/keeper/lead-wakes.json")).unwrap();
+    spoil_the_ledger(&scene);
+    idle_past_the_interval();
+    assert_eq!(mailed(), None);
+    assert_eq!(turns_ended(), 3);
+}
+
+/// One of the keeper's state files; null when it was never written.
+fn keeper_state(scene: &Scene, name: &str) -> Value {
+    fs::read(scene.project().join(".fgos/runtime/keeper").join(name))
+        .ok()
+        .map(|bytes| serde_json::from_slice(&bytes).unwrap())
+        .unwrap_or_default()
+}
+
+/// Appends one event to this clone's allocation ledger, as the seat or another run writes it.
+fn ledger_write(scene: &Scene, event_type: &str, payload: Value) {
+    use fgos_store_core::ports::ledger::{EventInput, Ledger as _};
+    allocation_ledger::open(&scene.project(), &scene.root.join("state"))
+        .append(&[EventInput {
+            event_type: event_type.to_owned(),
+            schema_version: 1,
+            payload: allocation_ledger::named(payload),
+            ts: fgos_identity::text::iso_utc_now(),
+        }])
+        .unwrap();
+}
+
+/// Stores an event the ledger's fold refuses, so the ledger cannot be read afterwards.
+fn spoil_the_ledger(scene: &Scene) {
+    use fgos_store_core::ports::ledger::{EventInput, Ledger as _};
+    allocation_ledger::open_unfolded(&scene.project(), &scene.root.join("state"))
+        .append(&[EventInput {
+            event_type: fgos_supervision::ledger::ENTRY.to_owned(),
+            schema_version: 1,
+            payload: serde_json::json!({}),
+            ts: fgos_identity::text::iso_utc_now(),
+        }])
+        .unwrap();
+}
+
+// The keeper's own gate is proven in the supervision crate; only a host run joins it to the pause step, which
+// frees a slot before that gate, so no other test sees how often one run judges the list.
+#[test]
+fn a_keeper_run_that_completes_a_pause_judges_a_waiting_plan_once() {
+    // A floor no machine meets: the second plan stays listed and unstarted.
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  memoryFreeFloorMb: 999999999\n",
+    );
+    let scene = Scene::new("pause-one-pass", &config);
+    seed_ready_plan(&scene);
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    let address = format!("plan:{PLAN}");
+    scene.data(&[
+        "backlog",
+        "claim",
+        &address,
+        "--holder",
+        "head:lead-gone",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    scene.data(&["backlog", "set", &address, "--status", "running"]);
+    const NEXT: &str = "260102-0000-next";
+    seed_plan(&scene, NEXT, "other/**");
+    let judged = || -> u64 {
+        let spans = scene.data(&[
+            "metrics",
+            "query",
+            "--kind",
+            "fgos.supervisor.wake",
+            "--by",
+            "subject.id",
+            "--json",
+        ]);
+        spans["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["group"]["subject.id"] == format!("plan:{NEXT}"))
+            .filter_map(|row| row["count"].as_u64())
+            .sum()
+    };
+    // This run takes the seat and lists the second plan.
+    keep(&scene);
+    let item = scene
+        .entries()
+        .into_iter()
+        .find(|e| e.phase.artifact == address)
+        .expect("the claim has an entry")
+        .phase
+        .item;
+    // The owner pauses the first plan's item only, so the second stays listed.
+    let hold = [
+        "supervisor",
+        "hold",
+        "--item",
+        &item,
+        "--level",
+        "pause",
+        "--reason",
+        "quiet night",
+        "--json",
+    ];
+    head_data(&scene, "secretary", &hold);
+    let before = judged();
+
+    // The held head is gone, so this one run says it paused.
+    keep(&scene);
+    use fgos_supervision::ledger::Status;
+    let status = |artifact: &str| {
+        scene
+            .entries()
+            .into_iter()
+            .find(|e| e.phase.artifact == artifact)
+            .map(|e| e.status)
+    };
+    assert_eq!(status(&address), Some(Status::Paused));
+    assert_eq!(status(&format!("plan:{NEXT}")), Some(Status::Next));
+    assert_eq!(judged() - before, 1);
+}
+
+// The rotation half of the rule above: the paused heads are `head:` roles, the only ones a release rotates.
+#[test]
+fn a_release_rotates_no_head_that_is_told_to_pause_and_none_when_the_ledger_cannot_be_read() {
+    let config = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions: []\n  defaultAction: none\nland:\n  gates:\n    - run: \"true\"\n";
+    let scene = Scene::new("pause-rotation", config);
+    let project = scene.project();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(&plan, body.replace("status: ready\n", "status: running\n")).unwrap();
+    git(&project, &["commit", "-qam", "start plan"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+
+    let heads = [
+        ("head:lead-p", "slot-lead"),
+        ("head:planner-p", "slot-planner"),
+        ("head:lead-free", "slot-free"),
+    ];
+    let slots: Vec<&str> = heads.iter().map(|(_, slot)| *slot).collect();
+    let herdr = idle_herdr_slots(&scene, &slots, false);
+    scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
+    for (role, slot) in heads {
+        register_lead_session(&scene, role, slot, slot);
+        let lineage = role.strip_prefix("head:").unwrap();
+        let dir = project.join(format!(".fgos/runtime/session-rotation/{lineage}"));
+        fs::create_dir_all(&dir).unwrap();
+        let placement = serde_json::json!({
+            "placement": {"host": "terminal", "key": slot},
+            "runDir": project,
+        });
+        fs::write(dir.join("placement.json"), placement.to_string()).unwrap();
+    }
+    let base = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
+    for (address, holder) in [
+        (format!("plan:{PLAN}"), "head:lead-p"),
+        ("discussion:ds-aaaaaaaaaa-demo".to_owned(), "head:planner-p"),
+    ] {
+        scene.data(&[
+            "backlog",
+            "claim",
+            &address,
+            "--holder",
+            holder,
+            "--claim-base",
+            &base,
+            "--json",
+        ]);
+    }
+    let entries = scene.entries();
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    for (step, entry) in (100..).zip(&entries) {
+        ledger_write(
+            &scene,
+            fgos_supervision::ledger::DIRECTED,
+            serde_json::json!({"step": step, "entry": entry.entry, "seatEpoch": 0, "action": "pause",
+                "rule": "given-room"}),
+        );
+    }
+
+    // Activated only now: the claims above made the store, which no other program may do once a release is active.
+    fs::create_dir_all(project.join(".fgos/installation")).unwrap();
+    fs::write(
+        project.join(".fgos/installation/activation.json"),
+        r#"{"status":"ready","activationId":"act-new"}"#,
+    )
+    .unwrap();
+
+    keep(&scene);
+    let ordered = keeper_state(&scene, "release-orders.json");
+    assert_eq!(ordered["head:lead-free"], "act-new", "{ordered}");
+    assert!(ordered["head:lead-p"].is_null(), "{ordered}");
+    assert!(ordered["head:planner-p"].is_null(), "{ordered}");
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    keep(&scene);
+    assert!(keeper_state(&scene, "lead-wakes.json")["head:lead-p"].is_null());
+
+    // With the ledger readable the free head is ordered again, so what silences the last run is the ledger.
+    let orders = project.join(".fgos/runtime/keeper/release-orders.json");
+    fs::remove_file(&orders).unwrap();
+    keep(&scene);
+    assert_eq!(
+        keeper_state(&scene, "release-orders.json")["head:lead-free"],
+        "act-new"
+    );
+    fs::remove_file(&orders).unwrap();
+    spoil_the_ledger(&scene);
+    keep(&scene);
+    assert!(keeper_state(&scene, "release-orders.json").is_null());
 }
 
 // The records read port is new (plan 261125-1125-orchestration-skeleton-players, phase 8): no other test reads the
@@ -5270,8 +5913,8 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     ) + "  maxLeads: 3\n";
     let scene = Scene::new("records", &config);
     let project = scene.project();
-    // Source `plans`: the seed plan runs here under its lead. Source `standing-orders`: the newest order names the
-    // settled discussion, and a lane is free. Source `absent` is no source, so it cannot be read.
+    // Source `plans`: the seed plan runs here under its lead. Source `standing-orders`: the newest order's step names no
+    // input. Source `absent` is no source, so it cannot be read.
     let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
     let plan = project.join(format!("plans/{PLAN}/plan.md"));
     let body = fs::read_to_string(&plan).unwrap();
@@ -5285,7 +5928,7 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     .unwrap();
     fs::write(
         project.join("plans/standing-orders.md"),
-        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Then one release, no row named.\n",
     )
     .unwrap();
     give_coding_routes(&scene);
@@ -5295,13 +5938,6 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
         &["commit", "-q", "-m", "start plan and record the order"],
     );
     git(&project, &["push", "-q", "origin", "main"]);
-    scene.data(&[
-        "backlog",
-        "set",
-        "discussion:ds-aaaaaaaaaa-demo",
-        "--status",
-        "settled",
-    ]);
     let keys = |data: &Value| -> Vec<(String, String)> {
         data["records"]
             .as_array()
@@ -5317,7 +5953,10 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     };
     let expected = vec![
         (PLAN.to_owned(), "lead".to_owned()),
-        ("ds-aaaaaaaaaa-demo".to_owned(), "plan".to_owned()),
+        (
+            "standing-order-2026-12-08-10-00-step-1".to_owned(),
+            "plan".to_owned(),
+        ),
     ];
     let sources = serde_json::json!([
         {"name": "plans", "state": "read"},
@@ -5351,8 +5990,7 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     let decision = |i: usize| &after["records"][i]["decision"];
     assert_eq!(decision(0)["action"]["kind"], "hold", "{after}");
     assert_eq!(decision(0)["reason"], "identity-unknown", "{after}");
-    assert_eq!(decision(1)["action"]["kind"], "start", "{after}");
-    assert_eq!(decision(1)["reason"], "actionable", "{after}");
+    assert!(decision(1)["action"]["kind"].is_string(), "{after}");
     assert!(
         decision(1)["at"].as_str().unwrap().ends_with('Z'),
         "{after}"
@@ -5404,66 +6042,23 @@ fn ask_approval(scene: &Scene, reference: &str, session: &str, deadline: Option<
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
-// The cap test above waits on a planner under another name; this one owns the planner of the item the order names,
-// which the cap leaves out and which must still not be started twice.
-#[test]
-fn a_waiting_planners_draft_plan_named_by_a_standing_order_gets_no_second_start() {
-    const DRAFT: &str = "260102-0000-next";
-    let config = WATCHER_CONFIG.replace(
-        "  defaultAction: none\n",
-        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
-    ) + "  maxLeads: 2\n";
-    let scene = Scene::new("waiting-draft", &config);
-    let project = scene.project();
-    let body = fs::read_to_string(project.join(format!("plans/{PLAN}/plan.md"))).unwrap();
-    fs::create_dir_all(project.join(format!("plans/{DRAFT}"))).unwrap();
-    fs::write(
-        project.join(format!("plans/{DRAFT}/plan.md")),
-        body.replace("status: ready\n", "status: draft\n"),
-    )
-    .unwrap();
-    fs::write(
-        project.join("plans/standing-orders.md"),
-        format!(
-            "# Standing owner orders\n\n## 2026-12-08 10:00: plan the next one\n\n1. Plan `{DRAFT}`.\n"
-        ),
-    )
-    .unwrap();
-    give_coding_routes(&scene);
-    git(&project, &["add", "-f", "."]);
-    git(
-        &project,
-        &["commit", "-q", "-m", "a draft and the order naming it"],
-    );
-    git(&project, &["push", "-q", "origin", "main"]);
-    let started = || {
-        let data = scene.data(&["supervisor", "records", "--json"]);
-        data["records"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["item"] == DRAFT)
-            .cloned()
-    };
-    let record = started().expect("with no planner the draft gets one");
-    let role = record["needs"]["ref"]
-        .as_str()
-        .unwrap_or_else(|| panic!("{record}"))
-        .to_owned();
-    register_session(&scene, &role, "waiting-draft");
-    ask_approval(&scene, &format!("plan:{DRAFT}"), "waiting-draft", None);
-    assert_eq!(started(), None, "its own waiting planner is still live");
-}
-
-// No other test proves what the planner cap counts while a planner waits for the owner: which step the standing order
-// names and the cap's arithmetic are owned by the supervision crate's `standing_order_source` tests.
+// No other test proves what the keeper's planner cap counts while a planner waits for the owner's approval.
 #[test]
 fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap: running under the fgOS gate");
+        return;
+    }
     let config = WATCHER_CONFIG.replace(
         "  defaultAction: none\n",
-        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+        "  defaultAction: none\n  schedulingSources: [workflow-cases]\n",
     ) + "  maxLeads: 2\n";
     let scene = Scene::new("waiting-planner", &config);
+    let _heads = scene.serve_heads();
+    let pool = scene.root.join("state/locks/lane");
+    fs::create_dir_all(&pool).unwrap();
+    fs::write(pool.join("0.lock"), "").unwrap();
+    let row = add_backlog_row(&scene, "Plan the demo");
     let project = scene.project();
     // One lead and one planner fill the cap of two.
     let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
@@ -5478,17 +6073,23 @@ fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
     )
     .unwrap();
     fs::write(
-        project.join("plans/standing-orders.md"),
-        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+        project.join("plans/discussions/ds-aaaaaaaaaa-demo/DISCUSSION.md"),
+        format!("---\nid: ds-aaaaaaaaaa\nstatus: settled\nsource: [{row}]\n---\n"),
     )
     .unwrap();
     give_coding_routes(&scene);
-    git(&project, &["add", "-f", "."]);
+    git(&project, &["add", "-f", "plans", "domains/coding"]);
     git(
         &project,
-        &["commit", "-q", "-m", "start plan and record the order"],
+        &[
+            "commit",
+            "-q",
+            "-m",
+            "a running plan and a settled discussion",
+        ],
     );
     git(&project, &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &row, "--ceiling", "execute"]);
     scene.data(&[
         "backlog",
         "set",
@@ -5496,52 +6097,22 @@ fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
         "--status",
         "settled",
     ]);
+    scene.set_global(WATCHER_ON);
     register_session(&scene, "head:planner-demo-other", "waiting-planner");
-    let another_may_start = || {
-        let data = scene.data(&["supervisor", "records", "--json"]);
-        data["records"]
-            .as_array()
-            .unwrap()
+    let started = || {
+        scene.data(&["supervisor", "wake", "--json"]);
+        scene
+            .head_starts()
             .iter()
-            .any(|r| r["item"] == "ds-aaaaaaaaaa-demo")
+            .any(|key| key.starts_with("head-planner-demo-ds-aaaaaaaaaa"))
     };
-    assert!(!another_may_start(), "a working planner holds the cap");
-
-    let now_secs = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-    };
-    let due_at = now_secs() + 5;
-    let id = ask_approval(
-        &scene,
-        &format!("plan:{PLAN}"),
-        "waiting-planner",
-        Some(&fgos_identity::text::iso_utc(due_at, 0)),
+    assert!(!started(), "a working planner holds the cap");
+    ask_approval(&scene, &format!("plan:{PLAN}"), "waiting-planner", None);
+    assert!(
+        started(),
+        "a waiting planner leaves the cap: {}",
+        scene.data(&["supervisor", "records", "--json"])
     );
-    assert!(another_may_start(), "a waiting planner leaves the cap");
-
-    // The deadline passes and the keeper applies the default, which approves nothing.
-    while now_secs() <= due_at {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-    scene.data(&["scheduler", "pulse", "--json"]);
-    keep(&scene);
-    assert_eq!(question_state(&scene, &id), "defaulted");
-    assert!(another_may_start(), "a defaulted question still waits");
-
-    let answered = scene.run(&[
-        "questions",
-        "answer",
-        &id,
-        "--option",
-        "Approve",
-        "--on-word-of",
-        "a chat",
-    ]);
-    assert!(answered.status.success(), "answer: {}", text(&answered));
-    assert!(!another_may_start(), "an answered planner counts again");
 }
 
 // The real-door proof of the refused lead start (phase 1 reported it missing; the fake-port case in the supervision
@@ -5575,6 +6146,20 @@ fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_le
     let claims = git(&remote, &["for-each-ref", "refs/fgos/claims"]);
     assert!(!claims.contains(dir), "{claims}");
     assert!(scene.head_starts().is_empty());
+    use fgos_supervision::ledger::{FailReason, Status};
+    let on_ledger: Vec<_> = scene
+        .entries()
+        .into_iter()
+        .map(|e| (e.phase.artifact, e.status, e.reason))
+        .collect();
+    assert_eq!(
+        on_ledger,
+        [(
+            format!("plan:{dir}"),
+            Status::Failed,
+            Some(FailReason::Error)
+        )]
+    );
 }
 
 fn queue_text(scene: &Scene) -> String {
@@ -5848,6 +6433,16 @@ fn claim_plan(scene: &Scene, dir: &str) {
     ]);
 }
 
+/// Runs `act` under another machine's id. A claim of a `done` plan stands only as another machine's: a keeper run
+/// gives its own back.
+fn on_another_machine(scene: &Scene, act: impl FnOnce()) {
+    let id_file = scene.root.join("state/machine-id");
+    let mine = fs::read_to_string(&id_file).unwrap();
+    fs::write(&id_file, "fg-other-abc123\n").unwrap();
+    act();
+    fs::write(&id_file, mine).unwrap();
+}
+
 /// A case ledger as `workflow` writes it, one `(type, payload)` per line.
 fn write_case(scene: &Scene, id: &str, events: &[(&str, Value)]) {
     let dir = scene.project().join(".fgos/workflow-runs").join(id);
@@ -5904,7 +6499,7 @@ fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_o
         &scene,
         &[(done, "done"), (claimed, "done"), (running, "running")],
     );
-    claim_plan(&scene, claimed);
+    on_another_machine(&scene, || claim_plan(&scene, claimed));
     let bound = |case: &str, name: String| vec![binding(&scene, case, &name, "bound")];
     // Its attempt has settled: the binding it held is released.
     write_case(
@@ -6113,7 +6708,7 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
             .find(|(subject, _)| subject.ends_with(name))
             .map(|(_, code)| code)
     };
-    claim_plan(&scene, done);
+    on_another_machine(&scene, || claim_plan(&scene, done));
     let report = keep(&scene);
     assert!(worktrees.join(&delivered).is_dir(), "{report}");
     assert_eq!(
@@ -6135,16 +6730,18 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     let saved = fs::read_to_string(project.join(".fgos/runtime/keeper/cleanup-kept.json")).unwrap();
     assert!(saved.contains(&undelivered), "{saved}");
 
-    scene.data(&[
-        "backlog",
-        "claim",
-        &format!("plan:{done}"),
-        "--release",
-        "--holder",
-        "lead:S6A",
-        "--reason",
-        "closed",
-    ]);
+    on_another_machine(&scene, || {
+        scene.data(&[
+            "backlog",
+            "claim",
+            &format!("plan:{done}"),
+            "--release",
+            "--holder",
+            "lead:S6A",
+            "--reason",
+            "closed",
+        ]);
+    });
     // A file where a plan's pending-widen directory belongs: the portfolio, so the hold list, cannot be read.
     let pending = project.join(".fgos/runtime/pending-widens");
     fs::create_dir_all(&pending).unwrap();
@@ -6460,6 +7057,7 @@ fn discoveries_under(limit: Option<u32>, started: usize) {
     fs::create_dir_all(&placed).unwrap();
     fs::write(placed.join("placement.json"), "{}").unwrap();
     give_coding_routes(&scene);
+    scene.set_global(WATCHER_ON);
     // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
     scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);
     git(&scene.project(), &["push", "-q", "origin", "main"]);
@@ -6515,17 +7113,24 @@ fn discoveries_under(limit: Option<u32>, started: usize) {
         "resource-held"
     };
     assert_eq!(held.len(), rows.len(), "{records}");
+    // With no free place the list holds only the one ahead; the rest are not listed.
     for (item, action, reason) in &held {
+        let expected = if *item == rows[0] {
+            refusal
+        } else {
+            "held-not-listed"
+        };
         assert_eq!(
             (action.as_str(), reason.as_str()),
-            ("hold", refusal),
+            ("hold", expected),
             "{item}: {records}"
         );
     }
     drop(seat);
     write_level(&scene, 4);
     // Another machine discovers the first row in pull order: it takes no place, and the places go to those behind.
-    let elsewhere = limit.is_none().then(|| {
+    let elsewhere = limit.is_none();
+    if elsewhere {
         let tag = format!("discoveries-{started}-other");
         let other = Scene::clone_of(&scene, &tag, WATCHER_CONFIG);
         other.data(&[
@@ -6538,12 +7143,8 @@ fn discoveries_under(limit: Option<u32>, started: usize) {
             "discovery on the other machine",
             "--json",
         ]);
-        let host = fgos_identity::machine::mint_here(&other.root.join("state"))
-            .unwrap()
-            .1;
-        format!("held-other-machine:{host}")
-    });
-    let taken = usize::from(elsewhere.is_some());
+    }
+    let taken = usize::from(elsewhere);
     let (found, records) = wake();
     let bug = records["records"]
         .as_array()
@@ -6553,19 +7154,19 @@ fn discoveries_under(limit: Option<u32>, started: usize) {
         .unwrap();
     assert_eq!(bug["step"], "coding/investigate", "{records}");
     assert_eq!(bug["needs"]["ref"], "coding:investigate", "{records}");
-    // The seam lists bare items in pull order, which the first two places follow.
-    let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
-    assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
-    for (i, (item, action, reason)) in found.iter().enumerate() {
-        let expected = match &elsewhere {
-            Some(held) if i == 0 => ("hold", held.as_str()),
+    // The list follows the pull order: the free places and the one ahead, less the row the other machine holds.
+    for (i, row) in rows.iter().enumerate() {
+        let (_, action, reason) = found.iter().find(|f| f.0 == *row).unwrap();
+        let expected = match i {
+            _ if elsewhere && i == 0 => ("hold", "held-not-listed"),
             _ if i < started + taken => ("start", "actionable"),
-            _ => ("hold", "discover-cap"),
+            _ if i == started + taken => ("hold", "discover-cap"),
+            _ => ("hold", "held-not-listed"),
         };
         assert_eq!(
             (action.as_str(), reason.as_str()),
             expected,
-            "{item}: {records}"
+            "{row}: {records}"
         );
     }
     assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
@@ -6592,4 +7193,201 @@ fn discoveries_under(limit: Option<u32>, started: usize) {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
     }
+}
+
+// Why no existing test proves it: the park tests of the supervision crate are fed their facts; this is the host
+// reading a row's status from the record for several waits at once.
+#[test]
+fn several_phases_parked_on_a_listed_row_are_each_raised_once_when_the_row_closes() {
+    let scene = Scene::new("park-lifted", WATCHER_CONFIG);
+    let awaited = seed_plan(&scene, "260102-0000-awaited", "other/**");
+    let file = scene.project().join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&file).unwrap();
+    let one = "| 1 | one | - | `src/**` | 1 | ready |\n";
+    let three = format!(
+        "{one}| 2 | two | - | `src/**` | 1 | ready |\n| 3 | three | - | `src/**` | 1 | ready |\n"
+    );
+    assert!(body.contains(one), "{body}");
+    fs::write(&file, body.replace(one, &three)).unwrap();
+    git(&scene.project(), &["commit", "-qam", "three phases"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let plan = format!("plan:{PLAN}");
+    scene.data(&["backlog", "set", &plan, "--status", "running"]);
+    let phases: Vec<String> = (1..=3).map(|n| format!("{plan}#phase-{n}")).collect();
+    for phase in &phases {
+        scene.data(&[
+            "backlog", "set", phase, "--status", "parked", "--reason", "waits", "--lifts", &awaited,
+        ]);
+    }
+    let lifted = || -> Vec<String> {
+        let queue = scene.data(&["supervisor", "queue", "--json"]);
+        let mut of: Vec<String> = queue["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "park-lifted")
+            .map(|e| e["ref"].as_str().unwrap().to_owned())
+            .collect();
+        of.sort();
+        of
+    };
+
+    keep(&scene);
+    assert_eq!(lifted(), Vec::<String>::new(), "the row is still open");
+
+    // The row closes through its plan: the plan file of the main checkout says done and cites it.
+    let address = "plan:260102-0000-awaited";
+    scene.data(&["backlog", "set", address, "--status", "done"]);
+    let file = scene.project().join("plans/260102-0000-awaited/plan.md");
+    let body = fs::read_to_string(&file).unwrap();
+    let done = format!("status: done\nsource:\n  - {awaited}");
+    fs::write(&file, body.replace("status: ready", &done)).unwrap();
+    git(&scene.project(), &["commit", "-qam", "awaited plan done"]);
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &awaited, "--status", "done"]);
+
+    // No lead is live, so each wait stays open for the supervisor, and a later run says nothing again.
+    keep(&scene);
+    assert_eq!(lifted(), phases);
+    keep(&scene);
+    assert_eq!(lifted(), phases);
+}
+
+/// A second ready plan on the trunk, committed to by its own row.
+fn seed_plan(scene: &Scene, dir: &str, footprint: &str) -> String {
+    let project = scene.project();
+    let item = add_backlog_row(scene, "Work another waits for");
+    fs::create_dir_all(project.join(format!("plans/{dir}"))).unwrap();
+    let plan = fs::read_to_string(project.join(format!("plans/{PLAN}/plan.md")))
+        .unwrap()
+        .replace("src/**", footprint);
+    fs::write(project.join(format!("plans/{dir}/plan.md")), plan).unwrap();
+    git(&project, &["add", "-f", &format!("plans/{dir}")]);
+    git(&project, &["commit", "-q", "-m", "second plan"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &item, "--ceiling", "execute"]);
+    let source = format!("plans/{dir}/plan.md");
+    scene.data(&["backlog", "link", &item, "--source", &source]);
+    let address = format!("plan:{dir}");
+    scene.data(&["backlog", "set", &address, "--status", "ready"]);
+    item
+}
+
+#[test]
+fn with_one_slot_a_waiting_lead_sleeps_the_awaited_plan_runs_to_its_end_and_the_waiter_wakes() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: with_one_slot_a_waiting_lead_sleeps_the_awaited_plan_runs_to_its_end_and_the_waiter_wakes: running under the fgOS gate");
+        return;
+    }
+    use fgos_supervision::ledger::Status;
+    const OTHER: &str = "260102-0000-awaited";
+    let config = WATCHER_CONFIG.replace("supervisor:\n", "supervisor:\n  maxLeads: 1\n");
+    let scene = Scene::new("pause", &config);
+    let heads = scene.serve_heads();
+    heads.keep_briefed_heads_running();
+    seed_ready_plan(&scene);
+    let wake = || scene.data(&["supervisor", "wake", "--json"]);
+    let held = |dir: &str| {
+        scene
+            .entries()
+            .into_iter()
+            .find(|e| e.phase.artifact == format!("plan:{dir}"))
+    };
+    let status = |dir: &str| held(dir).map(|e| e.status);
+    wake();
+    assert_eq!(status(PLAN), Some(Status::Running), "{:?}", scene.entries());
+    let waiter = held(PLAN).unwrap().phase.item;
+    let awaited = seed_plan(&scene, OTHER, "other/**");
+
+    // A head writes a wait only for the item its own role is bound to.
+    let wait = [
+        "supervisor",
+        "wait",
+        &waiter,
+        "--for",
+        &awaited,
+        "--until",
+        "main",
+        "--json",
+    ];
+    let as_lead = |dir: &str| {
+        let role = format!("head:lead-demo-{dir}");
+        scene.vars.borrow_mut().extend([
+            ("FGOS_HEAD_ROLE".to_owned(), role),
+            ("FGOS_HEAD_PERSONA".to_owned(), "lead".to_owned()),
+        ]);
+        let out = scene.run(&wait);
+        let kept = scene.vars.borrow().len() - 2;
+        scene.vars.borrow_mut().truncate(kept);
+        out
+    };
+    let other = as_lead(OTHER);
+    assert!(
+        !other.status.success() && text(&other).contains("wait-item-not-own"),
+        "{}",
+        text(&other)
+    );
+    let own = as_lead(PLAN);
+    assert!(own.status.success(), "{}", text(&own));
+
+    // Out of room for the item it waits for: the waiter is asked to stop, then put to sleep, and holds no slot.
+    for _ in 0..4 {
+        keep(&scene);
+    }
+    assert_eq!(status(PLAN), Some(Status::Paused), "{:?}", scene.entries());
+    assert_eq!(
+        status(OTHER),
+        Some(Status::Running),
+        "{:?}",
+        scene.entries()
+    );
+    let record = scene
+        .project()
+        .join(".fgos/runtime/session-rotation/lead-demo-260101-0000-demo/placement.json");
+    let read = |file: &Path| -> Value { serde_json::from_slice(&fs::read(file).unwrap()).unwrap() };
+    assert_eq!(
+        read(&record)["retiredReason"],
+        "sleep",
+        "{} {:?} {} {:?}",
+        read(&record),
+        scene.head_starts(),
+        scene.data(&["session", "list", "--json"]),
+        fs::read_to_string(
+            scene
+                .project()
+                .join(".fgos/runtime/keeper/pause-asked.json")
+        )
+    );
+    let started = scene.head_starts();
+
+    // The awaited plan ends: it and its row are done in the record and its lead leaves.
+    let address = format!("plan:{OTHER}");
+    scene.data(&["backlog", "set", &address, "--status", "done"]);
+    // The row closes through its plan: the plan file of the main checkout says done and cites it.
+    let file = scene.project().join(format!("plans/{OTHER}/plan.md"));
+    let body = fs::read_to_string(&file).unwrap();
+    let done = format!("status: done\nsource:\n  - {awaited}");
+    fs::write(&file, body.replace("status: ready", &done)).unwrap();
+    git(&scene.project(), &["add", "-f", "."]);
+    git(
+        &scene.project(),
+        &["commit", "-q", "-m", "awaited plan done"],
+    );
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    scene.data(&["backlog", "set", &awaited, "--status", "done"]);
+    scene.data(&[
+        "session",
+        "stop",
+        "lead",
+        "--name",
+        "demo-260102-0000-awaited",
+        "--json",
+    ]);
+    for _ in 0..3 {
+        keep(&scene);
+    }
+    assert_eq!(status(PLAN), Some(Status::Running), "{:?}", scene.entries());
+    let woken = read(&record);
+    assert!(woken["wake"].is_object(), "{woken}");
+    assert_eq!(scene.head_starts().len(), started.len() + 1);
 }

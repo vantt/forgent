@@ -183,6 +183,8 @@ Bản ghi mới gọi id **bằng tên**, không có trường `runId` trần: `
 | Work item | bản ghi nghiệp vụ tuỳ chọn: status lifecycle, claim/return, slot, settlement, tail `delivered → retrospective → cleanup → done` | Work Lifecycle | trỏ tới case |
 | Plan | đầu vào, không authority | tác giả | conductor đọc như artifact |
 
+**Phase và `person`.** Một phase của một item là một workflow mà route table của domain dẫn item tới; domain khai phase chỉ bằng workflow và route của nó, không có khai báo nào thêm cho allocator ([supervision spec §1.5](../supervision/spec.md#15-the-allocator)). Khoá `person` ở mức trên cùng của workflow nói phase đó cần người thế nào: `during` (làm cùng người) hoặc `after` (kết quả chờ người); bỏ trống thì phase chỉ cần máy. Cú pháp: `core/skills/fgos-workflow/references/definition-syntax.md`.
+
 Rows owned by the workflow area, generated from `packages/component-authority/model/`:
 
 <!-- generated:component-authority:workflow-shared-entities -->

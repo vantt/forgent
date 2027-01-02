@@ -63,8 +63,16 @@ pub trait StartPorts {
     fn record_intent(&self, _persona: &str, _name: &str) -> Result<(), HeadRefusal> {
         Ok(())
     }
-    /// Takes the claim on origin of the discussion or backlog row a planner or shaper head starts on.
-    fn claim_head(&self, task: &Task, role: &str) -> Result<(), HeadRefusal>;
+    /// Takes the claim on origin of the discussion or backlog row a planner or shaper head starts on, and answers the
+    /// addresses this call took: none for a claim the head already held.
+    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<String>, HeadRefusal>;
+    /// Gives back the claims a start that failed took, on origin and in the record.
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String>;
+    /// What the owner's hold says of a new head on `task`: nothing, words the start answers with (its caller may pass
+    /// the hold), or the refusal.
+    fn held(&self, _task: &Task, _role: &str) -> Result<Option<String>, HeadRefusal> {
+        Ok(None)
+    }
     /// The claim ref of `plan:<dir>` on origin, `None` when the plan has no claim there.
     fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String>;
     /// This machine's id and handle.
@@ -613,6 +621,28 @@ pub fn place_head(
     replaces: bool,
     ports: &dyn StartPorts,
 ) -> Result<Placed, HeadRefusal> {
+    // A rotation gives nothing back: it starts no new work, so a failed one adds no claim per try.
+    let mut claimed = Claimed::default();
+    place_claiming(root, args, gen, wake_from, replaces, ports, &mut claimed)
+}
+
+/// What a placing took, and whether a head may come of it although it failed: what [`give_back`] judges.
+#[derive(Default)]
+struct Claimed {
+    claims: Vec<String>,
+    may_be_starting: bool,
+}
+
+/// [`place_head`], saying in `claimed` what it took.
+fn place_claiming(
+    root: &Path,
+    args: &StartArgs,
+    gen: Option<u64>,
+    wake_from: Option<&Value>,
+    replaces: bool,
+    ports: &dyn StartPorts,
+    claimed: &mut Claimed,
+) -> Result<Placed, HeadRefusal> {
     let (persona, name) = (args.persona.as_str(), args.name.as_str());
     check_head_args(persona, name, args.for_question.as_deref())?;
     let role = head_role(persona, name);
@@ -641,15 +671,15 @@ pub fn place_head(
         "shaper" => &["discussion"],
         _ => &[],
     };
-    let claimed = |t: &&Task| t.row.is_some() || claimed_kinds.contains(&t.kind);
-    if let Some(task) = task.as_ref().filter(claimed) {
+    let claims = |t: &&Task| t.row.is_some() || claimed_kinds.contains(&t.kind);
+    if let Some(task) = task.as_ref().filter(claims) {
         match ports.claim_head(task, &role) {
             // A shaper that settled its discussion gave the claim back; its rotation and its wake still start.
             Err(refused)
                 if persona == "shaper"
                     && refused.code == "discussion-not-open"
                     && (gen.is_some() || wake_from.is_some()) => {}
-            claimed => claimed?,
+            taken => claimed.claims.extend(taken?),
         }
     }
     let mut warnings = Vec::new();
@@ -778,10 +808,10 @@ pub fn place_head(
         request["seedSession"] = json!({ "from": from, "sessionId": session });
     }
     // A resume is tried once; when it cannot start, the same call starts fresh with the handoff (next generation).
-    let fall_back = || {
+    let fall_back = |claimed: &mut Claimed| {
         let mut refused = wake_from.cloned().unwrap_or_else(|| json!({}));
         refused["resumeRefused"] = json!(true);
-        place_head(root, args, None, Some(&refused), replaces, ports)
+        place_claiming(root, args, None, Some(&refused), replaces, ports, claimed)
     };
     let launched = match ports.launch(&request) {
         Ok(launched) => launched,
@@ -795,11 +825,14 @@ pub fn place_head(
                     format!("{role} was not started: {why}"),
                 ));
             }
-            let exited = e.code == "launch-unknown"
-                && e.extra.get("launchState").and_then(Value::as_str) == Some("exited");
+            let state = e.extra.get("launchState").and_then(Value::as_str);
+            let exited = e.code == "launch-unknown" && state == Some("exited");
             if resuming && (e.code == "seed-failed" || e.code == "resume-unsupported" || exited) {
-                return fall_back();
+                return fall_back(claimed);
             }
+            // A launch handed over whose end is not proven, or a key another start of this role is using.
+            claimed.may_be_starting = e.code == "head-key-used"
+                || (refused_by_role.is_none() && state.is_some_and(|s| s != "exited"));
             if let Some((code, why)) = refused_by_role {
                 return Err(HeadRefusal::new(
                     code,
@@ -813,7 +846,7 @@ pub fn place_head(
         }
     };
     if resuming && !ports.resume_held(&role) {
-        return fall_back();
+        return fall_back(claimed);
     }
     Ok(Placed {
         gen: generation,
@@ -824,6 +857,58 @@ pub fn place_head(
         warnings,
         wake,
     })
+}
+
+/// The refusal of a start that failed, after giving back what that start claimed, so a terminal host that is broken
+/// does not keep work from other machines. Every claim stays while a session of the role lives, may still be
+/// starting, or cannot be judged: a claim given back under a living head is the worse mistake. A give back that
+/// fails is said beside the start's own error.
+fn give_back(
+    lineage: &Path,
+    role: &str,
+    claimed: &Claimed,
+    ports: &dyn StartPorts,
+    mut refused: HeadRefusal,
+) -> HeadRefusal {
+    if claimed.claims.is_empty()
+        || claimed.may_be_starting
+        || !matches!(ports.holder(role), Ok(None))
+        || super::placement_may_be_pending(lineage)
+    {
+        return refused;
+    }
+    if let Err(why) = ports.give_back(role, &claimed.claims) {
+        refused
+            .message
+            .push_str(&format!("; its claim was not given back ({why})"));
+    }
+    refused
+}
+
+/// The lock one start of a head holds from before its claim until it ends, its give back included. Without it a
+/// second start of the role reads the claim as its own and comes up under a claim the first one then gives back.
+pub(super) fn start_lock(
+    root: &Path,
+    persona: &str,
+    name: &str,
+) -> Result<fgos_holder_lock::Handle, HeadRefusal> {
+    use fgos_holder_lock::{Acquire, Mode, Resource, Wait};
+    let locks = root.join(".fgos").join("locks");
+    std::fs::create_dir_all(&locks)
+        .map_err(|e| HeadRefusal::new("start-refused", format!("{}: {e}", locks.display())))?;
+    let lock = Resource::new(
+        "session-start",
+        locks.join(format!("session-start--{persona}-{name}.lock")),
+    );
+    match fgos_holder_lock::acquire(&lock, Mode::Ex, Wait::Try, 1_000) {
+        Acquire::Acquired(held) => Ok(held),
+        _ => Err(HeadRefusal::new(
+            "start-in-progress",
+            format!(
+                "another start of {persona}-{name} holds its lock; start it again when that ends"
+            ),
+        )),
+    }
 }
 
 /// Starts the head `args` names, or fronts the live one. Answers `{ already: true, role, key, fronted: true }` for a
@@ -840,6 +925,7 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
         ));
     }
     let lineage = lineage_of(root, persona, name)?;
+    let _one_start = start_lock(root, persona, name)?;
     if let Some(holder) = ports.holder(&role)? {
         // One live head per persona-name: its slot key is in its Identity record (the `terminal` group its
         // supervisor wrote), so the head that holds the role is the one fronted.
@@ -864,8 +950,28 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
     let old =
         placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
     let wake_from = old.filter(|o| o["retiredReason"].as_str() == Some("sleep"));
+    // A start by hand opens a new entry only for a head that carries a piece of work and whose claim does not stand
+    // yet; a wake carries a claimed one on.
+    let mut held = None;
+    if wake_from.is_none() && matches!(persona, "lead" | "planner" | "shaper") {
+        // A task that cannot be read is judged by the placing below, in its own words.
+        if let Ok(Some(task)) = ports.task(persona, name) {
+            held = ports.held(&task, &role)?;
+        }
+    }
     ports.recall(persona, name);
-    let placed = place_head(root, args, None, wake_from.as_ref(), false, ports)?;
+    let mut claimed = Claimed::default();
+    let mut placed = place_claiming(
+        root,
+        args,
+        None,
+        wake_from.as_ref(),
+        false,
+        ports,
+        &mut claimed,
+    )
+    .map_err(|refused| give_back(&lineage, &role, &claimed, ports, refused))?;
+    placed.warnings.extend(held);
     let mut record = json!({
         "role": role, "gen": placed.gen, "placement": placed.placement, "runDir": placed.run_dir,
         "persona": persona, "startedAt": super::iso(ports.now_ms()),
@@ -1080,6 +1186,20 @@ impl StartPorts for HostStart<'_> {
             serde_json::json!({"title": title, "description": body}),
         )
     }
+    fn held(&self, task: &Task, role: &str) -> Result<Option<String>, HeadRefusal> {
+        let kind = match task.kind {
+            "plan" => "plan",
+            _ => "discussion",
+        };
+        // A caller Identity cannot tell is judged as any agent: a hold that covers the task refuses it.
+        let (persona, is_agent) = crate::wiring::portfolio::resolve_caller()
+            .map_or(("agent".to_owned(), true), |c| (c.persona, c.is_agent));
+        let address = format!("{kind}:{}", task.dir);
+        crate::wiring::allocator::holds::by_hand(self.root, &address, role, &persona, is_agent)
+            .map_err(|why| {
+                HeadRefusal::new("held-by-hold", format!("{role} was not started: {why}"))
+            })
+    }
     fn record_intent(&self, persona: &str, name: &str) -> Result<(), HeadRefusal> {
         let Some(row) = head_relay::opened_row(self.root, persona, name) else {
             return Ok(());
@@ -1108,7 +1228,10 @@ impl StartPorts for HostStart<'_> {
             _ => Ok(()),
         }
     }
-    fn claim_head(&self, task: &Task, role: &str) -> Result<(), HeadRefusal> {
+    fn give_back(&self, role: &str, addresses: &[String]) -> Result<(), String> {
+        crate::wiring::head_claim::give_back_start(self.root, role, addresses)
+    }
+    fn claim_head(&self, task: &Task, role: &str) -> Result<Vec<String>, HeadRefusal> {
         let flag = if task.kind == "backlog" {
             "--row"
         } else {
@@ -1137,7 +1260,8 @@ impl StartPorts for HostStart<'_> {
             .and_then(|l| serde_json::from_str(l).ok())
             .unwrap_or(Value::Null);
         if status == 0 && matches!(answer["claim"].as_str(), Some("claimed" | "ours")) {
-            return Ok(());
+            let taken = answer["taken"].as_array().into_iter().flatten();
+            return Ok(taken.filter_map(Value::as_str).map(str::to_owned).collect());
         }
         let fallback = format!("{persona}-claim-failed");
         let code = answer["code"]

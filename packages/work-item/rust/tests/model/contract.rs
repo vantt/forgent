@@ -27,14 +27,16 @@ fn contract_refusals() -> Vec<Value> {
 #[test]
 fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_the_doors() {
     // The door decides these from the claim ref on origin and from reverse load, outside the model.
-    const DOOR_OWNED: [&str; 13] = [
+    const DOOR_OWNED: [&str; 15] = [
         "both-sides-changed",
         "claim-lost",
         "held-claimed",
         "held-other-machine",
         "holder-fresh",
+        "host-ambiguous",
         "host-change-refused",
         "host-invalid",
+        "host-unknown",
         "intent-item-only",
         "intent-needs-done-when",
         "intent-owner-only",

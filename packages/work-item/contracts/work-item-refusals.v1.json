@@ -115,6 +115,20 @@
       "carries": ["host"]
     },
     {
+      "code": "host-unknown",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A --host or --prefer-host value is neither the id nor the short name of a machine this one knows. `known` lists those it knows; `detail` is present when origin's presence could not be read, so short names of other machines were not available.",
+      "carries": ["host", "known", "detail"]
+    },
+    {
+      "code": "host-ambiguous",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "The short name given to --host or --prefer-host is the name of more than one machine; name one of the ids.",
+      "carries": ["host", "ids"]
+    },
+    {
       "code": "host-change-refused",
       "category": "conflict",
       "verbs": ["set"],

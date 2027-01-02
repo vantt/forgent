@@ -6,17 +6,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use fgos_git::{Inspect, PathValue, RefValue};
 use fgos_process::facts::{judge_here, Record, Verdict};
 use fgos_supervision::portfolio::{self, ArtifactRecord, PlannerClaim, PlannerInput};
-use fgos_work_item::model::view::same_artifact;
+use fgos_work_item::model::view::{same_artifact, short_address};
 use fgos_work_item::ClaimHolder;
 use serde_json::{json, Value};
 
-use super::backlog_door::{refusal_text, GitClaims};
+use super::backlog_door::{refusal_text, GitClaims, JUDGED_CHANGED};
 use super::backlog_host;
+use super::portfolio::Judged;
 use super::supervision::{machine_id, DoorRecord};
+use fgos_supervision::ledger::WORK_FAILED;
 
 /// The address a discovery of a row claims: there is no discussion yet, so the row's own id.
 fn discovery_address(item: &str) -> String {
@@ -35,6 +38,47 @@ fn origin_refs(main: &Path, machine: &str) -> Result<GitClaims<'static>, String>
     let (state, _) = fgos_holder_lock::state_root();
     let writer = fgos_identity::resolve::resolve_current().id.to_string();
     GitClaims::open(main, &state, machine, &writer).map_err(|r| refusal_text(&r))
+}
+
+/// Whether origin holds a claim of `address`. An origin that cannot be read holds none that is known.
+pub(super) fn claimed_at_origin(root: &Path, address: &str) -> bool {
+    use fgos_work_item::ClaimRef;
+    machine_id()
+        .and_then(|me| origin_refs(&main_of(root), &me))
+        .is_ok_and(|refs| matches!(refs.read_holder(address), Ok(Some(_))))
+}
+
+/// The addresses origin holds a claim ref of, read together, each with whether its claim can be read.
+pub(super) struct OriginClaims(BTreeMap<String, bool>);
+
+impl OriginClaims {
+    /// Whether [`claimed_at_origin`] of `address` would answer yes: a claim under its own name, or for a discussion
+    /// asked by its directory, under the short one. An unreadable claim of its own name is not passed over for the
+    /// short one.
+    pub(super) fn holds(&self, address: &str) -> bool {
+        let readable = self
+            .0
+            .get(address)
+            .or_else(|| self.0.get(&short_address(address)?));
+        readable == Some(&true)
+    }
+}
+
+/// Every claim of origin in one listing. An origin that cannot be read holds none that is known.
+pub(super) fn claims_at_origin(root: &Path) -> OriginClaims {
+    let listed = machine_id()
+        .and_then(|me| origin_refs(&main_of(root), &me))
+        .and_then(|refs| {
+            refs.claim_refs_on_origin(|_| true)
+                .map_err(|r| refusal_text(&r))
+        });
+    OriginClaims(
+        listed
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(address, held)| (address, held.is_some()))
+            .collect(),
+    )
 }
 
 /// The claim origin holds of `address`, `None` when it holds none.
@@ -320,15 +364,37 @@ fn release(
     holder: &str,
     recorded: bool,
     reason: &str,
+    judged: Option<Judged>,
 ) -> Result<(), String> {
     if !recorded {
-        record.claim(address, holder, None, "release-unrecorded")?;
+        let call = super::portfolio::DoorCall {
+            sub: "claim".to_owned(),
+            positional: vec![address.to_owned()],
+            holder: Some(holder.to_owned()),
+            why: Some("release-unrecorded".to_owned()),
+            judged: judged.clone(),
+            ..Default::default()
+        };
+        record.call(&call).map_err(DoorRecord::text)?;
     }
-    record.release(address, holder, reason)
+    let call = super::portfolio::DoorCall {
+        sub: "claim".to_owned(),
+        positional: vec![address.to_owned()],
+        holder: Some(holder.to_owned()),
+        release: true,
+        reason: Some(reason.to_owned()),
+        judged,
+        ..Default::default()
+    };
+    record.call(&call).map(drop).map_err(DoorRecord::text)
 }
 
-/// Gives back the discovery claim of `item` this machine holds, as every end of a discovery does.
-pub(super) fn release_discovery(root: &Path, item: &str) -> Result<(), String> {
+/// The reason a claim whose work ended is given back with.
+const WORK_ENDED: &str = "work-ended";
+
+/// Gives back the discovery claim of `item` this machine holds, as every end of a discovery does; `failed` when
+/// the discovery did not end its work.
+pub(super) fn release_discovery(root: &Path, item: &str, failed: bool) -> Result<(), String> {
     let main = main_of(root);
     let me = machine_id()?;
     let address = discovery_address(item);
@@ -345,13 +411,9 @@ pub(super) fn release_discovery(root: &Path, item: &str) -> Result<(), String> {
             false
         }
     };
-    release(
-        &DoorRecord::resolved(&main)?,
-        &address,
-        &holder,
-        recorded,
-        "work-ended",
-    )
+    let reason = if failed { WORK_FAILED } else { WORK_ENDED };
+    let record = DoorRecord::resolved(&main)?;
+    release(&record, &address, &holder, recorded, reason, None)
 }
 
 /// The claims origin holds that the record names no claim of, under any form of the address: a write was cut off
@@ -360,20 +422,25 @@ pub(super) fn unrecorded_claims(
     root: &Path,
     recorded: &BTreeSet<String>,
 ) -> Result<Vec<portfolio::HeldClaim>, String> {
-    let refs = origin_refs(&main_of(root), &machine_id()?)?;
-    let found = refs
-        .claims_on_origin(|address| !recorded.iter().any(|known| same_artifact(known, address)))
-        .map_err(|r| refusal_text(&r))?;
-    Ok(found
+    Ok(unrecorded_holders(root, recorded)?
         .into_iter()
         .map(|(address, held)| portfolio::HeldClaim {
             address,
             holder: held.holder,
             host: held.host,
             pin: None,
-            prefer: None,
         })
         .collect())
+}
+
+/// [`unrecorded_claims`] with all each ref says of its claim.
+fn unrecorded_holders(
+    root: &Path,
+    recorded: &BTreeSet<String>,
+) -> Result<Vec<(String, ClaimHolder)>, String> {
+    origin_refs(&main_of(root), &machine_id()?)?
+        .claims_on_origin(|address| !recorded.iter().any(|known| same_artifact(known, address)))
+        .map_err(|r| refusal_text(&r))
 }
 
 /// Whether a head of the persona `holder` names opens on rows, as the workflows of the project say. Asked of no one
@@ -458,11 +525,58 @@ fn publishing(main: &Path, holder: &str) -> bool {
         })
 }
 
-/// Gives back every claim this machine holds of work that is over: a shaper's once its discussion is settled or
-/// paused (also when another machine wrote that), a row's held for discussions once every one of them is, a planner's
-/// once every plan naming it left the planner's hands and its head is gone, a discovery's once no process runs it.
-/// `busy` are the items the keeper just started a discovery of, whose process may not show yet. Answers what failed,
-/// by address.
+/// How long one run goes on starting releases: each one reaches origin, and what is left waits for the next run.
+const RELEASE_WINDOW: Duration = Duration::from_secs(30);
+
+/// Where a run that stopped at [`RELEASE_WINDOW`] ended, in the main checkout.
+const RELEASE_CURSOR: &str = ".fgos/runtime/keeper/claim-release-after";
+
+/// What one claim's turn came to.
+enum Turn {
+    /// No release was tried.
+    Passed,
+    /// A release was tried, or the lock for it could not be had.
+    Tried,
+    /// The time ran out before the release could start: the run stops, and the next one still has this claim to try.
+    Late,
+}
+
+/// Hands `claims` to `give` one by one, starting behind the address `after` and going around. `give` judges a claim,
+/// which takes time, so right before it starts a release it asks the check it is handed whether the time is over.
+/// After a first try, no claim is looked at and no release starts once `spent` says so. Answers where a run stopped
+/// that way, none when every claim had its turn. The next run starts behind that address, so a claim that fails again
+/// and again never keeps the ones behind it waiting.
+fn give_in_turn<T>(
+    claims: BTreeMap<String, T>,
+    after: &str,
+    spent: impl Fn() -> bool,
+    mut give: impl FnMut(String, T, &dyn Fn() -> bool) -> Turn,
+) -> Option<String> {
+    let (behind, ahead): (Vec<_>, Vec<_>) = claims
+        .into_iter()
+        .partition(|(address, _)| address.as_str() <= after);
+    let mut tried: Option<String> = None;
+    for (address, claim) in ahead.into_iter().chain(behind) {
+        let over = || tried.is_some() && spent();
+        if over() {
+            return tried;
+        }
+        match give(address.clone(), claim, &over) {
+            Turn::Passed => {}
+            Turn::Tried => tried = Some(address),
+            Turn::Late => return tried,
+        }
+    }
+    None
+}
+
+/// Gives back every claim this machine holds of work that is over: any holder's once its plan or discussion is done
+/// or withdrawn, a shaper's once its discussion is settled or paused (also when another machine wrote that), a row's
+/// held for discussions once every one of them is, a planner's once every plan naming it left the planner's hands and
+/// its head is gone, a discovery's once no process runs it. `busy` are the items the keeper just started a discovery
+/// of, whose process may not show yet. A claim is kept while its holder's land publishes. One run starts releases for
+/// [`RELEASE_WINDOW`] only ([`give_in_turn`]); a claim left for the next run is no failure. Answers what failed, by
+/// address.
 pub(super) fn release_ended_claims(
     root: &Path,
     plans: &[(Vec<String>, String)],
@@ -471,8 +585,11 @@ pub(super) fn release_ended_claims(
     let main = main_of(root);
     let me = machine_id()?;
     let record = DoorRecord::resolved(&main)?;
+    // Read before the holders: a claim taken between the two reads does not match what is judged, so it stays.
+    let seen = backlog_host::view(&main, "claim-release").map_err(|e| e.code)?;
     let artifacts = record.artifacts()?;
-    let mut own: BTreeMap<String, (String, bool)> = BTreeMap::new();
+    // By address: the holder, whether the record holds the claim, and its id and epoch.
+    let mut own = BTreeMap::new();
     let recorded: BTreeSet<String> = artifacts
         .iter()
         .filter(|(_, facts)| facts.host.is_some())
@@ -482,12 +599,16 @@ pub(super) fn release_ended_claims(
         if let (Some(holder), Some(true)) =
             (&facts.holder, facts.host.as_ref().map(|host| *host == me))
         {
-            own.insert(address.clone(), (holder.clone(), true));
+            if let Some(claim) = seen.claim_of(address) {
+                let identity = (claim.id.clone(), claim.epoch);
+                own.insert(address.clone(), (holder.clone(), true, identity));
+            }
         }
     }
-    for claim in unrecorded_claims(&main, &recorded)? {
-        if claim.host == me {
-            own.insert(claim.address, (claim.holder, false));
+    for (address, held) in unrecorded_holders(&main, &recorded)? {
+        if held.host == me {
+            let identity = (Some(held.id).filter(|id| !id.is_empty()), held.epoch);
+            own.insert(address, (held.holder, false, identity));
         }
     }
     let plans: Vec<(&[String], &str)> = plans
@@ -495,45 +616,80 @@ pub(super) fn release_ended_claims(
         .map(|(source, status)| (source.as_slice(), status.as_str()))
         .collect();
     let mut failed = Vec::new();
-    for (address, (holder, known)) in own {
-        let of_a_row = address.strip_prefix("discussion:").is_some_and(is_row_id);
-        let ended = |artifacts: &BTreeMap<String, portfolio::ArtifactFacts>| {
-            let status = portfolio::discussion_status_on_record(artifacts, &address);
-            Ok(if let Some(item) = holder.strip_prefix("discover:") {
-                !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
-            } else if of_a_row && holds_rows_for_discussions(&main, &holder) {
-                // A row has no status of its own: its discussions say when it is over.
-                portfolio::row_claim_ended(&row_discussion_statuses(
-                    &main, &me, &address, &holder, artifacts,
-                )?)
-            } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
-                true
-            } else {
-                portfolio::planner_claim_ended(&address, &holder, &plans)
-                    && matches!(super::head_session::identity_holder(&holder), Ok(None))
-            })
-        };
-        match portfolio::still_ended(&record, &artifacts, &ended) {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(why) => {
-                failed.push((address, why));
-                continue;
+    let cursor = main.join(RELEASE_CURSOR);
+    let after = std::fs::read_to_string(&cursor).unwrap_or_default();
+    let started = Instant::now();
+    let spent = || started.elapsed() >= RELEASE_WINDOW;
+    let stopped = give_in_turn(
+        own,
+        &after,
+        spent,
+        |address, (holder, known, claim), over| {
+            let status = portfolio::discussion_status_on_record(&artifacts, &address);
+            let closed = portfolio::work_closed(status.as_deref());
+            let of_a_row = address.strip_prefix("discussion:").is_some_and(is_row_id);
+            let ended = |artifacts: &BTreeMap<String, portfolio::ArtifactFacts>| {
+                let status = portfolio::discussion_status_on_record(artifacts, &address);
+                Ok(if portfolio::work_closed(status.as_deref()) {
+                    true
+                } else if let Some(item) = holder.strip_prefix("discover:") {
+                    !busy.contains(item) && !super::item_discovery::discovery_running(&main, item)
+                } else if of_a_row && holds_rows_for_discussions(&main, &holder) {
+                    // A row has no status of its own: its discussions say when it is over.
+                    portfolio::row_claim_ended(&row_discussion_statuses(
+                        &main, &me, &address, &holder, artifacts,
+                    )?)
+                } else if portfolio::shaper_claim_ended(&holder, status.as_deref()) {
+                    true
+                } else {
+                    portfolio::planner_claim_ended(&address, &holder, &plans)
+                        && matches!(super::head_session::identity_holder(&holder), Ok(None))
+                })
+            };
+            match portfolio::still_ended(&record, &artifacts, &ended) {
+                Ok(true) => {}
+                Ok(false) => return Turn::Passed,
+                Err(why) => {
+                    failed.push((address, why));
+                    return Turn::Passed;
+                }
             }
-        }
-        let _lock = match claim_lock(&main, &holder) {
-            Ok(lock) => lock,
-            Err(why) => {
-                failed.push((address, why));
-                continue;
+            let _lock = match claim_lock(&main, &holder) {
+                Ok(lock) => lock,
+                Err(why) => {
+                    failed.push((address, why));
+                    return Turn::Tried;
+                }
+            };
+            // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
+            if publishing(&main, &holder) {
+                return Turn::Passed;
             }
-        };
-        // A claim is held for as long as its holder's land publishes: it is given back on a later pass.
-        if publishing(&main, &holder) {
-            continue;
-        }
-        if let Err(why) = release(&record, &address, &holder, known, "work-ended") {
-            failed.push((address, why));
+            // Judging and the wait for the lock take time of their own.
+            if over() {
+                return Turn::Late;
+            }
+            // A discovery still claimed with no process was cut off.
+            let reason = match !closed && holder.starts_with("discover:") {
+                true => WORK_FAILED,
+                false => WORK_ENDED,
+            };
+            let judged = Judged { claim, status };
+            match release(&record, &address, &holder, known, reason, Some(judged)) {
+                // Changed since it was judged: the next run judges it again.
+                Err(why) if why != JUDGED_CHANGED => failed.push((address, why)),
+                _ => {}
+            }
+            Turn::Tried
+        },
+    );
+    if let Some(address) = stopped {
+        let written = cursor
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&cursor, &address));
+        if let Err(why) = written {
+            failed.push((address, format!("claim-release-cursor-unwritable: {why}")));
         }
     }
     Ok(failed)
@@ -616,15 +772,46 @@ struct Wanted {
     base: Option<String>,
 }
 
+/// The reason a claim is given back with when the start that took it failed.
+const START_REFUSED: &str = "start-refused";
+
+/// Gives back each of `addresses`, which a start of `head` took, last first. `Err` says each one that stays, and why.
+fn release_taken(record: &DoorRecord, head: &str, addresses: &[String]) -> Result<(), String> {
+    let kept: Vec<String> = addresses
+        .iter()
+        .rev()
+        .filter_map(|address| {
+            let why = release(record, address, head, true, START_REFUSED, None).err()?;
+            Some(format!("{address} was not given back ({why})"))
+        })
+        .collect();
+    if kept.is_empty() {
+        Ok(())
+    } else {
+        Err(kept.join("; "))
+    }
+}
+
+/// Gives back the claims the failed start of the head `role` took. A claim whose holder's land still publishes is left
+/// to that land.
+pub(super) fn give_back_start(root: &Path, role: &str, addresses: &[String]) -> Result<(), String> {
+    let main = main_of(root);
+    let _lock = claim_lock(&main, role)?;
+    if publishing(&main, role) {
+        return Ok(());
+    }
+    release_taken(&DoorRecord::resolved(&main)?, role, addresses)
+}
+
 /// Takes every claim of `wanted`, in order, or none: when one is refused, those this call took are given back, and one
-/// the head already held is kept. `Ok(true)` when any was taken now. `Err` is the refusal's code and detail.
+/// the head already held is kept. `Ok` names those taken now. `Err` is the refusal's code and detail.
 fn claim_all(
     record: &DoorRecord,
     head: &str,
     machine: &str,
     wanted: &[Wanted],
-) -> Result<bool, (String, String)> {
-    let mut taken: Vec<&str> = Vec::new();
+) -> Result<Vec<String>, (String, String)> {
+    let mut taken: Vec<String> = Vec::new();
     for claim in wanted {
         let code = match portfolio::claim_head_on_record(
             record,
@@ -635,21 +822,21 @@ fn claim_all(
             claim.base.as_deref(),
         ) {
             Ok(PlannerClaim::Claim) => {
-                taken.push(&claim.address);
+                if !taken.contains(&claim.address) {
+                    taken.push(claim.address.clone());
+                }
                 continue;
             }
             Ok(PlannerClaim::Ours) => continue,
             Ok(PlannerClaim::Refused(code)) | Err(code) => code,
         };
         let mut detail = record.take_refused_detail().unwrap_or_default();
-        for address in taken.iter().rev() {
-            if let Err(why) = release(record, address, head, true, "start-refused") {
-                detail.push_str(&format!("; {address} was not given back ({why})"));
-            }
+        if let Err(why) = release_taken(record, head, &taken) {
+            detail.push_str(&format!("; {why}"));
         }
         return Err((code, detail));
     }
-    Ok(!taken.is_empty())
+    Ok(taken)
 }
 
 /// `fgos internal claim-head [--discussion <dir>] [--row <id>] --head <head role> [--wait-ms <n>] --json`: takes the
@@ -658,8 +845,9 @@ fn claim_all(
 /// a shaper; `--row` takes a proposed backlog row, for a planner one with its `Done when` heading, read after
 /// catching up with origin's backlog rows. A head that opens on rows (its workflow says so) may name both: the row is
 /// claimed first and records the discussion, and both are claimed or neither. Prints one JSON line:
-/// `{"claim":"claimed"|"ours"}` (exit 0) or `{"code":"<refusal>","detail":"<text>"}` (exit 1). A claim held by another
-/// machine answers `held-other-machine:<host>`.
+/// `{"claim":"claimed","taken":["<address>", ..]}` or `{"claim":"ours"}` (exit 0), or
+/// `{"code":"<refusal>","detail":"<text>"}` (exit 1). A claim held by another machine answers
+/// `held-other-machine:<host>`.
 pub fn claim_head(args: &[String]) -> i32 {
     let say = |value: Value, code: i32| {
         println!("{value}");
@@ -796,8 +984,8 @@ pub fn claim_head(args: &[String]) -> i32 {
         wanted.push(wanted[0].clone());
     }
     match claim_all(&record, &head, &machine, &wanted) {
-        Ok(true) => say(json!({ "claim": "claimed" }), 0),
-        Ok(false) => say(json!({ "claim": "ours" }), 0),
+        Ok(taken) if taken.is_empty() => say(json!({ "claim": "ours" }), 0),
+        Ok(taken) => say(json!({ "claim": "claimed", "taken": taken }), 0),
         Err((code, detail)) => say(json!({ "code": code, "detail": detail }), 1),
     }
 }
@@ -827,6 +1015,93 @@ fn backlog_row_path(main: &Path, id: &str) -> Result<String, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Why no existing test proves it: the claim refs' own tests read one address; this is the lookup in a listing.
+    #[test]
+    fn a_listed_claim_under_the_short_address_answers_for_the_discussions_directory() {
+        let listed = |address: &str| OriginClaims(BTreeMap::from([(address.to_owned(), true)]));
+        let short = "discussion:ds-aaaaaaaaaa";
+        let long = "discussion:ds-aaaaaaaaaa-door";
+        assert!(listed(short).holds(short));
+        assert!(listed(short).holds(long));
+        assert!(listed(long).holds(long));
+        assert!(!listed("discussion:p-aaaaaaaaaa").holds(long));
+        let unreadable_long =
+            OriginClaims(BTreeMap::from([(long.into(), false), (short.into(), true)]));
+        assert!(!unreadable_long.holds(long));
+        assert!(unreadable_long.holds(short));
+    }
+
+    // Why no existing test proves it: the release tests hold a few claims and never reach the window.
+    #[test]
+    fn a_run_past_its_window_still_tries_one_release_and_the_next_runs_reach_every_claim() {
+        let claims = || BTreeMap::from(["a", "b", "c", "d"].map(|a| (a.to_owned(), ())));
+        // "a" has not ended; "b" fails every time, so it stays; the others leave once given back.
+        let mut held = claims();
+        let mut after = String::new();
+        let mut tried = Vec::new();
+        for _ in 0..3 {
+            let mut gone = Vec::new();
+            let stopped = give_in_turn(
+                held.clone(),
+                &after,
+                || true,
+                |address, (), _| {
+                    if address == "a" {
+                        return Turn::Passed;
+                    }
+                    tried.push(address.clone());
+                    if address != "b" {
+                        gone.push(address);
+                    }
+                    Turn::Tried
+                },
+            );
+            for address in gone {
+                held.remove(&address);
+            }
+            after = stopped.unwrap_or(after);
+        }
+        assert_eq!(tried, ["b", "c", "d"]);
+
+        // With time left every claim has its turn and the run stops nowhere.
+        let mut seen = Vec::new();
+        let stopped = give_in_turn(
+            claims(),
+            "b",
+            || false,
+            |address, (), _| {
+                seen.push(address);
+                Turn::Tried
+            },
+        );
+        assert_eq!(stopped, None);
+        assert_eq!(seen, ["c", "d", "a", "b"]);
+
+        // The time runs out while "b", the last in turn, is judged: its release does not start, and the next run,
+        // which starts with it, releases it.
+        let late = std::cell::Cell::new(false);
+        let mut after = String::new();
+        let mut released = Vec::new();
+        for _ in 0..2 {
+            late.set(false);
+            let stopped = give_in_turn(
+                BTreeMap::from(["a", "b"].map(|a| (a.to_owned(), ()))),
+                &after,
+                || late.get(),
+                |address, (), over| {
+                    late.set(late.get() || address == "b");
+                    if over() {
+                        return Turn::Late;
+                    }
+                    released.push(address);
+                    Turn::Tried
+                },
+            );
+            after = stopped.unwrap_or(after);
+        }
+        assert_eq!(released, ["a", "b"]);
+    }
 
     // Why no existing test proves it: the release tests run with no land; this is what keeps a claim across one.
     #[test]

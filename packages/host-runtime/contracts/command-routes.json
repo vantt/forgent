@@ -1645,6 +1645,59 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "board": [
+        "dir",
+        "json",
+        "help",
+        "machine",
+        "phase",
+        "limit",
+        "after",
+        "own-project"
+      ],
+      "replay": [
+        "dir",
+        "json",
+        "help",
+        "snapshot",
+        "last",
+        "item-policy",
+        "machine-policy"
+      ],
+      "wait": [
+        "dir",
+        "json",
+        "help",
+        "item",
+        "for",
+        "until",
+        "end"
+      ],
+      "hold": [
+        "dir",
+        "json",
+        "help",
+        "all",
+        "needs-person",
+        "domain",
+        "workflow",
+        "goal",
+        "item",
+        "machine",
+        "level",
+        "until",
+        "reason",
+        "every-project",
+        "id"
+      ],
+      "release-hold": [
+        "dir",
+        "json",
+        "help",
+        "hold",
+        "all",
+        "every-project"
+      ],
       "done": [
         "dir",
         "json",

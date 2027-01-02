@@ -105,7 +105,7 @@ fn plan(dir: &str, status: &str, source: &str) -> Plan {
             .collect(),
         lead: None,
         host: None,
-        prefer_host: None,
+        halt: None,
         lane: None,
         phases: Vec::new(),
     }

@@ -64,7 +64,7 @@ properties:
         minimum: 0
         x-fgos-scope: both
   ledgerKeepHours:
-    description: "How long an ended entry stays in the allocation ledger's view; it stays longer while an open wait names its item. The maximum keeps the view inside the ledger's 7 days of history. In hours."
+    description: "How long an ended entry stays in the allocation ledger's view; it stays longer while an open wait names its item. It bounds what is shown, not what is stored: the ledger's history is not compacted and is kept for good. In hours."
     type: integer
     minimum: 1
     maximum: 144

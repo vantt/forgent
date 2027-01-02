@@ -288,11 +288,11 @@ pub struct Plan {
     /// The Identity machine id that runs the plan (`host` frontmatter key); `None` when the plan
     /// names no machine.
     pub host: Option<String>,
-    /// The machine the plan prefers (the record's `preferHost`, from the plan or a row it cites), as far as it still
-    /// holds admission: the host wiring drops it when that machine is not fresh or is busy. Never a refusal.
-    pub prefer_host: Option<String>,
     /// The plan's `lane` (`fast` for a fast-lane plan); `None` for a normal plan.
     pub lane: Option<String>,
+    /// How this machine's allocator holds a running plan back; `None` for one that just runs. The host reads it
+    /// from the ledger and the heavy steps' queues, never from the file.
+    pub halt: Option<Halt>,
     pub phases: Vec<Phase>,
 }
 
@@ -391,8 +391,8 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         source,
         lead: Some(scalar("lead")).filter(|l| !l.is_empty()),
         host,
-        prefer_host: None,
         lane,
+        halt: None,
         phases,
     })
 }
@@ -495,24 +495,12 @@ pub fn plan_overlaps(
         .collect()
 }
 
-/// The admission classifier shared by the read view and the wake door. A plan whose `host` names another
-/// machine than `machine` (the admitting machine's Identity id) is held `held-other-machine:<host>`; that
-/// machine admits it. A blocking finding of the portfolio verdict naming the plan holds it `held-<code>`
+/// The admission classifier shared by the read view and the wake door. Which machine a plan runs on is the
+/// allocator's answer, never judged here. A blocking finding of the portfolio verdict naming the plan holds it `held-<code>`
 /// (`held-cycle`, `held-dangling-edge`, `held-footprint-empty`, `held-footprint-entry-invalid`); a verdict
 /// that could not be computed holds every plan `held-verdict-refused:<code>`, never reading as accept. An
 /// unmet dependency is a wait, `held-blocked`; footprint overlap never holds.
-pub fn admission_hold(
-    plan: &Plan,
-    done_dirs: &[String],
-    machine: &str,
-    verdict: &Verdict,
-) -> Option<String> {
-    if let Some(host) = plan.host.as_deref().filter(|h| *h != machine) {
-        return Some(fgos_work_item::held_other_machine_text(host));
-    }
-    if let Some(host) = plan.prefer_host.as_deref().filter(|h| *h != machine) {
-        return Some(format!("held-preferred:{host}"));
-    }
+pub fn admission_hold(plan: &Plan, done_dirs: &[String], verdict: &Verdict) -> Option<String> {
     match verdict {
         Err(refusal) => return Some(format!("held-verdict-refused:{}", refusal.code)),
         Ok(answer) => {
@@ -571,15 +559,25 @@ pub fn keeper_plans(plans: &[Plan], machine: &str, not_live: &dyn Fn(&str) -> bo
         .collect()
 }
 
+/// Why a running plan is not simply running, as the allocator sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    /// Told to pause and not stopped yet: it still holds its lead slot.
+    Told,
+    /// Paused: it holds no lead slot, and waits until it is told to resume.
+    Paused,
+    /// Behind another at a heavy step: its lead keeps its session and holds no lead slot.
+    Queued,
+}
+
 /// What the work-item record holds of one plan or discussion: its status and the claim fact.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtifactFacts {
     pub status: Option<String>,
     pub holder: Option<String>,
     pub host: Option<String>,
-    /// The record's pin (`host`, hard) and preference (`preferHost`, soft) of the plan, or of the row under that id.
+    /// The record's pin (`host`) of the plan, or of the row under that id.
     pub pin: Option<String>,
-    pub prefer: Option<String>,
     /// The park the record holds of a parked phase (`set --status parked --reason --lifts`).
     pub parked: Option<Parked>,
 }
@@ -602,6 +600,10 @@ pub trait ArtifactRecord {
         base: Option<&str>,
         why: &str,
     ) -> Result<(), String>;
+    /// [`ArtifactRecord::claim`] that takes a paused discussion up again: once the claim ref is this holder's, and in
+    /// the same write, `open` is recorded before the claim. A refused claim records neither, and a status that cannot
+    /// be written gives the ref back.
+    fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String>;
     /// `set <address> --status <status>`.
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
     /// `claim <address> --holder <holder> --release --reason <why>`.
@@ -626,18 +628,15 @@ pub fn plan_on_record(
         None => {}
     }
     // The record's pin beats the file's `host`; the claim's host, once claimed, is where the plan runs. A plan made
-    // from a pinned or preferred row inherits it (the rows it cites under `source`).
-    let cited = |pick: fn(&ArtifactFacts) -> &Option<String>| {
-        facts.and_then(|f| pick(f).clone()).or_else(|| {
-            plan.source
-                .iter()
-                .find_map(|row| artifacts.get(row).and_then(|f| pick(f).clone()))
-        })
-    };
-    if let Some(pin) = cited(|f| &f.pin) {
+    // from a pinned row inherits it (the rows it cites under `source`).
+    let pin = facts.and_then(|f| f.pin.clone()).or_else(|| {
+        plan.source
+            .iter()
+            .find_map(|row| artifacts.get(row).and_then(|f| f.pin.clone()))
+    });
+    if let Some(pin) = pin {
         plan.host = Some(pin);
     }
-    plan.prefer_host = cited(|f| &f.prefer);
     if let Some(facts) = facts.filter(|f| f.holder.is_some()) {
         plan.lead = facts.holder.clone();
         plan.host = facts.host.clone();
@@ -651,12 +650,6 @@ pub fn plan_on_record(
         phase.parked = facts.and_then(|f| f.parked.clone());
     }
     plan
-}
-
-/// Whether a hint may wait for a machine: its presence is fresh and it says it would take at least one more lead.
-/// No number (an older release, or a fact it could not read) reads as none. A hint never refuses at any door.
-pub fn takes_a_lead(fresh: bool, free_leads: Option<u32>) -> bool {
-    fresh && free_leads.is_some_and(|free| free > 0)
 }
 
 /// What a planner start finds in the record's claim of the discussion or row.
@@ -677,7 +670,7 @@ pub struct PlannerInput {
     pub ready: &'static [&'static str],
     /// Whether an artifact the record holds no status of is ready too.
     pub unrecorded_ready: bool,
-    /// The status a start takes the artifact out of: the claim is followed by `open`.
+    /// The status a start takes the artifact out of: its claim records `open` first.
     pub reopens: Option<&'static str>,
     pub needs_heading: Option<&'static str>,
     pub not_ready: &'static str,
@@ -750,6 +743,13 @@ pub fn claim_persona(holder: &str) -> Option<&str> {
 /// Whether a discussion's recorded status gives back a shaper's claim of it.
 pub fn shaper_claim_ended(holder: &str, status: Option<&str>) -> bool {
     claim_persona(holder) == Some("shaper") && matches!(status, Some("settled" | "paused"))
+}
+
+/// Whether the recorded status of a plan or discussion closes its work: every claim of it has ended, whatever its
+/// holder. The record keeps no order between a claim and a status, so whoever reopens work writes the status first
+/// and claims after.
+pub fn work_closed(status: Option<&str>) -> bool {
+    matches!(status, Some("done" | "withdrawn"))
 }
 
 /// Whether the claim of a backlog row held for its discussions has ended: there is one, and every one is settled or
@@ -848,7 +848,8 @@ pub fn claim_planner_on_record(
 
 /// [`claim_planner_on_record`] for any head, recording `base` as what the holder's work stands on. An input that
 /// reopens its status does so on every take, one the head already holds included, so a start cut off between the claim
-/// and the reopening finishes it; a reopening that fails gives back the claim taken for it.
+/// and the reopening finishes it; a reopening that fails leaves no claim taken for it
+/// ([`ArtifactRecord::claim_reopening`]).
 pub fn claim_head_on_record(
     record: &dyn ArtifactRecord,
     address: &str,
@@ -917,17 +918,16 @@ pub fn claim_head_on_record(
     if !ready {
         return Err(input.not_ready.to_owned());
     }
-    match record.claim(address, planner, base, "planner-take") {
-        Ok(()) => {
-            if status.is_some() && status.as_deref() == input.reopens {
-                if let Err(why) = record.set_status(address, "open") {
-                    // A release that fails too leaves a claim the next start of this head adopts and reopens.
-                    let _ = record.release(address, planner, "start-refused");
-                    return Err(why);
-                }
-            }
-            Ok(PlannerClaim::Claim)
-        }
+    // A reopening writes the status before the claim (see [`work_closed`]), and in one write with it: taken back in a
+    // second write, it could pause the discussion another start had claimed in between. A reopened artifact is a
+    // discussion, whose claim stands on no base.
+    let taken = if input.reopens.is_some() && status.as_deref() == input.reopens {
+        record.claim_reopening(address, planner, "planner-take")
+    } else {
+        record.claim(address, planner, base, "planner-take")
+    };
+    match taken {
+        Ok(()) => Ok(PlannerClaim::Claim),
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
         Err(other) => Err(other),
     }
@@ -1670,6 +1670,4 @@ pub struct HeldClaim {
     pub host: String,
     /// The hard constraint: only this machine may hold the item.
     pub pin: Option<String>,
-    /// The soft preference: this machine is left the item while it is fresh.
-    pub prefer: Option<String>,
 }

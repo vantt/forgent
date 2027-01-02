@@ -1,7 +1,7 @@
 //! The items port: the open items in value order, as the work-item record holds them. The order is the owner lens's
 //! and no other is computed here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fgos_supervision::allocator::ports::{Items, PortError};
 use fgos_supervision::allocator::snapshot::{Claim, Item};
@@ -9,10 +9,21 @@ use fgos_supervision::ledger::ClaimRef;
 use fgos_supervision::portfolio::{HeldClaim, Plan};
 use fgos_supervision::pull_order::{self, Work};
 use fgos_work_item::model::item::Item as Row;
+use fgos_work_item::model::view::View;
 use fgos_work_item::query::{Bucket, Ordered, OwnerOrder, ValueProjection};
 
 /// The domain of an item the record names none for.
 pub const DEFAULT_DOMAIN: &str = "coding";
+
+/// The claim of the record as the ledger names it: by its own id, and for one written before ids by what the record
+/// holds of it.
+pub fn claim_ref(claim: &fgos_work_item::model::item::Claim) -> ClaimRef {
+    let id = claim.id.as_ref().or(claim.claim_ref.as_ref());
+    ClaimRef {
+        id: id.unwrap_or(&claim.holder).clone(),
+        epoch: claim.epoch.max(1),
+    }
+}
 
 /// Whether a plan still stands for its items.
 fn live(plan: &Plan) -> bool {
@@ -28,6 +39,30 @@ pub fn answered<'a>(plans: &'a [Plan], work: &Work) -> BTreeMap<String, Vec<&'a 
         }
     }
     answered
+}
+
+/// The open items `row` depends on or waits for.
+pub fn blocked_by(view: &View, row: &Row) -> Vec<String> {
+    row.links
+        .depends_on
+        .iter()
+        .chain(&row.links.waits_for)
+        .filter(|id| view.items.get(*id).is_some_and(pull_order::is_open))
+        .cloned()
+        .collect()
+}
+
+/// The addresses whose claim origin is not asked for: the record names one already, or the work is closed and no
+/// claim of it is read. Each claim asked for costs a signature check.
+pub(super) fn unasked(view: &View) -> BTreeSet<String> {
+    view.artifacts
+        .iter()
+        .filter(|(_, artifact)| {
+            artifact.claim.is_some()
+                || fgos_supervision::portfolio::work_closed(artifact.status.as_deref())
+        })
+        .map(|(address, _)| address.clone())
+        .collect()
 }
 
 /// The record as this port reads it.
@@ -60,15 +95,14 @@ impl Listing<'_> {
     fn claims(&self, addresses: &[String]) -> Vec<Claim> {
         let mut claims: Vec<Claim> = Vec::new();
         for address in addresses {
+            let artifact = self.work.view.artifact(address);
+            if fgos_supervision::portfolio::work_closed(artifact.and_then(|a| a.status.as_deref()))
+            {
+                continue;
+            }
             let recorded = self.work.view.claim_of(address).map(|claim| {
-                let id = claim.id.as_ref().or(claim.claim_ref.as_ref());
-                (
-                    claim.host.clone(),
-                    ClaimRef {
-                        id: id.unwrap_or(&claim.holder).clone(),
-                        epoch: claim.epoch.max(1),
-                    },
-                )
+                let holder = claim.holder.clone();
+                (claim.host.clone(), holder, claim_ref(claim))
             });
             let held = recorded.or_else(|| {
                 let held = self.unrecorded.iter().find(|h| h.address == *address)?;
@@ -76,15 +110,16 @@ impl Listing<'_> {
                     id: held.holder.clone(),
                     epoch: 1,
                 };
-                Some((held.host.clone(), claim))
+                Some((held.host.clone(), held.holder.clone(), claim))
             });
-            if let Some((machine, claim)) = held {
+            if let Some((machine, holder, claim)) = held {
                 // Two forms of one address name one claim.
                 if !claims.iter().any(|c| c.claim == claim) {
                     claims.push(Claim {
                         artifact: address.clone(),
                         machine,
                         claim,
+                        holder: Some(holder),
                     });
                 }
             }
@@ -105,13 +140,13 @@ impl Listing<'_> {
         } else {
             pull_order::PLAN
         };
-        let open = |id: &&String| {
-            self.work
-                .view
-                .items
-                .get(*id)
-                .is_some_and(pull_order::is_open)
-        };
+        // The pin in force of the address it is worked on at: that address's own, else the row's.
+        let pin = (self.pin_of)(&current).or_else(|| row.host.clone());
+        let own_pin = self
+            .work
+            .view
+            .artifact(&current)
+            .is_some_and(|artifact| artifact.host.is_some());
         Item {
             id: row.id.clone(),
             domain: if row.domain.is_empty() {
@@ -123,15 +158,9 @@ impl Listing<'_> {
             value_class,
             triaged: fast || row.ceiling.is_some(),
             approved: fast || pull_order::reaches(row, stage),
-            blocked_by: row
-                .links
-                .depends_on
-                .iter()
-                .chain(&row.links.waits_for)
-                .filter(open)
-                .cloned()
-                .collect(),
-            pin: row.host.clone().or_else(|| (self.pin_of)(&current)),
+            blocked_by: blocked_by(&self.work.view, row),
+            pin_on: own_pin.then(|| current.clone()),
+            pin,
             hint: row.prefer_host.clone().or_else(|| {
                 let artifact = self.work.view.artifact(&current)?;
                 artifact.prefer_host.clone()
@@ -205,10 +234,34 @@ mod tests {
     }
 
     #[test]
+    fn origin_is_not_asked_for_the_leftover_claim_of_closed_work_and_is_for_open_work() {
+        let artifacts = [
+            ("plan:over", "done"),
+            ("discussion:gone", "withdrawn"),
+            ("plan:open", "running"),
+            // Opened again after it was done.
+            ("plan:again", "draft"),
+        ]
+        .map(|(address, status)| {
+            let doc = json!({ "address": address, "status": status });
+            (address.to_owned(), serde_json::from_value(doc).unwrap())
+        });
+        let view = View {
+            artifacts: artifacts.into(),
+            ..View::default()
+        };
+        assert_eq!(
+            unasked(&view),
+            ["plan:over", "discussion:gone"].map(str::to_owned).into()
+        );
+    }
+
+    #[test]
     fn open_items_come_in_the_lens_order_with_their_commitment_waits_and_claims() {
         let mut work = Work::default();
         work.view.items = [
-            row("p-1", "2026-01-01T00:00:00Z", json!({})),
+            // The pin of the address it is worked on at holds over the row's.
+            row("p-1", "2026-01-01T00:00:00Z", json!({ "host": "m1" })),
             row(
                 "p-2",
                 "2026-01-02T00:00:00Z",
@@ -228,7 +281,6 @@ mod tests {
             holder: "discover:p-2".into(),
             host: "m2".into(),
             pin: None,
-            prefer: None,
         }];
         let pin_of = |address: &str| (address == "discussion:p-1").then(|| "m3".to_owned());
         let items = Listing {

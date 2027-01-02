@@ -107,6 +107,12 @@ pass; a failed, blocked or parked case stays open.
 **Record** the case id, verified run ids, dispositions, deferred items and why the case closed in the continuity artifact
 your task names, then report the result, before ending the turn.
 
+## Phases and the person
+
+A domain's phases are the workflows its routes lead an item to; nothing else declares them, and the allocator places each
+one. A workflow says whether its phase needs a person with the top-level `person` key: `during` (worked on together) or
+`after` (its result waits for them); left out, it needs only a machine (`references/definition-syntax.md`).
+
 ## 3. Refusals
 
 A refusal is an answer: Rule: driver-discipline (in AGENTS.md; set in .fgos/instructions/effective/rules.json). Read its

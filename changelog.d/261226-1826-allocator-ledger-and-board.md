@@ -1,0 +1,20 @@
+- Added: one allocator decides what starts next and on which machine, for discovery, shaping, planning and delivery alike; each machine starts only what is listed for it.
+- Added: `fgos supervisor board` shows what runs, what is next, where, and why something waits.
+- Added: `fgos supervisor hold` and `release-hold` stop new work, or pause running work, by area, item, goal, workflow or machine, in one project or all of them.
+- Added: `fgos supervisor wait` lets work say it waits for other work, and the machine's room goes to what is waited for.
+- Added: `fgos supervisor replay` tries another allocation policy on recorded decisions without any effect.
+- Added: the allocator's record stays small: git holds about a week of it, and work that ended more than 7 days ago leaves it.
+- Fixed: a plan or discussion that is done or withdrawn no longer stays claimed; the claiming machine gives the claim back at its next keeper run.
+- Changed: `fgos backlog set --host` and `--prefer-host` accept a machine's short name and answer in words what the pin or preference changes.
+- Changed: `fgos doctor` warns when a configured allocation policy failed and the default decided instead.
+- Changed: every machine of a project must run this release; while an older one is heard from, no discovery or shaping starts.
+- Changed: a head that is paused or waits for other work gets no "go on" mail and is not restarted onto a new release until it may work again.
+- Fixed: a `host` written only in a plan's own `plan.md` pins a plan that is neither claimed nor running, for the allocator and the claim door too, and the placement answer says to remove that line; a `host` beside a `lead` is a claim's and pins nothing.
+- Fixed: checking a signature of an already pinned machine no longer writes to disk, so a step that checks many claims does not wait on a busy disk.
+- Fixed: a keeper run under a hold reads what the hold is judged from once, not once per record, so it takes about as long as a run without one.
+- Fixed: a shaper or planner start that fails gives back what it claimed, so a machine whose terminal host is broken no longer keeps discussions from other machines. A second start of a head while one is still running is refused `start-in-progress`.
+- Changed: a running plan whose unfinished phases are all parked no longer takes one of the two planner places; it still counts for `supervisor.maxLeads`.
+- Fixed: when origin cannot be read, `fgos supervisor board` says `held-origin-unreachable` on its seat line instead of showing a seat nobody holds.
+- Fixed: a keeper run starts what is listed for its machine even when no event woke it, so work listed by another machine no longer waits for an unrelated event.
+- Fixed: a keeper run no longer takes a minute or more when several parked phases wait on backlog rows.
+- Changed: a keeper run starts giving back ended claims for 30 seconds only; the rest follow in the next runs.

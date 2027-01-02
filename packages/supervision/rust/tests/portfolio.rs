@@ -12,6 +12,7 @@ use fgos_supervision::portfolio::{
     ROW_INPUT, SHAPER_INPUT, UNSHAPED_ROW_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
+use fgos_supervision::pull_order::plan_holds;
 
 /// A fake work-item record: artifact facts and row statuses in memory, claims taken and refused by script.
 #[derive(Default)]
@@ -24,7 +25,6 @@ struct Record {
     /// What origin's claim ref says where it differs from the record; `None` for an origin that agrees with it.
     origin: Option<Option<(String, String)>>,
     refuse_status: bool,
-    releases: RefCell<Vec<(String, String)>>,
 }
 
 impl ArtifactRecord for Record {
@@ -54,10 +54,16 @@ impl ArtifactRecord for Record {
             .push((address.to_owned(), holder.to_owned()));
         Ok(())
     }
-    fn release(&self, address: &str, holder: &str, _: &str) -> Result<(), String> {
-        self.releases
-            .borrow_mut()
-            .push((address.to_owned(), holder.to_owned()));
+    fn claim_reopening(&self, address: &str, holder: &str, why: &str) -> Result<(), String> {
+        // As the door does: a refused claim writes neither, else the status goes before the claim, and a status that
+        // cannot be written leaves no claim.
+        if let Some(text) = &self.refuse_claim {
+            return Err(text.clone());
+        }
+        self.set_status(address, "open")?;
+        self.claim(address, holder, None, why)
+    }
+    fn release(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
@@ -98,10 +104,26 @@ fn committed(plans: &[Plan]) -> fgos_supervision::pull_order::Work {
     work
 }
 
-/// The plans a supervisor may start under one portfolio verdict, no unreadable directories.
-fn open<'a>(plans: &'a [Plan], done: &[String]) -> Vec<&'a Plan> {
-    let verdict = admission_verdict(plans, &[]);
-    fgos_supervision::pull_order::admissible(plans, done, "m1", &verdict, &committed(plans))
+/// The plans a supervisor may start when every plan is on this machine's list.
+fn open(plans: &[Plan]) -> Vec<&Plan> {
+    let listed: Vec<String> = plans.iter().map(|p| p.dir.clone()).collect();
+    let view = fgos_supervision::supervisor::plans(
+        plans,
+        &[],
+        &plan_holds(plans, &[], &committed(plans)),
+        &[],
+        "project",
+        "p1",
+        &|_| fgos_supervision::wake::Holder::NotLive,
+        2,
+        "m1",
+        &listed,
+    );
+    view.rows
+        .iter()
+        .filter(|row| row.admissible)
+        .filter_map(|row| plans.iter().find(|p| p.dir == row.dir))
+        .collect()
 }
 
 /// A ready plan's overlaps with running plans under one portfolio verdict.
@@ -424,12 +446,14 @@ fn only_refused_ready_plans_need_admission_judgement() {
 
 #[test]
 fn a_plan_blocked_by_a_plan_that_is_not_done_is_not_admissible() {
-    let plans = vec![
-        plan("dep", "draft", "P1", "2026-11-01", &[], &["src/d/"]),
-        plan("x", "ready", "P1", "2026-11-01", &["dep"], &["src/x/"]),
-    ];
-    assert!(open(&plans, &[]).is_empty());
-    assert_eq!(open(&plans, &["dep".to_string()]).len(), 1);
+    let with_dep = |status: &str| {
+        vec![
+            plan("dep", status, "P1", "2026-11-01", &[], &["src/d/"]),
+            plan("x", "ready", "P1", "2026-11-01", &["dep"], &["src/x/"]),
+        ]
+    };
+    assert!(open(&with_dep("draft")).is_empty());
+    assert_eq!(open(&with_dep("done")).len(), 1);
 }
 
 #[test]
@@ -446,21 +470,21 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
         ),
         plan("free", "ready", "P1", "2026-11-03", &[], &["src/b/"]),
     ];
-    let dirs: Vec<&str> = open(&plans, &[]).iter().map(|p| p.dir.as_str()).collect();
+    let dirs: Vec<&str> = open(&plans).iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(dirs, ["hit", "free"]);
 
     use fgos_supervision::{supervisor, wake::Holder};
     let view = supervisor::plans(
         &plans,
         &[],
-        &[],
+        &plan_holds(&plans, &[], &committed(&plans)),
         &[],
         "project",
         "p1",
         &|_| Holder::NotLive,
         2,
         "m1",
-        &committed(&plans),
+        &["hit".to_owned()],
     );
     let json = view.to_json();
     assert_eq!(json["plans"][1]["admissible"], true);
@@ -589,7 +613,7 @@ enum Verdict {
 /// The admission hold of `plans[at]` under the portfolio verdict (a held footprint, never a wait).
 fn hold_of(plans: &[Plan], at: usize) -> Option<String> {
     let verdict = admission_verdict(plans, &[]);
-    admission_hold(&plans[at], &[], "m1", &verdict)
+    admission_hold(&plans[at], &[], &verdict)
 }
 
 fn verdict(a: &[&str], b: &[&str]) -> Verdict {
@@ -667,7 +691,7 @@ fn a_plan_with_a_malformed_footprint_entry_is_not_admissible_and_names_its_reaso
     );
     assert_eq!(hold_of(&plans, 1), None);
     assert!(overlaps_of(&plans, 0).is_empty());
-    let dirs: Vec<&str> = open(&plans, &[]).iter().map(|p| p.dir.as_str()).collect();
+    let dirs: Vec<&str> = open(&plans).iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(dirs, ["free"]);
 }
 
@@ -679,7 +703,7 @@ fn a_plan_with_an_empty_footprint_is_not_admissible_and_names_its_reason() {
     ];
     assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-footprint-empty"));
     assert!(overlaps_of(&plans, 0).is_empty());
-    let dirs: Vec<&str> = open(&plans, &[]).iter().map(|p| p.dir.as_str()).collect();
+    let dirs: Vec<&str> = open(&plans).iter().map(|p| p.dir.as_str()).collect();
     assert_eq!(dirs, ["free"]);
 }
 
@@ -691,7 +715,7 @@ fn a_blocking_finding_naming_no_plan_holds_every_plan_and_a_refused_verdict_does
             "findings": [{"class": "blocking", "code": "facts-truncated", "nodes": []}]
         }));
     assert_eq!(
-        admission_hold(&plans[0], &[], "m1", &truncated).as_deref(),
+        admission_hold(&plans[0], &[], &truncated).as_deref(),
         Some("held-facts-truncated")
     );
     let refused = Err(fgos_supervision::portfolio_verdict::EvalRefusal {
@@ -699,7 +723,7 @@ fn a_blocking_finding_naming_no_plan_holds_every_plan_and_a_refused_verdict_does
         detail: "too many".into(),
     });
     assert_eq!(
-        admission_hold(&plans[0], &[], "m1", &refused).as_deref(),
+        admission_hold(&plans[0], &[], &refused).as_deref(),
         Some("held-verdict-refused:limits-exceeded")
     );
 }
@@ -738,12 +762,12 @@ fn only_comparable_running_plans_contribute_overlap_advice() {
     plans[0].status = "running".into();
     // A peer with no footprint claims nothing, so there is nothing to overlap.
     plans[0].footprint = vec![];
-    assert_eq!(open(&plans, &[]).len(), 1);
+    assert_eq!(open(&plans).len(), 1);
     assert!(overlaps_of(&plans, 1).is_empty());
     // A peer with one invalid entry is blocked itself and never holds this plan; its valid entry still
     // overlaps, and the overlap is reported.
     plans[0].footprint = vec!["src/**".into(), "/abs".into()];
-    assert_eq!(open(&plans, &[]).len(), 1);
+    assert_eq!(open(&plans).len(), 1);
     assert_eq!(
         overlaps_of(&plans, 1),
         vec![("peer".to_owned(), vec!["src/b/".to_owned()])]
@@ -1174,18 +1198,17 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
 ) {
     use fgos_supervision::{supervisor, wake::Holder};
     let view = |plan: Plan| {
-        let work = committed(std::slice::from_ref(&plan));
         supervisor::plans(
             &[plan],
             &[],
-            &[],
+            &Default::default(),
             &[],
             "project",
             "p1",
             &|_| Holder::NotLive,
             2,
             "m1",
-            &work,
+            &[],
         )
     };
     let all = view(parked_plan("parked"));
@@ -1199,7 +1222,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     let live = supervisor::plans(
         &[parked_plan("parked")],
         &[],
-        &[],
+        &Default::default(),
         &[],
         "project",
         "p1",
@@ -1208,7 +1231,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
         },
         2,
         "m1",
-        &committed(&[parked_plan("parked")]),
+        &[],
     );
     assert_eq!(live.rows[0].lead_live, Some(true));
     assert!(live.rows[0].parked.is_some());
@@ -1282,18 +1305,14 @@ fn a_plan_takes_the_pin_of_the_record_or_of_the_row_it_cites_and_a_claim_host_be
     };
     let row = ArtifactFacts {
         pin: Some("m2".to_owned()),
-        prefer: Some("m3".to_owned()),
         ..ArtifactFacts::default()
     };
     let mut facts = BTreeMap::from([("plan:p".to_owned(), ready.clone())]);
     assert_eq!(plan_on_record(plan.clone(), &facts).host, None);
-    // The row it cites pins and prefers: the plan inherits both.
+    // The row it cites pins: the plan inherits it.
     facts.insert("p-aaaaaaaaaa".to_owned(), row);
     let inherited = plan_on_record(plan.clone(), &facts);
-    assert_eq!(
-        (inherited.host.as_deref(), inherited.prefer_host.as_deref()),
-        (Some("m2"), Some("m3"))
-    );
+    assert_eq!(inherited.host.as_deref(), Some("m2"));
     // Its own pin wins over the row's.
     facts.insert(
         "plan:p".to_owned(),
@@ -1317,26 +1336,6 @@ fn a_plan_takes_the_pin_of_the_record_or_of_the_row_it_cites_and_a_claim_host_be
         },
     );
     assert_eq!(plan_on_record(plan, &facts).host.as_deref(), Some("m5"));
-}
-
-#[test]
-fn admission_waits_for_a_preferred_machine_and_a_hint_needs_a_fresh_one_with_room() {
-    use fgos_supervision::portfolio::takes_a_lead;
-    let mut plans = vec![plan("a", "ready", "P1", "2026-11-01", &[], &["x/"])];
-    plans[0].prefer_host = Some("m2".to_owned());
-    assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-preferred:m2"));
-    // The preferred machine is this one: nothing holds.
-    plans[0].prefer_host = Some("m1".to_owned());
-    assert_eq!(hold_of(&plans, 0), None);
-    // A pin still wins over a preference and refuses as before.
-    plans[0].host = Some("m3".to_owned());
-    plans[0].prefer_host = Some("m2".to_owned());
-    assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-other-machine:m3"));
-
-    assert!(takes_a_lead(true, Some(1)), "fresh, with room");
-    assert!(!takes_a_lead(true, Some(0)), "full, held or switched off");
-    assert!(!takes_a_lead(true, None), "no number: an older release");
-    assert!(!takes_a_lead(false, Some(3)), "not fresh: unknown or stale");
 }
 
 #[test]
@@ -1398,7 +1397,7 @@ fn a_shaper_claims_an_unsettled_discussion_and_a_paused_one_is_open_again_once_c
 // Why no existing test proves it: the test above reopens with a write that succeeds; a write that fails, or a death
 // before it, leaves the claim and the paused status apart.
 #[test]
-fn a_reopening_that_fails_gives_the_claim_back_and_a_restart_that_holds_it_reopens() {
+fn a_reopening_that_fails_leaves_no_claim_and_a_restart_that_holds_one_reopens() {
     let take = |record: &Record| {
         claim_planner_on_record(
             record,
@@ -1411,13 +1410,7 @@ fn a_reopening_that_fails_gives_the_claim_back_and_a_restart_that_holds_it_reope
     let mut record = discussion_record("paused");
     record.refuse_status = true;
     assert_eq!(take(&record), Err("store-busy".to_owned()));
-    assert_eq!(
-        *record.releases.borrow(),
-        [(
-            "discussion:ds-aaaaaaaaaa".to_owned(),
-            "head:shaper-d".to_owned()
-        )]
-    );
+    assert!(record.claims.borrow().is_empty());
 
     let mut record = discussion_record("paused");
     let facts = record
@@ -1588,4 +1581,51 @@ fn a_shaper_claim_ends_with_its_discussion_and_a_planner_claim_with_its_plans() 
         "head:shaper-d",
         &[(&row, "done")]
     ));
+}
+
+// Why no existing test proves it: a claim of closed work ends whatever its holder, which no holder's rule says.
+#[test]
+fn only_done_and_withdrawn_close_the_work_of_a_claim() {
+    use fgos_supervision::portfolio::work_closed;
+    for status in ["done", "withdrawn"] {
+        assert!(work_closed(Some(status)), "{status}");
+    }
+    for status in [
+        "draft", "open", "ready", "running", "parked", "paused", "settled",
+    ] {
+        assert!(!work_closed(Some(status)), "{status}");
+    }
+    assert!(!work_closed(None));
+}
+
+// Why no existing test proves it: none has a reopening whose claim fails.
+#[test]
+fn a_reopening_start_whose_claim_fails_writes_no_status() {
+    let take = |refusal: Option<&str>| {
+        let mut record = discussion_record("paused");
+        record.refuse_claim = refusal.map(str::to_owned);
+        let answer = claim_planner_on_record(
+            &record,
+            "discussion:ds-aaaaaaaaaa",
+            "head:shaper-d",
+            "m1",
+            &fgos_supervision::portfolio::SHAPER_INPUT,
+        );
+        let written: Vec<String> = record
+            .statuses
+            .borrow()
+            .iter()
+            .map(|(_, status)| status.clone())
+            .collect();
+        (answer, written)
+    };
+    let (answer, written) = take(Some("claims-unavailable"));
+    assert_eq!(answer, Err("claims-unavailable".to_owned()));
+    assert!(written.is_empty(), "{written:?}");
+    let (answer, written) = take(Some("held-other-machine:m2"));
+    assert!(matches!(answer, Ok(PlannerClaim::Refused(_))));
+    assert!(written.is_empty(), "{written:?}");
+    let (answer, written) = take(None);
+    assert_eq!(answer, Ok(PlannerClaim::Claim));
+    assert_eq!(written, ["open"]);
 }

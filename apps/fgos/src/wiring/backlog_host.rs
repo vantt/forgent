@@ -276,6 +276,56 @@ pub fn install_flow_facts(ask: AskFlowFacts) {
     let _ = ASK_FLOW_FACTS.set(ask);
 }
 
+/// What the host runs after the door served a claim of an address: the checkout, the state root, the address and, for
+/// a release, its reason.
+pub type AfterClaim = fn(&Path, &Path, &str, Option<&str>);
+
+static AFTER_CLAIM: OnceLock<AfterClaim> = OnceLock::new();
+
+/// Installs the listener of served claims (`allocator::entries::after_claim`); the host calls it first thing in
+/// `main`. The door itself knows nothing of who listens.
+pub fn install_after_claim(after: AfterClaim) {
+    let _ = AFTER_CLAIM.set(after);
+}
+
+/// What judges a plain claim before the door takes it, by the checkout, the address, the holder and the caller's
+/// persona and whether it is an agent: `Ok` with words to add to the answer, or the text of the refusal.
+pub type StartGate = fn(&Path, &str, &str, &str, bool) -> Result<Option<String>, String>;
+
+static START_GATE: OnceLock<StartGate> = OnceLock::new();
+
+/// Installs the judge of new claims (`allocator::holds::by_hand`), as [`install_after_claim`] does its listener.
+pub fn install_start_gate(gate: StartGate) {
+    let _ = START_GATE.set(gate);
+}
+
+/// The machine `word` names, by its id or its short name; `Err` is the refusal in words.
+pub(super) fn resolve_machine(root: &Path, state: &Path, word: &str) -> Result<String, String> {
+    let named = fgos_work_item::HostFacts {
+        host: Some(Some(word.to_owned())),
+        prefer_host: None,
+    };
+    match resolve_hosts(root, state, &named) {
+        Ok(facts) => Ok(facts.host.flatten().unwrap_or_else(|| word.to_owned())),
+        Err(refusal) => Err(refusal_text(&refusal)),
+    }
+}
+
+/// What says in words where a named machine leaves an address: whether there is something to say, over the view the
+/// door already folded, and then the words, read at the clone they are asked for.
+#[derive(Clone, Copy)]
+pub struct Placement {
+    pub concerns: fn(&Path, &fgos_work_item::model::view::View, &str) -> bool,
+    pub words: fn(&Path, &str) -> Option<String>,
+}
+
+static PLACEMENT: OnceLock<Placement> = OnceLock::new();
+
+/// Installs the composer of placement words (`allocator::words`), as [`install_after_claim`] does its listener.
+pub fn install_placement(placement: Placement) {
+    let _ = PLACEMENT.set(placement);
+}
+
 /// What `query ready|order` read besides the view: the waiting signals of questions and friction, and the flow facts
 /// the supervisor's pull reads, so every reader of the one order gives the same relative order.
 fn lens_inputs(root: &Path, view: &View) -> LensInputs {
@@ -1499,41 +1549,105 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
-/// A plan set `ready`, `done` or `withdrawn`, or a discussion set `settled` or `paused`, may end its claim, so only
-/// an artifact the record shows claimed, under any form of its address, opens the claim refs; one with no claim (or
-/// a record that cannot be read) needs none.
-fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
-    call.sub == "set"
-        && (first.starts_with("plan:") || first.starts_with("discussion:"))
-        && matches!(
-            call.status.as_deref(),
-            Some("ready" | "done" | "withdrawn" | "settled" | "paused")
-        )
-        && view(root, &caller.writer).is_ok_and(|v| v.claim_of(first).is_some())
+/// The form of a plan or discussion that holds its claim, for a status write of it. Such a write takes the mutex a
+/// release of that claim holds, so the status never moves between the release's check and its delete of the ref; it
+/// may also end the claim. One with no claim (or a record that cannot be read) needs none.
+fn claimed_status_write(
+    root: &Path,
+    caller: &AddCaller,
+    call: &DoorCall,
+    first: &str,
+) -> Option<String> {
+    let writes = call.sub == "set"
+        && call.status.is_some()
+        && (first.starts_with("plan:") || first.starts_with("discussion:"));
+    if !writes {
+        return None;
+    }
+    let view = view(root, &caller.writer).ok()?;
+    view.claim_address(first).map(str::to_owned)
 }
 
-/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names.
-/// Every door that refuses, takes over or reports a pinned artifact asks here.
+/// The pin in force of an address: its own, else that of the row it names, else that of a row its source names,
+/// else, for a plan neither claimed nor running, the `host` its own file writes. Every door that refuses, takes
+/// over or reports a pinned artifact asks here.
 pub struct Pins {
+    main: PathBuf,
     discussions: Vec<fgos_work_item::render::CitingDiscussion>,
     plans: Vec<fgos_work_item::render::CitingPlan>,
 }
 
+/// A pin in force and where it is written.
+pub struct Pin {
+    pub host: String,
+    /// The directory of the plan whose own file writes it; `None` when the record holds it.
+    pub written_in: Option<String>,
+}
+
 impl Pins {
     pub fn read(root: &Path) -> Self {
-        let (discussions, plans) = citing_of(&main_root(root));
-        Self { discussions, plans }
+        let main = main_root(root);
+        let (discussions, plans) = citing_of(&main);
+        Self {
+            main,
+            discussions,
+            plans,
+        }
     }
 
     pub fn of(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<String> {
-        if let Some(pin) = view.artifact(address).and_then(|a| a.host.clone()) {
-            return Some(pin);
+        self.in_force(view, address).map(|pin| pin.host)
+    }
+
+    /// [`Pins::of`], saying also where the pin is written.
+    pub fn in_force(&self, view: &fgos_work_item::model::view::View, address: &str) -> Option<Pin> {
+        let recorded = |host| Pin {
+            host,
+            written_in: None,
+        };
+        if let Some(host) = view.artifact(address).and_then(|a| a.host.clone()) {
+            return Some(recorded(host));
         }
         let named = address.split_once(':').map_or(address, |(_, rest)| rest);
         let cited = super::value_signals::resolve(view, &self.plans, &self.discussions, address);
         std::iter::once(named.to_owned())
             .chain(cited)
             .find_map(|row| view.items.get(&row).and_then(|item| item.host.clone()))
+            .map(recorded)
+            .or_else(|| self.written_in_file(view, address))
+    }
+
+    /// The `host` the file of the plan `address` pins it to. A `host` beside a `lead` is not one: a claim writes
+    /// both lines and the render after it ends removes both, so until then they say where the plan ran. A claimed
+    /// or running plan is placed by its claim and reads nothing here.
+    fn written_in_file(
+        &self,
+        view: &fgos_work_item::model::view::View,
+        address: &str,
+    ) -> Option<Pin> {
+        let dir = address.strip_prefix("plan:")?.split('#').next()?;
+        let plan = self.plans.iter().find(|p| p.dir == dir)?;
+        let whole = format!("plan:{dir}");
+        let status = view.artifact(&whole).and_then(|a| a.status.as_deref());
+        if view.claim_of(&whole).is_some() || status.unwrap_or(&plan.status) == "running" {
+            return None;
+        }
+        let file = self.main.join("plans").join(dir).join("plan.md");
+        let text = std::fs::read_to_string(file).ok()?;
+        let front = super::portfolio::yaml_front(&text)?;
+        let value = |key: &str| front.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        use fgos_yaml_doc::Value as Yaml;
+        let empty = |v: &Yaml| *v == Yaml::Null || *v == Yaml::Str(String::new());
+        if value("lead").is_some_and(|lead| !empty(lead)) {
+            return None;
+        }
+        match value("host")? {
+            Yaml::Str(host) if !host.is_empty() => Some(Pin {
+                host: host.clone(),
+                written_in: Some(dir.to_owned()),
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -1572,6 +1686,64 @@ fn standing_of(
     ))
 }
 
+/// The `--host` and `--prefer-host` of a call as machine ids: each names a machine by its id or its short name.
+fn resolve_hosts(
+    root: &Path,
+    state: &Path,
+    hosts: &fgos_work_item::HostFacts,
+) -> Result<fgos_work_item::HostFacts, Refusal> {
+    let named = |host: &Option<Option<String>>| matches!(host, Some(Some(_)));
+    if !named(&hosts.host) && !named(&hosts.prefer_host) {
+        return Ok(hosts.clone());
+    }
+    let main = main_root(root);
+    let known = super::presence::known(&main, state);
+    let one = |given: &Option<Option<String>>| -> Result<Option<Option<String>>, Refusal> {
+        let Some(Some(word)) = given else {
+            return Ok(given.clone());
+        };
+        if known.machines.iter().any(|m| m.id == *word) {
+            return Ok(given.clone());
+        }
+        let ids: Vec<&str> = known
+            .machines
+            .iter()
+            .filter(|m| m.name.as_deref() == Some(word))
+            .map(|m| m.id.as_str())
+            .collect();
+        match ids.as_slice() {
+            [id] => Ok(Some(Some((*id).to_owned()))),
+            [] => {
+                let listed: Vec<String> = known
+                    .machines
+                    .iter()
+                    .map(|m| match &m.name {
+                        Some(name) => format!("{name} ({})", m.id),
+                        None => m.id.clone(),
+                    })
+                    .collect();
+                let mut refusal = Refusal::new("host-unknown")
+                    .with("host", word.clone())
+                    .with("known", listed);
+                if let Some(why) = &known.unread {
+                    refusal = refusal.with("detail", why.clone());
+                }
+                Err(refusal)
+            }
+            _ => Err(Refusal::new("host-ambiguous")
+                .with("host", word.clone())
+                .with(
+                    "ids",
+                    ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>(),
+                )),
+        }
+    };
+    Ok(fgos_work_item::HostFacts {
+        host: one(&hosts.host)?,
+        prefer_host: one(&hosts.prefer_host)?,
+    })
+}
+
 fn serve_call(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
@@ -1606,12 +1778,39 @@ fn serve_call(
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
     let checked = check_ready(root, payload_root, call, caller)?;
+    // The address whose mutex and claim refs this call takes.
+    let claimed = claimed_status_write(root, caller, call, first);
+    let claims = claimed
+        .as_deref()
+        .or((call.sub == "claim").then_some(first));
+    // Resolved before the door opens, so an unknown machine writes nothing.
+    let hosts = resolve_hosts(root, state, &call.hosts).map_err(|refusal| AddRefusal {
+        code: refusal.code.clone(),
+        detail: refusal_text(&refusal),
+    })?;
+    // A plain claim opens a new piece of work; a release, a hand-off, a take-over and an advance carry one on.
+    let takes =
+        call.sub == "claim" && !(call.release || call.handoff || call.take_over || call.advance);
+    let barred = match (START_GATE.get(), call.holder.as_deref()) {
+        (Some(gate), Some(holder)) if takes => {
+            let root = main_root(root);
+            gate(&root, first, holder, &caller.persona, caller.is_agent).map_err(|why| {
+                AddRefusal {
+                    code: why.split(':').next().unwrap_or_default().to_owned(),
+                    detail: why,
+                }
+            })?
+        }
+        _ => None,
+    };
+    // Set by a `show` of something a machine is named or listed for.
+    let placed = std::cell::Cell::new(false);
     let mut answer = with_door(
         root,
         payload_root,
         caller,
         write,
-        (call.sub == "claim" || may_end_claim(root, caller, call, first)).then_some((state, first)),
+        claims.map(|address| (state, address)),
         |door, record| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
@@ -1629,7 +1828,7 @@ fn serve_call(
                             &opts,
                         )?);
                     }
-                    if !call.hosts.is_empty() {
+                    if !hosts.is_empty() {
                         let part = WriteOpts {
                             base: if answer.is_none() {
                                 opts.base.clone()
@@ -1638,7 +1837,7 @@ fn serve_call(
                             },
                             key: opts.key.as_ref().map(|k| format!("{k}@host")),
                         };
-                        answer = Some(door.set_artifact_hosts(first, &call.hosts, &part)?);
+                        answer = Some(door.set_artifact_hosts(first, &hosts, &part)?);
                     }
                     answer.ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))
                 }
@@ -1672,7 +1871,7 @@ fn serve_call(
                         not_before: call.not_before.clone(),
                         waiting_on: call.waiting_on.clone(),
                         value: call.value.clone(),
-                        hosts: call.hosts.clone(),
+                        hosts: hosts.clone(),
                         intent: call.intent.clone(),
                         intent_by_owner: owners_word(caller),
                         intent_input_missing: match call.intent.as_deref() {
@@ -1703,6 +1902,9 @@ fn serve_call(
                         .holder
                         .as_deref()
                         .ok_or_else(|| Refusal::new("claim-holder-required"))?;
+                    if let Some(judged) = &call.judged {
+                        door.check_judged(first, judged)?;
+                    }
                     if call.release {
                         door.release(first, holder, call.reason.as_deref(), &opts)
                     } else if call.handoff {
@@ -1733,7 +1935,19 @@ fn serve_call(
                             Refusal::new("held-other-machine").with("host", pin)
                         })?;
                         let deviation = claim_deviation(root, door, first, call.why.as_deref())?;
-                        door.claim(first, holder, call.claim_base.as_deref(), deviation, &opts)
+                        // Only a start that reopens a paused discussion names a status on a claim.
+                        match call.status.as_deref() {
+                            Some(status) => {
+                                door.claim_reopening(first, holder, status, deviation, &opts)
+                            }
+                            None => door.claim(
+                                first,
+                                holder,
+                                call.claim_base.as_deref(),
+                                deviation,
+                                &opts,
+                            ),
+                        }
                     }
                 }
                 "show" => {
@@ -1741,6 +1955,11 @@ fn serve_call(
                     let view = door.view()?;
                     let mut out = door.show_over(&view, first)?;
                     note_unrendered(root, first, Some(&view), &mut out);
+                    placed.set(
+                        PLACEMENT
+                            .get()
+                            .is_some_and(|p| (p.concerns)(&main_root(root), &view, first)),
+                    );
                     Ok(out)
                 }
                 "query" if first == "suggest" => {
@@ -1792,6 +2011,32 @@ fn serve_call(
             }
         },
     )?;
+    // A claim verb, or a status that may have ended the claim.
+    let served = call.sub == "claim"
+        || claimed.is_some()
+            && matches!(
+                call.status.as_deref(),
+                Some("ready" | "done" | "withdrawn" | "settled" | "paused")
+            );
+    if let Some(after) = AFTER_CLAIM.get().filter(|_| served) {
+        let released = call
+            .release
+            .then(|| call.reason.as_deref().unwrap_or_default());
+        after(root, state, first, released);
+    }
+    if let (Some(words), Value::Object(map)) = (barred, &mut answer) {
+        map.insert("hold".to_owned(), Value::from(words));
+    }
+    // Said after the write and outside its lock: the facts are read as they now stand.
+    let pinned = call.sub == "set" && !hosts.is_empty();
+    if pinned || placed.get() {
+        let words = PLACEMENT
+            .get()
+            .and_then(|p| (p.words)(&main_root(root), first));
+        if let (Some(words), Value::Object(map)) = (words, &mut answer) {
+            map.insert("placement".to_owned(), Value::from(words));
+        }
+    }
     if let (Some(PlanCheck::NotShipped), Value::Object(map)) = (checked, &mut answer) {
         map.insert("planCheck".to_owned(), Value::from("not-shipped"));
     }

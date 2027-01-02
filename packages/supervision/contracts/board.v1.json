@@ -137,6 +137,23 @@
           "since": {
             "type": "integer",
             "minimum": 0
+          },
+          "would": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "machine",
+              "rule"
+            ],
+            "properties": {
+              "machine": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rule": {
+                "type": "string"
+              }
+            }
           }
         }
       }
@@ -241,6 +258,13 @@
         "$ref": "#/$defs/hold"
       }
     },
+    "fellBack": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "leftOut": {
       "type": "integer",
       "minimum": 0
@@ -321,6 +345,14 @@
         "until": {
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
         }
       }
     },
@@ -358,6 +390,11 @@
         "succeededAt": {
           "type": "integer",
           "minimum": 0
+        },
+        "unread": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The reason word when the seat could not be read from origin: the holder is then unknown, not absent, and the epoch is the ledger's. Absent when the seat was read."
         }
       }
     }

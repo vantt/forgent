@@ -26,6 +26,7 @@ pub fn item(id: &str) -> Item {
         approved: true,
         blocked_by: Vec::new(),
         pin: None,
+        pin_on: None,
         hint: None,
         claims: Vec::new(),
     }
@@ -180,6 +181,7 @@ pub fn claim(artifact: &str, machine: &str) -> Claim {
             id: "c".into(),
             epoch: 1,
         },
+        holder: None,
     }
 }
 
@@ -252,6 +254,16 @@ fn a_silent_pin_raises_one_notice_with_the_unpin_command_and_a_full_one_none() {
     assert_eq!(d.notices.len(), 1);
     assert!(d.notices[0].text.contains("fgos backlog set a --no-host"));
     assert_eq!(assigned(&d), pairs(&[("b", "m-a")]));
+
+    // Claimed there with nothing left to start: it waits all the same, and the pin may sit on a plan.
+    let mut claimed = s.clone();
+    claimed.phases.retain(|p| p.key.item == "b");
+    claimed.items[0].pin_on = Some("plan:x".into());
+    let d = run(&claimed);
+    assert_eq!(d.notices.len(), 1);
+    assert!(d.notices[0]
+        .text
+        .contains("fgos backlog set plan:x --no-host"));
 
     s.phases.retain(|p| p.key.item == "b");
     s.items[0] = item("z");
@@ -548,6 +560,8 @@ pub fn generated(seed: u64) -> Snapshot {
             level: ledger::HoldLevel::NoNew,
             reason: "why".into(),
             until: None,
+            by: None,
+            since: None,
         });
     }
     s
@@ -628,4 +642,61 @@ fn no_generated_snapshot_breaks_a_rule_and_each_settles_in_one_run() {
         assert_eq!(run(&shuffled), d, "seed {seed}: input order");
     }
     assert!(decided > 2000, "the generator places work: {decided}");
+}
+
+#[test]
+fn no_discovery_or_shaping_is_listed_beside_a_machine_that_states_no_rooms() {
+    let open = |workflow: &str| Phase {
+        key: PhaseKey {
+            item: "a".into(),
+            workflow: workflow.into(),
+            artifact: "discussion:ds-a".into(),
+        },
+        room: RoomKind::Session,
+        ..phase("a", workflow)
+    };
+    let listing = |other: Option<Machine>| {
+        let mut this = machine("m-a", 2);
+        this.rooms = rooms(&[(RoomKind::Session, 2)]);
+        let mut machines = vec![this];
+        machines.extend(other);
+        run(&snapshot(vec![item("a")], vec![open(PLAN)], machines))
+    };
+    assert_eq!(assigned(&listing(None)), pairs(&[("a", "m-a")]));
+    let mut older = machine("m-b", 0);
+    older.rooms = None;
+    let beside = listing(Some(older));
+    assert!(assigned(&beside).is_empty());
+    assert_eq!(reason(&beside, "a"), Some(Reason::OlderMachine));
+}
+
+#[test]
+fn either_machine_in_the_seat_given_the_same_facts_lists_the_same() {
+    let ids = ["a", "b", "c", "d", "e"];
+    let mut mine = snapshot(
+        ids.iter().map(|id| item(id)).collect(),
+        ids.iter().map(|id| phase(id, PLAN)).collect(),
+        vec![machine("m-a", 1), machine("m-b", 2)],
+    );
+    mine.items[3].pin = Some("m-a".into());
+    mine.items[4].hint = Some("m-b".into());
+    // The other machine's own look at them: it decides, and reads what has no order of its own the other way round.
+    let mut theirs = mine.clone();
+    theirs.machine = "m-b".into();
+    theirs.seat.holder = Some("m-b".into());
+    theirs.phases.reverse();
+    theirs.machines.reverse();
+    let listed = |s| {
+        run(&s)
+            .bodies
+            .iter()
+            .filter_map(|b| match b {
+                Body::Assigned(a) => Some((a.entry.clone(), a.machine.clone())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let list = listed(mine);
+    assert_eq!(list.len(), ids.len(), "{list:?}");
+    assert_eq!(listed(theirs), list);
 }
