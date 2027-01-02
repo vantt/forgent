@@ -61,6 +61,9 @@ pub struct Operation {
     #[serde(default)]
     pub verb: Option<String>,
     pub args: Vec<Arg>,
+    /// The closed list of setting keys the operation may answer about, when it answers settings.
+    #[serde(default)]
+    pub keys: Vec<String>,
     /// The only fields an answer may carry.
     pub answer: Vec<String>,
 }
@@ -109,6 +112,7 @@ impl Catalog {
     pub fn built_in() -> Catalog {
         Catalog::parse(
             &[
+                include_str!("../../../config/contracts/fleet-operations.v1.json"),
                 include_str!("../../../distribution/contracts/fleet-operations.v1.json"),
                 include_str!("../../../session-host/contracts/fleet-operations.v1.json"),
                 include_str!("../../../supervision/contracts/fleet-operations.v1.json"),

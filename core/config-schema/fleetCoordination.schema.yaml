@@ -1,0 +1,14 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:fleetCoordination:v1
+$comment: "owner: fleet-coordination"
+description: "fleet-coordination: what another of the owner's machines may ask or order here."
+type: object
+x-fgos-scope: global-only
+properties:
+  commands:
+    description: The door for commands from the owner's other machines.
+    type: object
+    properties:
+      enabled:
+        description: Whether a confirmed machine of the owner may start and stop heads here; questions are answered either way.
+        type: boolean

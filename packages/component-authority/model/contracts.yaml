@@ -2182,6 +2182,16 @@
   path: packages/fleet-coordination/contracts/event-streams.v1.json
   evidence: []
   status: live
+- id: config-fleet-operations
+  canonical: config/fleet-operations.v1
+  aliases: []
+  meaning: The settings another machine may read.
+  provider: config
+  consumers:
+    - fleet-coordination
+  path: packages/config/contracts/fleet-operations.v1.json
+  evidence: []
+  status: live
 - id: distribution-fleet-operations
   canonical: distribution/fleet-operations.v1
   aliases: []

@@ -91,10 +91,6 @@ What an exchange is, is the channel's type:
 either. `fleet-query` and `fleet-command` are simply the two channels `fleet-coordination` uses. How a channel behaves
 follows its row (type, flow, runs, what it is told about links), never its name.
 
-`query` and `command` are standard message types of `message-bus`: any component may open a channel of its own with
-either. `fleet-query` and `fleet-command` are simply the two channels `fleet-coordination` uses. How a channel behaves
-follows its row (type, flow, runs, what it is told about links), never its name.
-
 A channel without a type (`mail`, `store-sync`) carries another component's own goods. The `store-sync` channel copies the
 Store's events between machines; it is not the type `event`.
 
@@ -107,9 +103,6 @@ A call not finished by its deadline ends `expired`. A part over its size, or mor
 has not confirmed, ends the reply (`too-large`, `queue-full`): a receiver paces itself. A machine whose bus does not
 know the channel is not sent the call, and the caller is answered `unknown-channel` at once. As with every call, nothing
 outlives a restart of the bus that holds it.
-
-The bus remembers the calls it has taken only while it runs. A query or command not yet confirmed may reach the
-receiver again, with the same id, after the receiving bus restarts: at-most-once is the receiver's job, by call id.
 
 The bus remembers the calls it has taken only while it runs. A query or command not yet confirmed may reach the
 receiver again, with the same id, after the receiving bus restarts: at-most-once is the receiver's job, by call id.
@@ -134,8 +127,8 @@ The list is closed and each channel states its reason. A new event name never ne
 | `mail` | call, one item each | agent-mailbox: same checks as git mail, records it, answers "received" | guaranteed, acknowledged carriage with slots of its own |
 | `broadcast` | cast, merged per machine, project and name | the common channel of events: every subscriber that wants the name (watcher: fetches events and runs one tick; identity: replaces the machine's entry in the register) | every event shares one delivery rule; one run per project directory, held until it begins |
 | `store-sync` | cast, each | store: stores events another clone wrote and compares numbers | Store replication, paced; not the type `event` |
-| `fleet-query` | call | fleet-coordination (not built: answered `not-ready`) | questions about another machine, with their own permissions and record |
-| `fleet-command` | call | fleet-coordination (not built: answered `not-ready`) | requests to act, apart so neither holds up the other, with their own switch |
+| `fleet-query` | call | fleet-coordination | questions about another machine, with their own permissions and record |
+| `fleet-command` | call | fleet-coordination | requests to act, apart so neither holds up the other, with their own switch |
 
 When the link to a peer that takes `store-sync` comes up, when that peer has restarted even if the link was never seen
 down, and again each minute, the bus itself hands the store of every project shared with that peer the item

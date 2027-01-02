@@ -978,7 +978,32 @@
         "machine",
         "query",
         "arg",
+        "target-project",
+        "reply",
+        "from"
+      ],
+      "start": [
+        "dir",
+        "json",
+        "help",
+        "machine",
+        "persona",
+        "name",
         "target-project"
+      ],
+      "stop": [
+        "dir",
+        "json",
+        "help",
+        "machine",
+        "persona",
+        "name",
+        "target-project"
+      ],
+      "record": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "open"

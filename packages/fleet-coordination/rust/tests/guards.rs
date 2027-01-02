@@ -18,6 +18,7 @@ fn the_remote_list_holds_exactly_the_reviewed_operations() {
     assert_eq!(
         listed,
         [
+            ("config.effective", Kind::Query),
             ("distribution.running-builds", Kind::Query),
             ("session-host.sessions", Kind::Query),
             ("session-host.start", Kind::Command),

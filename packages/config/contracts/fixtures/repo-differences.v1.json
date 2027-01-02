@@ -628,6 +628,9 @@
    "messageBus"
   ],
   [
+   "fleetCoordination"
+  ],
+  [
    "scheduler"
   ]
  ]

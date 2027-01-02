@@ -193,6 +193,9 @@ name = "message_bus_notice"
 [[test]]
 name = "fleet_query"
 
+[[test]]
+name = "fleet_command"
+
 # Windows-only
 [[test]]
 name = "windows_borrow"
