@@ -23,7 +23,7 @@ The phase's row in the phase table.
 3. Make `rows_left_open` answer for a list of plans from the caller's record view and one tip. Take both reads as
    arguments or injected functions, so the test counts them. Resolve the tip only when some
    plan needs it. A plan that cannot be read is that plan's failure and does not stop the others.
-4. In `tidy::rows`, drop a row from the remaining plans once it closed, and treat the door's `nothing-to-set` as closed:
+4. In `tidy::rows`, drop a row from the remaining plans only when the door's answer names it in `closed`, and treat the door's `nothing-to-set` as closed:
    neither raises an event.
 5. Move `tidy::rows` and the existing test to the new form and delete the one-plan form.
 

@@ -21,6 +21,8 @@ footprint:
   - apps/fgos/tests/backlog_door_schema.rs
   - apps/fgos/tests/supervision_verbs.rs
   - packages/supervision/rust/src/steps.rs
+  - core/config-standard/cleanup.yaml
+  - core/config-schema/cleanup.schema.yaml
   - docs/platform/supervision/spec.md
   - docs/platform/packaging-distribution/spec.md
   - changelog.d/270102-1618-keeper-disk-step-under-a-minute.md
@@ -145,7 +147,7 @@ impact-analysis: degraded (GitNexus is present but this session has no tool to c
 |---|---|---|---|---|---|
 | 1 | [One process walk for all build directories](phase-01-one-process-walk.md) | - | `packages/process/rust/src/facts.rs`, `packages/process/rust/src/platform/linux.rs`, `packages/process/rust/src/platform/macos.rs`, `packages/process/rust/tests/file_users.rs`, `packages/distribution/rust/src/targets.rs`, `packages/distribution/rust/tests/targets.rs`, `apps/fgos/src/wiring/worktree.rs` | 1 | draft |
 | 2 | [One read for the rows done plans left open](phase-02-one-read-for-plan-rows.md) | - | `apps/fgos/src/wiring/backlog_host.rs`, `apps/fgos/src/wiring/supervision/tidy.rs`, `apps/fgos/tests/backlog_door.rs`, `apps/fgos/tests/backlog_door_schema.rs` | 1 | draft |
-| 3 | [Trim when due, time each part, integrate](phase-03-trim-when-due-and-integrate.md) | 1, 2 | `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/git_housekeeping.rs`, `packages/supervision/rust/src/steps.rs`, `apps/fgos/tests/supervision_verbs.rs`, `docs/platform/supervision/spec.md`, `docs/platform/packaging-distribution/spec.md`, `changelog.d/270102-1618-keeper-disk-step-under-a-minute.md` | 2 | draft |
+| 3 | [Trim when due, time each part, integrate](phase-03-trim-when-due-and-integrate.md) | 1, 2 | `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/git_housekeeping.rs`, `packages/supervision/rust/src/steps.rs`, `apps/fgos/tests/supervision_verbs.rs`, `core/config-standard/cleanup.yaml`, `core/config-schema/cleanup.schema.yaml`, `docs/platform/supervision/spec.md`, `docs/platform/packaging-distribution/spec.md`, `changelog.d/270102-1618-keeper-disk-step-under-a-minute.md` | 2 | draft |
 
 ## Unattended run
 
@@ -200,8 +202,12 @@ built or run; the macOS path was only read.
 | Phase 2 named no command for `backlog_door_schema` | accepted: command added |
 | The disk tests skip inside a sandbox | accepted: phase 3 says the proof is the host verify |
 | The 20 GiB start floor is this project's setting, not the default | accepted: stated in Approach |
-| Phase 3 did not say whether a run below the floor writes the stamp | accepted: it does, when the trim judged the caches |
-| The phase 1 report path is outside its footprint row | rejected: the plan's footprint holds the plan directory, and the lead writes the report |
+| Phase 3 did not say whether a run below the floor writes the stamp | accepted: it does, under the same rule as above the floor |
+| The phase 1 report path is outside its footprint row | accepted: the worker returns the numbers, the lead writes the report |
+| Recheck: some trim answers had no stamp rule | accepted: every answer writes the stamp except a land in progress, phase 3 |
+| Recheck: how "below the floor" is decided in phase 1 was open | accepted: `below_disk_floor(main)`, phase 1 |
+| Recheck: the config doc line of the land budget becomes wrong | accepted: both files added to phase 3 |
+| Recheck: a row could be dropped that did not close | accepted: only a row the door names as closed, phase 2 |
 
 ## Risks and rollback
 

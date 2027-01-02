@@ -30,7 +30,8 @@ The phase's row in the phase table.
 6. In `worktree.rs`, split `run_targets` so the keeper can reap without the trim. The verb `worktree targets --reap`
    keeps its answer, `landTarget` included. In the same way offer the delivered removal without its closing trim; the verb
    `worktree remove` keeps the trim. Phase 3 calls both.
-7. In the trim, search the worktrees for idle builds only when one of their filesystems is below the floor.
+7. In the trim, search the worktrees for idle builds only when `below_disk_floor(main)` says so, decided in
+   `worktree.rs` (it also covers every linked worktree); leave `trim_by_filesystem` unchanged.
 
 ## Cases to prove
 
@@ -46,8 +47,8 @@ The phase's row in the phase table.
 `cargo test -p fgos-process --test all file_users`, `cargo test -p fgos-distribution --test all targets`, and
 `fgos coding test run --base <branch point>`. Pass: all green, no existing assertion weakened.
 
-Then repeat the comparison in the measurement report (0 and 300 extra idle processes, CPU time, two rounds) and write
-the numbers into `reports/`. Pass: 300 extra processes add under 0.5 CPU seconds to one listing.
+Then repeat the comparison in the measurement report (0 and 300 extra idle processes, CPU time, two rounds). The worker
+returns the numbers in its result; the lead writes them into `reports/`. Pass: 300 extra processes add under 0.5 CPU seconds to one listing.
 
 ## Rollback
 
