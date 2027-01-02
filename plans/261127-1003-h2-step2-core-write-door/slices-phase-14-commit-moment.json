@@ -1,0 +1,17 @@
+{
+  "request": "Make the record of the documentation door tell a real commit from a manual run: the pre-commit hook marks its call as the commit moment (plans/261127-1003-h2-step2-core-write-door, phase 14, acceptance criteria 17 and 23).",
+  "slices": [
+    {
+      "id": "hook-marks-commit-moment",
+      "objective": "Fix one defect in the pre-commit hook. `fgos doc check` writes one fgos.doc.write-check record per judged change and marks it `commit` only when its environment holds FGOS_DOC_CHECK_MOMENT=commit (MOMENT_ENV in apps/fgos/src/wiring/doc_check.rs, around line 599 and write_check_records around line 1096); otherwise the record says `manual`. docs/platform/documentation/subcomponents/doc-writer-door/spec.md section 6.6, 'The record', says the hook sets it. It does not and never did: documentationRefusal in .githooks/pre-commit calls hostStdout(bin, ['doc', 'check', '--staged', '--json'], ...) with the plain routeEnv(). So every real commit is recorded as `manual`, and the measurement of criterion 23 of the plan, which counts only `commit` records, would read almost nothing.\n\nDo:\n1. In .githooks/pre-commit, make that one call, and no other host call of the hook, carry FGOS_DOC_CHECK_MOMENT=commit on top of routeEnv(). Prefer one small option on hostStdout over a second way to spawn the host. Do not set it on process.env, so that no other child of the hook inherits it.\n2. In test/e2e/root-file-guard-hook.test.mjs extend the existing proofs; do not add a new test file. In the stub-host test ('Documentation hook asks the host once with the staged scope...') let the stub log the variable and assert that the call carried `commit`. In the built-host test about the edit of 40 words or more, which already looks at what is recorded, also assert that the record's moment is `commit`, if that test reads the record; if it does not, the stub assertion is enough and you say so.\n3. See the new assertion fail on the old hook before you fix it, and report the failing line.\n\nDo not change the Rust side, the spec, the configuration or any other check of the hook. No plan id, phase number or finding label in code comments, test names or the commit message. Never weaken an assertion. No test-only branch in production code. Do not run a --workspace cargo command, a release build or `fgos coding test run`: the lead's gate does. Do not commit and do not land. If the built-host tests skip or cannot run in your sandbox, say which ones and why; the lead runs them outside it.",
+      "writes": [
+        ".githooks/pre-commit",
+        "test/e2e/root-file-guard-hook.test.mjs"
+      ],
+      "verify": "node scripts/run-tests.mjs test/e2e/root-file-guard-hook.test.mjs",
+      "inputs": [
+        "plans/261127-1003-h2-step2-core-write-door/phase-14-turn-the-door-on.md"
+      ]
+    }
+  ]
+}
