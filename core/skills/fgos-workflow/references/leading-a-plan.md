@@ -92,11 +92,11 @@ Through the door, never in the phase table. When a phase's work starts, inline o
 phase file's note, a decision, a corrected brief), never for a status; the head land frame refuses such a land when it
 changes the plan's footprint, its host while it runs, or drops its contract marker.
 
-The plan is `done` only after its last delivery is on main: set it with `fgos backlog set plan:<dir> --status
-done` once every merge-provable core criterion has evidence and is on main, and the plan's `keepOpen` is on main too.
-Then run `fgos backlog checkpoint` yourself, once: it renders the plan `done`, closes the items it cites, writes
-pending widens into `plan.md` and lands them, and a closed row cannot be reopened. If it is refused or cut off, say so
-in your closing report and go on; never loop on it, the next checkpoint by anyone renders the same facts.
+The plan is `done` only after its last delivery is on main. That delivery carries the closing report and
+`status: done` in `plan.md` (with `source` and `keepOpen` as they must close). Then set it, once every merge-provable
+core criterion has evidence: `fgos backlog set plan:<dir> --status done --key <key>`. The rows it cites close in that write (Rule:
+work-item-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json), and a closed row cannot be reopened. On
+a refusal, run the command it names for each row, then set `done` again.
 
 ## Parking
 
@@ -137,7 +137,7 @@ in .fgos/instructions/effective/rules.json).
 | `frame-over-approved` | open the case inside the named ceiling (split the slices if they fit that way). A phase that truly needs more: ask once, `fgos questions ask` at stage `approve-end-state`, ref `plan:<dir>`, five-part form, first option `Approve`, `scope.allows` carrying the whole new `Run frame:` line, and go on with the other phases. Only the owner's own `Approve` raises the ceiling; never answer or record the answer yourself |
 | `resource-recovery-required`, `merge-in-progress` | an earlier run left a sync unfinished in that workspace: `fgos run --resume <that unitRunId> --abort-sync --worktree <path>` takes it off (no worker starts), then run again |
 | `lead-run-outside-case` | the run writes and names no case: open the phase's case and run it again with `--case <caseId> --activity <a>` |
-| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos ticket wait <id>`, then retry the run; otherwise ask the owner in the five-part form (`../../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
+| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos ticket wait <id>`, then retry the run; otherwise ask the owner in the five-part form (`../../_shared/owner-communication.md#decision-question`). The widen is a fact of the plan, read on every machine at once; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `widen-breaks-plan` | the widen would give a phase a blocking resource finding, usually one path in two phases of the same wave: widen the phase that owns the path, or order the two phases, then widen again; never retry the same widen |
 | `pending-widen-not-found` | a `--withdraw` named a path that is not pending in that phase; read the pending paths with `fgos supervisor footprint <dir> --json` and name only those |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen`; a change beyond approved acceptance criteria goes to the owner in the five-part form |
@@ -166,8 +166,7 @@ directory, named with `fgos convention path --kind report`.
 
 A repeatable fact you learned that must not be lost is a backlog row, and you open it yourself with
 `fgos backlog add --input -` (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`; the door mints the
-id, stamps `createdBy` from your own Identity and leaves the row's file pending until the next `fgos backlog
-checkpoint`). `fgos session write` on `plans/backlog/*` edits a row's prose, never a fact; a row's facts are
-`fgos backlog set|link`, and the link to the work it came out of is written in the same breath:
+id, stamps `createdBy` from your own Identity and records the row with its text). A row's text and facts are
+changed with `fgos backlog set|link`, and the link to the work it came out of is written in the same breath:
 `fgos backlog link <new id> --discovered-from <the row the plan answers>`. Mail the secretary only for a row that needs
 the owner's own wording.

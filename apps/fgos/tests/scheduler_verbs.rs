@@ -248,6 +248,33 @@ fn the_job_table_lists_the_measure_job_every_minute_and_switched_on() {
     assert_eq!(measure["enabled"], true, "{listed}");
 }
 
+// No other test reads the shipped built-in table for the backlog print job, and it proves the two keys of its config
+// section are the ones the row reads.
+#[test]
+fn the_job_table_lists_the_backlog_print_job_every_four_hours_until_switched_off() {
+    let scene = Scene::new("print");
+    let job = || {
+        let listed = scene.data(&["scheduler", "jobs", "--json"]);
+        listed["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|job| job["name"] == "backlog-print")
+            .unwrap_or_else(|| panic!("backlog-print not listed: {listed}"))
+            .clone()
+    };
+
+    assert_eq!(job()["intervalSec"], 14400);
+    assert_eq!(job()["enabled"], true);
+
+    fs::write(
+        scene.project().join(".fgos/config.yaml"),
+        "backlog:\n  print:\n    enabled: false\n",
+    )
+    .unwrap();
+    assert_eq!(job()["enabled"], false);
+}
+
 // No other test proves the scheduler lists a backlog row's `notBefore` as a due entry: the pulse rules are owned by
 // `packages/scheduler/rust/tests`, and the supervision test owns the question deadline. This proves the host reads
 // the work-item record, raises one `due` event for a row whose `notBefore` has passed, answers a repeat as a

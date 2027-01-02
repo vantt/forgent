@@ -205,7 +205,8 @@ type PublishesWrite = Box<dyn Fn(&Path, &str) -> Result<String, PublishRefusal> 
 type SavesCommit =
     Box<dyn Fn(&Path, &[String], &str) -> Result<Value, PublishRefusal> + Send + Sync>;
 
-pub use crate::route::{CatchUpRefusal, PublishRefusal, SaveBy, WritePublisher};
+use crate::route::RefusesWriteFn;
+pub use crate::route::{CatchUpRefusal, PathRefusal, PublishRefusal, SaveBy, WritePublisher};
 
 /// How a busy head verb waits on its ticket: the one ceiling, the backoff between attempts and the clock both read.
 /// A parameter of [`Config`] so a test drives expiry and the schedule without waiting; production uses
@@ -313,6 +314,8 @@ pub struct HeadRequests {
     /// The reasons of the refusals already raised as incidents for this attempt, so a head that repeats a refused
     /// act raises it once.
     raised: Arc<Mutex<BTreeSet<String>>>,
+    /// [`WRITE_VERB`], before the grant check: why the host lets no head write a plain relative path of `cwd`.
+    refuses_write: Arc<RefusesWriteFn>,
 }
 
 impl HeadRequests {
@@ -328,6 +331,13 @@ impl HeadRequests {
         self
     }
 
+    /// Install the host's question about paths no head may write before polling begins. Without it the host refuses
+    /// none.
+    pub fn with_write_refusal(mut self, port: Arc<RefusesWriteFn>) -> Self {
+        self.refuses_write = port;
+        self
+    }
+
     fn with_gate(cfg: Config, gate: Arc<Mutex<Option<HeadRef>>>) -> HeadRequests {
         HeadRequests {
             cfg: Arc::new(cfg),
@@ -336,6 +346,7 @@ impl HeadRequests {
             connections: Arc::new(AtomicUsize::new(0)),
             gate,
             raised: Arc::new(Mutex::new(BTreeSet::new())),
+            refuses_write: Arc::new(|_, _| None),
         }
     }
 
@@ -524,7 +535,7 @@ impl HeadRequests {
         };
         Ok(Some((
             PathBuf::from(path),
-            HeadRequests::with_gate(cfg, gate),
+            HeadRequests::with_gate(cfg, gate).with_write_refusal(publisher.refuses_write.clone()),
         )))
     }
 
@@ -535,15 +546,16 @@ impl HeadRequests {
                 self.connections.fetch_sub(1, Ordering::SeqCst);
                 continue;
             }
-            let (cfg, busy, large, connections, raised) = (
+            let (cfg, busy, large, connections, raised, refuses_write) = (
                 self.cfg.clone(),
                 self.busy.clone(),
                 self.large.clone(),
                 self.connections.clone(),
                 self.raised.clone(),
+                self.refuses_write.clone(),
             );
             std::thread::spawn(move || {
-                serve(&cfg, &busy, &large, &raised, stream);
+                serve(&cfg, &busy, &large, &raised, &refuses_write, stream);
                 connections.fetch_sub(1, Ordering::SeqCst);
             });
         }
@@ -885,10 +897,13 @@ impl Change<'_> {
 
 /// [`WRITE_VERB`], the checks: `args` is `{path, content}` or `{path, line, at}` (`at` is `top` or `bottom`, `line` one
 /// non-empty line) and optionally `base`, all strings and `base` a blob id (`bad-args`), the path
-/// is plain and relative (`path-invalid`) and named exactly by an entry of `writes` (`path-not-granted`). Returns the
-/// path, the change and the base (the git blob id of the content the writer read) when given.
+/// is plain and relative (`path-invalid`), the host lets a head write it (`host_refuses`, asked only about a plain
+/// relative path and before the grant, refused with the host's own code) and it is named exactly by an entry of
+/// `writes` (`path-not-granted`). Returns the path, the change and the base (the git blob id of the content the writer
+/// read) when given.
 pub fn granted_write<'a>(
     writes: &[String],
+    host_refuses: impl FnOnce(&str) -> Option<PathRefusal>,
     args: &'a Value,
 ) -> Result<(&'a str, Change<'a>, Option<&'a str>), WriteRefusal> {
     let bad = || {
@@ -941,6 +956,9 @@ pub fn granted_write<'a>(
     };
     if !plain_relative(rel) {
         return Err(write_refused("path-invalid", None));
+    }
+    if let Some(why) = host_refuses(rel) {
+        return Err(write_refused(why.code, why.detail));
     }
     if !writes.iter().any(|granted| names_grant(granted, rel)) {
         return Err(write_refused("path-not-granted", None));
@@ -1042,6 +1060,7 @@ fn open_granted(
 /// publish refusal is a reply that names it beside the bytes written, not a refusal of the request.
 fn write_and_publish(
     cfg: &Config,
+    refuses_write: &RefusesWriteFn,
     args: &Value,
     expected_base: &mut Option<Option<String>>,
 ) -> Outcome {
@@ -1049,7 +1068,8 @@ fn write_and_publish(
         code: why.code,
         detail: why.detail,
     };
-    let (rel, change, base) = match granted_write(&cfg.writes, args) {
+    let host_refuses = |rel: &str| refuses_write(&cfg.cwd, rel);
+    let (rel, change, base) = match granted_write(&cfg.writes, host_refuses, args) {
         Ok(granted) => granted,
         Err(why) => return refuse_with(why),
     };
@@ -1546,6 +1566,7 @@ fn serve(
     busy: &Arc<AtomicBool>,
     large: &AtomicBool,
     raised: &Mutex<BTreeSet<String>>,
+    refuses_write: &Arc<RefusesWriteFn>,
     mut stream: UnixStream,
 ) {
     let _ = stream.set_nonblocking(false);
@@ -1563,7 +1584,7 @@ fn serve(
         match read_request(&mut reader, large) {
             // The large slot, when this request holds it, is kept until the verb is done.
             Ok((request, _large)) => {
-                let outcome = decide(cfg, busy, &request, peer_pid);
+                let outcome = decide(cfg, busy, refuses_write, &request, peer_pid);
                 (Ok(request), outcome)
             }
             Err(Unread::Busy) => (Err(None), refused("busy")),
@@ -1996,6 +2017,7 @@ impl<'de> serde::de::Visitor<'de> for Bounded<'_> {
 fn decide(
     cfg: &Arc<Config>,
     busy: &Arc<AtomicBool>,
+    refuses_write: &Arc<RefusesWriteFn>,
     request: &Request,
     peer: Option<u32>,
 ) -> Outcome {
@@ -2090,11 +2112,12 @@ fn decide(
     }
     if request.verb == WRITE_VERB {
         let mut expected_base = None;
-        let outcome = write_and_publish(cfg, &request.args, &mut expected_base);
+        let refuses_write = refuses_write.clone();
+        let outcome = write_and_publish(cfg, &*refuses_write, &request.args, &mut expected_base);
         // The retry thread never contends with its own caller's slot.
         drop(_busy);
         return wait_busy(cfg, busy, request, outcome, move |cfg, request| {
-            write_and_publish(cfg, &request.args, &mut expected_base)
+            write_and_publish(cfg, &*refuses_write, &request.args, &mut expected_base)
         });
     }
     if request.verb == SAVE_VERB {

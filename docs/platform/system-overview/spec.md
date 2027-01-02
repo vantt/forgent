@@ -321,7 +321,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | related refs, context refs, document refs | `work-item` | `docs/platform/work-state/spec.md` |
 | human gates on an item | `work-item` | `docs/platform/work-state/spec.md` |
 | plan and discussion claim facts and the `fgos backlog claim` verb | `work-item` | `docs/platform/work-state/spec.md` |
-| the checkpoint: reverse load, render and landing of its own files (`fgos backlog checkpoint`) | `work-item` | `docs/platform/work-state/spec.md` |
+| the print: the record printed to its own files and landed (`fgos backlog print`) | `work-item` | `docs/platform/work-state/spec.md` |
 | the read-only Work observation source over the project stream's Work events | `work-item` | `docs/platform/work-state/spec.md` |
 | workflow guide and case ledger | `workflow` | `docs/platform/workflow/spec.md` |
 | admission port implementation | `workflow` | `docs/platform/workflow/spec.md` |

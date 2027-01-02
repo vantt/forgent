@@ -4,7 +4,7 @@
 //! plan's own `plans/<dir>/` and outside the generated files (`verify.regenerate.files`); a formatter glob there
 //! (`<dir>/**/*.rs`) rewrites hand-written sources, so it exempts none. Pure over the plan text and what the caller
 //! read (the generated files, what the project holds at a path): it makes no host call, because the backlog
-//! checkpoint asks it while holding the work-item write lock.
+//! door may ask it while holding the work-item write lock.
 
 use super::read::{
     authority_map_lines, cells, model_row_tokens, phase_table, table_and_prose, unattended_run,

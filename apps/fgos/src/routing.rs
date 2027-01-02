@@ -575,6 +575,11 @@ fn window_call<R: std::io::Read>(
         args = serde_json::json!({ "argv": argv, "stdin": body });
         refuse_over_frame_cap(frame, &args)?;
     }
+    if frame == FGOS_FRAME && is_text_command(&argv) {
+        // The text of a row comes on the caller's stdin, never as an argument, so it is read here and sent whole.
+        args = serde_json::json!({ "argv": argv, "stdin": row_text_from_stdin(stdin)? });
+        refuse_over_frame_cap(frame, &args)?;
+    }
     Ok(ConfinedCall { verb: frame, args })
 }
 
@@ -594,6 +599,41 @@ fn refuse_over_frame_cap(frame: &str, args: &serde_json::Value) -> Result<(), St
         ));
     }
     Ok(())
+}
+
+#[cfg(any(unix, test))]
+/// Whether `argv` is a text command of `backlog set`.
+fn is_text_command(argv: &[String]) -> bool {
+    argv.len() > 2
+        && argv[0] == "backlog"
+        && argv[1] == "set"
+        && argv.iter().any(|word| {
+            ["--append-note", "--replace", "--rewrite"]
+                .iter()
+                .any(|flag| {
+                    word.strip_prefix(flag)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+                })
+        })
+}
+
+#[cfg(any(unix, test))]
+/// The text of a row command from the caller's stdin, at most the bytes a request frame holds.
+fn row_text_from_stdin<R: std::io::Read>(stdin: &mut R) -> Result<String, String> {
+    use fgos_run_supervisor::go_channel::MAX_FRAME_BYTES;
+    use std::io::Read;
+    let refuse = |why: String| format!("bad-args: backlog set: {why}");
+    let mut bytes = Vec::new();
+    stdin
+        .take(MAX_FRAME_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| refuse(format!("cannot read stdin: {e}")))?;
+    if bytes.len() > MAX_FRAME_BYTES {
+        return Err(format!(
+            "request-too-large: the text is over the {MAX_FRAME_BYTES} bytes a request frame holds"
+        ));
+    }
+    String::from_utf8(bytes).map_err(|e| refuse(format!("the text is not UTF-8: {e}")))
 }
 
 #[cfg(any(unix, test))]
@@ -2004,6 +2044,31 @@ mod confined_tests {
             .unwrap()
             .unwrap_err();
         assert!(err.contains("over 65536 bytes"), "{err}");
+    }
+
+    // No other test reads a row command's text in the client: `backlog add` names an input, these read stdin alone.
+    #[test]
+    fn a_confined_text_command_of_a_row_sends_the_text_of_its_stdin_whole() {
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        let text = "`x` $y\n```\n# z\n```\n";
+        for words in [
+            &["backlog", "set", "p-1", "--append-note"][..],
+            &["backlog", "set", "p-1", "--rewrite", "why"][..],
+            &["backlog", "set", "p-1", "--replace=notes"][..],
+        ] {
+            let call = confined_head_call_with_reader(&os(words), true, &mut {
+                std::io::Cursor::new(text.as_bytes().to_vec())
+            })
+            .unwrap()
+            .unwrap();
+            assert_eq!(call.args["argv"], json!(words));
+            assert_eq!(call.args["stdin"], text, "{words:?}");
+        }
+        let status = &["backlog", "set", "p-1", "--status", "todo"];
+        let call = confined_head_call_with_reader(&os(status), true, &mut std::io::empty())
+            .unwrap()
+            .unwrap();
+        assert!(call.args.get("stdin").is_none(), "{}", call.args);
     }
 
     #[test]

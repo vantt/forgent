@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::event::Event;
 use super::refusal::Refusal;
+use super::text::{item_of, TextRow};
 use super::view::{same_artifact, short_address, View};
 use crate::query::is_resolved;
 
@@ -33,6 +34,23 @@ struct Counts {
 struct Target {
     version: String,
     keys: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    appended: Vec<String>,
+}
+
+/// Puts a kept target row into the view as a fold from zero holds it: no entry for what it has none of.
+fn hold_target(view: &mut View, target: &str, kept: Target) {
+    if !kept.version.is_empty() {
+        view.versions.insert(target.to_owned(), kept.version);
+    }
+    if !kept.keys.is_empty() {
+        view.keys
+            .insert(target.to_owned(), kept.keys.into_iter().collect());
+    }
+    if !kept.appended.is_empty() {
+        view.appended_keys
+            .insert(target.to_owned(), kept.appended.into_iter().collect());
+    }
 }
 
 const COUNTS: &str = "n";
@@ -72,6 +90,24 @@ pub fn unreadable_row(id: &str, detail: &str) -> KeptRow {
     }
 }
 
+/// The row of the text fold `event` changes, given the rows kept so far through `load`: one row per item, under
+/// its id. `None` for an event of a plan or a discussion, or one that leaves the row as it was.
+pub fn apply_text_kept(
+    load: &mut dyn FnMut(&str) -> Result<Option<Value>, Refusal>,
+    event: &Event,
+) -> Result<Option<KeptRow>, Refusal> {
+    let Some(id) = item_of(event) else {
+        return Ok(None);
+    };
+    let before: Option<TextRow> = load(id)?.map(read).transpose()?;
+    let mut row = before.clone().unwrap_or_default();
+    row.apply(event);
+    if before.as_ref() == Some(&row) {
+        return Ok(None);
+    }
+    plain(id.to_owned(), "text", &row).map(Some)
+}
+
 /// The rows `event` changes, given the rows kept so far through `load`.
 pub fn apply_kept(
     load: &mut dyn FnMut(&str) -> Result<Option<Value>, Refusal>,
@@ -104,10 +140,7 @@ pub fn apply_kept(
         }
     }
     if let Some(value) = load(&format!("t:{target}"))? {
-        let kept: Target = read(value)?;
-        view.versions.insert(target.to_owned(), kept.version);
-        view.keys
-            .insert(target.to_owned(), kept.keys.into_iter().collect());
+        hold_target(&mut view, target, read(value)?);
     }
     let before = view.clone();
     view.apply_converging(1, event);
@@ -142,16 +175,16 @@ pub fn apply_kept(
             rows.push(plain(format!("{FORMS}{short}"), "forms", &known)?);
         }
     }
-    if view.version(target) != before.version(target) {
+    if view.version(target) != before.version(target)
+        || view.appended_keys.get(target) != before.appended_keys.get(target)
+    {
+        let held = |keys: &BTreeMap<String, BTreeSet<String>>| {
+            keys.get(target).into_iter().flatten().cloned().collect()
+        };
         let kept = Target {
             version: view.version(target).to_owned(),
-            keys: view
-                .keys
-                .get(target)
-                .into_iter()
-                .flatten()
-                .cloned()
-                .collect(),
+            keys: held(&view.keys),
+            appended: held(&view.appended_keys),
         };
         rows.push(plain(format!("t:{target}"), "target", &kept)?);
     }
@@ -179,10 +212,7 @@ pub fn view_from_rows(rows: impl IntoIterator<Item = (String, Value)>) -> Result
         } else if let Some(address) = key.strip_prefix("a:") {
             view.artifacts.insert(address.to_owned(), read(value)?);
         } else if let Some(target) = key.strip_prefix("t:") {
-            let kept: Target = read(value)?;
-            view.versions.insert(target.to_owned(), kept.version);
-            view.keys
-                .insert(target.to_owned(), kept.keys.into_iter().collect());
+            hold_target(&mut view, target, read(value)?);
         } else if key.starts_with("d:") {
             view.deviations.push(read(value)?);
         } else if key.starts_with("s:") {

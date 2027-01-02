@@ -26,8 +26,19 @@ fn contract_refusals() -> Vec<Value> {
 
 #[test]
 fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_the_doors() {
-    // The door decides these from the claim ref on origin and from reverse load, outside the model.
-    const DOOR_OWNED: [&str; 15] = [
+    // The door decides these from the claim ref on origin, from reverse load and from the plan on the trunk, outside
+    // the model.
+    const DOOR_OWNED: [&str; 25] = [
+        "row-file-broken",
+        "text-ambiguous",
+        "text-empty",
+        "text-moved",
+        "text-unclosed-fence",
+        "plan-keep-open-invalid",
+        "plan-not-on-trunk",
+        "plan-rows-not-closable",
+        "plan-source-invalid",
+        "trunk-unreadable",
         "both-sides-changed",
         "claim-lost",
         "held-claimed",

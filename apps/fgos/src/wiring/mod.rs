@@ -7,10 +7,12 @@ pub mod allocator;
 #[allow(dead_code)]
 pub mod allocator_seat;
 pub mod attempt_step;
-pub mod backlog_checkpoint;
 #[allow(dead_code)]
 pub mod backlog_door;
 pub mod backlog_host;
+// Only its tests reach the print until the verb does.
+#[allow(dead_code)]
+pub mod backlog_print;
 pub mod branch_refresh;
 pub mod broad_root;
 pub mod can_i;
@@ -94,6 +96,8 @@ pub mod questions_hook;
 #[cfg(not(unix))]
 #[path = "questions_hook_unsupported.rs"]
 pub mod questions_hook;
+#[cfg(all(test, unix))]
+mod record_fixture;
 pub mod resource_check;
 pub mod run;
 pub mod run_dirs;

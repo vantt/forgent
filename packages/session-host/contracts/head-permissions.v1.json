@@ -50,7 +50,7 @@
         { "prefix": "backlog link", "decision": "allow" },
         { "prefix": "backlog import", "decision": "allow" },
         { "prefix": "backlog claim", "decision": "allow" },
-        { "prefix": "backlog checkpoint", "decision": "ask" },
+        { "prefix": "backlog print", "decision": "deny" },
         { "prefix": "backlog show", "decision": "allow", "read": true },
         { "prefix": "backlog query", "decision": "allow", "read": true },
         { "prefix": "activate", "decision": "deny" },
@@ -61,14 +61,13 @@
     },
     "lead": {
       "inherits": "head",
-      "writes": ["plans/backlog/*"],
+      "writes": [],
       "mailbox": false,
       "peers": false,
       "worktree": { "dir": "{dir}-plan", "branch": "{slug}/plan" },
       "buildTarget": true,
       "rules": [
         { "prefix": "session write", "decision": "allow", "policy": "native" },
-        { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "session save", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore", "release-requested"] } },
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
@@ -90,12 +89,11 @@
     },
     "planner": {
       "inherits": "head",
-      "writes": ["plans", "plans/backlog/*"],
+      "writes": ["plans"],
       "mailbox": false,
       "peers": false,
       "rules": [
         { "prefix": "session write", "decision": "allow", "policy": "native" },
-        { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
         { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
@@ -104,13 +102,12 @@
     },
     "shaper": {
       "inherits": "head",
-      "writes": ["plans/discussions", "plans/backlog/*"],
+      "writes": ["plans/discussions"],
       "worktree": { "dir": "{dir}", "branch": "discussion/{dir}", "session": true },
       "mailbox": true,
       "peers": false,
       "rules": [
         { "prefix": "session write", "decision": "allow", "policy": "native" },
-        { "prefix": "backlog checkpoint", "decision": "allow" },
         { "prefix": "mailbox send", "decision": "allow" },
         { "prefix": "identity mint discussion", "decision": "allow" },
         { "prefix": "session save", "decision": "allow", "policy": "native" },
@@ -156,7 +153,7 @@
     },
     "supervisor": {
       "inherits": "head",
-      "writes": ["plans", "plans/backlog/*", "plans/261017-1313-fgos-platform-program-board/log.md"],
+      "writes": ["plans", "plans/261017-1313-fgos-platform-program-board/log.md"],
       "mailbox": true,
       "peers": true,
       "rules": [
@@ -168,7 +165,7 @@
         { "prefix": "land --catch-up", "decision": "allow", "refuseFlags": ["--branch", "--paths", "--message", "--footprint", "--target", "--squash"] },
         { "prefix": "ticket", "decision": "allow", "policy": "node" },
         { "prefix": "store declare-lost", "decision": "allow" },
-        { "prefix": "backlog checkpoint", "decision": "allow" },
+        { "prefix": "backlog print", "decision": "allow" },
         { "prefix": "release run", "decision": "allow", "policy": "native" },
         { "prefix": "supervisor plans", "decision": "allow", "read": true },
         { "prefix": "supervisor board", "decision": "allow", "read": true },
@@ -197,7 +194,7 @@
     },
     "secretary": {
       "inherits": "supervisor",
-      "writes": ["plans", "plans/backlog/*"],
+      "writes": ["plans"],
       "mailbox": true,
       "peers": true,
       "rules": [

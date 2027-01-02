@@ -67,7 +67,7 @@
     {"verb":"backlog","argv":["link","p-1","--parent","p-2"],"mutates":true,"storeChild":false},
     {"verb":"backlog","argv":["claim","p-1","--holder","lead"],"mutates":true,"storeChild":false},
     {"verb":"backlog","argv":["import","plans/backlog/p-1-x.md"],"mutates":true,"storeChild":false},
-    {"verb":"backlog","argv":["checkpoint"],"mutates":true,"storeChild":false},
+    {"verb":"backlog","argv":["print"],"mutates":true,"storeChild":false},
     {"verb":"backlog","argv":["show","p-1"],"mutates":false,"storeChild":false},
     {"verb":"backlog","argv":["query","ready"],"mutates":false,"storeChild":false},
     {"verb":"gate","argv":["check","tsk-1","--gate","contextApprove"],"mutates":true,"storeChild":false},

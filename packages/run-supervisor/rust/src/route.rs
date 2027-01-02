@@ -35,6 +35,16 @@ pub enum CatchUpRefusal {
     Refused(PublishRefusal),
 }
 
+/// Why no head may write a path, as the host says it: the reply's own code and the detail that says what to do
+/// instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathRefusal {
+    pub code: &'static str,
+    pub detail: String,
+}
+
+/// The host's question of [`WritePublisher::refuses_write`].
+pub type RefusesWriteFn = dyn Fn(&Path, &str) -> Option<PathRefusal> + Send + Sync;
 type CatchUpFn = dyn Fn(&Path, &str) -> Result<(), CatchUpRefusal> + Send + Sync;
 type PathCleanFn = dyn Fn(&Path, &str) -> Result<bool, PublishRefusal> + Send + Sync;
 type PathOidFn = dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync;
@@ -55,6 +65,8 @@ pub struct SaveBy<'a> {
 
 /// The port a head's `session write` is published through, filled by the composition root (`apps/fgos`) with the
 /// paths land and handed to [`main`] as a parameter. This crate commits, fetches and pushes nothing itself.
+/// - `refuses_write(root, path)`: whether the host lets no head write the plain relative `path`, and why. Asked before
+///   the head's grant, so every head gets the same answer.
 /// - `catch_up(root, writer)`: fast-forward the main checkout of `root` to its remote tip, before anything is written.
 /// - `path_clean(root, path)`: `path` has no uncommitted change in that main checkout.
 /// - `path_oid(root, path)`: the git blob id of the content `path` has in that main checkout, read through the Git port.
@@ -64,6 +76,7 @@ pub struct SaveBy<'a> {
 ///   `{commit, paths}`, with `merged` for a merge the save concluded and `refresh` for what the trunk came to.
 #[derive(Clone)]
 pub struct WritePublisher {
+    pub refuses_write: Arc<RefusesWriteFn>,
     pub catch_up: Arc<CatchUpFn>,
     pub path_clean: Arc<PathCleanFn>,
     pub path_oid: Arc<PathOidFn>,
@@ -301,6 +314,7 @@ mod tests {
             detail: String::new(),
         };
         let publisher = WritePublisher {
+            refuses_write: Arc::new(|_, _| None),
             catch_up: Arc::new({
                 let unused = unused.clone();
                 move |_, _| Err(CatchUpRefusal::Refused(unused.clone()))

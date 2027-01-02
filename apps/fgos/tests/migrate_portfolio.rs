@@ -84,6 +84,7 @@ fn run(root: &Path, dry_run: bool) -> migrate::MigrateReport {
     migrate_portfolio(&MigrateRequest {
         root: root.to_path_buf(),
         dry_run,
+        recorded: Default::default(),
     })
     .unwrap()
 }
@@ -334,6 +335,7 @@ fn a_line_that_looks_like_an_item_but_is_not_read_refuses_before_any_write() {
     let error = migrate_portfolio(&MigrateRequest {
         root: root.clone(),
         dry_run: false,
+        recorded: Default::default(),
     })
     .unwrap_err();
     assert!(error.to_string().contains("unparsed-line"), "{error}");

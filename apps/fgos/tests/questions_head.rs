@@ -633,6 +633,7 @@ impl ServedSupervisor {
         });
         fs::write(run_dir.join("envelope.json"), envelope.to_string()).unwrap();
         let publisher = WritePublisher {
+            refuses_write: Arc::new(|_, _| unreachable!("no session write here")),
             catch_up: Arc::new(|_, _| unreachable!("no session write here")),
             path_clean: Arc::new(|_, _| unreachable!("no session write here")),
             path_oid: Arc::new(|_, _| unreachable!("no session write here")),

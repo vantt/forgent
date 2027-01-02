@@ -473,7 +473,7 @@
     - "related refs, context refs, document refs"
     - "human gates on an item"
     - "plan and discussion claim facts and the `fgos backlog claim` verb"
-    - "the checkpoint: reverse load, render and landing of its own files (`fgos backlog checkpoint`)"
+    - "the print: the record printed to its own files and landed (`fgos backlog print`)"
     - "the read-only Work observation source over the project stream's Work events"
   mustNotOwn:
     - "Work's frozen runner claim and return"

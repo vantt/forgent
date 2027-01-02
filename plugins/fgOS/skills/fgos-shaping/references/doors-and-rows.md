@@ -12,9 +12,7 @@ For a shaper.
 - A gap the discussion exposes (something real that must not be lost and is not this design) becomes a backlog row
   you open yourself with `fgos backlog add --input -` (supervision spec §4.3): one JSON object on stdin carrying
   `title`, `why`, `doneWhen`, `notes` and `area` (no `priority`: P1-P3 are retired); the door mints the id, stamps `created` and `createdBy`
-  from your own Identity and leaves the row's file pending until the next `fgos backlog checkpoint` renders and lands
-  it with the index.
-  Never open a row with `fgos session write`, which edits a row's prose only, and never edit the index
-  `plans/backlog.md`. A row you keep as the discussion's source is named with `fgos backlog link <id> --source
+  from your own Identity and records the row with its text; there is no file to write or land (Rule: work-item-door, in
+  AGENTS.md; set in .fgos/instructions/effective/rules.json). A row you keep as the discussion's source is named with `fgos backlog link <id> --source
   discussion:<ds-id>`. Mail the secretary only for a row
   that needs the owner's own wording.

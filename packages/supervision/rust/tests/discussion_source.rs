@@ -466,7 +466,7 @@ fn a_planner_claim_commit_after_the_settling_commit_gives_no_record() {
     let settled =
         "---\nid: ds-aaaaaaaaaa\ntitle: d1\nstatus: settled\n---\n\ndiscussion: settled\n\nbody\n";
     commit_file(&repo, D1, settled, "2026-11-02T00:00:00Z");
-    // What the checkpoint render writes for a claimed discussion: `planner` and `host` beside the status.
+    // The file of a claimed discussion as an earlier release rendered it: `planner` and `host` beside the status.
     let claimed = "---\nid: ds-aaaaaaaaaa\ntitle: d1\nstatus: settled\nplanner: head:planner-d1\nhost: fg-box-abc123\n---\n\ndiscussion: settled\n\nbody\n";
     commit_file(&repo, D1, claimed, "2026-11-03T00:00:00Z");
     let records = f.source(&repo).records(&Window::default()).unwrap();

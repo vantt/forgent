@@ -6,8 +6,8 @@
 //! are owned by `packages/git/rust/tests/land.rs`; one pass-through proof lives here.
 use fgos_git::{GitDriver, RemoteGrant, RepoHandle, ResolveRepo};
 use fgos_land::land::{
-    catch_up, catch_up_if_behind, land, land_paths_held, land_with, sync_held, with_target_slot,
-    ConsentRefusal, LandCommand, LandHooks, LandOutcome, LandPorts, TrunkChange,
+    catch_up, catch_up_if_behind, land, land_with, ConsentRefusal, LandCommand, LandHooks,
+    LandOutcome, LandPorts, TrunkChange,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -433,6 +433,61 @@ fn a_publish_that_fails_after_the_push_answers_delivered_and_names_the_recovery_
     assert_eq!(f.local_tip(), candidate);
     assert_eq!(f.remote_tip(), candidate, "nothing was pushed again");
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+}
+
+/// The `leave_local_behind` option of a branch land: delivered at origin, nothing local moved and nothing left
+/// open. Without it the same branch shape is published as before.
+#[test]
+fn a_land_that_leaves_the_local_target_behind_ends_once_origin_holds_the_commit() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let before = f.local_tip();
+    let index = git(&f.main, &["ls-files", "--stage"]);
+    let out = f
+        .land(&LandCommand {
+            leave_local_behind: true,
+            squash: true,
+            ..branch("topic")
+        })
+        .unwrap();
+
+    let candidate = f.remote_tip();
+    assert_ne!(candidate, before);
+    assert_eq!(out.main_sha, candidate);
+    assert_eq!(out.landed_paths, vec!["a".to_string()]);
+    assert_eq!(out.checkout_warning, None);
+    assert_eq!(out.push_record_warning, None);
+    assert_eq!(f.local_tip(), before);
+    assert_eq!(git(&f.main, &["ls-files", "--stage"]), index);
+    assert_eq!(git(&f.main, &["status", "--porcelain", "-uno"]), "");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "base\n");
+    assert_eq!(pins(&f), "", "no operation stays pending");
+    assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
+    // The local target does not contain it, so the branch is the caller's to delete.
+    assert_eq!(out.branch_deleted, None);
+    assert!(out.branch_kept.is_some());
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+
+    // Still behind, a second such land does not catch up: it refuses and moves neither side.
+    f.topic("next", &[("b", "incoming\n")]);
+    let refusal = f
+        .land(&LandCommand {
+            leave_local_behind: true,
+            squash: true,
+            ..branch("next")
+        })
+        .unwrap_err();
+    assert_eq!(refusal.code, "land-target-behind", "{}", refusal.detail);
+    assert_eq!(f.local_tip(), before);
+    assert_eq!(f.remote_tip(), candidate);
+    assert_eq!(git(&f.main, &["status", "--porcelain", "-uno"]), "");
+
+    let out = f.land(&branch("next")).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    assert_eq!(fs::read_to_string(f.main.join("b")).unwrap(), "incoming\n");
+    assert!(out.branch_deleted.is_some(), "{:?}", out.branch_kept);
 }
 
 #[test]
@@ -1055,7 +1110,7 @@ fn a_git_refusal_passes_through_with_its_own_code() {
 }
 
 /// The pass-through above reads only the code; a Git deadline also names the land step it arose in and the Git
-/// command that ran out of time with its times, which `fgos backlog checkpoint` forwards in its own detail. The
+/// command that ran out of time with its times, which `fgos backlog print` forwards in its own detail. The
 /// stalled call is the sync's ancestry read (`merge-base`), a plumbing read with the driver's 30 s deadline.
 #[test]
 fn a_git_call_out_of_time_in_the_sync_refuses_at_step_sync_naming_the_command_and_its_times() {
@@ -2624,11 +2679,7 @@ fn a_branch_land_deletes_a_fully_merged_branch_and_reports_one_with_commits_not_
 
 // ---- Gates run outside the merge slot ----
 
-// ---- the portfolio checkpoint ------------------------------------------------------------------------------------
-//
-// The land's side of the checkpoint: what it hands the port, what it commits from the answer, what it settles. The
-// reverse load, the render and the owner question are the composition root's, proven in
-// `apps/fgos/tests/session_write_publish.rs` over the real record.
+// ---- Bases behind the target --------------------------------------------------------------------------------------
 
 /// Commits `files` on the trunk and pushes them, so the branch a test starts next has them in its base.
 fn seed(f: &Fixture, files: &[(&str, &str)]) {
@@ -2780,36 +2831,4 @@ fn a_branch_land_lands_while_main_holds_an_invalid_plan_and_an_unknown_item_stat
     fs::write(f.main.join(PLAN_PATH), plan_text(&["docs/**"])).unwrap();
     let out = f.land(&paths(&[PLAN_PATH])).unwrap();
     assert_eq!(out.main_sha, f.remote_tip());
-}
-
-// Why no existing test proves it: `with_target_slot` and `land_paths_held` are the client door that writes its own
-// files under the slot and lands them in one serialised step; the slot stays held across the land and is freed
-// only when the client's closure returns.
-#[test]
-fn a_paths_land_held_under_a_client_s_slot_commits_and_releases_nothing_early() {
-    let f = Fixture::new();
-    f.move_remote("c", "moved\n");
-    let name = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
-    let env = &f.env;
-    let busy = || env.driver.acquire_merge_slot(&env.repo, &name, 0).is_err();
-    let next = || format!("held-{}", f.ids.fetch_add(1, Ordering::Relaxed));
-    let ports = ports(env, &next, 30_000);
-    let out = with_target_slot(&ports, Some("trunk"), 30_000, |held| {
-        assert_eq!(held.target(), "trunk");
-        assert!(busy(), "the slot is held");
-        sync_held(&ports, held).unwrap();
-        assert_eq!(f.local_tip(), f.remote_tip(), "synced under the slot");
-        fs::write(f.main.join("a"), "client\n").unwrap();
-        let out = land_paths_held(&paths(&["a"]), &ports, held).unwrap();
-        assert!(busy(), "the land did not free the client's slot");
-        let refusal = land_paths_held(&branch("topic"), &ports, held).unwrap_err();
-        assert_eq!(refusal.code, "land-request-invalid");
-        out
-    })
-    .unwrap();
-    assert!(!busy(), "the slot is freed when the closure returns");
-    assert_eq!(out.main_sha, f.remote_tip());
-    assert_eq!(out.landed_paths, vec!["a".to_string()]);
-    assert_eq!(git(&f.remote, &["show", "trunk:a"]), "client");
-    assert_eq!(git(&f.remote, &["show", "trunk:c"]), "moved");
 }

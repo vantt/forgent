@@ -127,7 +127,17 @@ fn project() -> PathBuf {
 }
 
 fn run(project: &Path, args: &[&str], stdin: Option<&str>) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
+    run_on(project, args, stdin, None)
+}
+
+/// [`run`] in a project whose fgOS host is `host`; `None` is a project with no host.
+fn run_on(project: &Path, args: &[&str], stdin: Option<&str>, host: Option<&Path>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+    command.env_remove("FGOS_HOST_BIN");
+    if let Some(host) = host {
+        command.env("FGOS_HOST_BIN", host);
+    }
+    let mut child = command
         .arg("authority")
         .arg("check")
         .args(args)
@@ -262,6 +272,27 @@ fn a_new_exception_line_without_a_backlog_row_fails_and_with_one_passes_and_prin
         data(&output)["problems"][0]["code"],
         "exception-row-unknown"
     );
+
+    // A row the record holds counts with no file on the branch.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let host = project.with_extension("host.sh");
+        write(
+            &project,
+            host.to_str().unwrap(),
+            "#!/bin/sh\n[ \"$3\" = p-aaaaaaaaaa ] && { printf '%s' '{\"id\":\"p-aaaaaaaaaa\",\"status\":\"todo\"}'; exit 0; }\necho 'backlog: unknown-item' >&2\nexit 1\n",
+        );
+        fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+        let output = run_on(&project, &["--diff", "HEAD", "--json"], None, Some(&host));
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let _ = fs::remove_file(&host);
+    }
 
     write(
         &project,

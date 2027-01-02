@@ -13,6 +13,8 @@ use fgos_work_item::model::{event::Event, kept};
 use serde_json::{json, Value};
 
 pub const WORK_ITEM_FOLD: &str = "view";
+/// The text of each item, one row per item: kept apart, so a read of the view loads no text.
+pub const WORK_ITEM_TEXT_FOLD: &str = "text";
 pub const QUESTIONS_FOLD: &str = "questions";
 pub const GATE_FOLD: &str = "subjects";
 
@@ -35,10 +37,10 @@ impl FoldRule for Rule {
         self.name
     }
     fn rule_version(&self) -> u32 {
-        // The work-item fold reads a discussion under either form of its address, and keeps an item's intent: rows an
-        // older release folded hold none.
+        // The work-item fold reads a discussion under either form of its address, keeps an item's intent and a plan's
+        // widens: rows an older release folded hold none.
         if self.name == WORK_ITEM_FOLD {
-            3
+            4
         } else {
             1
         }
@@ -90,6 +92,35 @@ fn work_item(rows: &mut dyn Rows, envelope: &Envelope) -> Result<(), Error> {
                 .into_iter()
                 .map(|(name, value)| (name.to_owned(), value))
                 .collect(),
+        });
+    }
+    Ok(())
+}
+
+fn work_item_text(rows: &mut dyn Rows, envelope: &Envelope) -> Result<(), Error> {
+    if !envelope.event_type.starts_with("work-item.") {
+        return Ok(());
+    }
+    let changed = match work_item_event(&envelope.event_type, envelope.payload.clone()) {
+        Ok(event) => kept::apply_text_kept(
+            &mut |key| {
+                rows.get(key)
+                    .map(|row| row.map(|row| row.value))
+                    .map_err(|e| {
+                        fgos_work_item::Refusal::new("store-read-failed")
+                            .with("detail", e.to_string())
+                    })
+            },
+            &event,
+        )
+        .map_err(|e| broken(format!("{e:?}")))?,
+        Err(e) => Some(kept::unreadable_row(&envelope.h, &e.to_string())),
+    };
+    if let Some(row) = changed {
+        rows.put(Row {
+            key: row.key,
+            value: row.value,
+            fields: Default::default(),
         });
     }
     Ok(())
@@ -261,6 +292,7 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
     };
     let mut rules = vec![
         rule("project:work-item", WORK_ITEM_FOLD, work_item)?,
+        rule("project:work-item", WORK_ITEM_TEXT_FOLD, work_item_text)?,
         rule(fgos_questions::record::STREAM, QUESTIONS_FOLD, question)?,
         rule(gate::STREAM, GATE_FOLD, gate_event)?,
         rule("project", DOCUMENTATION_FOLD, documentation)?,
@@ -270,4 +302,83 @@ pub fn rules() -> Result<Vec<Box<dyn FoldRule>>, Error> {
     rules.extend(fgos_fleet_coordination::record::rules()?);
     rules.extend(fgos_supervision::kept::rules()?);
     Ok(rules)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct Held(BTreeMap<String, Row>);
+
+    impl Rows for Held {
+        fn get(&mut self, key: &str) -> Result<Option<Row>, Error> {
+            Ok(self.0.get(key).cloned())
+        }
+        fn put(&mut self, row: Row) {
+            self.0.insert(row.key.clone(), row);
+        }
+        fn remove(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+    }
+
+    fn envelope(event_type: &str, mut payload: Value, base: &str, key: &str) -> Envelope {
+        payload["writer"] = json!({"handle": "a", "machine": "m"});
+        payload["baseVersion"] = json!(base);
+        payload["idempotencyKey"] = json!(key);
+        payload["at"] = json!("2026-12-31T00:00:00Z");
+        serde_json::from_value(json!({
+            "v": 4, "type": event_type, "scope": "project", "origin": "o", "stream": "work-item",
+            "seq": 1, "seen": {}, "ts": "2026-12-31T00:00:00.000Z", "src": "s",
+            "schemaVersion": 1, "payload": payload, "h": "h"
+        }))
+        .unwrap()
+    }
+
+    /// Row text is its own kept fold of the work-item ledger: the view rows hold none of it, and the key of an
+    /// append is kept by both although the version does not move.
+    #[test]
+    fn the_work_item_ledger_keeps_text_apart_from_the_view() {
+        let events = [
+            envelope(
+                "work-item.created",
+                json!({"id": "p-aaaaaaaa", "title": "t", "domain": "coding", "workType": "bug", "priority": "",
+                       "area": "a", "status": "todo", "statusCategory": "todo", "created": "2026-12-31",
+                       "text": {"why": "the-why"}}),
+                "",
+                "c",
+            ),
+            envelope(
+                "work-item.facts-set",
+                json!({"id": "p-aaaaaaaa", "noteAppend": "the-note"}),
+                "never",
+                "n",
+            ),
+        ];
+        let mut kept = BTreeMap::new();
+        for rule in rules().unwrap() {
+            if rule.ledger().to_string() != "project:work-item" {
+                continue;
+            }
+            let mut rows = Held::default();
+            for event in &events {
+                rule.apply(&mut rows, event).unwrap();
+            }
+            let values: Vec<&Value> = rows.0.values().map(|row| &row.value).collect();
+            kept.insert(rule.name().to_owned(), json!(values).to_string());
+        }
+        let (view, text) = (&kept[WORK_ITEM_FOLD], &kept[WORK_ITEM_TEXT_FOLD]);
+        assert!(
+            !view.contains("the-why") && !view.contains("the-note"),
+            "{view}"
+        );
+        assert!(
+            text.contains("the-why") && text.contains("the-note"),
+            "{text}"
+        );
+        assert!(view.contains(r#""appended":["n"]"#), "{view}");
+        assert!(view.contains(r#""version":"c""#) && text.contains(r#""version":"c""#));
+    }
 }

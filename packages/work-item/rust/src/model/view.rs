@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::event::{EdgeNote, Event, LinkChange, Links, ProposedEdge};
-use super::item::{Artifact, Claim, Item};
+use super::event::{EdgeNote, Event, LinkChange, Links, ProposedEdge, Widen, WidenOp};
+use super::item::{Artifact, Claim, Item, LiveWiden};
 use super::refusal::{code, Refusal};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +19,9 @@ pub struct View {
     pub versions: BTreeMap<String, String>,
     /// Target -> idempotency keys already recorded.
     pub keys: BTreeMap<String, BTreeSet<String>>,
+    /// Target -> keys of its appends and copies: recorded, so a replay adds nothing, and outside the version chain.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub appended_keys: BTreeMap<String, BTreeSet<String>>,
     /// Sequence of the last event applied.
     pub sequence: u64,
     /// Every take that differed from the order's advice, in event order (`query deviations`).
@@ -152,8 +155,20 @@ impl View {
     pub fn apply_converging(&mut self, sequence: u64, event: &Event) -> bool {
         let target = event.target();
         let envelope = event.envelope();
+        if event.is_append() {
+            let fresh = !self.key_seen(target, &envelope.idempotency_key);
+            if fresh {
+                self.apply(sequence, event);
+            }
+            self.sequence = self.sequence.max(sequence);
+            return fresh;
+        }
+        // Only the chain's own keys judge a write of the chain: a release that knows no append records none.
         if envelope.base_version != self.version(target)
-            || self.key_seen(target, &envelope.idempotency_key)
+            || self
+                .keys
+                .get(target)
+                .is_some_and(|keys| keys.contains(&envelope.idempotency_key))
         {
             self.sequence = self.sequence.max(sequence);
             return false;
@@ -163,13 +178,28 @@ impl View {
         self.version(target) != before
     }
 
+    /// Applies `events` in order, each judged as [`Self::apply_converging`] judges it, or none of them: the view is
+    /// left as it was when any one would be dropped.
+    pub fn apply_all_converging(&mut self, events: &[Event]) -> bool {
+        let mut next = self.clone();
+        for event in events {
+            if !next.apply_converging(next.sequence + 1, event) {
+                return false;
+            }
+        }
+        *self = next;
+        true
+    }
+
     /// The target's version: the key of the last accepted event on it, empty before the first.
     pub fn version(&self, target: &str) -> &str {
         self.versions.get(target).map_or("", String::as_str)
     }
 
     pub fn key_seen(&self, target: &str, key: &str) -> bool {
-        self.keys.get(target).is_some_and(|keys| keys.contains(key))
+        [&self.keys, &self.appended_keys]
+            .iter()
+            .any(|held| held.get(target).is_some_and(|keys| keys.contains(key)))
     }
 
     /// Apply one event. An event at or before the view's sequence is already folded and is skipped, so reading
@@ -179,6 +209,13 @@ impl View {
             return;
         }
         self.sequence = sequence;
+        if event.is_append() {
+            self.appended_keys
+                .entry(event.target().to_string())
+                .or_default()
+                .insert(event.envelope().idempotency_key.clone());
+            return;
+        }
         let touched = match event {
             Event::Created(e) => self.create(e),
             Event::ArtifactStatusSet(e) => {
@@ -229,6 +266,9 @@ impl View {
                 }
                 if let Some(v) = &e.prefer_host {
                     a.prefer_host = v.clone();
+                }
+                if let Some(widen) = &e.widen {
+                    apply_widen(&mut a.widens, widen);
                 }
                 self.mirror(&e.artifact);
                 true
@@ -287,6 +327,7 @@ impl View {
                     imported_blob: None,
                     host: None,
                     prefer_host: None,
+                    widens: Vec::new(),
                 })
             })
     }
@@ -570,6 +611,20 @@ impl View {
             _ => return false,
         }
         true
+    }
+}
+
+/// The live widens: an add replaces the earlier one of the same phase and path, a withdrawal removes it.
+fn apply_widen(live: &mut Vec<LiveWiden>, widen: &Widen) {
+    for path in &widen.paths {
+        live.retain(|held| !(held.phase == widen.phase && held.path == *path));
+        if widen.op == WidenOp::Add {
+            live.push(LiveWiden {
+                phase: widen.phase.clone(),
+                path: path.clone(),
+                reason: widen.reason.clone(),
+            });
+        }
     }
 }
 

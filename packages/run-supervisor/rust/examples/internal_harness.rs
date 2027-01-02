@@ -21,6 +21,7 @@ fn no_land() -> PublishRefusal {
 
 fn main() {
     let publisher = WritePublisher {
+        refuses_write: Arc::new(|_, _| None),
         catch_up: Arc::new(|_, _| Err(CatchUpRefusal::Refused(no_land()))),
         path_clean: Arc::new(|_, _| Err(no_land())),
         path_oid: Arc::new(|_, _| Err(no_land())),

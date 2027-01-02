@@ -206,19 +206,33 @@ impl StoreLog {
         payload: Value,
         check: &mut dyn FnMut(&[Envelope]) -> bool,
     ) -> Result<Option<(String, u64)>, Refusal> {
+        self.append_all_after(read_to, vec![(event_type.to_owned(), payload)], check)
+    }
+
+    /// [`Self::append_after`] for a list of `(type, payload)`: one commit of the store writes all of them or none.
+    /// Answers the writer and the number of the last one.
+    pub fn append_all_after(
+        &self,
+        read_to: &Positions,
+        events: Vec<(String, Value)>,
+        check: &mut dyn FnMut(&[Envelope]) -> bool,
+    ) -> Result<Option<(String, u64)>, Refusal> {
         self.admit_write()?;
-        let input = EventInput {
-            event_type: event_type.to_owned(),
-            schema_version: 1,
-            payload,
-            ts: iso_utc_now(),
-        };
+        let inputs: Vec<EventInput> = events
+            .into_iter()
+            .map(|(event_type, payload)| EventInput {
+                event_type,
+                schema_version: 1,
+                payload,
+                ts: iso_utc_now(),
+            })
+            .collect();
         let written = self
             .ledger
             .borrow_mut()
             .append_after(read_to, &mut |newer| {
                 Ok(if check(newer) {
-                    Decision::Write(vec![input.clone()])
+                    Decision::Write(inputs.clone())
                 } else {
                     Decision::Changed("the record changed".to_owned())
                 })

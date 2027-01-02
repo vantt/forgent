@@ -7,39 +7,48 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
+use std::time::Duration;
 
+use fgos_git::{Inspect, PathValue};
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::store::{Fold, LoggedEvent, Question, State};
 use fgos_questions::usecase::{shown_label, shown_options};
 use fgos_store_core::{order::Positions, state::Query};
 use fgos_supervision::pending::PendingFileStore;
-use fgos_supervision::portfolio::{body_has_heading, split_frontmatter, ROW_INPUT};
-use fgos_work_item::model::event::Event;
+use fgos_supervision::plan_guard::{frontmatter_entries, string_key_in};
+use fgos_supervision::portfolio::{body_has_heading, split_frontmatter, BacklogRef, ROW_INPUT};
+use fgos_work_item::model::artifact::{kind_of, ArtifactKind};
+use fgos_work_item::model::event::{Event, Widen};
+use fgos_work_item::model::item::LiveWiden;
 use fgos_work_item::model::kept::view_from_rows;
 use fgos_work_item::model::view::short_address;
 use fgos_work_item::model::view::View;
 use fgos_work_item::{
-    Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
+    fold_text, Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
+    TextRow,
 };
 use fgos_workflow::definition::guide::RIGOR_ORDER;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::backlog_door::{
-    refusal_text, CompiledRegistry, Door, GitClaims, LensInputs, LensQuery, LinkOp, NewRow,
-    SetItem, SystemClock, WriteOpts,
+    open_rows, refusal_text, section_word, text_of_body, CitedRow, CompiledRegistry, Door,
+    GitClaims, LensInputs, LensQuery, LinkOp, NewRow, RowSource, SetItem, SystemClock, TextWrite,
+    WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
-    citing_of, model_search, relays_owner, AddCaller, AddRefusal, BacklogAddEnv, DoorCall,
-    NewBacklogRow, RowSearch,
+    citing_of, classify_backlog_ref, model_search, relays_owner, AddCaller, AddRefusal,
+    BacklogAddEnv, DoorCall, NewBacklogRow, Recorded, RecordedRow, RowSearch, TextOp,
 };
-use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD};
+use super::store_host::kept_rules::{work_item_event, WORK_ITEM_FOLD, WORK_ITEM_TEXT_FOLD};
 use super::strategic_themes;
 use fgos_work_item::model::event::Deviation;
+use fgos_work_item::model::text::{history, join_body, NotApplied, Section};
 use fgos_work_item::render::index::closing_plan;
-use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
+use fgos_work_item::render::{render_item, render_item_over, DEFAULT_DOMAIN};
 
 /// The registered Store stream of the work-item record.
 pub const STREAM: &str = "project:work-item";
@@ -147,6 +156,48 @@ impl ItemLog for StoreItemLog {
         Ok(self.current()?.1)
     }
 
+    fn text_rows(&self) -> Result<BTreeMap<String, TextRow>, Refusal> {
+        let kept = self
+            .log
+            .kept(WORK_ITEM_TEXT_FOLD, &Query::default())
+            .map_err(passed)?;
+        let Some(state) = kept else {
+            return Ok(fold_text(self.events()?.iter().map(|(_, event)| event)));
+        };
+        Ok(state
+            .rows
+            .into_iter()
+            // A row that is not a text row keeps an event no release reads; the view refuses that one.
+            .filter_map(|row| Some((row.key, serde_json::from_value(row.value).ok()?)))
+            .collect())
+    }
+
+    fn text_row(&self, id: &str) -> Result<TextRow, Refusal> {
+        let none = Query {
+            limit: Some(0),
+            ..Query::default()
+        };
+        if self
+            .log
+            .kept(WORK_ITEM_TEXT_FOLD, &none)
+            .map_err(passed)?
+            .is_none()
+        {
+            return Ok(self.text_rows()?.remove(id).unwrap_or_default());
+        }
+        self.log
+            .kept_row(WORK_ITEM_TEXT_FOLD, id)
+            .map_err(passed)?
+            .map_or_else(
+                || Ok(TextRow::default()),
+                |row| {
+                    serde_json::from_value(row.value).map_err(|e| {
+                        Refusal::new("work-item-event-unreadable").with("detail", e.to_string())
+                    })
+                },
+            )
+    }
+
     fn append_onto(&self, view: &mut View, event: &Event) -> Result<bool, Refusal> {
         let (mut read_to, current) = self.current()?;
         *view = current;
@@ -173,6 +224,39 @@ impl ItemLog for StoreItemLog {
         read_to.insert(writer, last);
         *self.seen.borrow_mut() = Some((read_to, view.clone()));
         Ok(applied)
+    }
+
+    fn append_all_onto(
+        &self,
+        view: &mut View,
+        events: &[Event],
+        holds: &dyn Fn(&View) -> bool,
+    ) -> Result<bool, Refusal> {
+        let (mut read_to, current) = self.current()?;
+        *view = current;
+        let records = events.iter().map(written).collect::<Result<Vec<_>, _>>()?;
+        let mut folded = None;
+        let appended = self
+            .log
+            .append_all_after(&read_to, records, &mut |newer| {
+                for arrived in newer {
+                    if let Ok(e) = work_item_event(&arrived.event_type, arrived.payload.clone()) {
+                        view.apply_converging(view.sequence + 1, &e);
+                    }
+                }
+                let mut next = view.clone();
+                let all = holds(view) && next.apply_all_converging(events);
+                folded = all.then_some(next);
+                all
+            })
+            .map_err(passed)?;
+        let (Some((writer, last)), Some(next)) = (appended, folded) else {
+            return Ok(false);
+        };
+        *view = next;
+        read_to.insert(writer, last);
+        *self.seen.borrow_mut() = Some((read_to, view.clone()));
+        Ok(true)
     }
 }
 
@@ -330,7 +414,7 @@ pub fn install_placement(placement: Placement) {
 /// the supervisor's pull reads, so every reader of the one order gives the same relative order.
 fn lens_inputs(root: &Path, view: &View) -> LensInputs {
     let main = main_root(root);
-    let (discussions, plans) = citing_of(&main);
+    let (discussions, plans) = citing_of(&main, view);
     let (flow_targets, incidents) = ASK_FLOW_FACTS
         .get()
         .map_or_else(Default::default, |ask| ask(root));
@@ -350,7 +434,7 @@ fn claim_deviation(
     why: Option<&str>,
 ) -> Result<Option<Deviation>, Refusal> {
     let view = door.view()?;
-    let (discussions, plans) = citing_of(&main_root(root));
+    let (discussions, plans) = citing_of(&main_root(root), &view);
     let answered = super::value_signals::resolve(&view, &plans, &discussions, address);
     if answered.is_empty() {
         return Ok(None);
@@ -556,30 +640,12 @@ pub(super) fn intent_missing_input(
     )))
 }
 
-/// Whether the file of row `id`, landed or still pending, carries the heading a planner's claim of a row needs.
+/// Whether the text of row `id` carries the heading a planner's claim of a row needs.
 fn has_done_when(main: &Path, id: &str) -> Result<bool, Refusal> {
     let Some(heading) = ROW_INPUT.needs_heading else {
         return Ok(true);
     };
-    let has = |text: &str| {
-        split_frontmatter(text).is_some_and(|(_, body)| body_has_heading(body, heading))
-    };
-    // The row's file by its name, as the claim finds it; a row not yet landed waits in the pending files.
-    let prefix = format!("plans/backlog/{id}-");
-    let pending = PendingFileStore::under(main)
-        .list()
-        .map_err(|detail| Refusal::new("input-invalid").with("detail", detail))?;
-    if let Some(file) = pending.iter().find(|f| f.path.starts_with(&prefix)) {
-        return Ok(std::str::from_utf8(&file.bytes).is_ok_and(has));
-    }
-    Ok(std::fs::read_dir(main.join("plans/backlog"))
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok())
-        .any(|entry| {
-            format!("plans/backlog/{}", entry.file_name().to_string_lossy()).starts_with(&prefix)
-                && std::fs::read_to_string(entry.path()).is_ok_and(|text| has(&text))
-        }))
+    Ok(row_body(main, "intent-input", id)?.is_some_and(|body| body_has_heading(&body, heading)))
 }
 
 /// When `address` last left an end state (a reopening), in epoch milliseconds: an approval asked before it is spent.
@@ -610,25 +676,414 @@ fn left_end_state_at(events: Vec<(u64, Event)>, address: &str) -> Option<i64> {
     left
 }
 
-/// The topic of the discussion `address` names, and every name (directory, short id, topic) a question may refer to
-/// it by. A topic two directories share names neither.
-fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
-    let name = address.strip_prefix("discussion:").unwrap_or(address);
-    let dirs: Vec<String> = std::fs::read_dir(main.join("plans/discussions"))
+/// A discussion directory's name without its `ds-<id>-`.
+fn topic_of(dir: &str) -> String {
+    fgos_supervision::portfolio::discussion_id(dir)
+        .and_then(|id| dir.strip_prefix(&id)?.strip_prefix('-').map(str::to_owned))
+        .unwrap_or_else(|| dir.to_owned())
+}
+
+// ---- the text an owner approves -----------------------------------------------------------------------------
+
+/// Where a project keeps its discussions.
+const DISCUSSIONS: &str = "plans/discussions";
+/// The words that open the line of an approval question's `scope.allows` naming the text approved. The door writes it.
+const APPROVED_MARKER: &str = "Approved text:";
+/// Largest discussion file read from a commit.
+const DISCUSSION_FILE_LIMIT: usize = 8 * 1024 * 1024;
+
+/// The files of one discussion directory at a commit, by their path inside it.
+type DiscussionFiles = BTreeMap<String, Vec<u8>>;
+
+fn opened(at: &Path) -> Result<(fgos_git::GitDriver, fgos_git::RepoHandle), String> {
+    fgos_git::GitDriver::open_at(at)
+        .map_err(|e| e.cause)?
+        .ok_or_else(|| "not a repository".to_owned())
+}
+
+/// Every path under `prefix` at `commit`, a directory's own entry left out.
+fn paths_at(
+    driver: &fgos_git::GitDriver,
+    repo: &fgos_git::RepoHandle,
+    commit: &fgos_git::Oid,
+    prefix: &str,
+) -> Result<Vec<Vec<u8>>, String> {
+    let mut paths = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .list_tree(repo, commit, prefix.as_bytes(), cursor, 10_000)
+            .map_err(|e| e.cause)?;
+        let files = page
+            .entries
+            .into_iter()
+            .filter(|entry| entry.kind != fgos_git::ObjectType::Tree);
+        paths.extend(files.map(|entry| entry.path));
+        match page.next_cursor {
+            Some(next) if !page.complete => cursor = Some(next),
+            _ => return Ok(paths),
+        }
+    }
+}
+
+fn discussion_files(
+    driver: &fgos_git::GitDriver,
+    repo: &fgos_git::RepoHandle,
+    commit: &fgos_git::Oid,
+    dir: &str,
+) -> Result<DiscussionFiles, String> {
+    let prefix = format!("{DISCUSSIONS}/{dir}/");
+    let paths = paths_at(driver, repo, commit, &prefix)?;
+    let mut files = DiscussionFiles::new();
+    for chunk in paths.chunks(100) {
+        let reads = driver
+            .read_paths_at(repo, commit, chunk, DISCUSSION_FILE_LIMIT)
+            .map_err(|e| e.cause)?;
+        for (path, read) in chunk.iter().zip(reads) {
+            let path = String::from_utf8_lossy(path);
+            let PathValue::Blob(bytes) = read.value else {
+                return Err(format!("{path} is no file that can be read"));
+            };
+            let name = path.strip_prefix(&prefix).unwrap_or(&path);
+            files.insert(name.to_owned(), bytes);
+        }
+    }
+    Ok(files)
+}
+
+/// `DISCUSSION.md` with what a status change rewrites blanked: the frontmatter's `status:` value and the first
+/// `discussion:` marker of the body. Anything else on those lines stays, so it counts as a change.
+fn without_status(bytes: &[u8]) -> Vec<u8> {
+    let word = |value: &str| {
+        let value = value.trim().trim_matches(['"', '\'']);
+        !value.is_empty() && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    };
+    let (mut out, mut front, mut marked) = (Vec::new(), false, false);
+    for (at, line) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
+        let text = String::from_utf8_lossy(line);
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text == "---" && (at == 0 || front) {
+            front = at == 0;
+        }
+        let key = if front { "status:" } else { "discussion:" };
+        if (front || !marked) && text.strip_prefix(key).is_some_and(word) {
+            marked |= !front;
+            out.extend_from_slice(key.as_bytes());
+            out.push(b'\n');
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
+/// `DISCUSSION.md` without the one log line that records the owner's `Approve` of question `id`:
+/// `- <YYYY-MM-DD>, <id>, Approve`. `None` when it holds no such line.
+fn without_approval_line(bytes: &[u8], id: &str) -> Option<Vec<u8>> {
+    let tail = format!(", {id}, {APPROVE}");
+    let is_line = |line: &[u8]| {
+        std::str::from_utf8(line)
+            .ok()
+            .map(|text| text.trim_end_matches(['\n', '\r']))
+            .and_then(|text| text.strip_prefix("- ")?.strip_suffix(&tail))
+            .is_some_and(|date| {
+                date.len() == 10
+                    && date.bytes().enumerate().all(|(at, b)| match at {
+                        4 | 7 => b == b'-',
+                        _ => b.is_ascii_digit(),
+                    })
+            })
+    };
+    let lines: Vec<&[u8]> = bytes.split_inclusive(|b| *b == b'\n').collect();
+    let found = lines.iter().position(|line| is_line(line))?;
+    Some(
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at != found)
+            .flat_map(|(_, line)| line.iter().copied())
+            .collect(),
+    )
+}
+
+/// The files as an approval compares them.
+fn approvable(mut files: DiscussionFiles) -> DiscussionFiles {
+    if let Some(text) = files.get_mut("DISCUSSION.md") {
+        *text = without_status(text);
+    }
+    files
+}
+
+/// One digest of the directory: every path and its bytes, each preceded by its length.
+fn text_digest(files: &DiscussionFiles) -> String {
+    let mut hash = Sha256::new();
+    for (name, bytes) in files {
+        for part in [name.as_bytes(), bytes.as_slice()] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+    }
+    format!("sha256:{:x}", hash.finalize())
+}
+
+/// The digest the door wrote into a question's `scope.allows`, `None` for a question that carries none.
+fn approved_digest(allows: &str) -> Option<&str> {
+    let mut found = allows
+        .lines()
+        .filter_map(|line| line.strip_prefix(APPROVED_MARKER)?.strip_prefix(' '))
+        .filter(|digest| {
+            digest
+                .strip_prefix("sha256:")
+                .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        });
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// Why [`stamp_approved_text`] refused an ask.
+// The test crates that mount the backlog door include this file without the ask door.
+#[allow(dead_code)]
+pub(super) enum AskedText {
+    /// The asker wrote the line the door writes.
+    Written(String),
+    /// The text to approve cannot be named.
+    Unnamed(String),
+}
+
+/// What `questions ask` does to its input before the question is recorded. A line of `parts.scope.allows` the asker
+/// wrote in the door's own form is refused. An approval question about a discussion, asked from a linked worktree
+/// `checkout`, gets the line naming the digest of that discussion's directory as the branch has it committed; a
+/// directory with changes not saved is refused, since the owner would read other text than what can land.
+#[allow(dead_code)]
+pub(super) fn stamp_approved_text(checkout: &Path, input: &mut Value) -> Result<(), AskedText> {
+    let word = |at: &str| {
+        input
+            .pointer(at)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
+    let allows = word("/parts/scope/allows").to_owned();
+    if allows.contains(APPROVED_MARKER) {
+        return Err(AskedText::Written(format!(
+            "the `{APPROVED_MARKER}` line is written by this door, never by the asker"
+        )));
+    }
+    let linked = std::fs::metadata(checkout.join(".git")).is_ok_and(|m| m.is_file());
+    if word("/stage") != APPROVAL_STAGE || allows.trim().is_empty() || !linked {
+        return Ok(());
+    }
+    let Some((name, _)) = word("/ref")
+        .strip_prefix("discussion:")
+        .and_then(|rest| rest.split_once('#'))
+    else {
+        return Ok(());
+    };
+    let unnamed = AskedText::Unnamed;
+    let dirs: Vec<String> = std::fs::read_dir(checkout.join(DISCUSSIONS))
         .into_iter()
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
         .collect();
-    let topic_of = |dir: &str| {
-        fgos_supervision::portfolio::discussion_id(dir)
-            .and_then(|id| dir.strip_prefix(&id)?.strip_prefix('-').map(str::to_owned))
-            .unwrap_or_else(|| dir.to_owned())
+    let dir = match dirs.iter().find(|dir| *dir == name) {
+        Some(dir) => dir,
+        None => {
+            let mut of_topic = dirs.iter().filter(|dir| topic_of(dir) == name);
+            match (of_topic.next(), of_topic.next()) {
+                (Some(dir), None) => dir,
+                // The ref check refuses a discussion the checkout does not hold.
+                (None, _) => return Ok(()),
+                _ => {
+                    return Err(unnamed(format!(
+                        "several discussions have the topic {name}; name the directory in the ref"
+                    )))
+                }
+            }
+        }
     };
-    let Some(dir) = dirs
+    let (driver, repo) = opened(checkout).map_err(unnamed)?;
+    let head = driver
+        .resolve_commit_ref(&repo, "HEAD")
+        .map_err(|e| unnamed(e.cause))?
+        .ok_or_else(|| unnamed("the checkout has no HEAD commit".to_owned()))?;
+    let path = format!("{DISCUSSIONS}/{dir}/");
+    let unsaved = unsaved_under(&driver, &repo, &path).map_err(unnamed)?;
+    if !unsaved.is_empty() {
+        return Err(unnamed(format!(
+            "{} is not saved: save it, then ask",
+            unsaved.join(", ")
+        )));
+    }
+    let files = discussion_files(&driver, &repo, &head, dir).map_err(unnamed)?;
+    if files.is_empty() {
+        return Err(unnamed(format!("{path} is not saved: save it, then ask")));
+    }
+    let digest = text_digest(&approvable(files));
+    input["parts"]["scope"]["allows"] =
+        Value::from(format!("{allows}\n{APPROVED_MARKER} {digest}"));
+    Ok(())
+}
+
+/// The changed and untracked paths of the checkout under the directory `prefix`.
+fn unsaved_under(
+    driver: &fgos_git::GitDriver,
+    repo: &fgos_git::RepoHandle,
+    prefix: &str,
+) -> Result<Vec<String>, String> {
+    let (mut found, mut cursor) = (Vec::new(), None);
+    loop {
+        let page = driver
+            .status(
+                repo,
+                fgos_git::Untracked::Normal,
+                fgos_git::Submodules::IgnoreDirty,
+                fgos_git::Ignored::Excluded,
+                cursor,
+                1_000,
+            )
+            .map_err(|e| e.cause)?;
+        for entry in page.entries {
+            let path = String::from_utf8_lossy(&entry.path).into_owned();
+            if path.starts_with(prefix) || (path.ends_with('/') && prefix.starts_with(&path)) {
+                found.push(path);
+            }
+        }
+        if page.complete {
+            return Ok(found);
+        }
+        cursor = page.next_cursor;
+    }
+}
+
+/// The trunk as one judgement of an approval reads it: the commit, and the discussion directories it holds.
+struct Trunk {
+    driver: fgos_git::GitDriver,
+    repo: fgos_git::RepoHandle,
+    tip: fgos_git::Oid,
+    dirs: BTreeSet<String>,
+}
+
+fn read_trunk(main: &Path, writer: &str) -> Result<Trunk, String> {
+    let (tip, _) = super::branch_refresh::trunk_commit(main, writer, Some(FETCH_BUDGET))?;
+    let (driver, repo) = opened(main)?;
+    let prefix = format!("{DISCUSSIONS}/");
+    let dirs = paths_at(&driver, &repo, &tip, &prefix)?
         .iter()
-        .find(|dir| same_artifact(&format!("discussion:{dir}"), address))
-    else {
-        return (topic_of(name), vec![name.to_owned()]);
+        .filter_map(|path| {
+            let path = String::from_utf8_lossy(path);
+            Some(path.strip_prefix(&prefix)?.split_once('/')?.0.to_owned())
+        })
+        .collect();
+    Ok(Trunk {
+        driver,
+        repo,
+        tip,
+        dirs,
+    })
+}
+
+/// The refusal of a discussion the trunk does not hold; `what` names it.
+fn not_landed(what: &str, trunk: &Trunk) -> String {
+    format!(
+        "{what} is not on the trunk (read at {}): land it first",
+        trunk.tip.as_str()
+    )
+}
+
+/// Passes when the directory of the discussion on the trunk is the one `question` approved, digest for digest, the
+/// one log line that records the approval apart. Answers the approved and the landed commit.
+fn check_landed_text(
+    trunk: &Trunk,
+    address: &str,
+    names: &[String],
+    question: &Question,
+    approved: &str,
+) -> Result<String, String> {
+    let id = &question.asked.id;
+    let commit = &question.asked.origin.commit;
+    let Trunk {
+        driver,
+        repo,
+        tip,
+        dirs,
+    } = trunk;
+    let prefix = format!("{DISCUSSIONS}/");
+    let dir = dirs
+        .iter()
+        .find(|dir| {
+            same_artifact(&format!("discussion:{dir}"), address) || names.iter().any(|n| n == *dir)
+        })
+        .ok_or_else(|| not_landed(&format!("the discussion {id} approved"), trunk))?;
+    let mut landed = approvable(discussion_files(driver, repo, tip, dir)?);
+    let note = format!("approved {commit}, landed {}", tip.as_str());
+    if text_digest(&landed) == approved {
+        return Ok(note);
+    }
+    if let Some(text) = landed.get_mut("DISCUSSION.md") {
+        if let Some(without) = without_approval_line(text, id) {
+            *text = without;
+            if text_digest(&landed) == approved {
+                return Ok(note);
+            }
+        }
+    }
+    // The changed files are named from the approved commit, where this machine has it.
+    let before = driver
+        .resolve_commit_ref(repo, commit)
+        .ok()
+        .flatten()
+        .and_then(|at| discussion_files(driver, repo, &at, dir).ok())
+        .map(approvable)
+        .filter(|files| text_digest(files) == approved);
+    let changed = match before {
+        Some(before) => {
+            let files: BTreeSet<&String> = before.keys().chain(landed.keys()).collect();
+            files
+                .into_iter()
+                .filter(|name| before.get(*name) != landed.get(*name))
+                .map(|name| format!("{prefix}{dir}/{name}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+        None => format!(
+            "{prefix}{dir} (the file cannot be named: commit {commit} is not on this machine)"
+        ),
+    };
+    Err(format!(
+        "what is on the trunk differs from what {id} approved: {changed}; ask again"
+    ))
+}
+
+/// The topic of the discussion `address` names, every name (directory, short id, topic) a question may refer to it
+/// by, and whether any directory of it is known. The directories are those `trunk` holds and those the record names: a
+/// discussion just made on a branch is on record before the trunk holds it. The main checkout's working tree, which
+/// may lag the trunk, is read only when those two do not settle it: the trunk cannot be read, or neither knows the
+/// discussion. A topic two directories share names neither.
+fn discussion_names(
+    main: &Path,
+    address: &str,
+    trunk: Option<&BTreeSet<String>>,
+) -> (String, Vec<String>, bool) {
+    let name = address.strip_prefix("discussion:").unwrap_or(address);
+    let mut dirs: BTreeSet<String> = trunk.cloned().unwrap_or_default();
+    // A record that cannot be read adds no name: the approval is then not found, and the write is refused.
+    if let Ok(view) = view(main, "approval-names") {
+        dirs.extend(
+            view.artifacts
+                .keys()
+                .filter(|key| short_address(key).is_some_and(|short| short != **key))
+                .filter_map(|key| key.strip_prefix("discussion:").map(str::to_owned)),
+        );
+    }
+    let named = |dir: &String| same_artifact(&format!("discussion:{dir}"), address);
+    if trunk.is_none() || !dirs.iter().any(named) {
+        dirs.extend(
+            std::fs::read_dir(main.join(DISCUSSIONS))
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned())),
+        );
+    }
+    let Some(dir) = dirs.iter().find(|dir| named(dir)) else {
+        return (topic_of(name), vec![name.to_owned()], false);
     };
     let topic = topic_of(dir);
     let mut names = vec![name.to_owned(), dir.clone()];
@@ -636,7 +1091,7 @@ fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
     if dirs.iter().filter(|d| topic_of(d) == topic).count() == 1 {
         names.push(topic.clone());
     }
-    (topic, names)
+    (topic, names, true)
 }
 
 /// The owner questions of the clone `main`, folded from their stream.
@@ -878,13 +1333,25 @@ pub(super) fn approved_frame(
 
 /// Passes when the newest approval question about `address` that is not cancelled was asked after the artifact last
 /// left an end state and the owner approved it, and, with `frame`, that question states the case frame; else says
-/// what to ask.
-fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Result<(), String> {
-    let (reference, names) = match address.strip_prefix("plan:") {
-        Some(dir) => (address.to_owned(), vec![dir.to_owned()]),
+/// what to ask. A question about a discussion that names the digest of the approved text also asks that the trunk
+/// holds that text, and answers the approved and the landed commit.
+fn check_approval(
+    main: &Path,
+    address: &str,
+    writer: &str,
+    frame: bool,
+) -> Result<Option<String>, String> {
+    // One read of the trunk, and so one fetch, serves the names and the landed text.
+    let trunk = address
+        .starts_with("discussion:")
+        .then(|| read_trunk(main, writer));
+    let (reference, names, placed) = match address.strip_prefix("plan:") {
+        Some(dir) => (address.to_owned(), vec![dir.to_owned()], true),
         None => {
-            let (topic, names) = discussion_names(main, address);
-            (format!("discussion:{topic}#Q<n>"), names)
+            let read = trunk.as_ref().and_then(|read| read.as_ref().ok());
+            let (topic, names, placed) =
+                discussion_names(main, address, read.map(|read| &read.dirs));
+            (format!("discussion:{topic}#Q<n>"), names, placed)
         }
     };
     let ask = format!(
@@ -893,12 +1360,17 @@ fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Resu
     );
     let fold = owner_questions(main)
         .map_err(|why| format!("{address}: the question store cannot be read ({why}); {ask}"))?;
-    let unapproved = |why: &str| Err(format!("{address}: {why}; {ask}"));
+    let unapproved =
+        |why: &str| -> Result<Option<String>, String> { Err(format!("{address}: {why}; {ask}")) };
     let Some(question) = approval_questions(&fold, address, &names)
         .into_iter()
         .next()
     else {
-        return unapproved("no approval question asks about it");
+        // With no directory known, a question that names the topic cannot be told to be about this one.
+        return match &trunk {
+            Some(Ok(trunk)) if !placed => unapproved(&not_landed("the discussion", trunk)),
+            _ => unapproved("no approval question asks about it"),
+        };
     };
     let id = &question.asked.id;
     if !approves(question) {
@@ -920,15 +1392,23 @@ fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Resu
             frame_shape()
         ));
     }
-    Ok(())
+    match (approved_digest(&question.asked.parts.scope.allows), trunk) {
+        (Some(approved), Some(trunk)) => trunk
+            .and_then(|trunk| check_landed_text(&trunk, address, &names, question, approved))
+            .map(Some)
+            .or_else(|why| unapproved(&why)),
+        _ => Ok(None),
+    }
 }
 
 /// Whether the plan file of the main checkout is a `lane: fast` plan, whose frame its admission approves.
 fn fast_plan(main: &Path, dir: &str) -> bool {
-    std::fs::read_to_string(main.join("plans").join(dir).join("plan.md"))
+    // The lane alone: a file whose status is outside the vocabulary is still a fast plan.
+    let file = format!("plans/{dir}/plan.md");
+    std::fs::read(main.join(&file))
         .ok()
-        .and_then(|text| fgos_supervision::portfolio::read_plan(dir, &text).ok())
-        .is_some_and(|plan| plan.is_fast())
+        .and_then(|bytes| string_key_in(&file, &bytes, "lane"))
+        .is_some_and(|lane| lane == "fast")
 }
 
 /// The checks a `set` into an end state passes before the write lock opens, so a refused one writes nothing. First
@@ -936,13 +1416,14 @@ fn fast_plan(main: &Path, dir: &str) -> bool {
 /// `lane: fast` the approval states the run frame). Then, for `set plan:<dir> --status
 /// ready`, the coding pack judges the main checkout's plan as `ready` (the record holds the status, so its file may
 /// still say `draft`): a plan that fails, or a pack that cannot answer, is refused `plan-contract-failed`. Any other
-/// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
+/// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`). The second answer is what the
+/// approval adds to the status's reason.
 fn check_ready(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     call: &DoorCall,
     caller: &AddCaller,
-) -> Result<Option<PlanCheck>, AddRefusal> {
+) -> Result<(Option<PlanCheck>, Option<String>), AddRefusal> {
     let first = call
         .positional
         .first()
@@ -950,20 +1431,22 @@ fn check_ready(
         .unwrap_or_default();
     let status = call.status.as_deref().unwrap_or_default();
     if call.sub != "set" || !needs_approval(first, status) {
-        return Ok(None);
+        return Ok((None, None));
     }
     let main = main_root(root);
+    let mut approval = None;
     if needs_owner(&main, payload_root, caller) {
         let frame = first
             .strip_prefix("plan:")
             .is_some_and(|dir| !fast_plan(&main, dir));
-        check_approval(&main, first, &caller.writer, frame).map_err(|detail| AddRefusal {
-            code: "end-state-not-approved".to_owned(),
-            detail,
-        })?;
+        approval =
+            check_approval(&main, first, &caller.writer, frame).map_err(|detail| AddRefusal {
+                code: "end-state-not-approved".to_owned(),
+                detail,
+            })?;
     }
     let Some(dir) = first.strip_prefix("plan:") else {
-        return Ok(None);
+        return Ok((None, approval));
     };
     let refused = |detail: String| AddRefusal {
         code: "plan-contract-failed".to_owned(),
@@ -989,7 +1472,7 @@ fn check_ready(
             }
             Err(refused(detail))
         }
-        checked => Ok(Some(checked)),
+        checked => Ok((Some(checked), approval)),
     }
 }
 
@@ -1036,7 +1519,281 @@ pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
             model_dir: fgos_holder_lock::state_root::model_root(),
             embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
         }),
+        recorded: std::sync::Arc::new(recorded_rows),
     }
+}
+
+// ---- the text of a row ----------------------------------------------------------------------------------------
+
+/// The rows of the record of the clone `root` is in, each with its file form when the record holds its text.
+pub fn recorded_rows(root: &Path) -> Result<Recorded, String> {
+    let read = |why: Refusal| refusal_text(&why);
+    let Some(log) = StoreItemLog::open_if_present(root, "backlog-search").map_err(read)? else {
+        return Ok(Recorded::default());
+    };
+    let view = log.view().map_err(read)?;
+    let texts = log.text_rows().map_err(read)?;
+    let plans = view
+        .artifacts
+        .iter()
+        .filter(|(address, _)| address.starts_with("plan:") && !address.contains('#'))
+        .filter_map(|(address, plan)| Some((address.clone(), plan.status.clone()?)))
+        .collect();
+    let rows = view
+        .items
+        .values()
+        .map(|item| RecordedRow {
+            id: item.id.clone(),
+            title: item.title.clone(),
+            area: item.area.clone(),
+            closed: matches!(item.status.as_str(), "done" | "wontfix"),
+            text: texts
+                .get(&item.id)
+                .filter(|row| row.has_text())
+                .and_then(|row| render_item(&view, &item.id, &join_body(&row.text())).ok())
+                .map(|rendered| rendered.text.into_bytes()),
+        })
+        .collect();
+    Ok(Recorded { rows, plans })
+}
+
+/// The row files of the main checkout, tracked and pending (a pending one stands in for a tracked one at its path);
+/// with `only`, the files of that row.
+fn row_sources(main: &Path, only: Option<&str>) -> Result<Vec<RowSource>, Refusal> {
+    let unreadable = |detail: String| Refusal::new("input-invalid").with("detail", detail);
+    let wanted = |name: &str| {
+        name.ends_with(".md")
+            && !name.starts_with('.')
+            && only.is_none_or(|id| {
+                name.strip_prefix(id)
+                    .is_some_and(|rest| rest.starts_with('-') || rest == ".md")
+            })
+    };
+    let mut files: BTreeMap<String, Result<String, String>> = BTreeMap::new();
+    for dir in ROW_DIRS {
+        let listing = match std::fs::read_dir(main.join(dir)) {
+            Ok(listing) => listing,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(unreadable(format!("cannot list {dir}: {e}"))),
+        };
+        for entry in listing {
+            let entry = entry.map_err(|e| unreadable(format!("cannot list {dir}: {e}")))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if wanted(&name) {
+                let text = std::fs::read_to_string(entry.path())
+                    .map_err(|e| format!("the file cannot be read: {e}"));
+                files.insert(format!("{dir}{name}"), text);
+            }
+        }
+    }
+    for file in PendingFileStore::under(main).list().map_err(unreadable)? {
+        let in_rows = ROW_DIRS
+            .iter()
+            .any(|dir| file.path.strip_prefix(dir).is_some_and(wanted));
+        if in_rows {
+            let text = String::from_utf8(file.bytes)
+                .map_err(|_| "the pending file is not UTF-8".to_owned());
+            files.insert(file.path, text);
+        }
+    }
+    Ok(files
+        .into_iter()
+        .filter_map(|(path, text)| row_source(path, text))
+        // A legacy id with dashes also prefixes longer ids' files: the id the file names decides.
+        .filter(|row| only.is_none_or(|id| row.id.as_deref().is_none_or(|held| held == id)))
+        .collect())
+}
+
+/// What opens the line a print writes into a row file it could not write whole. The line is the print's own, no part
+/// of the row's text.
+pub(super) const PRINT_WARNING: &str = "> fgos print: ";
+
+/// `body` without the warning line a print put above it, and whether it had one.
+pub(super) fn without_print_warning(body: &str) -> (&str, bool) {
+    body.strip_prefix('\n')
+        .and_then(|rest| rest.strip_prefix(PRINT_WARNING))
+        .and_then(|rest| rest.split_once('\n'))
+        .map_or((body, false), |(_, rest)| (rest, true))
+}
+
+/// One row file as the copy reads it; `None` for a file that holds only a print's warning, which is no row text.
+pub(super) fn row_source(path: String, text: Result<String, String>) -> Option<RowSource> {
+    let id = text.as_deref().ok().and_then(id_of_file);
+    let body = text.and_then(|text| {
+        split_frontmatter(&text)
+            .map(|(_, body)| body.to_owned())
+            .ok_or_else(|| "the file has no frontmatter".to_owned())
+    });
+    let body = match body {
+        Ok(body) => {
+            let (rest, warned) = without_print_warning(&body);
+            if warned && rest.trim().is_empty() {
+                return None;
+            }
+            Ok(rest.to_owned())
+        }
+        why => why,
+    };
+    Some(RowSource { id, path, body })
+}
+
+/// The view and the row texts a print renders from. Unlike the land-time index, a record that cannot be read refuses:
+/// a print of an empty view would leave every file behind.
+pub(super) fn print_record(
+    main: &Path,
+    writer: &str,
+) -> Result<(View, BTreeMap<String, TextRow>), String> {
+    let read = |why: Refusal| refusal_text(&why);
+    let log = StoreItemLog::open_if_present(main, writer)
+        .map_err(read)?
+        .ok_or_else(|| "not in a repository".to_owned())?;
+    Ok((log.view().map_err(read)?, log.text_rows().map_err(read)?))
+}
+
+/// What the one-time copy would answer for `files` (`import --text --check`), writing nothing.
+pub(super) fn check_copy(
+    main: &Path,
+    caller: &AddCaller,
+    files: &[RowSource],
+) -> Result<Value, String> {
+    // The copy judges text only: no domain of the shipped registry is asked for.
+    fn no_payload() -> Result<PathBuf, String> {
+        Err("a check of the copy reads no release".to_owned())
+    }
+    with_door(main, no_payload, caller, false, None, |door, _| {
+        door.copy_rows(files, true)
+    })
+    .map_err(|why| why.detail)
+}
+
+/// The body of the one row file of `id`; `None` when it has no file, `row-file-broken` when the file cannot be read
+/// as one row's.
+fn row_file_body(main: &Path, id: &str) -> Result<Option<String>, Refusal> {
+    let broken = |detail: String| {
+        Refusal::new("row-file-broken")
+            .with("id", id)
+            .with("detail", detail)
+    };
+    let mut found = row_sources(main, Some(id))?;
+    if found.len() > 1 {
+        let paths: Vec<&str> = found.iter().map(|row| row.path.as_str()).collect();
+        return Err(broken(format!("the row is in {}", paths.join(" and "))));
+    }
+    found.pop().map(|row| row.body.map_err(broken)).transpose()
+}
+
+/// The body of row `id` as a decision reads it: the record's text, and for a row not copied yet the body of its file
+/// under the notes appended since. `None` when neither holds the row.
+pub fn row_body(main: &Path, writer: &str, id: &str) -> Result<Option<String>, Refusal> {
+    let row = match StoreItemLog::open_if_present(main, writer)? {
+        Some(log) => log.text_row(id)?,
+        None => TextRow::default(),
+    };
+    if row.has_text() {
+        return Ok(Some(join_body(&row.text())));
+    }
+    Ok(row_file_body(main, id)?.map(|body| match row.all_notes() {
+        Some(notes) => format!("{body}\n{notes}\n"),
+        None => body,
+    }))
+}
+
+/// The text of row `id` as `show` prints it, with where it was read from: the record, or for a row not copied yet its
+/// file under the notes appended since.
+fn shown_text(door: &Door<'_>, main: &Path, id: &str) -> Result<(TextRow, &'static str), Refusal> {
+    let mut row = door.log.text_row(id)?;
+    if row.has_text() {
+        return Ok((row, "record"));
+    }
+    let Some(text) = row_file_body(main, id)?.as_deref().and_then(text_of_body) else {
+        return Ok((row, "record"));
+    };
+    row.why = text.why;
+    row.done_when = text.done_when;
+    row.notes = text.notes;
+    Ok((row, "file"))
+}
+
+/// Adds the text of row `id` to what `show` answers; with `--section`, answers that section alone.
+fn show_text(
+    door: &Door<'_>,
+    main: &Path,
+    id: &str,
+    call: &DoorCall,
+    out: &mut Value,
+) -> Result<(), Refusal> {
+    let (row, source) = match shown_text(door, main, id) {
+        Ok(read) => read,
+        // The facts still read when an uncopied row's file does not; asking for the text alone is refused.
+        Err(why) if call.section.is_none() && why.code == "row-file-broken" => {
+            out["textError"] = Value::from(refusal_text(&why));
+            return Ok(());
+        }
+        Err(why) => return Err(why),
+    };
+    let asked: Vec<Section> = match call.section {
+        Some(section) => vec![section],
+        None => Section::ALL.to_vec(),
+    };
+    let lost: Vec<&NotApplied> = row
+        .not_applied
+        .iter()
+        .filter(|lost| asked.contains(&lost.section))
+        .collect();
+    if let Some(section) = call.section {
+        *out = serde_json::json!({
+            "id": id,
+            "version": out["version"],
+            "section": section_word(section),
+            "text": row.section(section),
+        });
+    } else {
+        out["text"] = serde_json::to_value(row.text()).unwrap_or(Value::Null);
+    }
+    out["textSource"] = Value::from(source);
+    if !lost.is_empty() {
+        // A change that lost to another write: it is not in the text, and is written again from here.
+        out["notApplied"] = serde_json::to_value(lost).unwrap_or(Value::Null);
+    }
+    if call.history {
+        let events = door.log.read_since(0)?;
+        let past: serde_json::Map<String, Value> = asked
+            .into_iter()
+            .map(|section| {
+                let past = history(events.iter().map(|(_, e)| e), id, section);
+                let past = serde_json::to_value(past).unwrap_or(Value::Null);
+                (section_word(section).to_owned(), past)
+            })
+            .collect();
+        out["history"] = Value::Object(past);
+    }
+    Ok(())
+}
+
+/// The text command of a `set` call, from its flag and the bytes on stdin.
+fn text_write(op: TextOp, stdin: Option<&[u8]>) -> Result<TextWrite, Refusal> {
+    let invalid = |detail: &str| Refusal::new("input-invalid").with("detail", detail);
+    let text = stdin.ok_or_else(|| invalid("the text is read from stdin, and stdin was empty"))?;
+    let text = std::str::from_utf8(text).map_err(|_| invalid("the text is not UTF-8"))?;
+    Ok(match op {
+        TextOp::AppendNote => TextWrite::Append(text.to_owned()),
+        TextOp::Rewrite(section) => TextWrite::Rewrite {
+            section,
+            text: text.to_owned(),
+        },
+        TextOp::Replace(section) => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Sentence {
+                old: String,
+                new: String,
+            }
+            let Sentence { old, new } = serde_json::from_str(text).map_err(|_| {
+                invalid("--replace reads {\"old\": \"...\", \"new\": \"...\"} from stdin")
+            })?;
+            TextWrite::Replace { section, old, new }
+        }
+    })
 }
 
 /// How long a write waits for another session's write to finish. Holds are short, so the door queues rather than
@@ -1156,11 +1913,6 @@ impl ClaimRef for YieldingClaims<'_, '_> {
     }
 }
 
-/// Holds the checkpoint mutex of the clone `root` until the returned guard drops: one portfolio publish at a time.
-pub fn hold_checkpoint(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
-    guard(hold(root, "work-item-checkpoint", None))
-}
-
 /// The mutex `backlog add` takes around its near-duplicate search and its record step together, so two adds of one
 /// idea never both pass the search while other writes go on.
 pub fn hold_add(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
@@ -1177,140 +1929,10 @@ fn guard(
         })
 }
 
-/// Holds the write lock of the clone `root` until the returned guard drops.
+/// Holds the write lock of the clone `root` until the returned guard drops, for a proof that a verb waits on it.
+#[allow(dead_code)]
 pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
     guard(serialize_write(root))
-}
-
-/// A rendered file's blob: the store target it renders, its path, its text and git blob sha, the target's version
-/// and the store's position (events read) at render time. Recorded once the checkpoint is published; they are the
-/// last render the next reverse load diffs against, and the position says which events came after it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RenderedBlob {
-    pub target: String,
-    pub path: String,
-    pub sha: String,
-    pub text: String,
-    pub version: String,
-    pub position: u64,
-}
-
-/// The last render of one store target: what the checkpoint wrote, the target's version and the store's position then.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct LastRender {
-    pub sha: String,
-    pub path: String,
-    pub text: String,
-    pub version: String,
-    pub position: u64,
-}
-
-/// The per-machine record of the last checkpoint render of every target, and of the both-sides questions asked.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct RenderLedger {
-    #[serde(default)]
-    pub renders: std::collections::BTreeMap<String, LastRender>,
-    #[serde(default)]
-    pub asked: std::collections::BTreeSet<String>,
-    /// Count of both-sides questions recorded per discussion directory on this machine.
-    #[serde(default)]
-    pub discussion_asked: std::collections::BTreeMap<String, usize>,
-}
-
-const LEDGER_NAME: &str = "work-render.json";
-
-impl RenderLedger {
-    fn dir(main: &Path) -> PathBuf {
-        main.join(".fgos").join("cache")
-    }
-
-    /// The ledger of the main checkout `main`; a missing one is empty, while an unreadable or corrupt
-    /// one returns an error so `asked` and `discussion_asked` are never overwritten.
-    pub fn read(main: &Path) -> Result<Self, String> {
-        let path = Self::dir(main).join(LEDGER_NAME);
-        match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| format!("{}: corrupt render ledger: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(format!("{}: {e}", path.display())),
-        }
-    }
-
-    pub fn save(&self, main: &Path) -> Result<(), String> {
-        let dir = Self::dir(main);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        fgos_durable_file::replace_durably(&dir, LEDGER_NAME, &bytes)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-
-    /// Records what a published land rendered as the last render of each target.
-    pub fn record(main: &Path, rendered: &[RenderedBlob]) -> Result<(), String> {
-        if rendered.is_empty() {
-            return Ok(());
-        }
-        let mut ledger = Self::read(main)?;
-        for blob in rendered {
-            ledger.renders.insert(
-                blob.target.clone(),
-                LastRender {
-                    sha: blob.sha.clone(),
-                    path: blob.path.clone(),
-                    text: blob.text.clone(),
-                    version: blob.version.clone(),
-                    position: blob.position,
-                },
-            );
-        }
-        ledger.save(main)
-    }
-}
-
-/// `show` of an item whose file in the checkout is not the last render this machine recorded (a foreign push, or a
-/// hand edit no land has loaded yet): the file's sha is reported as `unrenderedSha` beside its path. Nothing is
-/// imported here: only a land loads a file's edits into the store.
-pub fn note_unrendered(root: &Path, id: &str, view: Option<&View>, out: &mut Value) {
-    let ledger = match RenderLedger::read(&main_root(root)) {
-        Ok(ledger) => ledger,
-        Err(why) => {
-            out["renderLedgerWarning"] = serde_json::json!(why);
-            return;
-        }
-    };
-    let recorded = ledger.renders.get(id).map(|r| r.sha.as_str());
-    for dir in ["plans/backlog", "plans/backlog-archive"] {
-        let Ok(listing) = std::fs::read_dir(root.join(dir)) else {
-            continue;
-        };
-        for entry in listing.filter_map(|e| e.ok()) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with(&format!("{id}-")) || !name.ends_with(".md") {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(entry.path()) else {
-                continue;
-            };
-            if id_of_file(&text).as_deref() != Some(id) {
-                continue;
-            }
-            let sha = fgos_work_item::render::blob_sha(&text);
-            let unrendered = match recorded {
-                Some(last) => sha != last,
-                // With an empty ledger on this machine, compare against what the store renders over the file.
-                None => view
-                    .filter(|v| v.items.contains_key(id))
-                    .and_then(|v| render_item_over(v, id, &text).ok())
-                    .is_some_and(|rendered| {
-                        sha != fgos_work_item::render::blob_sha(&rendered.text)
-                    }),
-            };
-            if unrendered {
-                out["unrenderedSha"] = serde_json::json!(sha);
-                out["unrenderedPath"] = serde_json::json!(format!("{dir}/{name}"));
-            }
-        }
-    }
 }
 
 /// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
@@ -1423,8 +2045,197 @@ pub fn row(dir: &Path, reader: &str, id: &str) -> Result<Option<Value>, Refusal>
         .map(|item| serde_json::to_value(item).unwrap_or(Value::Null)))
 }
 
+// ---- the plan on the trunk ----------------------------------------------------------------------------------
+
+/// How long a close waits for origin before it reads the last fetched tip.
+const FETCH_BUDGET: Duration = Duration::from_secs(20);
+/// Largest plan or row file read from the trunk.
+const TIP_FILE_LIMIT: usize = 4 * 1024 * 1024;
+/// Where a row's file lives: open, or archived once closed.
+const ROW_DIRS: [&str; 2] = ["plans/backlog/", "plans/backlog-archive/"];
+
+/// What a close reads of a plan: the rows it closes, and, when the tip read is not origin's current one, what was
+/// read instead.
+struct PlanAtTip {
+    cited: Vec<CitedRow>,
+    note: Option<String>,
+}
+
+/// The rows the plan `dir` cites under `source` and does not list under `keepOpen`, as its `plan.md` says at origin's
+/// trunk tip (the last fetched one when origin cannot be reached). The working files of no checkout are read.
+fn plan_at_tip(main: &Path, writer: &str, dir: &str) -> Result<PlanAtTip, Refusal> {
+    let unreadable = |detail: String| Refusal::new("trunk-unreadable").with("detail", detail);
+    let (tip, note) = super::branch_refresh::trunk_commit(main, writer, Some(FETCH_BUDGET))
+        .map_err(unreadable)?;
+    let (driver, repo) = fgos_git::GitDriver::open_at(main)
+        .map_err(|e| unreadable(e.cause))?
+        .ok_or_else(|| unreadable("not a repository".to_owned()))?;
+    let read = |path: &str| -> Result<Option<Vec<u8>>, Refusal> {
+        let mut read = driver
+            .read_paths_at(&repo, &tip, &[path.as_bytes().to_vec()], TIP_FILE_LIMIT)
+            .map_err(|e| unreadable(e.cause))?;
+        match read.pop().map(|r| r.value) {
+            Some(PathValue::Blob(bytes)) => Ok(Some(bytes)),
+            Some(PathValue::Error(e)) => Err(unreadable(e.cause)),
+            _ => Ok(None),
+        }
+    };
+    let file = format!("plans/{dir}/plan.md");
+    let bytes = read(&file)?.ok_or_else(|| {
+        Refusal::new("plan-not-on-trunk")
+            .with("path", file.clone())
+            .with("tip", tip.as_str())
+    })?;
+    let of_file = |refusal: Refusal, detail: String| {
+        refusal.with("path", file.clone()).with("detail", detail)
+    };
+    let bad_source = |why| of_file(Refusal::new("plan-source-invalid"), why);
+    let bad_keep_open = |why| of_file(Refusal::new("plan-keep-open-invalid"), why);
+    let front = frontmatter_entries(&file, &bytes).map_err(bad_source)?;
+    let source = string_list(&front, "source").map_err(bad_source)?;
+    let keep_open = string_list(&front, "keepOpen").map_err(bad_keep_open)?;
+    for kept in &keep_open {
+        let why = match classify_backlog_ref(kept) {
+            BacklogRef::Invalid | BacklogRef::NotBacklog => "is not a backlog id",
+            _ if !source.contains(kept) => "is not in this plan's source",
+            _ => continue,
+        };
+        return Err(bad_keep_open(format!("keepOpen entry '{kept}' {why}")));
+    }
+    // A `p-` entry that is neither minted nor a legacy shape is a typo, not a source to skip. Entries that are not
+    // backlog references (discussion paths, other ids) stay as they are.
+    let mut ids: BTreeMap<String, bool> = BTreeMap::new();
+    for entry in source.into_iter().filter(|e| !keep_open.contains(e)) {
+        match classify_backlog_ref(&entry) {
+            BacklogRef::Invalid => {
+                return Err(bad_source(format!("source '{entry}' is not a backlog id")))
+            }
+            BacklogRef::Minted => drop(ids.insert(entry, true)),
+            BacklogRef::Legacy => drop(ids.insert(entry, false)),
+            BacklogRef::NotBacklog => {}
+        }
+    }
+    let mut row_files: Vec<String> = Vec::new();
+    for prefix in ROW_DIRS.iter().filter(|_| !ids.is_empty()) {
+        let mut cursor = None;
+        loop {
+            let page = driver
+                .list_tree(&repo, &tip, prefix.as_bytes(), cursor, 10_000)
+                .map_err(|e| unreadable(e.cause))?;
+            row_files.extend(
+                page.entries
+                    .into_iter()
+                    .filter_map(|e| String::from_utf8(e.path).ok()),
+            );
+            match page.next_cursor {
+                Some(next) if !page.complete => cursor = Some(next),
+                _ => break,
+            }
+        }
+    }
+    let mut cited = Vec::new();
+    for (id, minted) in ids {
+        let mut file = None;
+        for path in &row_files {
+            let name = path.rsplit('/').next().unwrap_or_default();
+            // A legacy id with dashes also prefixes longer ids' files: the frontmatter id decides.
+            if name.starts_with(&format!("{id}-"))
+                && read(path)?.is_some_and(|b| string_key_in(path, &b, "id").as_ref() == Some(&id))
+            {
+                file = Some(path.clone());
+                break;
+            }
+        }
+        cited.push(CitedRow { id, minted, file });
+    }
+    Ok(PlanAtTip { cited, note })
+}
+
+/// A frontmatter list of strings; an absent or null key is empty.
+fn string_list(
+    entries: &[(String, fgos_yaml_doc::Value)],
+    key: &str,
+) -> Result<Vec<String>, String> {
+    match entries.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+        Some(fgos_yaml_doc::Value::Seq(items)) => items
+            .iter()
+            .map(|v| match v {
+                fgos_yaml_doc::Value::Str(s) => Ok(s.clone()),
+                _ => Err(format!("{key} holds an entry that is not a string")),
+            })
+            .collect(),
+        None | Some(fgos_yaml_doc::Value::Null) => Ok(Vec::new()),
+        Some(_) => Err(format!("{key} is not a list")),
+    }
+}
+
+// ---- what phase 5 of the backlog-view plan reaches the record through ------------------------------------------
+
+/// Records a widen of a plan's footprint, or withdraws paths of earlier ones. `base` is the plan's version the
+/// caller judged the widen on: a plan that moved since refuses `stale-base-version`; `None` takes the current one.
+#[allow(dead_code)]
+pub fn record_widen(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+    address: &str,
+    widen: Widen,
+    base: Option<String>,
+) -> Result<Value, AddRefusal> {
+    with_door(root, payload_root, caller, true, None, |door, _| {
+        door.set_widen(address, widen, &WriteOpts { base, key: None })
+    })
+}
+
+/// The widens of a plan that stand: added and not withdrawn since.
+#[allow(dead_code)]
+pub fn live_widens(dir: &Path, reader: &str, address: &str) -> Result<Vec<LiveWiden>, Refusal> {
+    Ok(view(dir, reader)?
+        .artifacts
+        .get(address)
+        .map(|a| a.widens.clone())
+        .unwrap_or_default())
+}
+
+/// The rows the plan `dir` cites that the record still holds open, for a plan the record calls `done`; none for any
+/// other plan.
+#[allow(dead_code)]
+pub fn rows_left_open(root: &Path, reader: &str, dir: &str) -> Result<Vec<String>, Refusal> {
+    let main = main_root(root);
+    let view = view(&main, reader)?;
+    let status = view
+        .artifacts
+        .get(&format!("plan:{dir}"))
+        .and_then(|a| a.status.as_deref());
+    if status != Some("done") {
+        return Ok(Vec::new());
+    }
+    Ok(open_rows(&view, &plan_at_tip(&main, reader, dir)?.cited))
+}
+
+/// Closes one row [`rows_left_open`] listed for the `done` plan `dir`, through the plan's own close. That list, read
+/// at origin's tip, is the evidence: no checkout's `plan.md` is read.
+pub fn close_row_left_open(
+    root: &Path,
+    payload_root: fn() -> Result<PathBuf, String>,
+    caller: &AddCaller,
+    dir: &str,
+    row: &str,
+) -> Result<(), AddRefusal> {
+    let address = format!("plan:{dir}");
+    let cited = [CitedRow {
+        id: row.to_owned(),
+        minted: true,
+        file: None,
+    }];
+    with_door(root, payload_root, caller, true, None, |door, _| {
+        door.close_rows_of_done_plan(&address, &cited)
+    })
+    .map(drop)
+}
+
 /// The id a rendered item file names in its frontmatter.
-fn id_of_file(text: &str) -> Option<String> {
+pub(super) fn id_of_file(text: &str) -> Option<String> {
     let body = text.strip_prefix("---\n")?;
     let front = body.split("\n---").next()?;
     front.lines().find_map(|line| {
@@ -1442,7 +2253,7 @@ fn read_import_file(
     call: &DoorCall,
     input_error: impl Fn(String) -> AddRefusal,
 ) -> Result<Option<String>, AddRefusal> {
-    if call.sub != "import" {
+    if call.sub != "import" || call.text_copy {
         return Ok(None);
     }
     let first = call
@@ -1471,12 +2282,24 @@ pub fn row_texts(
         .values()
         .map(|item| (item.id.clone(), item.title.clone()))
         .collect();
+    let recorded = StoreItemLog::open_if_present(root, "backlog-suggest")
+        .and_then(|log| log.map_or_else(|| Ok(BTreeMap::new()), |log| log.text_rows()))
+        .unwrap_or_default();
+    for (id, row) in recorded.iter().filter(|(_, row)| row.has_text()) {
+        if let Some(text) = texts.get_mut(id) {
+            text.push('\n');
+            text.push_str(&join_body(&row.text()));
+        }
+    }
     let Ok(listing) = std::fs::read_dir(root.join("plans/backlog")) else {
         return texts;
     };
     for entry in listing.filter_map(|e| e.ok()) {
         let name = entry.file_name().to_string_lossy().into_owned();
         let id = name.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
+        if recorded.get(&id).is_some_and(TextRow::has_text) {
+            continue;
+        }
         let Some(text) = texts.get_mut(&id) else {
             continue;
         };
@@ -1587,7 +2410,8 @@ pub struct Pin {
 impl Pins {
     pub fn read(root: &Path) -> Self {
         let main = main_root(root);
-        let (discussions, plans) = citing_of(&main);
+        // A pin follows the `source` lists only, so no recorded status is laid over these.
+        let (discussions, plans) = citing_of(&main, &View::default());
         Self {
             main,
             discussions,
@@ -1777,7 +2601,32 @@ fn serve_call(
         }
     }
     let write = !matches!(call.sub.as_str(), "show" | "query");
-    let checked = check_ready(root, payload_root, call, caller)?;
+    let (checked, approval) = check_ready(root, payload_root, call, caller)?;
+    // The reason of an approved status names the commits the approval joins.
+    let reason = match (call.reason.as_deref(), approval) {
+        (Some(given), Some(commits)) => Some(format!("{given}; {commits}")),
+        (given, commits) => commits.or(given.map(str::to_owned)),
+    };
+    let closes = first.strip_prefix("plan:").filter(|_| {
+        call.sub == "set"
+            && call.status.as_deref() == Some("done")
+            && kind_of(first) == Some(ArtifactKind::Plan)
+    });
+    // A close already recorded under this key is answered from the record, whatever became of the plan since. A
+    // record that cannot be read is reported by the write below.
+    let recorded = closes
+        .and_then(|_| view(root, &caller.writer).ok())
+        .and_then(|view| super::backlog_door::closed_by_key(&view, first, &opts));
+    // Read before the record lock: the read fetches from origin.
+    let closing = match closes {
+        Some(dir) if recorded.is_none() => Some(
+            plan_at_tip(&main_root(root), &caller.writer, dir).map_err(|why| AddRefusal {
+                code: why.code.clone(),
+                detail: refusal_text(&why),
+            })?,
+        ),
+        _ => None,
+    };
     // The address whose mutex and claim refs this call takes.
     let claimed = claimed_status_write(root, caller, call, first);
     let claims = claimed
@@ -1819,11 +2668,20 @@ fn serve_call(
                     }
                     // The status write and the pin write are two events; each carries its own key.
                     let mut answer = None;
-                    if let Some(status) = call.status.as_deref() {
+                    if let Some(first_answer) = &recorded {
+                        answer = Some(first_answer.clone());
+                    } else if let Some(plan) = &closing {
+                        let mut closed =
+                            door.close_plan(first, &plan.cited, call.reason.as_deref(), &opts)?;
+                        if let Some(note) = &plan.note {
+                            closed["planRead"] = Value::from(note.as_str());
+                        }
+                        answer = Some(closed);
+                    } else if let Some(status) = call.status.as_deref() {
                         answer = Some(door.set_artifact(
                             first,
                             status,
-                            call.reason.as_deref(),
+                            reason.as_deref(),
                             call.lifts.as_deref(),
                             &opts,
                         )?);
@@ -1841,17 +2699,33 @@ fn serve_call(
                     }
                     answer.ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))
                 }
+                "set" if call.text_op.is_some() => {
+                    let op = call.text_op.expect("guarded");
+                    let write = text_write(op, call.stdin.as_deref())?;
+                    let file = if door.log.text_row(first)?.has_text() {
+                        None
+                    } else {
+                        row_file_body(&main_root(root), first)?
+                            .as_deref()
+                            .and_then(text_of_body)
+                    };
+                    door.set_text(first, &write, file.as_ref(), &opts)
+                }
                 "set" => door.set(
                     first,
                     &SetItem {
-                        // The plan files are read for a `done` status only, the one that needs a closing plan; the
-                        // check reads the word `done` in the main checkout's plan files, never the caller's tree.
-                        closed_by_plan: (call.status.as_deref() == Some("done"))
-                            .then(|| {
-                                let (_, plans) = citing_of(&main_root(root));
+                        title: call.title.clone(),
+                        area: call.area.clone(),
+                        domain: call.domain.clone(),
+                        // The plan files are read for a `done` status only, the one that needs a closing plan: the
+                        // main checkout's, never the caller's tree, under the statuses the record holds.
+                        closed_by_plan: match call.status.as_deref() {
+                            Some("done") => {
+                                let (_, plans) = citing_of(&main_root(root), &door.view()?);
                                 closing_plan(&plans, first).map(str::to_owned)
-                            })
-                            .flatten(),
+                            }
+                            _ => None,
+                        },
                         status: call.status.clone(),
                         reason: call.reason.clone(),
                         status_c: call.layer_c.clone(),
@@ -1951,10 +2825,13 @@ fn serve_call(
                     }
                 }
                 "show" => {
-                    // One fold of the stream serves both the facts and the unrendered-file check.
                     let view = door.view()?;
                     let mut out = door.show_over(&view, first)?;
-                    note_unrendered(root, first, Some(&view), &mut out);
+                    if view.items.contains_key(first) {
+                        show_text(door, &main_root(root), first, call, &mut out)?;
+                    } else if call.section.is_some() || call.history {
+                        return Err(Refusal::new("unknown-item").with("id", first));
+                    }
                     placed.set(
                         PLACEMENT
                             .get()
@@ -1992,6 +2869,9 @@ fn serve_call(
                         &active_themes,
                     )
                 }
+                "import" if call.text_copy => {
+                    door.copy_rows(&row_sources(&main_root(root), None)?, call.check)
+                }
                 "import" => {
                     let text = file.as_deref().unwrap_or_default();
                     let id = id_of_file(text).ok_or_else(|| {
@@ -2005,7 +2885,7 @@ fn serve_call(
                     } else {
                         String::new()
                     };
-                    door.import(&id, &last_render, text, &opts)
+                    door.import_file(&id, &last_render, text, &opts)
                 }
                 other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
             }

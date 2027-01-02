@@ -118,8 +118,34 @@ fn stub_oid(content: &str) -> String {
     format!("{:040x}", hasher.finish())
 }
 
+// Why no existing test proves it: the socket proofs serve no host refusal, so none sees what reaches the question or
+// that its answer comes before the grant.
+#[test]
+fn the_hosts_refusal_of_a_path_precedes_the_grant_and_is_asked_only_about_a_plain_relative_path() {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let code = |path: &str| {
+        let args = json!({"path": path, "content": "x"});
+        let host = |rel: &str| {
+            asked.borrow_mut().push(rel.to_owned());
+            Some(fgos_run_supervisor::head_request::PathRefusal {
+                code: "host-code",
+                detail: "why".into(),
+            })
+        };
+        fgos_run_supervisor::head_request::granted_write(&[], host, &args)
+            .unwrap_err()
+            .code
+    };
+    for path in ["/etc/passwd", "../up.md", "a//b.md", "a\\b.md", ""] {
+        assert_eq!(code(path), "path-invalid", "{path}");
+    }
+    assert_eq!(code("a/b.md"), "host-code");
+    assert_eq!(*asked.borrow(), ["a/b.md"]);
+}
+
 fn no_publisher() -> WritePublisher {
     WritePublisher {
+        refuses_write: Arc::new(|_, _| unreachable!("no session write in this test")),
         catch_up: Arc::new(|_, _| unreachable!("no session write in this test")),
         path_clean: Arc::new(|_, _| unreachable!("no session write in this test")),
         path_oid: Arc::new(|_, _| unreachable!("no session write in this test")),
@@ -572,6 +598,34 @@ fn a_forwarded_requests_stdin_reaches_the_host_childs_stdin_and_the_table_still_
     );
     let verdict = can_i(&served.socket, &["backlog", "add", "--input", "-"]);
     assert_eq!(verdict["data"]["decision"], "allow", "{verdict}");
+}
+
+// The test above proves stdin reaches the host for `backlog add`; no test proves the table lets each text command of
+// `backlog set` through with a text a shell would mangle.
+#[test]
+fn each_text_command_of_a_row_reaches_the_host_through_a_heads_window_with_its_text_unchanged() {
+    let text = "`git log` $HOME $(x)\n\n| a |\n|---|\n\n```sh\n# not a heading\n```\n";
+    for (name, flags) in [
+        ("append", &["--append-note"][..]),
+        ("rewrite", &["--rewrite", "why"][..]),
+        ("replace", &["--replace", "done-when"][..]),
+    ] {
+        let served = serve_stdin_host(&format!("row-text-{name}"));
+        let mut argv = vec!["backlog", "set", "p-aaaaaaaaaa"];
+        argv.extend_from_slice(flags);
+        let body = if name == "replace" {
+            json!({"old": "a", "new": text}).to_string()
+        } else {
+            text.to_owned()
+        };
+        let reply = ask_argv_with_stdin(&served.socket, &argv, &body);
+        assert_eq!(reply["result"], "done", "{name}: {reply}");
+        assert_eq!(fs::read_to_string(served.dir.join("stdin")).unwrap(), body);
+        assert_eq!(
+            fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+            format!("{} --json", argv.join(" "))
+        );
+    }
 }
 
 // No existing test proves the window's private copies are removed after the host answers; a handoff has two of them.
@@ -4182,6 +4236,106 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
     }
 }
 
+// Why no existing test proves it: the close is proved at the door in the caller's own process; only the window shows a
+// confined lead's close reading the trunk and writing the plan with its row through the real host.
+#[test]
+fn close_plan_runs_once_through_a_leads_request_window_and_closes_the_cited_row() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let host = built_host();
+    let served = serve(
+        "close-plan-window",
+        DONE_LINE,
+        Ok(true),
+        &[],
+        Duration::from_secs(60),
+    );
+    let main = &served.dir;
+    let home = main.join("home");
+    fs::create_dir_all(&home).unwrap();
+    commit_in(main);
+    fs::create_dir_all(main.join(".git/fgos/events/locks")).unwrap();
+    for path in [".git/fgos", ".git/fgos/events/locks"] {
+        fs::set_permissions(main.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::create_dir_all(main.join(".fgos")).unwrap();
+    // The rows' domain, which this bare project must declare itself: the built host runs no release.
+    fs::create_dir_all(main.join("domains/coding")).unwrap();
+    fs::write(
+        main.join("domains/coding/compiled.json"),
+        r#"{"registry":{"classification":{"kind":["task"]}}}"#,
+    )
+    .unwrap();
+    let state = main.join("state");
+    fgos_identity::machine::mint_here(&state).unwrap();
+    let mut envelope = session_envelope(main, host);
+    envelope["session"]["projectRoot"] = json!(main);
+    envelope["session"]["role"] = json!("head:lead-close-proof");
+    envelope["session"]["persona"] = json!("lead");
+    envelope["steps"] = json!([{"env": {
+        "PATH": std::env::var("PATH").unwrap(), "HOME": home, "FGOS_STATE_ROOT": state,
+    }}]);
+    register(&state, "att-own", &["head:lead-close-proof"]);
+    let (_, server) = HeadRequests::from_envelope(&envelope, main, &state, &no_publisher())
+        .unwrap()
+        .unwrap();
+    let socket = main.join("project.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let through = |frame: Value| {
+        let socket = socket.clone();
+        let client = std::thread::spawn(move || request(&socket, &frame));
+        while !client.is_finished() {
+            server.poll(&listener);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let reply = client.join().unwrap();
+        assert_eq!(reply["result"], "done", "{reply}");
+        reply["data"].clone()
+    };
+
+    let row =
+        json!({"title": "A row", "why": "w", "doneWhen": "d", "notes": "n", "area": "platform"});
+    let added = through(json!({"type": "REQUEST", "id": "r1", "verb": "fgos",
+        "args": {"argv": ["backlog", "add", "--input", "-", "--json"], "stdin": row.to_string()}}));
+    let added = added.get("data").unwrap_or(&added);
+    let id = added["id"].as_str().unwrap_or_else(|| panic!("{added}"));
+
+    let plan = main.join("plans/261231-0000-window");
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(
+        plan.join("plan.md"),
+        format!("---\ncontract: plan-v1\nstatus: running\nsource:\n  - {id}\n---\n\n# Window\n"),
+    )
+    .unwrap();
+    for step in [
+        &["add", "plans/261231-0000-window"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "plan",
+        ][..],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(step)
+            .current_dir(main)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    let closed = through(json!({"type": "REQUEST", "id": "r2", "verb": "fgos",
+        "args": {"argv": ["backlog", "set", "plan:261231-0000-window", "--status", "done", "--json"]}}));
+    let closed = closed.get("data").unwrap_or(&closed);
+    assert_eq!(closed["closed"], json!([id]), "{closed}");
+}
+
 // The argv-window proof above uses a script host and cannot observe store admission or topology.
 // This owns the real host/store boundary from a linked checkout, including an untracked snapshot.
 #[test]
@@ -4763,6 +4917,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "write-branch-ahead",
             "write-catch-up-refused",
             "write-failed",
+            "write-file-printed",
             "write-outside-footprint",
             "write-path-dirty",
             "write-path-unreadable"
