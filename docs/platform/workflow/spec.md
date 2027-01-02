@@ -679,14 +679,15 @@ chối, `--frame` bị từ chối trên case chạy tiếp. Mỗi item chỉ m�
 của case là bản ghi "đang chạy"; đang có tiến trình giữ thì `discovery-running`). Item đã có discussion thì trả lời bằng
 nó và đóng case còn mở. Không thì mở case (ghi context ref `work:<item>`) hoặc chạy tiếp case đang mở (dùng lại verdict
 case đã có; chưa có verdict mà khung đã tiêu hết thì đóng và mở case mới), chạy activity `should` chỉ đọc theo task-spec
-và skill mà guide nêu. Kết quả tự nói discussion `settled` hay `open` (dữ liệu của claim, không theo tên workflow):
+và skill mà guide nêu (prompt mang nguyên văn cả hai, vì worker bị giam không đọc được thư mục
+release). Kết quả tự nói discussion `settled` hay `open` (dữ liệu của claim, không theo tên workflow):
 trường `discovery` (verdict `clear` thì `settled`) hoặc trường `investigation` (claim `done`, verdict `rooted`, đúng một
 cách sửa thì `settled`; mọi trường hợp khác `open`, mang bằng chứng và điểm còn thiếu; `refuted` và `inconclusive` là
 claim `blocked` vẫn viết discussion; host không đóng row, không hỏi). Với `discovery`, ba cách kết thúc:
 
 | Kết thúc | Việc host làm |
 |---|---|
-| clear | ghi effort (từ `size`: light S, standard M, heavy L) và risk (từ `rigor`: low low, standard medium, high và critical high; chỉ khi `gate risk` trên footprint trả high mới nâng lên high, và chỉ khi đó dòng `value-facts:` được ghi high cao hơn mức của `rigor`; footprint rỗng là verdict thiếu phần) theo luật ghi của `value-facts.md`; viết và land discussion `settled` (quyết định, lệnh verify, bằng chứng); đóng case |
+| clear | ghi effort (từ `size`: light S, standard M, heavy L) và risk (từ `rigor`: low low, standard medium, high và critical high; chỉ khi `gate risk` trên footprint trả high mới nâng lên high; dòng `value-facts:` chỉ cấp mức và bằng chứng, effort hoặc risk ghi trên dòng khác với `size` và `rigor` thì không được dùng và không làm hỏng verdict; footprint rỗng là verdict thiếu phần) theo luật ghi của `value-facts.md`; viết và land discussion `settled` (quyết định, lệnh verify, bằng chứng); đóng case |
 | unclear (đã xem hết mọi điểm mở, không đủ để kết luận) | viết và land discussion `open` với điểm còn thiếu và bằng chứng; không ghi fact; đóng case |
 | lỗi, research chưa xong, không có verdict, verdict thiếu phần hoặc dùng từ lạ | không viết gì, case để mở; lần start sau chạy tiếp chính case đó |
 
