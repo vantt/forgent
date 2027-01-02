@@ -46,7 +46,7 @@ Measured on 2026-12-30 over five `done` plans run through `coding/retro`; the ta
 
 The units differ: a work item then, a plan now. The after count is 0 by rule, since the skill forbids a writer to open a
 topic, so it does not show by itself that the door works. What it does show is the split of the 10 claims: 10 grown, 0
-handed off, 0 already carried, 0 decisions changed by the lead. All 10 grown pages are outside the knowledge registry, so
+handed off, 0 already carried, 0 decisions changed by the lead. The 4 pages they grew are outside the knowledge registry, so
 `fgos knowledge attest` accepted none and the registry holds no record of them.
 
 **Queries.** `fgos knowledge status --json` before and after (479 topics both times); the claims, decisions and mentions

@@ -36,8 +36,8 @@ The code of phases 8 to 17 was on main since 2026-12-30. Checking the criteria b
 | 23 | Live proof, not due: `p-mqy2dnw5br`, owner secretary, due 2027-01-17 |
 | 25 | Debt: `p-7jcyp2jk4c` |
 
-In the lead's sandbox 38 tests failed (25 `workflow_verbs`, 6 of the execution engine, 7 of the run supervisor). Those read
-were the sandbox: an agent may not answer as the owner, a path is read-only, and a dead process looks alive. All 38 passed
+In the lead's sandbox 38 tests failed (25 `workflow_verbs`, 6 of the execution engine, 7 of the run supervisor). The failures
+I read come from the sandbox: an agent may not answer as the owner, a path is read-only, and a dead process looks alive. All 38 passed
 in the full host run above.
 
 ## Named debt
@@ -47,12 +47,18 @@ in the full host run above.
 ## Follow-ups and what is doubtful
 
 - `p-mqy2dnw5br` decides whether the door stays. It reads `commit` records per machine.
-- All 10 pages the retrospectives grew are outside the knowledge registry, so none could be attested. Since 2026-12-30 locate
+- The 10 claims grew 4 distinct pages, all outside the knowledge registry, so none could be attested. Since 2026-12-30 locate
   marks which pages are registered and the skill asks for no slip where there is none.
 - The scan cost the writers 216 judgements on missed sections and changed no decision in this sample. Ten calls are too few to
   drop it; common words cause most of it.
 - On a loaded disk one `fgos doc locate` took about four minutes instead of 6 seconds.
 - `p-5rgvznemwf`: a lead cannot answer a worker that says the brief is wrong. It cost this close one worktree and one case.
+
+## Review
+
+The hook fix was written by one model and reviewed by another with no finding. The corrected reports, the two documentation
+lines and this report were checked against the kept files by a reader that did not write them: no wrong claim, two wording
+notes, both taken.
 
 ## Cleanup left to others
 
