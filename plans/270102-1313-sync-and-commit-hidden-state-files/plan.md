@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "A sync takes the trunk's version of a hidden .fgos file, and a unit's commit includes the one it declared"
-status: draft
+status: ready
 blockedBy: []
-base: f27caff797cc52a41f3f077461285ff8e89b4bd3
 footprint:
   - packages/git/rust/src/sync.rs
   - packages/git/rust/src/scoped_commit.rs

@@ -4,6 +4,8 @@ title: Discovery throws away a clear verdict when the worker's value-facts line 
 status: proposed
 area: supervision
 workType: task
+ceiling: plan
+intent: plan
 created: 2026-12-24
 createdBy: supervisor:fgos-tytb@fg-server2
 ---

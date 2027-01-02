@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Backlog facts and text live in the record, any head closes its own work, and main keeps a dated print"
-status: running
+status: done
 blockedBy: []
 footprint:
   - plans/261231-1228-backlog-view-off-main/**
@@ -92,9 +92,6 @@ source:
   - plans/discussions/ds-qrbrstb7ej-backlog-view-off-main/DISCUSSION.md
   - p-e5hfbk7yuj
 created: 2026-12-31
-base: 90f2a744d4a757c6fe78b9f40dcdda7af74bd3d3
-lead: head:lead-forgent-261231-1228-backlo-888f2
-host: fg-server-sqs7es
 ---
 
 # Backlog view off main
@@ -244,7 +241,7 @@ Numbers 1 to 18 are the discussion's; 14 is changed as Beyond the rule says; 19 
 | 8 | [The full print](phase-08-full-print.md) | 3, 7 | apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/wiring/backlog_print.rs, apps/fgos/src/wiring/doctor, apps/fgos/src/wiring/scheduler.rs, apps/fgos/tests/backlog_print.rs, apps/fgos/tests/scheduler_verbs.rs, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/rust/src/render, packages/work-item/rust/tests/render, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/distribution/contracts/doctor-registry.v1.json, packages/config/contracts/fixtures, core/config-standard/scheduler.yaml, core/config-standard/backlog.yaml, core/config-schema, `packages/config/rust/src/bundle.rs`, `apps/fgos/src/wiring/portfolio.rs`, `apps/fgos/src/wiring/backlog_host.rs`, `apps/fgos/tests/backlog_door_schema.rs`, `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md`, `docs/how-to/install-fgos-in-a-project-and-use-doctor.md`, `docs/platform/scheduler/spec.md`, `test/rust-host/fixtures/store-declaration-vectors.json` | 5 | done |
 | 9 | [Remove the checkpoint](phase-09-remove-checkpoint.md) | 8 | apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/wiring, apps/fgos/tests, packages/work-item/contracts, packages/supervision/rust/src/pending.rs, packages/supervision/rust/tests/portfolio.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/holder-lock/contracts/lock-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/land/rust/tests/land.rs, packages/component-authority/model/components.yaml, `packages/supervision/rust/src/fast_lane.rs`, `test/rust-host/fixtures/store-declaration-vectors.json`, `domains/coding/rust/tests/fixtures/plan/fast-lane-plan/phase-01-fast-lane.md`, `test/scripts/fixtures/fast-lane-plan/phase-01-fast-lane.md`, `domains/coding/rust/src/plan/fast_lane.rs`, `packages/supervision/rust/tests/discussion_source.rs`, `domains/coding/rust/src/plan/rules.rs`, `domains/coding/rust/tests/plan_check.rs`, `packages/run-supervisor/rust/src/head_request.rs`, `packages/run-supervisor/rust/src/route.rs`, `packages/run-supervisor/rust/examples/internal_harness.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `packages/run-supervisor/contracts/head-request.v1.json` | 6 | done |
 | 10 | [Guidance and specs](phase-10-guidance-and-specs.md) | 8 | core/instructions/writes-to-main.md, core/instructions/work-item-door.md, core/instructions/head-start-ritual.md, core/config-standard/sessionRotation.yaml, core/skills, domains/coding/skills, packages/agent-start-context/goldens, docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, docs/platform/session-host/spec.md, docs/platform/land/spec.md, docs/platform/git/spec.md, changelog.d/261231-1228-backlog-view-off-main.md, `core/instructions/ready-plan-runs-unattended.md`, `docs/platform/observe/spec.md`, `docs/platform/semantic-search/spec.md`, `docs/platform/agent-confinement/spec.md`, `docs/reading-map.md`, `core/agents/secretary.yaml` | 6 | done |
-| 11 | [Integration and the corpus proof](phase-11-integration.md) | 9, 10 | plans/261231-1228-backlog-view-off-main/reports, .agents/skills, .claude/skills, plugins/fgOS/skills, .fgos/instructions/effective/rules.json, AGENTS.md, packages/agent-context-engine/shipped/core-rules.json, docs/platform/architecture-map.md, docs/platform/component-boundary.md, docs/platform/system-overview/spec.md, `.claude/agents/secretary.md`, `test/docs/agents-doctrine-anchors.test.mjs` | 7 | running |
+| 11 | [Integration and the corpus proof](phase-11-integration.md) | 9, 10 | plans/261231-1228-backlog-view-off-main/reports, .agents/skills, .claude/skills, plugins/fgOS/skills, .fgos/instructions/effective/rules.json, AGENTS.md, packages/agent-context-engine/shipped/core-rules.json, docs/platform/architecture-map.md, docs/platform/component-boundary.md, docs/platform/system-overview/spec.md, `.claude/agents/secretary.md`, `test/docs/agents-doctrine-anchors.test.mjs` | 7 | done |
 
 **Land point.** One, at the end. The plan branch holds the change until then.
 

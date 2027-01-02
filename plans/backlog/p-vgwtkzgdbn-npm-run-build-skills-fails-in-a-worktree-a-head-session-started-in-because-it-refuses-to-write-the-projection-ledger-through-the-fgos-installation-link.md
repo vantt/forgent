@@ -5,6 +5,8 @@ status: proposed
 area: coding-pack
 workType: task
 discoveredFrom: p-dhkx4z27le
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-28
 createdBy: lead:fgos-anvz@fg-server2
 ---
