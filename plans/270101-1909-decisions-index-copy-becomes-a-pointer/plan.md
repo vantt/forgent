@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "The stale copy of the decisions index becomes a pointer to the live one"
-status: ready
+status: done
 blockedBy: []
-base: e4ede120194692704fba9136efd961f6460a7cac
 footprint:
   - plans/270101-1909-decisions-index-copy-becomes-a-pointer/**
   - docs/knowledge/decisions-index/decision-record.md
@@ -43,6 +42,8 @@ Facts read on `base`:
 2. [core] `docs/enduser-docs-index.json` has no entry whose `docPath` is the copy, still has the entry of
    `docs/decisions/index.md`, and no other `docPath` was added or removed. An other entry may differ only in
    `sourceCaptureId` or `aliases`, which the generator reads from the registry, and the closing report names each one.
+   One more difference is allowed by the owner's answer to `q-wofdrc5x56`: the `title` of
+   `docs/explanation/fgos-preflight-verb.md`, which the committed index had not followed since 2026-11-13.
    Check: the third command there.
 3. [core] `docs/decisions/index.md` is unchanged, and the two index tests of `test/scripts/doc-health.test.mjs` pass.
    Check: the last three commands there, on the plan branch.
@@ -84,7 +85,7 @@ Prior art: the copy came from the registry migration `4ee0e3a3c3`. `impact-analy
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Turn the copy into a pointer](phase-01-turn-the-copy-into-a-pointer.md) | - | `docs/knowledge/decisions-index/decision-record.md`, `docs/enduser-docs-index.json` | 1 | draft |
+| 1 | [Turn the copy into a pointer](phase-01-turn-the-copy-into-a-pointer.md) | - | `docs/knowledge/decisions-index/decision-record.md`, `docs/enduser-docs-index.json` | 1 | done |
 
 ## Unattended run
 
@@ -110,7 +111,7 @@ One phase, because the page and the index generated from it must change together
 
 ## Owner questions
 
-None before the approval question. Another session (`forgent-claude-61`) asked by mail that this plan stay `draft` until
+`q-wofdrc5x56` (answered Approve, 2027-01-02): one title difference under criterion 2. None before the approval question. Another session (`forgent-claude-61`) asked by mail that this plan stay `draft` until
 stage 3 of `261226-1826-allocator-ledger-and-board` opens, as a rehearsal; the approval question puts that timing to the
 owner.
 

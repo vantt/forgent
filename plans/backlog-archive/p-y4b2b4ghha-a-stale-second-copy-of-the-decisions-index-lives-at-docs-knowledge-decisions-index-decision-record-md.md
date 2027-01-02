@@ -1,7 +1,8 @@
 ---
 id: p-y4b2b4ghha
 title: A stale second copy of the decisions index lives at docs/knowledge/decisions-index/decision-record.md
-status: proposed
+status: done
+statusC: done
 area: documentation
 workType: task
 ceiling: execute

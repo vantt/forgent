@@ -865,6 +865,52 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_second_run_marks_only_the_binaries_that_ran_a_test_not_the_ones_it_only_listed() {
+        // Under a trace the runner writes nothing at all.
+        if strace_usable().is_err_and(|why| why == "this run is already traced") {
+            return;
+        }
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-rerun-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        std::fs::write(dir.join("runner.sh"), SCRIPT).unwrap();
+        let runs: [&[&str]; 5] = [
+            // How nextest lists a binary, before it runs any test of the build.
+            &["/bin/true", "--list", "--format", "terse"],
+            &["/bin/true", "--list", "--format", "terse", "--ignored"],
+            // What runs a test, or may: the binary's reads are then not all traced.
+            &["/bin/echo", "one", "--exact", "--nocapture"],
+            &["/bin/sh", "-c", "exit 0", "--list"],
+            &["/bin/test", "--list", "--format", "terse", "--other"],
+        ];
+        for words in runs {
+            let mut command = Command::new("bash");
+            // What a traced run of this suite tells its own binaries is not what this one is told.
+            for (name, _) in std::env::vars_os() {
+                if name.to_string_lossy().starts_with("FGOS_STRACE_") {
+                    command.env_remove(name);
+                }
+            }
+            command
+                .arg(dir.join("runner.sh"))
+                .args(words)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .env(PLAIN_ENV, "1")
+                .env("FGOS_STRACE_LOG_DIR", dir.join("logs"))
+                .status()
+                .unwrap();
+        }
+        let got = Drain::start(dir.join("logs")).finish();
+        let marked: Vec<&Path> = got.keys().map(PathBuf::as_path).collect();
+        assert_eq!(marked, ["/bin/echo", "/bin/sh", "/bin/test"].map(Path::new));
+        assert!(got.values().all(|observed| observed.unknown.is_some()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_binary_whose_interrupt_signals_cannot_be_restored_runs_without_a_trace() {
         use std::os::unix::fs::PermissionsExt;
         let dir = fgos_process::test_support::temp_dir()

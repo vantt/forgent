@@ -4,6 +4,7 @@ title: Live proof of criterion 10 of the free agent slots plan, 24 hours after t
 status: proposed
 area: supervision
 workType: task
+notBefore: 2027-01-05T02:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-24
 createdBy: supervisor:fgos-gpcz@fg-server
