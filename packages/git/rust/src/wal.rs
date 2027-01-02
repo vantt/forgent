@@ -3970,6 +3970,32 @@ pub struct ScanEntry {
     pub terminal: bool,
     pub error: Option<String>,
 }
+/// Where a status reading found an entry, with the chain the scan inspected there.
+#[derive(Debug)]
+pub(crate) enum Found {
+    Ledger,
+    /// An operation directory. No chain when it holds no intent, was compacted or could not be read.
+    Operation(Option<Chain>),
+}
+/// One scan of the journal, verified as `Wal::scan` verifies it, that the parts of a status answer from.
+#[derive(Debug)]
+pub(crate) struct Reading {
+    pub backlog: Backlog,
+    /// Aligned with `backlog.entries`; empty when the scan kept nothing.
+    pub found: Vec<Found>,
+    /// Whether every operation directory was reached before the scan bound.
+    pub operations_complete: bool,
+}
+impl Reading {
+    /// A plain scan, for a caller that reads each chain it needs itself.
+    pub(crate) fn unkept(backlog: Backlog) -> Self {
+        Self {
+            backlog,
+            found: Vec::new(),
+            operations_complete: true,
+        }
+    }
+}
 #[derive(Debug)]
 pub struct Backlog {
     pub entries: Vec<ScanEntry>,
@@ -4003,6 +4029,10 @@ impl<F: FileSystem> Wal<F> {
         if self.compacted(id)?.is_some() {
             return Ok(true);
         }
+        self.directory_holds_intent(id)
+    }
+    /// `known_id` for a caller that has just found no compacted receipt.
+    fn directory_holds_intent(&self, id: &str) -> WalResult<bool> {
         match self.operation(id, false) {
             Ok(dir) => self.has_intent(&dir),
             Err(WalError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -4073,15 +4103,21 @@ impl<F: FileSystem> Wal<F> {
     /// Bound covers both operation directories and immutable ledger entries;
     /// reaching it always reports incomplete, never clearance for C5.
     pub fn scan(&self, bound: usize) -> WalResult<Backlog> {
-        self.scan_with(bound, true)
+        Ok(self.scan_with(bound, true, false)?.backlog)
+    }
+    /// `scan` that also keeps each chain it inspects, so a status opens no record and no ledger entry twice.
+    pub(crate) fn scan_keeping_chains(&self, bound: usize) -> WalResult<Reading> {
+        self.scan_with(bound, true, true)
     }
     /// The same scan with each ledger entry counted from directory metadata alone (a valid id, its size and
     /// modification time): no entry is opened, so a damaged entry is counted, not reported. Admission and
     /// recovery never use it; they call `scan`, which verifies every entry.
     pub fn scan_counts(&self, bound: usize) -> WalResult<Backlog> {
-        self.scan_with(bound, false)
+        Ok(self.scan_with(bound, false, false)?.backlog)
     }
-    fn scan_with(&self, bound: usize, verify_ledger: bool) -> WalResult<Backlog> {
+    fn scan_with(&self, bound: usize, verify_ledger: bool, keep: bool) -> WalResult<Reading> {
+        let mut found = Vec::new();
+        let mut operations_complete = true;
         let mut result = Backlog {
             entries: vec![],
             complete: true,
@@ -4096,6 +4132,8 @@ impl<F: FileSystem> Wal<F> {
             oldest_unresolved: None,
         };
         let mut seen = 0;
+        // Ids whose ledger entry the operations pass already verified for a reading that keeps chains.
+        let mut verified = std::collections::HashSet::new();
         for (dir, ledger) in [(&self.root, false), (&self.ledger, true)] {
             for entry in fs::read_dir(dir.path())? {
                 let entry = entry?;
@@ -4105,34 +4143,58 @@ impl<F: FileSystem> Wal<F> {
                 }
                 // A directory whose record zero was never installed bound no
                 // operation; listing it would send every reader to inspect it.
-                if !ledger && matches!(self.known_id(&id), Ok(false)) {
-                    continue;
+                let mut receipt = false;
+                if !ledger {
+                    match self.compacted(&id) {
+                        Ok(Some(_)) => receipt = true,
+                        Ok(None) if matches!(self.directory_holds_intent(&id), Ok(false)) => {
+                            continue
+                        }
+                        // A chain, or a fault the inspection below reports.
+                        _ => {}
+                    }
                 }
                 if seen == bound {
                     result.complete = false;
-                    return Ok(result);
+                    operations_complete = ledger;
+                    return Ok(Reading {
+                        backlog: result,
+                        found,
+                        operations_complete,
+                    });
                 }
                 seen += 1;
+                if keep && receipt {
+                    verified.insert(id.clone());
+                }
+                let mut kept = None;
                 // The ledger is installed durably before any chain deletion.
                 // Re-read it after every failed observation of a root entry.
-                let inspect_entry =
+                let mut inspect_entry =
                     || -> WalResult<(bool, u64, Option<std::time::SystemTime>, bool)> {
                         let metadata = entry.metadata()?;
                         if ledger {
-                            if verify_ledger {
+                            if !verify_ledger {
+                                if !valid_id(&id) {
+                                    return Err(corrupt("operation id"));
+                                }
+                            } else if !verified.contains(&id) {
                                 self.compacted(&id)?
                                     .ok_or_else(|| corrupt("missing ledger"))?;
-                            } else if !valid_id(&id) {
-                                return Err(corrupt("operation id"));
                             }
                             return Ok((true, metadata.len(), metadata.modified().ok(), false));
                         }
-                        if self.compacted(&id)?.is_some() {
+                        if receipt || self.compacted(&id)?.is_some() {
                             return Ok((true, 0, None, false));
                         }
                         let operation = self.operation(&id, false)?;
-                        let terminal =
-                            !self.has_intent(&operation)? || self.inspect(&id)?.outcome().is_some();
+                        let chain = if self.has_intent(&operation)? {
+                            Some(self.inspect(&id)?)
+                        } else {
+                            None
+                        };
+                        let terminal = chain.as_ref().is_none_or(|c| c.outcome().is_some());
+                        kept = chain.filter(|_| keep);
                         let mut bytes = metadata.len();
                         let mut incomplete = false;
                         let mut counted = 0;
@@ -4195,6 +4257,14 @@ impl<F: FileSystem> Wal<F> {
                         }
                     }
                 }
+                if keep {
+                    found.push(if ledger {
+                        Found::Ledger
+                    } else {
+                        // A chain whose directory then failed to read is not kept.
+                        Found::Operation(kept.filter(|_| error.is_none()))
+                    });
+                }
                 result.entries.push(ScanEntry {
                     operation_id: id,
                     terminal,
@@ -4202,7 +4272,11 @@ impl<F: FileSystem> Wal<F> {
                 });
             }
         }
-        Ok(result)
+        Ok(Reading {
+            backlog: result,
+            found,
+            operations_complete,
+        })
     }
 }
 
@@ -5532,6 +5606,11 @@ mod tests {
         assert!(w.compacted("leftover").unwrap().is_some());
         w.retained(WAL_SCAN_BOUND).unwrap();
         assert!(w.known_id("leftover").unwrap());
+        // The reading a status keeps reuses that entry's verification and reports what a scan reports.
+        let scanned = w.scan(WAL_SCAN_BOUND).unwrap();
+        let kept = w.scan_keeping_chains(WAL_SCAN_BOUND).unwrap();
+        assert_eq!(format!("{:?}", kept.backlog), format!("{scanned:?}"));
+        assert_eq!(scanned.ledger_entries, 1);
         // A new chain takes the archived id; restoring must leave the old receipt archived.
         attempted(&w, "reused");
         let restored = w
