@@ -1,6 +1,77 @@
 # Where the time of `fgos git status` goes
 
-## Conditions
+## Final figures, 2027-01-02 (the code that lands)
+
+A status on the main checkout went from a median of 14.7 s to a median of 4.0 s, in debug builds. It opens every journal
+file once. The sections after this one are the first profile, of 2026-12-25, kept as they were written.
+
+**How it was measured.** Before is main at `0b3381e332`; after is `fa42763252`, the same main with this change merged in.
+Both are debug builds (`dev` profile) of one small program, kept out of the repository, that calls `read_git_status` on
+the main checkout with a temporary state root and prints wall time, its own CPU time and the CPU time of the Git commands
+it started. Machine: fg-server, 24 CPUs. The repository had about 2,930 finished chains, 56,536 ledger entries and 23 linked
+worktrees. The order alternates, so that neither side always runs on the cache the other one left.
+
+| time | code | wall s | own CPU s | Git CPU s | load | `some avg60` |
+|---|---|---|---|---|---|---|
+| 17:22:28 | before | 16.047 | 12.765 | 4.799 | 5.36 | 8.85 |
+| 17:22:44 | after | 4.123 | 3.498 | 2.982 | 5.14 | 7.08 |
+| 17:22:48 | after | 3.968 | 3.449 | 3.054 | 4.81 | 6.65 |
+| 17:22:52 | before | 14.708 | 12.522 | 4.375 | 4.67 | 6.22 |
+| 17:23:07 | before | 14.779 | 12.552 | 4.502 | 3.93 | 6.53 |
+| 17:23:22 | after | 3.951 | 3.401 | 3.258 | 3.28 | 5.17 |
+| 17:23:26 | after | 4.012 | 3.403 | 3.967 | 3.10 | 4.87 |
+| 17:23:30 | before | 14.555 | 12.680 | 3.115 | 3.10 | 4.56 |
+| 17:23:44 | before | 14.574 | 12.603 | 4.139 | 2.93 | 3.54 |
+| 17:23:59 | after | 3.802 | 3.364 | 3.252 | 2.50 | 2.81 |
+
+Four more runs started right after two builds had written to the disk. The change saves CPU and repeated reads; it does
+not remove the wait for a busy disk, and one run after the change passed 10 s:
+
+| time | code | wall s | own CPU s | Git CPU s | `some avg60` |
+|---|---|---|---|---|---|
+| 17:24:43 | before | 22.274 | 12.723 | 3.886 | 1.90 |
+| 17:25:05 | after | 12.558 | 3.481 | 3.495 | 12.65 |
+| 17:25:18 | after | 8.209 | 3.445 | 3.846 | 16.53 |
+| 17:25:26 | before | 14.648 | 12.565 | 2.858 | 18.77 |
+
+**Per part**, wall ms, with timers added to copies of both versions (first and second run of each; order before, after,
+after, before; `some avg60` 4.1 to 5.5). In each scan the finished chains took 368 to 384 ms and the ledger 2,554 to 2,683 ms.
+
+| part | before, 1st | before, 2nd | after, 1st | after, 2nd |
+|---|---|---|---|---|
+| journal facts (before), the one reading (after) | 3090 | 3127 | 2927 | 3015 |
+| journal summary | in the line above | in the line above | 60 | 67 |
+| pending list | 3018 | 3053 | 0 | 1 |
+| retained Land list | 5906 | 5913 | 12 | 12 |
+| worktree check | 2630 | 2790 | 640 | 1804 |
+| the rest (total minus the parts) | 77 | 50 | 48 | 47 |
+| total | 14721 | 14933 | 3687 | 4946 |
+
+**Opens of journal files**, `strace -f -y -qq -e trace=openat`, successful opens only, one traced run each:
+
+| | before | after |
+|---|---|---|
+| ledger entries | 56,575 | 56,576 |
+| opens of them | 226,300 (4 for each) | 56,576 (1 for each) |
+| finished and open chains, records in them | 2,911 and 6,673 | 2,911 and 6,673 |
+| opens of records | 33,244 (5 for most, 6 for the listed chains) | 6,673 (1 for each) |
+
+When an interrupted compaction left the operation directory of a compacted chain, its ledger entry is also opened once.
+No such directory was in the traced runs, so that case is measured on the fixture of the test
+`archiving_leaves_an_entry_whose_operation_directory_still_exists_and_restore_never_hides_a_live_chain`: an independent
+reviewer traced 1 open in a status reading and 2 in a plain scan.
+
+**Same report.** The reports of the last run before and the last run after are equal in every part except the journal part, where the
+later one counts three more finished chains and one more ledger entry: the journal is live.
+
+**Limits.**
+
+- These are debug builds. Unoptimized code overstates CPU work, so the factor in a release will be smaller. The installed
+  release without this change answered in 6.4 s and 5.3 s on this machine the same day at 15:51, host included.
+- No release with this change has been measured, and nothing was measured on fg-server2. Criterion 5 covers both.
+- No run started on an empty page cache.
+
+## Conditions of the first profile, 2026-12-25
 
 - Machine: fg-server (24 CPUs). Builds: **debug** builds of `read_git_status`, run on the main checkout with a temporary
   state root through a temporary example program with timers (both removed since). Times are not those of a release.
