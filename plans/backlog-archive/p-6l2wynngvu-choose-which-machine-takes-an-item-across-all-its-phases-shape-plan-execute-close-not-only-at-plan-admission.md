@@ -1,7 +1,8 @@
 ---
 id: p-6l2wynngvu
 title: Choose which machine takes an item across all its phases (shape, plan, execute, close), not only at plan admission
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 workType: task

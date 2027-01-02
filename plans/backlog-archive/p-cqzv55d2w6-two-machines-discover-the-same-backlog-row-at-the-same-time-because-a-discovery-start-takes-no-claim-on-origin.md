@@ -1,7 +1,8 @@
 ---
 id: p-cqzv55d2w6
 title: Two machines discover the same backlog row at the same time because a discovery start takes no claim on origin
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-24

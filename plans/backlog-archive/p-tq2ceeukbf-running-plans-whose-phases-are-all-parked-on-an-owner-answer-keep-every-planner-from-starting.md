@@ -1,7 +1,8 @@
 ---
 id: p-tq2ceeukbf
 title: Running plans whose phases are all parked on an owner answer keep every planner from starting
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-25
