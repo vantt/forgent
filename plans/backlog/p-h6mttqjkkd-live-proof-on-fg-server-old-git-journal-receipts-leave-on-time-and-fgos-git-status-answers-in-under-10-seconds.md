@@ -4,8 +4,10 @@ title: "Live proof on fg-server: old Git journal receipts leave on time and fgos
 status: proposed
 area: git
 workType: task
+dependsOn:
+  - p-5tprbf4be4
 discoveredFrom: p-djw435fsb4
-notBefore: 2026-12-31T13:12:00Z
+notBefore: 2027-01-07T13:12:00Z
 waitingOn: owner:supervisor
 created: 2026-12-24
 createdBy: lead:fgos-u7to@fg-server2

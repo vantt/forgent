@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::origin_ref::OriginRef;
+use super::portfolio::Judged;
 use fgos_supervision::pending::{PendingFile, PendingFileStore};
 use fgos_work_item::model::artifact::{
     check_artifact_status, check_claim_fact_path, kind_of, WritePath,
@@ -24,8 +25,8 @@ use fgos_work_item::model::checks::{
 use fgos_work_item::model::checks::{check_goal_target, check_is_goal, check_strategic_theme};
 use fgos_work_item::model::event::{
     ArtifactClaimReleased, ArtifactClaimSet, ArtifactHostSet, ArtifactStatusSet, CeilingSet,
-    Created, Deviation, Envelope, Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange,
-    Links, StageSet, StatusSet, Writer,
+    Created, Deviation, Envelope, Event, FactsSet, GoalListSet, Imported, Intent, LayerCSet,
+    LinkChange, Links, StageSet, StatusSet, Writer,
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
@@ -42,6 +43,9 @@ use fgos_work_item::{
     query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry,
 };
 use serde_json::{json, Value};
+
+/// The refusal of a give-back whose claim or status changed since the caller judged it.
+pub const JUDGED_CHANGED: &str = "judged-claim-changed";
 
 /// The relations `link` adds or removes.
 pub const RELATIONS: [&str; 8] = [
@@ -106,6 +110,13 @@ pub struct SetItem {
     pub value: Option<ValueFacts>,
     /// The machine pin and preference of the row.
     pub hosts: HostFacts,
+    /// The owner's intent word; an empty word clears it.
+    pub intent: Option<String>,
+    /// Whether this caller passes on the owner's own word (a person, or the secretary), resolved by the host.
+    pub intent_by_owner: bool,
+    /// Whether the workflow the intent word leads to needs a `Done when` the row's file does not carry, judged by the
+    /// host.
+    pub intent_input_missing: bool,
 }
 
 /// Refuses `host-invalid` for a machine id that is not a valid Identity machine id.
@@ -174,6 +185,7 @@ fn value_facts_event(id: String, facts: ValueFacts, envelope: Envelope) -> Event
         not_before: None,
         waiting_on: None,
         value: Some(Box::new(facts)),
+        intent: None,
         envelope,
     })
 }
@@ -480,7 +492,66 @@ impl Door<'_> {
         let id_s = id.to_owned();
         let mut build: Vec<Box<dyn FnOnce(Envelope) -> Event + '_>> = Vec::new();
         let mut status_now = item.status.clone();
+        // The ceiling this call writes: the one named, raised to the intent's stage and never lowered by it.
+        let mut ceiling = what.ceiling.clone();
 
+        // The intent is written first: a call that dies before the ceiling is completed by running it again.
+        if let Some(word) = &what.intent {
+            if !what.intent_by_owner {
+                return Err(Refusal::new("intent-owner-only").with("id", id));
+            }
+            let intent = if word.is_empty() {
+                None
+            } else {
+                let vocabulary = vocabulary();
+                let stage = vocabulary
+                    .intents
+                    .get(word)
+                    .ok_or_else(|| Refusal::new("intent-unknown").with("intent", word.clone()))?;
+                if what.intent_input_missing {
+                    return Err(Refusal::new("intent-needs-done-when").with("id", id));
+                }
+                // A named ceiling is judged before the word's stage can stand in for it.
+                if let Some(named) = &what.ceiling {
+                    check_ceiling(named)?;
+                }
+                // With an intent the highest of the held, the named and the word's stage wins.
+                let rank =
+                    |c: &Option<String>| c.as_deref().and_then(|c| vocabulary.stage_index(c));
+                let mut top = item.ceiling.clone();
+                for candidate in [what.ceiling.clone(), Some(stage.clone())] {
+                    if rank(&top) < rank(&candidate) {
+                        top = candidate;
+                    }
+                }
+                if what.ceiling.is_some() || top != item.ceiling {
+                    ceiling = top;
+                }
+                Some(Intent {
+                    word: word.clone(),
+                    by: "owner".to_owned(),
+                })
+            };
+            let id = id_s.clone();
+            build.push(Box::new(move |envelope| {
+                Event::FactsSet(FactsSet {
+                    host: None,
+                    prefer_host: None,
+                    id,
+                    title: None,
+                    domain: None,
+                    work_type: None,
+                    priority: None,
+                    area: None,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    value: None,
+                    intent: Some(intent),
+                    envelope,
+                })
+            }));
+        }
         if let Some(work_type) = &what.work_type {
             check_classification(self.registry, &item.domain, work_type, None)?;
             let (id, work_type) = (id_s.clone(), work_type.clone());
@@ -498,6 +569,7 @@ impl Door<'_> {
                     not_before: None,
                     waiting_on: None,
                     value: None,
+                    intent: None,
                     envelope,
                 })
             }));
@@ -550,7 +622,7 @@ impl Door<'_> {
                     status: &to,
                     recorded_stage: item.stage.as_deref(),
                     step: item.step.as_deref(),
-                    ceiling: what.ceiling.as_deref().or(item.ceiling.as_deref()),
+                    ceiling: ceiling.as_deref().or(item.ceiling.as_deref()),
                     ..StageInput::default()
                 },
             )?;
@@ -620,13 +692,14 @@ impl Door<'_> {
                         not_before: not_before.map(Some),
                         waiting_on: waiting_on.map(Some),
                         value: None,
+                        intent: None,
                         envelope,
                     })
                 }));
             }
         }
         let _ = status_now;
-        if let Some(ceiling) = &what.ceiling {
+        if let Some(ceiling) = &ceiling {
             check_ceiling(ceiling)?;
             let (id, ceiling) = (id_s.clone(), vocabulary().stage_name(ceiling).to_owned());
             build.push(Box::new(move |envelope| {
@@ -715,6 +788,7 @@ impl Door<'_> {
                     not_before: None,
                     waiting_on: None,
                     value: None,
+                    intent: None,
                     envelope,
                 })
             }));
@@ -892,6 +966,31 @@ impl Door<'_> {
         deviation: Option<Deviation>,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
+        self.take(address, holder, base, None, deviation, opts)
+    }
+
+    /// [`Door::claim`] that records `status` before the claim, once the ref is this holder's. One record lock covers
+    /// both, so no other write of this machine stands between them, and a refused ref writes neither.
+    pub fn claim_reopening(
+        &self,
+        address: &str,
+        holder: &str,
+        status: &str,
+        deviation: Option<Deviation>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        self.take(address, holder, None, Some(status), deviation, opts)
+    }
+
+    fn take(
+        &self,
+        address: &str,
+        holder: &str,
+        base: Option<&str>,
+        reopen: Option<&str>,
+        deviation: Option<Deviation>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
         if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
         {
             return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
@@ -909,6 +1008,18 @@ impl Door<'_> {
         {
             return Err(Refusal::new("held-other-machine").with("host", pin));
         }
+        let record = |held: ClaimHolder, deviation: Option<Deviation>| {
+            if let Some(status) = reopen {
+                if let Err(why) =
+                    self.set_artifact(address, status, None, None, &WriteOpts::default())
+                {
+                    // A delete that fails too leaves a ref the next take by this holder adopts.
+                    let _ = self.claims.delete(address, holder);
+                    return Err(why);
+                }
+            }
+            self.record_claim(address, held, deviation, opts)
+        };
         let held = match self
             .claims
             .create(address, holder, &who.machine, base.unwrap_or(""))
@@ -923,7 +1034,7 @@ impl Door<'_> {
                             && held.holder == holder
                             && view.claim_of(address).is_none() =>
                     {
-                        self.record_claim(address, held, deviation, opts)
+                        record(held, deviation)
                     }
                     Some(held) => Err(refuse_held(&held, &who.machine)),
                     None => Err(lost),
@@ -931,7 +1042,7 @@ impl Door<'_> {
             }
             Err(other) => return Err(other),
         };
-        self.record_claim(address, held, deviation, opts)
+        record(held, deviation)
     }
 
     /// The deviation a take of `address` records, or the refusal that asks for its reason (VO-D5). The advice is the
@@ -1142,6 +1253,27 @@ impl Door<'_> {
         answer["tookOver"] = json!({"from": origin.host, "fromEpoch": origin.epoch,
             "epoch": held.epoch, "reason": reason});
         Ok(answer)
+    }
+
+    /// Refuses [`JUDGED_CHANGED`] when the claim of `address` (the record's, else origin's) or its status is no
+    /// longer what the caller judged. The caller holds the artifact's effect mutex and has written nothing yet.
+    pub fn check_judged(&self, address: &str, judged: &Judged) -> Result<(), Refusal> {
+        let mut view = self.view()?;
+        let present = match view.claim_of(address) {
+            Some(claim) => Some((claim.id.clone(), claim.epoch)),
+            None => {
+                let held = self.claims.read_holder(address)?;
+                // The record lock was given up for origin: the status is read after it.
+                view = self.view()?;
+                held.map(|held| (Some(held.id).filter(|id| !id.is_empty()), held.epoch))
+            }
+        };
+        let status = view.artifact(address).and_then(|a| a.status.as_deref());
+        if present.as_ref() == Some(&judged.claim) && status == judged.status.as_deref() {
+            Ok(())
+        } else {
+            Err(Refusal::new(JUDGED_CHANGED).with("ref", address))
+        }
     }
 
     /// `claim --release`: only the holder, only after the claim ref is deleted.
@@ -1920,6 +2052,19 @@ impl<'a> GitClaims<'a> {
         &self,
         wanted: impl Fn(&str) -> bool,
     ) -> Result<Vec<(String, ClaimHolder)>, Refusal> {
+        Ok(self
+            .claim_refs_on_origin(wanted)?
+            .into_iter()
+            .filter_map(|(address, held)| Some((address, held?)))
+            .collect())
+    }
+
+    /// [`Self::claims_on_origin`] that also names each ref that cannot be judged, with no holder: for a caller to
+    /// which an unreadable claim differs from none.
+    pub fn claim_refs_on_origin(
+        &self,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, Option<ClaimHolder>)>, Refusal> {
         let address = |name: &str| {
             let (kind, id) = name.strip_prefix("refs/fgos/claims/")?.split_once('/')?;
             Some(format!("{kind}:{id}"))
@@ -1934,9 +2079,8 @@ impl<'a> GitClaims<'a> {
             .into_iter()
             .filter_map(|(reference, found)| {
                 let found_at = address(reference.as_str())?;
-                let (doc, tip) = found.ok()?;
-                let held = Self::held_from(doc, tip, reference).ok()?;
-                Some((found_at, held.holder))
+                let held = found.and_then(|(doc, tip)| Self::held_from(doc, tip, reference));
+                Some((found_at, held.ok().map(|held| held.holder)))
             })
             .collect())
     }

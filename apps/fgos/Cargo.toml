@@ -82,6 +82,7 @@ fgos-process = { path = "../../packages/process/rust" }
 libc = { workspace = true }
 
 [dev-dependencies]
+jsonschema = { workspace = true }
 # The end-to-end proofs start a bus process through the program's library; `fgos` itself links no network code.
 fgos-message-bus-program = { path = "../../packages/message-bus/rust/program" }
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
@@ -161,9 +162,21 @@ name = "scheduler_verbs"
 [[test]]
 name = "supervision_verbs"
 
+# Its scenes run two clones with their own HOME and state root, and start the binary under them.
+[[test]]
+name = "allocator_board"
+
 # It kills a start whose worker outlives it, so the file keeps a process of its own.
 [[test]]
 name = "allocator_two_machines"
+
+# Its scenes run two clones with their own HOME and state root, and start the binary under them.
+[[test]]
+name = "allocator_holds"
+
+# Its scene runs two clones with their own HOME and state root, and starts the binary under them.
+[[test]]
+name = "allocator_shadow"
 
 # Each starts bus processes by re-executing itself with a bare `--exact` name.
 [[test]]

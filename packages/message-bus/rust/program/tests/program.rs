@@ -251,6 +251,16 @@ impl Host {
         bridge::read_records(&self.state(), &log, &id).unwrap();
     }
 
+    /// How often the bus has told the store to compare numbers over a link.
+    fn compared(&self) -> usize {
+        std::fs::read_to_string(self.project().join("delivered.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|item| item["channel"] == "store-sync" && item["body"]["kind"] == "link")
+            .count()
+    }
+
     fn accepting(&self) {
         eventually("the bus to accept items", || {
             self.read("status.json")["state"] == "accepting"
@@ -593,6 +603,31 @@ fn a_peer_of_the_previous_contract_exchanges_mail_and_is_sent_no_store_sync() {
         json!(["events", "mail", "notice", "status"])
     );
     old.runtime.shutdown_background();
+}
+
+// The bus's own tests give it the value a hello carries; only two real programs show that one sends it and the other
+// reads it.
+#[test]
+fn a_peer_back_before_its_old_connection_is_dropped_makes_a_comparison_start() {
+    let project = project_file();
+    let mut a = Host::new("machine-a", &project);
+    let mut b = Host::new("machine-b", &project);
+    a.confirm(&b);
+    b.confirm(&a);
+    a.start();
+    b.start();
+    a.learns(&b, None, 1);
+    b.learns(&a, None, 1);
+    a.up(&b);
+    eventually("the first comparison", || a.compared() > 0);
+    // One link coming up may tell twice; both are here before the count is taken.
+    std::thread::sleep(Duration::from_secs(1));
+    let before = a.compared();
+
+    // Killed, so nothing closes its connections, and back at once: this side never sees the link down.
+    b.kill();
+    b.start();
+    eventually("another comparison", || a.compared() > before);
 }
 
 #[test]

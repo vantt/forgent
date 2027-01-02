@@ -122,3 +122,12 @@ workflowFor:
     "plan:ready": { should: coding/fix-fast, reason: a revertible job the owner need not see first is done by its lead and reviewed once }
   bug:
     "item:init": { should: coding/investigate, reason: a bug is planned only once its cause is proven }
+
+# Where the owner's intent sends an item, in place of the row above at the same state: keyed like `workflowFor`, then
+# by intent word. A top-level table, because a route row takes no new key.
+onIntent:
+  "*":
+    "item:init":
+      discuss: coding/shape
+      investigate: coding/investigate
+      plan: coding/plan

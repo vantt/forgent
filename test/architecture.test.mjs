@@ -1450,8 +1450,9 @@ test('component name check: a name in code or a string fails, in a comment or in
 // ledger read or write of its own. The one exception: the addon's Git publication port moves event refs, and takes
 // their ref families and the lock they are published under from the git adapter.
 const STORE_ADAPTER_USERS = { 'fgos-store-git': ['packages/execution/node-addon/Cargo.toml'], 'fgos-store-sqlite': [], 'fgos-store-model': [] };
-// SQL belongs to the SQLite adapter; the execution engine reads another tool's login database.
-const SQL_USERS = ['packages/store/rust/sqlite/Cargo.toml', 'packages/execution/engine/Cargo.toml'];
+// SQL belongs to the SQLite adapter; the execution engine reads another tool's login database, and the coding pack
+// keeps a cache of test results.
+const SQL_USERS = ['packages/store/rust/sqlite/Cargo.toml', 'packages/execution/engine/Cargo.toml', 'domains/coding/rust/Cargo.toml'];
 
 export function storeBoundaryFailures(manifests) {
   const failures = [];

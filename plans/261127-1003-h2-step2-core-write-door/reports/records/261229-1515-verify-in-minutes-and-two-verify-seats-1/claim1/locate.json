@@ -1,0 +1,364 @@
+{
+ "query": "When `fgos coding verify` finds a red check, it is run again at the branch point only if its failing test names are the whole of its failure; a red check that names no failing test, or has one unnamed part such as a compile error, is `incomplete` and fails the branch.",
+ "candidates": [
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "why_not": "Already states the full rule (when a red is incomplete); nothing to change."
+  }
+ ],
+ "mentions": [
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding test plan` and `run`"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/how-to/use-fast-test-feedback-commands.md",
+   "section": [
+    "Use The Fast Test-Feedback Commands",
+    "`fgos coding verify`"
+   ],
+   "missedBySearch": false,
+   "handling": "updated"
+  },
+  {
+   "path": "docs/platform/architecture-map.md",
+   "section": [
+    "Architecture Map",
+    "6. Component Registry"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "6. Settled facts"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Check v\u00e0 moment l\u00e0 hai c\u1ea5u h\u00ecnh c\u1ee7a coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Toolchain port v\u00e0 default ladder trong coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-authority/spec.md",
+   "section": [
+    "Component Authority Specification",
+    "7. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh",
+    "Ch\u1ecdn test v\u00e0 verify th\u00e0nh verb c\u1ee7a coding pack"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/component-boundary.md",
+   "section": [
+    "Component Boundary",
+    "4. Current High-Level Components"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "5. Supervisor and gate",
+    "5.4 Lane pool (top-level worker seats)"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/run-supervisor/spec.md",
+   "section": [
+    "Run Supervisor Component Specification",
+    "16. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh"
+   ],
+   "missedBySearch": false,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "5. Flows"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/supervision/spec.md",
+   "section": [
+    "Supervision Component Specification",
+    "8. L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/system-overview/spec.md",
+   "section": [
+    "Spec: System Overview",
+    "Shared Entities"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "6. Business Rules"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/platform/workflow/spec.md",
+   "section": [
+    "Spec: Workflow (guide, case, admission)",
+    "18. Pointers",
+    "L\u1ec7nh c\u1ed5ng cu\u1ed1i khai tr\u00ean activity integrate (owner 2026-12-25, row `p-bii76twi4s`)"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/reading-map.md",
+   "section": [
+    "Documentation Reading Map",
+    "5. Detailed Product And Source Map"
+   ],
+   "missedBySearch": true,
+   "handling": "unaffected"
+  },
+  {
+   "path": "docs/explanation/dispatch-activation-and-handoff-redesign.md",
+   "section": [
+    "Why dispatch activation and handoff got redesigned (tsk-2uf)",
+    "The problem, measured"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/how-to/operate-dispatch-runtime-inspection-and-reconciliation.md",
+   "section": [
+    "Operate Dispatch Runtime Inspection And Reconciliation"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/how-to/operate-dispatch-runtime-inspection-and-reconciliation.md",
+   "section": [
+    "Operate Dispatch Runtime Inspection And Reconciliation",
+    "Inspect Runtime State"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/gate-bypass-config/gate-bypass-config.md",
+   "section": [
+    "Gate-bypass config",
+    "Completeness scan (`hasOpenItems`)"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/how-to-recover-a-blocked-item-with-fgos-catchup-from-inside/recover-a-blocked-item-with-fgos-catchup-from-inside-its-own-worktree.md",
+   "section": [
+    "How to recover a `blocked` item with `fgos catchup` from inside its own worktree",
+    "Why `fgos return` won't work here"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/how-to-self-resolve-a-merge-block-reported-as-verify-timeout/self-resolve-verify-timeout-integration-drift-and-unclassified-merge-failures.md",
+   "section": [
+    "Self-resolve verify-timeout, integration-drift, and unclassified merge failures",
+    "`integration-drift`"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/why-a-leaf-claim-can-now-be-refused-and-why-status-done-alre/pick-leaf-fork-and-sibling-merge-guard.md",
+   "section": [
+    "Why a leaf claim can now be refused, and why status:done already proves the merge happened",
+    "Why `take` doesn't need the same guard"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/why-a-single-done-status-split-into-delivered-retrospective/why-done-split-into-delivered-retrospective-cleanup-done.md",
+   "section": [
+    "Why a single `done` status split into delivered \u2192 retrospective \u2192 cleanup \u2192 done",
+    "No backfill \u2014 old `done` items keep their real (incomplete) history"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/why-checkretrospectivecontent-s-cleanup-to-done-gate-reads-o/why-the-retrospective-content-gate-checked-the-wrong-fields.md",
+   "section": [
+    "Why the retrospective content gate checked the wrong fields",
+    "Two more engine writers slipped through the `kind: engine` fix (`tsk-4kw`)"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/why-fgos-retired-fgos-runner-json-entirely-instead-of-fixing/why-fgos-retired-the-fgos-runner-json-legacy-config-fallback.md",
+   "section": [
+    "Why fgOS retired `.fgos-runner.json` entirely instead of fixing its fallback chain",
+    "The bug that triggered it: a direct read with zero fallback awareness"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/why-gate-bypass-is-shaped-the-way-it-is/gate-bypass-design.md",
+   "section": [
+    "Why gate-bypass is shaped the way it is",
+    "The global-install crash D8 split off (tsk-65q)"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/why-plugin-skills-need-a-cli-path-fallback/plugin-skill-cli-path-resolution-fallback.md",
+   "section": [
+    "Why plugin skills need a CLI path fallback",
+    "Why the fallback existed only halfway"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/knowledge/why-resolveplan-s-pass-through-path-now-checks-planapproveve/why-resolveplans-pass-through-path-now-checks-planapproveverify-before-executing.md",
+   "section": [
+    "Why `resolvePlan`'s pass-through path now checks `planApproveVerify` before `executing`",
+    "The fix touches four call sites, not one"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/agent-context-engine/spec.md",
+   "section": [
+    "Agent Context Engine Component Specification",
+    "6. Write-time checks"
+   ],
+   "missedBySearch": false,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/agent-coordination/architecture/runtime-recovery-design.md",
+   "section": [
+    "Runtime Recovery And Work Continuity",
+    "10. Proof Matrix"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/agent-coordination/contracts/assignment-run-runresult.md",
+   "section": [
+    "Assignment, Run, And RunResult Contract",
+    "RunResult",
+    "Dispatch Operability Addendum"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/agent-coordination/playbooks/prompts/master-coordinator.md",
+   "section": [
+    "Master Multi-Agent Implementation Coordinator Prompt",
+    "Master Prompt"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P01.3/decision-request.md",
+   "section": [
+    "Verdict: no Decision Request sent yet \u2014 reasoning below"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P01.3/dialogue/1-impact.md",
+   "section": [
+    "dialogue/1-impact.md \u2014 Lead Advisor interpretation of the human turn",
+    "4. Does kongming's verdict change what the panel is on the hook for?"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  },
+  {
+   "path": "docs/platform/agent-coordination/verification/architecture-advisory-panel/proofs/P01.3/prompts/alternative-shaper.md",
+   "section": [
+    "4. Alternative Shaper",
+    "Bad Example"
+   ],
+   "missedBySearch": true,
+   "handling": "too-common",
+   "note": "the term `incomplete` is a common word, 108 sections, list truncated"
+  }
+ ]
+}

@@ -360,6 +360,10 @@ fn a_linked_worktree_reads_the_main_index_without_writing_drops_a_vanished_file_
         answer["parts"][0]["candidates"][0]["path"], "docs/platform/git/decisions/land-door.md",
         "the worktree is answered from main's index: {answer}"
     );
+    assert_eq!(
+        answer["parts"][0]["candidates"][0]["registration"], "unregistered",
+        "main's registry is empty: {answer}"
+    );
     assert!(answer["indexUpdatedAt"].is_string(), "{answer}");
     assert!(answer["staleDocuments"].is_number(), "{answer}");
     // The model directory is never read: an index that does not exist answers before it.

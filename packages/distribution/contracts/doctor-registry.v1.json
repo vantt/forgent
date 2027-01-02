@@ -185,13 +185,19 @@
     },
     {
       "id": "compile-cache-tool",
-      "description": "when the opt-in local compile cache is on (verify.compileCache: sccache, a global-only key), sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why",
+      "description": "when the machine allows the local compile cache (verify.compileCache, a global-only key, is not off) and a check of the project asks for it with --compile-cache, sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why",
       "owner": "rust:packaging",
       "scope": "machine"
     },
     {
       "id": "test-runner-tool",
       "description": "when a project declares a cargo plugin as its Rust test runner (verify.tests.rust.run), that plugin is installed; report only, it warns and never fails, since fgos coding test run uses cargo test without it",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
+      "id": "strace-available",
+      "description": "on Linux, strace is on PATH, so a recording test run (--record) sees the files each Rust test binary reads; report only, it warns and never fails, since without it no list of a Rust test is kept and the crate graph chooses it",
       "owner": "rust:packaging",
       "scope": "machine"
     },
@@ -304,6 +310,13 @@
     {
       "id": "supervisor-events-unhandled",
       "description": "project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails",
+      "owner": "rust:supervision",
+      "scope": "machine",
+      "pointer": true
+    },
+    {
+      "id": "allocator-policy",
+      "description": "project supervision: whether an allocation policy did not decide in the last allocator run, its default deciding instead; a pointer to fgos supervisor board that warns and never fails",
       "owner": "rust:supervision",
       "scope": "machine",
       "pointer": true

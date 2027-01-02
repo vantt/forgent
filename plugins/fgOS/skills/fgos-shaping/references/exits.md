@@ -2,7 +2,8 @@
 # Settling or pausing a discussion
 
 Both exits write the `discussion:` marker and a `## Hand-off` block at the top of `DISCUSSION.md`, save it and land the
-branch with `fgos land --branch discussion/<dir>`. A discussion lands saying `open`, in its `status:` and its
+branch with `fgos land --branch <your branch>` (`git branch --show-current`). A discussion made on this branch is named
+on its source row after that land (`new-discussion.md`, Make it, step 5). A discussion lands saying `open`, in its `status:` and its
 `discussion:` marker alike: a landed file never carries `settled` into the record. The status goes through the door
 (`fgos backlog set discussion:<ds-id> --status paused|settled`), and the marker in the file is the render of that
 status, never the record. This skill invokes no planning or implementation skill itself.

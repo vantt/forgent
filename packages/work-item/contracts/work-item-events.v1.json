@@ -330,7 +330,8 @@
         { "required": ["notBefore"] },
         { "required": ["waitingOn"] },
         { "required": ["host"] },
-        { "required": ["preferHost"] }
+        { "required": ["preferHost"] },
+        { "required": ["intent"] }
       ],
       "properties": {
         "kind": { "const": "work-item.facts-set" },
@@ -345,6 +346,13 @@
         "waitingOn": { "type": ["string", "null"] },
         "host": { "type": ["string", "null"], "description": "The machine the row is pinned to; null clears the pin." },
         "preferHost": { "type": ["string", "null"], "description": "The machine the row prefers; null clears the preference." },
+        "intent": {
+          "type": ["object", "null"],
+          "description": "The owner's intent on the row: a word of the vocabulary's intents and whose word it is; null clears it.",
+          "additionalProperties": false,
+          "required": ["word", "by"],
+          "properties": { "word": { "enum": ["discuss", "investigate", "plan"] }, "by": { "const": "owner" } }
+        },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },

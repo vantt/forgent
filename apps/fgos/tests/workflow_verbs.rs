@@ -580,6 +580,34 @@ fn compile_puts_an_edit_in_force_and_refuses_a_loosening_that_names_no_approved_
     assert!(said.contains("q-none"), "{said}");
 }
 
+// What a deletion asks is `fgos-workflow`'s proof; only the host knows whether the root is a source checkout.
+#[test]
+fn compile_asks_about_a_deleted_shipped_workflow_only_where_the_root_is_a_source_checkout() {
+    let p = Project::new("wf_compile_source");
+    let write = |rel: &str, text: &str| {
+        let file = p.root.join(rel);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let shape = "domains/coding/workflows/shape.yaml";
+    write(shape, &fs::read_to_string(repo_root().join(shape)).unwrap());
+    write("scripts/fgos-shell-integration.sh", "");
+    let root = p.root.to_str().unwrap();
+    let compile = || p.fgos(&["workflow", "compile", "--dir", root]);
+    assert!(compile()
+        .stdout
+        .contains("wrote domains/coding/compiled.json"));
+    fs::remove_file(p.root.join(shape)).unwrap();
+
+    let said = compile().refused(4).to_owned();
+    assert!(
+        said.contains("persona \"shaper\" no longer needs the owner"),
+        "{said}"
+    );
+    fs::remove_file(p.root.join("scripts/fgos-shell-integration.sh")).unwrap();
+    assert!(compile().stdout.contains("removed coding/shape"));
+}
+
 #[test]
 fn show_answers_the_one_workflow_in_force_warns_on_an_uncompiled_edit_and_names_the_known_ids() {
     let p = Project::new("wf_show");

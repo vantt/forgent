@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameApproval, FrameCeiling, PlanFileLand,
-    Refusal, RelayPorts,
+    relay, BranchScope, Caller, CallerPlan, Ceilings, DiscussionScope, FinishFacts, FirstLand,
+    FrameApproval, FrameCeiling, PlanFileLand, Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_ticket;
 use serde_json::{json, Value};
@@ -23,6 +23,7 @@ struct Fake {
     fixture: Value,
     tickets: PathBuf,
     role: String,
+    persona: String,
     id: String,
     host: RefCell<Vec<(Vec<String>, Option<String>)>>,
     stops: RefCell<Vec<String>>,
@@ -49,8 +50,57 @@ impl RelayPorts for Fake {
         }
     }
 
-    fn discussion_of_caller(&self, _branch: &str) -> Result<String, Refusal> {
-        Ok(self.fixture["discussion"].as_str().unwrap().into())
+    /// The host's answer for the two rows that declare a worktree, with the scope the fixture names.
+    fn land_scope(&self, _branch: &str) -> Result<BranchScope, Refusal> {
+        Ok(match self.persona.as_str() {
+            "lead" => BranchScope::Plan,
+            "shaper" => {
+                let scope = &self.fixture["scope"];
+                let list = |key: &str| -> Vec<String> {
+                    serde_json::from_value(scope[key].clone()).unwrap_or_default()
+                };
+                let dirs = match scope["dirs"].is_null() {
+                    true => vec![self.fixture["discussion"].as_str().unwrap().to_owned()],
+                    false => list("dirs"),
+                };
+                let branches = match scope["branches"].is_null() {
+                    true => dirs.iter().map(|d| format!("discussion/{d}")).collect(),
+                    false => list("branches"),
+                };
+                BranchScope::Discussion(DiscussionScope {
+                    branches,
+                    dirs,
+                    by_claim: scope["byClaim"].as_bool().unwrap_or(false),
+                    first: scope["first"]["row"].as_str().map(|row| FirstLand {
+                        row: row.to_owned(),
+                        naming: serde_json::from_value(scope["first"]["naming"].clone()).unwrap(),
+                    }),
+                    own: scope["own"].as_bool().unwrap_or(true),
+                    new_under: list("newUnder"),
+                    changed: list("changed"),
+                    held: list("held").into_iter().collect(),
+                })
+            }
+            _ => BranchScope::NoBranch,
+        })
+    }
+
+    fn claim_discussion(&self, dir: &str) -> Result<(), Refusal> {
+        self.host
+            .borrow_mut()
+            .push((vec![format!("claim {dir}")], None));
+        match self.fixture["claimRefuses"].as_str() {
+            Some(code) => Err(Refusal::new(code, "refused by the claim door")),
+            None => Ok(()),
+        }
+    }
+
+    fn publishes_by_claim(&self) -> bool {
+        self.fixture["byClaim"].as_bool().unwrap_or(false)
+    }
+
+    fn plan_bound(&self) -> bool {
+        self.persona == "lead"
     }
 
     fn secretary_ceilings(&self) -> Result<Ceilings, Refusal> {
@@ -182,6 +232,7 @@ fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it
             fixture: fixture.clone(),
             tickets: tickets.clone(),
             role: role.clone(),
+            persona: vector["persona"].as_str().unwrap().into(),
             id: id.clone(),
             host: RefCell::new(Vec::new()),
             stops: RefCell::new(Vec::new()),
@@ -254,6 +305,138 @@ fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+// Why no existing test proves it: a vector judges the answer and the ticket, not what was asked of the claim door.
+#[test]
+fn a_first_land_on_a_row_claims_its_new_discussion_before_the_ticket_and_a_refused_one_claims_nothing(
+) {
+    let contract = contract();
+    let asked = |name: &str, claim_refuses: Option<&str>| {
+        let vector = contract["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == name)
+            .unwrap();
+        let mut fixture = merged(&contract["fixture"], vector.get("fixture"));
+        if let Some(code) = claim_refuses {
+            fixture["claimRefuses"] = json!(code);
+        }
+        let tickets = fgos_process::test_support::temp_dir().join(format!(
+            "fgos-head-relay-claim-{}-{}",
+            std::process::id(),
+            claim_refuses.unwrap_or("none")
+        ));
+        let _ = std::fs::remove_dir_all(&tickets);
+        let fake = Fake {
+            fixture,
+            tickets: tickets.clone(),
+            role: "head:shaper-proj-p-aaaaaaaaaa".into(),
+            persona: "shaper".into(),
+            id: "c1".into(),
+            host: RefCell::default(),
+            stops: RefCell::default(),
+        };
+        let writes = vec!["plans/discussions".to_owned()];
+        let caller = Caller {
+            persona: "shaper",
+            role: &fake.role,
+            writes: &writes,
+            project_root: &tickets,
+            id: "c1",
+        };
+        let answer = relay("land", &vector["args"], &caller, &fake);
+        let claims: Vec<String> = fake
+            .host
+            .borrow()
+            .iter()
+            .map(|(argv, _)| argv[0].clone())
+            .collect();
+        let ticket = head_ticket::ticket_dir(&tickets, &fake.role)
+            .unwrap()
+            .join("c1.json")
+            .exists();
+        let _ = std::fs::remove_dir_all(&tickets);
+        (answer.map(drop).map_err(|r| r.code), claims, ticket)
+    };
+    let first = "the first land of a head on a row publishes the one new directory that names it";
+    assert_eq!(
+        asked(first, None),
+        (Ok(()), vec!["claim ds-cccccccccc-one".to_owned()], true)
+    );
+    assert_eq!(
+        asked(first, Some("held-other-machine:m2")),
+        (
+            Err("held-other-machine:m2".to_owned()),
+            vec!["claim ds-cccccccccc-one".to_owned()],
+            false
+        )
+    );
+}
+
+// Why no existing test proves it: the first-land test claims the one directory a first land makes; this is every
+// later publish of such a head, by branch and by listed paths.
+#[test]
+fn a_head_that_owns_by_claim_claims_each_discussion_it_publishes_and_never_every_discussion_at_once(
+) {
+    let contract = contract();
+    let asked = |case: &str, scope: Value, args: Value| {
+        let mut fixture = merged(&contract["fixture"], Some(&json!({ "scope": scope })));
+        fixture["byClaim"] = json!(true);
+        let tickets = fgos_process::test_support::temp_dir().join(format!(
+            "fgos-head-relay-by-claim-{}-{case}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tickets);
+        let fake = Fake {
+            fixture,
+            tickets: tickets.clone(),
+            role: "head:shaper-proj-p-aaaaaaaaaa".into(),
+            persona: "shaper".into(),
+            id: "c1".into(),
+            host: RefCell::default(),
+            stops: RefCell::default(),
+        };
+        let writes = vec!["plans/discussions".to_owned()];
+        let caller = Caller {
+            persona: "shaper",
+            role: &fake.role,
+            writes: &writes,
+            project_root: &tickets,
+            id: "c1",
+        };
+        let answer = relay("land", &args, &caller, &fake);
+        let claims: Vec<String> = fake
+            .host
+            .borrow()
+            .iter()
+            .map(|(argv, _)| argv[0].clone())
+            .collect();
+        let _ = std::fs::remove_dir_all(&tickets);
+        (answer.map(drop).map_err(|r| r.code), claims)
+    };
+    let scope = json!({
+        "byClaim": true,
+        "dirs": ["ds-aaaaaaaaaa-own", "ds-bbbbbbbbbb-untouched"],
+        "newUnder": ["plans/discussions"],
+        "changed": ["plans/discussions/ds-aaaaaaaaaa-own/DISCUSSION.md"],
+    });
+    let branch = json!({ "branch": "discussion/ds-aaaaaaaaaa-own" });
+    assert_eq!(
+        asked("branch", scope, branch),
+        (Ok(()), vec!["claim ds-aaaaaaaaaa-own".to_owned()])
+    );
+    let paths = |path: &str| json!({ "paths": [path], "message": "m" });
+    let one = paths("plans/discussions/ds-aaaaaaaaaa-own/DISCUSSION.md");
+    assert_eq!(
+        asked("paths", json!({}), one),
+        (Ok(()), vec!["claim ds-aaaaaaaaaa-own".to_owned()])
+    );
+    assert_eq!(
+        asked("every", json!({}), paths("plans/discussions")),
+        (Err("land-branch-not-own".to_owned()), Vec::new())
+    );
+}
+
 #[test]
 fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_none_is_left_unnamed()
 {
@@ -270,6 +453,9 @@ fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_no
         "path-outside-grant",
         "land-branch-lead-only",
         "land-branch-not-own",
+        "land-scope-over-ceiling",
+        "land-row-discussion-missing",
+        "land-row-discussion-several",
         "write-outside-footprint",
         "plan-not-found",
         "plan-not-own",
@@ -419,6 +605,7 @@ fn a_head_with_nothing_outstanding_is_answered_finished_and_then_stopped() {
                 "outstanding": [] } }),
             tickets: PathBuf::from("/nowhere"),
             role: role.clone(),
+            persona: persona.into(),
             id: "f1".into(),
             host: RefCell::new(Vec::new()),
             stops: RefCell::new(Vec::new()),

@@ -158,6 +158,7 @@ pub fn value_set(
     Event::FactsSet(fgos_work_item::model::event::FactsSet {
         host: None,
         prefer_host: None,
+        intent: None,
         id: id.into(),
         title: None,
         domain: None,

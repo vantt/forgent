@@ -100,6 +100,15 @@ You see why someone is stuck and what got them out. A week later the record only
 - Changing the goal, widening a permission, or doing something irreversible: ask, with your proposal.
 - A pending question must not stall the part that does not depend on it.
 
+## Waiting on other work, and being told to pause
+
+- When your item cannot go on until another item is done, say so:
+  `fgos supervisor wait <your item> --for <other item> --until main` (`released` when you need it in the active release),
+  and `--end` when you stop needing it. The wait is what lets the machine's room go to the item you wait for; a sentence
+  in chat does not. Do not poll or sit on a build.
+- Told to pause (by mail, or a hold): reach a safe point, save your work, and stop. You are woken or mailed when it is
+  time to go on.
+
 ## Close the work
 
 - Say clearly what is proven, what is unchecked and what is still owed.

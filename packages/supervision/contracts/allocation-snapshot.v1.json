@@ -129,6 +129,10 @@
                 "epoch": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "holder": {
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             }
@@ -138,6 +142,10 @@
             "minLength": 1
           },
           "pin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pinOn": {
             "type": "string",
             "minLength": 1
           },

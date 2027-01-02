@@ -4,9 +4,6 @@ title: "macOS: the Node test suite runs on macOS, portable tests pass and every 
 status: done
 priority: P3
 blockedBy: []
-lead: head:lead-forgent-261217-2011-macos-9b0ef
-host: fg-server2-jdp2bv
-base: 9035753703f0709dcc1d4d7a9c3b806873a5c0f5
 footprint:
   - plans/261217-2011-macos-node-suite-portable/**
   - .github/workflows/ci.yml

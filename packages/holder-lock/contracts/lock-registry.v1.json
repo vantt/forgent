@@ -2,6 +2,7 @@
   "contract": { "id": "lock-registry", "version": 1 },
   "description": "One row per lock. Rust and Node read this file; it is the only list of which locks exist and in which order they may be taken. v3Path is relative to <fgosDir>/locks/, <lockRoot>/ or <runDir>/ as written.",
   "ranks": {
+    "5": { "kinds": ["mutex"], "note": "session-start: held by one start of a head role around everything it claims and places" },
     "10": { "kinds": ["lease"], "note": "runner, gateway" },
     "15": { "kinds": ["lease"], "note": "attempt" },
     "20": { "kinds": ["mutex"], "note": "merge-slot--<target>" },
@@ -73,6 +74,15 @@
       "v3Path": "<lockRoot>/full-suite.lock",
       "owner": "4.2",
       "note": "v1 source: scripts/lib/full-suite-queue.mjs DEFAULT_LOCK_PATH"
+    },
+    {
+      "name": "test-seat",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/test-seat-<seat>.lock",
+      "owner": "4.2",
+      "note": "One seat per test at once on the machine (verify.machine.testsAtOnce), taken after the full-suite seat; the seat `wait` is held shared by a run that waits for one"
     },
     {
       "name": "provider-account",
@@ -173,7 +183,7 @@
       "v3Path": "<fgosDir>/locks/work-item-effect--<key>.lock",
       "owner": "work-item",
       "recordHolds": true,
-      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
+      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication, and a status write while it is claimed) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
     },
     {
       "name": "work-item-record",
@@ -424,6 +434,15 @@
       "note": "new lock, no v1 predecessor; serializes writes to the three global files: ~/.fgos/config.yaml, ~/.fgos/private/accounts.yaml and ~/.fgos/private/gateway-token"
     },
     {
+      "name": "session-start",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 5,
+      "v3Path": "<fgosDir>/locks/session-start--<id>.lock",
+      "owner": "session-host",
+      "note": "new lock, no v1 predecessor; one start at a time per head lineage, <id> is <persona>-<name> (Rust owner apps/fgos/src/wiring/head_session/start.rs)"
+    },
+    {
       "name": "session-rotation",
       "kind": "mutex",
       "scope": "repo",
@@ -439,7 +458,7 @@
       "rank": 80,
       "v3Path": "<fgosDir>/locks/test-deps-map.lock",
       "owner": "coding-pack",
-      "note": "replaced the pid file <map>.lock of the retired Node selector; one writer of the main checkout's .fgos/runtime/test-deps.json at a time (Rust owner domains/coding/rust/src/test/depmap.rs)"
+      "note": "one writer of the main checkout's .fgos/runtime/test-deps.json at a time (Rust owner domains/coding/rust/src/test/depmap.rs)"
     }
   ]
 }

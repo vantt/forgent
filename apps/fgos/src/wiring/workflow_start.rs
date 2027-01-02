@@ -686,6 +686,7 @@ pub(super) struct Lineage<'a> {
 }
 
 /// Open the recorded run's case under its `advance`: the hold, for the caller to advance under or let go.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn open_case(
     r: &Resolved,
     run_id: &str,

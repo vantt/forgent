@@ -29,6 +29,19 @@ The door has two ends. `fgos doc locate` and `fgos doc ticket` are where you cho
 3. **Read, then decide.** Read one to three candidates around their `section`, **and every mention marked
    `missedBySearch`**. Decide `grow`, `move`, `ask`, `create` or `no-place`. Never decide from rank alone, and never from
    mentions alone: a name in a section does not make that section the carrier.
+   **Read the `registration` of the carrier** (on its candidate or its mention in the answer). It says whether the
+   knowledge registry holds the page: `registered`, `unregistered` (`fgos knowledge attest` would refuse it) or
+   `unknown` (the registry could not be read; `action` says why). It is no verdict: choose the page that carries the
+   claim best, then let its mark say what you hand in (where you write alone, both columns are yours):
+
+   | mark of the page that carries the claim | writer | lead |
+   |---|---|---|
+   | `registered` | one evidence line and one slip | attests after the land |
+   | `unregistered` | edits the section only if the claim changes what it states; no evidence line, no slip; one report line | keeps the line in the report of the run |
+   | `unknown` | evidence line and slip, with `"registration": "unknown"` in `slip.json` | before the land, runs the same locate call from the main checkout and reads the mark; on `unregistered`, drops the slip and the evidence line and writes the report line; still `unknown`, keeps the slip and attests after the land, where a refusal for registration becomes the report line and not a send-back |
+
+   The report line, one per claim: `outside the registry: plan:<dir> | <path>#<heading> | <reason>`.
+   The reason starts with `already stated:` or `section changed:`. An unregistered page is never a reason to choose a registered page that carries the claim less well.
 4. **Handle every mention.** Each mention gets one handling:
    - `updated`: edit the section so it agrees with the claim;
    - `unaffected`: it names the term but states nothing the claim changes;
@@ -39,7 +52,7 @@ The door has two ends. `fgos doc locate` and `fgos doc ticket` are where you cho
    `{claim, decision, target {path, section}, from?, request?, alsoEdits, locate}`, judged and saved by
    `fgos doc ticket --input <slip dir>/ticket.json --answer <slip dir>/answer.json` (the answer is the locate output of step 2, from which the ticket copies the place you meant and how complete the search was). The commit reads the saved ticket from `.fgos-doc/tickets/` of your
    checkout. A new file also needs a `request`: an open backlog row, or `plan:<dir>` of a running plan whose footprint names that file.
-5. **grow, a user knowledge unit.** Under its `## Evidence` section (create it at the end if absent) add one line:
+5. **grow, a `registered` or `unknown` page.** Under its `## Evidence` section (create it at the end if absent) add one line:
    ```md
    - YYYY-MM-DD <id>: <what this item showed, one line>
    ```
@@ -55,9 +68,11 @@ The door has two ends. `fgos doc locate` and `fgos doc ticket` are where you cho
      "candidates": [{ "path": "docs/...", "section": ["<heading>"], "why_not": "<why it does not carry the claim>" }],
      "mentions": [{ "path": "docs/...", "section": ["<heading>"], "missedBySearch": false, "handling": "unaffected" }] }
    ```
-6. **grow, a composite document (spec, contract, guide).** Edit the section only when the claim changes what it states,
-   then run `fgos doc check` on the changed paths before you report done. Otherwise the claim is already carried: record a non-engine decision that
-   names `path#heading` and why nothing is added.
+6. **grow, an `unregistered` page.** Edit the section only when the claim changes what it states, then run
+   `fgos doc check` on the changed paths before you report done. Write no evidence line and no slip, and do not
+   attest. Report one line instead:
+   `outside the registry: plan:<dir> | <path>#<heading> | <reason>`.
+   The reason starts with `already stated:` (the section already carries the claim) or `section changed:`.
 6a. **move.** One section moves to another place of the same area in one commit: the section stands at the new place, the
    old place keeps its heading with a link to the new one, and no link anywhere is dead; the ticket says `move` and names `from`.
    A whole file, or a section to another area, is not yours to move: request admission as for create.
@@ -81,10 +96,11 @@ The door has two ends. `fgos doc locate` and `fgos doc ticket` are where you cho
    lookup is never permission to create.
    With no request at hand (no backlog row, no running plan that names the file), a new file is a `create` or `no-place` and goes to admission as above; never invent a request.
 9. **Run `fgos doc check`** over what you changed, and fix what it names, before you report done.
-10. **Report** the claim, the decision, the mentions updated, and the record written.
+10. **Report** the claim, the decision, the mentions updated, and the record written; for an `unregistered` carrier,
+    the report line of step 6 stands in place of a record.
 
 ## What this door cannot catch
 
 Locate finds; it does not judge. Neither the ranked candidates nor the literal scan catch a prose claim with no names
-written in another language, or a carrier outside the registry. See `docs/platform/documentation/subcomponents/document-identity/spec.md`
+written in another language. See `docs/platform/documentation/subcomponents/document-identity/spec.md`
 section 12.1 "Known limits of finding" for the list and what would close each; it is not restated here.

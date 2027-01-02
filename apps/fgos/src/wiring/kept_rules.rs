@@ -35,9 +35,10 @@ impl FoldRule for Rule {
         self.name
     }
     fn rule_version(&self) -> u32 {
-        // The work-item fold reads a discussion under either form of its address.
+        // The work-item fold reads a discussion under either form of its address, and keeps an item's intent: rows an
+        // older release folded hold none.
         if self.name == WORK_ITEM_FOLD {
-            2
+            3
         } else {
             1
         }

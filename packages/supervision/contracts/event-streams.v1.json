@@ -105,6 +105,13 @@
       "schemaVersion": 1,
       "scope": "project",
       "sealOnWrite": false
+    },
+    {
+      "type": "supervision.ledger-forgotten",
+      "domain": "supervision",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
     }
   ],
   "ledgers": [
@@ -171,6 +178,20 @@
         {
           "name": "release-checks",
           "ruleVersion": 1,
+          "fields": []
+        }
+      ]
+    },
+    {
+      "ledger": "project:allocation",
+      "sync": "peers",
+      "durable": "git-window",
+      "keep": 7,
+      "state": "mergeable",
+      "folds": [
+        {
+          "name": "allocation",
+          "ruleVersion": 2,
           "fields": []
         }
       ]

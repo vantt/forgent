@@ -8,8 +8,12 @@
 //! real adapters. An argv runs with no shell: the checks in a checkout of the trunk tip, every other step from the
 //! project root.
 
+use fgos_host_runtime::child_env::{ONLY_TESTS_VAR, ONLY_TEST_IDS_VAR};
+use fgos_host_runtime::verify_contract::{read_check_report, CheckRead, TestIdentity, REPORT_ENV};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A recipe as read from `release.*`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -135,6 +139,18 @@ pub fn release_subtree(answer: &Value) -> Value {
     find(answer.get("value").unwrap_or(answer)).unwrap_or(Value::Null)
 }
 
+/// The strings of a list value inside the `data` of `fgos config show --path <key> --json`, an entry given as
+/// `{value: x}` reduced to `x`.
+pub fn string_list(answer: &Value) -> Vec<String> {
+    answer["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("value").unwrap_or(entry).as_str())
+        .map(String::from)
+        .collect()
+}
+
 /// Why the lock report (`fgos lock-status --json`, its `data`) holds the merge slot: a `merge-slot` row, or one of
 /// its instances, whose status reads `held` or `unknown` (a slot whose holder cannot be judged is never taken as
 /// free). `None` when the slot is free.
@@ -192,29 +208,78 @@ pub trait CheckoutPorts {
     fn log_path(&self) -> Option<PathBuf> {
         None
     }
-    /// How many bytes the log holds now: where the next check's output starts.
-    fn log_len(&self) -> u64 {
-        0
+}
+
+/// What a check's own report file says of it (see [`fgos_host_runtime::verify_contract`]).
+fn red_evidence(ports: &dyn CheckoutPorts, report: &Path) -> (Option<PathBuf>, CheckRead) {
+    (ports.log_path(), read_check_report(report))
+}
+
+/// The environment that names the report file of one check.
+pub fn report_env(report: &Path) -> (String, String) {
+    (
+        REPORT_ENV.to_string(),
+        report.to_string_lossy().into_owned(),
+    )
+}
+
+/// The environment that narrows a check to `tests`; empty when there are none. A runner of an older release reads
+/// the names alone.
+pub fn only_tests_env(tests: &[TestIdentity]) -> Vec<(String, String)> {
+    if tests.is_empty() {
+        return Vec::new();
     }
-    /// The log from byte `from` to its end, read line by line (`None` when there is no log or it is unreadable).
-    fn log_reader(&self, _from: u64) -> Option<Box<dyn std::io::BufRead>> {
-        None
+    let mut names: Vec<&str> = Vec::new();
+    for test in tests {
+        if !names.contains(&test.name.as_str()) {
+            names.push(&test.name);
+        }
+    }
+    vec![
+        (ONLY_TESTS_VAR.to_string(), json!(names).to_string()),
+        (ONLY_TEST_IDS_VAR.to_string(), json!(tests).to_string()),
+    ]
+}
+
+/// The report files of the checks of one run, removed with it. A directory that cannot be made leaves the checks
+/// without a report, so their reds name nothing.
+struct Reports {
+    dir: PathBuf,
+    next: AtomicU64,
+}
+
+impl Reports {
+    fn new() -> Reports {
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "fgos-check-reports-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        Reports {
+            dir,
+            next: AtomicU64::new(0),
+        }
+    }
+
+    /// A file no earlier check of this run was handed.
+    fn file(&self) -> PathBuf {
+        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        let path = self.dir.join(format!("check-{n}"));
+        let _ = std::fs::remove_file(&path);
+        path
     }
 }
 
-/// What a red check adds to its result: the log it wrote to, the failing test names found in its own output (from
-/// byte `from` on) and whether a part of the failure names none. All are empty when the ports keep no log.
-fn red_evidence(ports: &dyn CheckoutPorts, from: u64) -> (Option<PathBuf>, Vec<String>, bool) {
-    let failing = ports
-        .log_reader(from)
-        .map(failing_tests)
-        .unwrap_or_default();
-    let unnamed = ports.log_reader(from).is_some_and(has_unnamed_failure);
-    (ports.log_path(), failing, unnamed)
+impl Drop for Reports {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 /// The external calls of a release run.
-pub trait ReleasePorts: CheckoutPorts {
+pub trait ReleasePorts: CheckoutPorts + InputPorts {
     /// The `release` subtree of the effective config (`Null` when nothing is set).
     fn recipe(&self) -> Result<Value, String>;
     /// The trunk tip's commit.
@@ -239,18 +304,19 @@ pub trait ReleasePorts: CheckoutPorts {
         dir: Option<&Path>,
         env: &[(String, String)],
     ) -> Result<i32, String>;
-    /// Runs every argv of `checks` in `dir` with `env`, all started at once, and returns each one's result in the
-    /// order given. This default runs them one after another; an adapter that can run children side by side
-    /// overrides it.
+    /// Runs every argv of `checks` in `dir`, each with its own entry of `envs`, all started at once, and returns
+    /// each one's result in the order given. This default runs them one after another; an adapter that can run
+    /// children side by side overrides it.
     fn run_side_by_side(
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        env: &[(String, String)],
+        envs: &[Vec<(String, String)>],
     ) -> Vec<Result<i32, String>> {
         checks
             .iter()
-            .map(|argv| self.run_with_env(argv, Some(dir), env))
+            .zip(envs)
+            .map(|(argv, env)| self.run_with_env(argv, Some(dir), env))
             .collect()
     }
     /// Makes the empty directory a run's stage commands write the tree to, outside the check checkout, one per run.
@@ -594,16 +660,24 @@ fn run_checks(
     let check_env: Vec<(String, String)> = base
         .map(|base| vec![(RELEASE_BASE_ENV.to_string(), base.to_string())])
         .unwrap_or_default();
-    // Side by side, every check runs to its end and the first red one in recipe order ends the run; its evidence is
-    // the log from the start of all of them, since their output shares the one log.
+    // Side by side, every check runs to its end and the first red one in recipe order ends the run. Each check
+    // reports into a file of its own.
+    let reports = Reports::new();
+    let with_report = |report: &Path| {
+        let mut env = check_env.clone();
+        env.push(report_env(report));
+        env
+    };
     let together = recipe.parallel_checks && checks.len() > 1;
     if together {
-        let from = ports.log_len();
-        let results = ports.run_side_by_side(checks, guard.path(), &check_env);
+        let files: Vec<PathBuf> = checks.iter().map(|_| reports.file()).collect();
+        let envs: Vec<_> = files.iter().map(|file| with_report(file)).collect();
+        let results = ports.run_side_by_side(checks, guard.path(), &envs);
         ended = checks
             .iter()
             .zip(results)
-            .find_map(|(check, ran)| check_ended(ports, check, ran, false, from));
+            .zip(&files)
+            .find_map(|((check, ran), file)| check_ended(ports, check, ran, false, file));
     }
     let commands = checks
         .iter()
@@ -614,15 +688,13 @@ fn run_checks(
         if ended.is_some() {
             break;
         }
-        let from = ports.log_len();
+        let report = reports.file();
         let ran = if staging {
             ports.run_with_env(check, Some(guard.path()), &stage_env)
-        } else if check_env.is_empty() {
-            ports.run(check, Some(guard.path()))
         } else {
-            ports.run_with_env(check, Some(guard.path()), &check_env)
+            ports.run_with_env(check, Some(guard.path()), &with_report(&report))
         };
-        ended = check_ended(ports, check, ran, staging, from);
+        ended = check_ended(ports, check, ran, staging, &report);
     }
     if let Some(why) = guard.finish() {
         let line = format!(
@@ -641,17 +713,17 @@ fn check_ended(
     check: &[String],
     ran: Result<i32, String>,
     staging: bool,
-    from: u64,
+    report: &Path,
 ) -> Option<Outcome> {
     match ran {
         Ok(0) => None,
         Ok(exit) => {
-            let (log, failing, _) = red_evidence(ports, from);
+            let (log, read) = red_evidence(ports, report);
             Some(Outcome::ChecksFailed {
                 argv: check.to_vec(),
                 exit,
                 log,
-                failing,
+                failing: names_of(&failing_of(&read)),
             })
         }
         Err(why) => Some(failed(
@@ -800,10 +872,52 @@ pub enum Order {
     },
 }
 
+/// The reads that decide what a check verdict stands for.
+pub trait InputPorts {
+    /// `checks.recordPaths` of the effective config.
+    fn record_paths(&self) -> Result<Vec<String>, String>;
+    /// Every file `commit` tracks, as `git ls-tree -r` lines: `<mode> <type> <id>\t<path>`.
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String>;
+}
+
+/// What a check verdict on `commit` stands for: a digest of every tracked file outside `checks.recordPaths`, so
+/// commits that differ only in records share their verdicts. With no record path, or when it cannot be read, the
+/// commit id itself: the verdict then holds for that commit only.
+pub fn inputs_of(ports: &(impl InputPorts + ?Sized), commit: &str) -> String {
+    let digest = || -> Option<String> {
+        let records = ports
+            .record_paths()
+            .ok()
+            .filter(|paths| !paths.is_empty())?;
+        let files = ports.tracked_files(commit).ok()?;
+        let mut hash = Sha256::new();
+        for line in &files {
+            let (_, path) = line.split_once('\t')?;
+            let is_record = records.iter().any(|record| {
+                path == record || (record.ends_with('/') && path.starts_with(record.as_str()))
+            });
+            if !is_record {
+                hash.update(line.as_bytes());
+                hash.update([0]);
+            }
+        }
+        Some(format!("inputs:{:x}", hash.finalize()))
+    };
+    digest().unwrap_or_else(|| commit.to_string())
+}
+
+/// The last failed run a new request is weighed against.
+#[derive(Debug, Clone, Copy)]
+pub struct FailedRun<'a> {
+    pub commit: &'a str,
+    /// The run ended on a red check, not on a gate, host or runner fault.
+    pub checks: bool,
+}
+
 /// The request trigger of an unattended release, before anything is made: a release is declared and reversible, the
-/// trunk tip is new and did not fail already (`failed`: the commit the last failed run tried), and no land holds the
-/// merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
-pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
+/// trunk tip is new and did not fail already (`failed`: the last failed run; after red checks a tip with the same
+/// [`inputs_of`] as its commit counts as the same), and no land holds the merge slot. A state or host read that fails is `Later`; [`run`] reads all of them again.
+pub fn order(ports: &dyn ReleasePorts, failed: Option<FailedRun<'_>>) -> Order {
     let value = match ports.recipe() {
         Ok(value) => value,
         Err(_) => return Order::Later("config-unreadable"),
@@ -828,8 +942,13 @@ pub fn order(ports: &dyn ReleasePorts, failed: Option<&str>) -> Order {
         Ok(_) => {}
         Err(_) => return Order::Later("state-unreadable"),
     }
-    if failed == Some(tip.as_str()) {
-        return Order::Later("commit-failed");
+    if let Some(failed) = failed {
+        if failed.commit == tip {
+            return Order::Later("commit-failed");
+        }
+        if failed.checks && inputs_of(ports, failed.commit) == inputs_of(ports, &tip) {
+            return Order::Later("inputs-unchanged");
+        }
     }
     // The owner applies an irreversible release, asked by a release run a head makes.
     if !recipe.reversible {
@@ -892,26 +1011,41 @@ fn rollback_steps(ports: &dyn ReleasePorts, ran: &mut bool) -> Outcome {
 /// The external calls of a checks-only run: reading the recipe, resolving the worktree's committed tip, the check
 /// checkout (the one `release run` uses) and running one argv. Nothing else is reachable from [`run_checks_in`]: no
 /// apply, probe, rollback, merge-slot look or release record.
-pub trait CheckPorts: CheckoutPorts {
+pub trait CheckPorts: CheckoutPorts + InputPorts {
     /// The commit the worktree's `HEAD` names (uncommitted edits are not part of it).
     fn head_tip(&self, worktree: &Path) -> Result<String, String>;
     /// The `release` subtree of the effective config (`Null` when nothing is set).
     fn recipe(&self) -> Result<Value, String>;
-    /// Runs one argv (no shell) with `dir` as its working directory and returns its exit code. A non-empty
-    /// `only_tests` asks the check to run only the tests of those names; a check that cannot narrow runs everything.
-    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String>;
-    /// Runs every argv of `checks` in `dir`, all started at once, and returns each one's result in the order given.
-    /// This default runs them one after another; an adapter that can run children side by side overrides it.
+    /// Runs one argv (no shell) with `dir` as its working directory and returns its exit code. The check is handed
+    /// the file `report` for its report lines. A non-empty `only` asks it to run only those tests; a check that
+    /// cannot narrow runs everything.
+    fn run(
+        &self,
+        argv: &[String],
+        dir: &Path,
+        only: &[TestIdentity],
+        report: &Path,
+    ) -> Result<i32, String>;
+    /// Runs every argv of `checks` in `dir`, each with its own file of `reports`, all started at once, and returns
+    /// each one's result in the order given. This default runs them one after another; an adapter that can run
+    /// children side by side overrides it.
     fn run_side_by_side(
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        only_tests: &[String],
+        only: &[TestIdentity],
+        reports: &[PathBuf],
     ) -> Vec<Result<i32, String>> {
         checks
             .iter()
-            .map(|argv| self.run(argv, dir, only_tests))
+            .zip(reports)
+            .map(|(argv, report)| self.run(argv, dir, only, report))
             .collect()
+    }
+    /// What results already kept say of `tests` at the commit `commit`: `Some(true)` failed there, `Some(false)` did
+    /// not, `None` nothing is kept. Only results of a clean tree at that very commit answer. The default keeps none.
+    fn stored_red(&self, _commit: &str, tests: &[TestIdentity]) -> Vec<Option<bool>> {
+        vec![None; tests.len()]
     }
     /// The fingerprint of the machine the checks run on (`None`: it cannot be read, so no record is used or
     /// written). The default has none, so a port that keeps no records never reuses.
@@ -932,11 +1066,12 @@ pub trait CheckPorts: CheckoutPorts {
     fn record_green(&self, _key: &CheckKey) {}
 }
 
-/// What a green check run is recorded and found by: the committed tip, the project's `release.checks` (as the JSON
-/// text of the argv lists) and the environment fingerprint. A run of any other tip, list or environment never matches.
+/// What a green check run is recorded and found by: its [`inputs_of`], the project's `release.checks` (as the JSON
+/// text of the argv lists) and the environment fingerprint. A run of other inputs, list or environment never matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckKey {
-    pub tip: String,
+    /// [`inputs_of`] the checked commit.
+    pub inputs: String,
     pub checks: String,
     pub env: String,
 }
@@ -967,167 +1102,6 @@ pub fn environment_fingerprint() -> Option<String> {
         version(std::process::Command::new("rustc"))?,
         version(std::process::Command::new("node"))?
     ))
-}
-
-/// The most failing test names a red check carries.
-pub const MAX_FAILING_TESTS: usize = 20;
-/// The longest a failing test name is kept.
-const MAX_TEST_NAME_CHARS: usize = 200;
-
-/// The names of the tests a check's output reports failed, in first-seen order and without repeats, at most
-/// [`MAX_FAILING_TESTS`]: `not ok <n> - <name>` lines (node TAP) and `test <name> ... FAILED` lines (cargo). A
-/// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure. Read line by line; an unreadable line
-/// ends the read.
-///
-/// Between a `running <n> test(s)` line and the next `test result:` line the output is cargo's, where a `not ok`
-/// line that no `---` block follows is something a test's child printed, and is not named. A line with its block is
-/// named wherever it stands, so the reader errs towards a false red. The one exception: a real failure line cut off
-/// from its block inside cargo output, by another writer of the same log or a runner that prints no block, is lost;
-/// [`has_unnamed_failure`] sees that loss where node's summary counts the failures.
-pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    read_failures(output, |_, name| {
-        if let Some(name) = name {
-            let name: String = name.chars().take(MAX_TEST_NAME_CHARS).collect();
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        names.len() < MAX_FAILING_TESTS
-    });
-    names
-}
-
-/// The one reading of a check's output: calls `on_line` with each line and the failing test it names, if any (see
-/// [`failing_tests`]), until it answers `false`.
-fn read_failures(
-    output: impl std::io::BufRead,
-    mut on_line: impl FnMut(&str, Option<&str>) -> bool,
-) {
-    let mut in_cargo_output = false;
-    let mut lines = output.split(b'\n').map_while(Result::ok).peekable();
-    while let Some(raw) = lines.next() {
-        let raw = String::from_utf8_lossy(&raw);
-        let line = raw.trim();
-        if is_cargo_run_header(line) {
-            in_cargo_output = true;
-        } else if line.starts_with("test result:") {
-            in_cargo_output = false;
-        }
-        let name = if let Some(rest) = line.strip_prefix("not ok ") {
-            let bare = !lines.peek().is_some_and(|next| next.trim_ascii() == b"---");
-            let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-            rest.strip_prefix(" - ")
-                .filter(|_| !(in_cargo_output && bare))
-                .and_then(|tail| {
-                    let mut parts = tail.split(" # ");
-                    let name = parts.next().unwrap_or(tail);
-                    let excused = parts.any(|directive| {
-                        let directive = directive.trim_start().to_ascii_uppercase();
-                        directive.starts_with("TODO") || directive.starts_with("SKIP")
-                    });
-                    (!excused).then_some(name)
-                })
-        } else {
-            line.strip_prefix("test ")
-                .and_then(|rest| rest.strip_suffix(" ... FAILED"))
-        };
-        let name = name.map(str::trim).filter(|name| !name.is_empty());
-        if !on_line(raw.trim_end(), name) {
-            break;
-        }
-    }
-}
-
-/// A check prints a line starting with this, followed by the part's name, when a part of it failed and it can name no
-/// failing test for that part. Such a red is never compared with the branch point, so it can never read as trunk red.
-pub const UNNAMED_FAILURE_LINE: &str = "check failure without test names:";
-
-/// Whether a red check's output says that some part of the failure names no test, so that [`failing_tests`] is not
-/// the whole of it: a [`UNNAMED_FAILURE_LINE`], a cargo compile, build-script or manifest error, a process cargo reports as killed by a
-/// signal, more failures counted by the `test result:` lines than `test ... FAILED` lines, more failures counted by
-/// node's `# fail` and `# cancelled` summary lines (all runs in the log together) than named `not ok` lines of tests
-/// (a failure line lost from its block), more failed cargo targets
-/// than failed `test result:` lines, or a failed target that no closing
-/// `N target(s) failed` line counts: cargo stopped there (it runs without `--no-fail-fast`), so later targets did not
-/// run. A line a test merely echoed counts too: this errs
-/// towards a false red.
-pub fn has_unnamed_failure(output: impl std::io::BufRead) -> bool {
-    let (mut failed_targets, mut failed_results, mut closed_targets) = (0usize, 0usize, 0usize);
-    let (mut counted_failures, mut named_failures) = (0usize, 0usize);
-    // Node's TAP: the failures its summaries count, the `not ok` lines named for them, and whether the last result
-    // line was one of those (a suite's is taken back: node counts no suite).
-    let (mut node_counted, mut node_named, mut last_named) = (0usize, 0usize, false);
-    let mut unnamed = false;
-    read_failures(output, |raw, name| {
-        // A summary stands at the line's start; a quoted or echoed one inside a block is indented.
-        if let Some(count) = raw
-            .strip_prefix("# fail ")
-            .or_else(|| raw.strip_prefix("# cancelled "))
-        {
-            node_counted += count.parse::<usize>().unwrap_or(0);
-        }
-        let line = raw.trim_start();
-        if line.starts_with("not ok ") {
-            last_named = name.is_some();
-            node_named += usize::from(last_named);
-        } else if line.starts_with("ok ") {
-            last_named = false;
-        } else if line == "type: 'suite'" && std::mem::take(&mut last_named) {
-            node_named -= 1;
-        }
-        if [
-            UNNAMED_FAILURE_LINE,
-            "error: could not compile ",
-            "error: failed to run custom build command ",
-            "error: failed to load manifest ",
-            "error: failed to parse manifest ",
-        ]
-        .iter()
-        .any(|start| line.starts_with(start))
-            || (line.starts_with("process didn't exit successfully: ")
-                && line.contains("(signal: "))
-        {
-            unnamed = true;
-            return false;
-        }
-        if ["error: test failed, ", "error: doctest failed, "]
-            .iter()
-            .any(|start| line.starts_with(start))
-        {
-            failed_targets += 1;
-        } else if line.starts_with("test result: FAILED") {
-            failed_results += 1;
-            counted_failures += line
-                .split(';')
-                .find_map(|part| part.trim().strip_suffix(" failed"))
-                .and_then(|count| count.rsplit(' ').next()?.parse::<usize>().ok())
-                .unwrap_or(0);
-        } else if line.starts_with("test ") && line.ends_with(" ... FAILED") {
-            named_failures += 1;
-        } else if let Some(count) = line.strip_prefix("error: ").and_then(|rest| {
-            rest.strip_suffix(" target failed:")
-                .or_else(|| rest.strip_suffix(" targets failed:"))
-        }) {
-            closed_targets += count.parse::<usize>().unwrap_or(0);
-        }
-        true
-    });
-    unnamed
-        || failed_targets > failed_results
-        || failed_targets > closed_targets
-        || counted_failures > named_failures
-        || node_counted > node_named
-}
-
-/// Whether `line` is the `running <n> test(s)` line a cargo test binary starts its output with.
-fn is_cargo_run_header(line: &str) -> bool {
-    line.strip_prefix("running ")
-        .and_then(|rest| {
-            rest.strip_suffix(" tests")
-                .or_else(|| rest.strip_suffix(" test"))
-        })
-        .is_some_and(|count| count.parse::<u64>().is_ok())
 }
 
 /// The files `verify.regenerate.files` declares, out of the `data` of `fgos config show --path verify.regenerate.files
@@ -1177,6 +1151,30 @@ impl Origin {
     }
 }
 
+/// The tests a report names as failed, each once.
+fn failing_of(read: &CheckRead) -> Vec<TestIdentity> {
+    match read {
+        CheckRead::Reported(report) => report.names.failing.clone(),
+        CheckRead::Unreported | CheckRead::Invalid(_) => Vec::new(),
+    }
+}
+
+/// The names to show for `tests`: a test's own name, else its suite; each once.
+fn names_of(tests: &[TestIdentity]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for test in tests {
+        let name = if test.name.is_empty() {
+            &test.suite
+        } else {
+            &test.name
+        };
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
 /// One check of a checks-only run: its argv and how it ended (`exit` is `None` when it could not be run, with `error`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckResult {
@@ -1185,25 +1183,28 @@ pub struct CheckResult {
     pub error: Option<String>,
     /// The log the check wrote to; set on a red check only.
     pub log: Option<PathBuf>,
-    /// The failing test names read from the check's own output; empty on a green check.
-    pub failing: Vec<String>,
-    /// Some part of the failure names no test (see [`has_unnamed_failure`]).
-    pub unnamed: bool,
+    /// What the check's own report file says.
+    pub report: CheckRead,
     /// Where the check's red came from; set on a red check only.
     pub origin: Option<Origin>,
 }
 
 impl CheckResult {
-    /// Whether [`CheckResult::failing`] stands for all of a red check's failure. A list that reached
-    /// [`MAX_FAILING_TESTS`], or holds a name that may be cut, may hide a failure, so it does not.
+    /// The tests the check's report names as failed.
+    pub fn failing(&self) -> Vec<TestIdentity> {
+        failing_of(&self.report)
+    }
+
+    /// [`CheckResult::failing`] as names to show.
+    pub fn failing_names(&self) -> Vec<String> {
+        names_of(&self.failing())
+    }
+
+    /// Whether [`CheckResult::failing`] stands for all of a red check's failure: the report says so and names a
+    /// test. A check that wrote none names nothing.
     pub fn names_whole_failure(&self) -> bool {
-        !self.failing.is_empty()
-            && !self.unnamed
-            && self.failing.len() < MAX_FAILING_TESTS
-            && self
-                .failing
-                .iter()
-                .all(|name| name.chars().count() < MAX_TEST_NAME_CHARS)
+        matches!(&self.report, CheckRead::Reported(report)
+            if report.names_are_whole_failure && !report.names.failing.is_empty())
     }
 }
 
@@ -1237,8 +1238,9 @@ impl CheckReport {
                 if let Some(log) = &check.log {
                     entry["log"] = json!(log);
                 }
-                if !check.failing.is_empty() {
-                    entry["failing"] = json!(check.failing);
+                let failing = check.failing_names();
+                if check.exit != Some(0) && !failing.is_empty() {
+                    entry["failing"] = json!(failing);
                 }
                 if let Some(origin) = check.origin {
                     entry["origin"] = json!(origin.as_str());
@@ -1295,7 +1297,7 @@ pub fn run_checks_in(
         .head_tip(worktree)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
     let key = ports.environment().map(|env| CheckKey {
-        tip: tip.clone(),
+        inputs: inputs_of(ports, &tip),
         checks: json!(recipe.checks).to_string(),
         env,
     });
@@ -1316,13 +1318,12 @@ pub fn run_checks_in(
                     exit: Some(0),
                     error: None,
                     log: None,
-                    failing: Vec::new(),
-                    unnamed: false,
+                    report: CheckRead::Unreported,
                     origin: None,
                 })
                 .collect(),
             note: Some(format!(
-                "reused: these checks passed on machine {} at {} for this tip, these checks and this environment; \
+                "reused: these checks passed on machine {} at {} for the same inputs, these checks and this environment; \
                  nothing ran here (--no-reuse runs them again)",
                 reused.machine, reused.at
             )),
@@ -1379,31 +1380,31 @@ pub fn run_checks_in(
     })
 }
 
-/// Runs `checks` in `dir`, side by side when `parallel` and there is more than one, and reads each red one's
-/// evidence. Side by side, the checks share one log, so a red one's evidence is the log from the start of all of them.
-/// `only` holds, per check, the test names it is narrowed to (none for a check without an entry). Side by side the
-/// checks get the union, and only when every one of them has names.
+/// Runs `checks` in `dir`, side by side when `parallel` and there is more than one, each with a report file of its
+/// own. `only` holds, per check, the tests it is narrowed to (none for a check without an entry). Side by side the
+/// checks get the union, and only when every one of them has tests.
 fn run_listed(
     ports: &dyn CheckPorts,
     checks: &[Vec<String>],
     dir: &Path,
     parallel: bool,
-    only: &[Vec<String>],
+    only: &[Vec<TestIdentity>],
 ) -> Vec<CheckResult> {
     let together = parallel && checks.len() > 1;
-    let start = ports.log_len();
+    let reports = Reports::new();
+    let files: Vec<PathBuf> = checks.iter().map(|_| reports.file()).collect();
     let only_of = |i: usize| only.get(i).map_or(&[][..], Vec::as_slice);
     let mut results = if together {
-        let mut union: Vec<String> = Vec::new();
+        let mut union: Vec<TestIdentity> = Vec::new();
         if (0..checks.len()).all(|i| !only_of(i).is_empty()) {
-            for name in only.iter().flatten() {
-                if !union.contains(name) {
-                    union.push(name.clone());
+            for test in only.iter().flatten() {
+                if !union.contains(test) {
+                    union.push(test.clone());
                 }
             }
         }
         ports
-            .run_side_by_side(checks, dir, &union)
+            .run_side_by_side(checks, dir, &union, &files)
             .into_iter()
             .map(Some)
             .collect()
@@ -1415,26 +1416,20 @@ fn run_listed(
         .zip(results.iter_mut())
         .enumerate()
         .map(|(i, (argv, ran))| {
-            let from = if together { start } else { ports.log_len() };
             let ran = ran
                 .take()
-                .unwrap_or_else(|| ports.run(argv, dir, only_of(i)));
+                .unwrap_or_else(|| ports.run(argv, dir, only_of(i), &files[i]));
             let (exit, error) = match ran {
                 Ok(exit) => (Some(exit), None),
                 Err(why) => (None, Some(why)),
             };
-            let (log, failing, unnamed) = if exit == Some(0) {
-                (None, Vec::new(), false)
-            } else {
-                red_evidence(ports, from)
-            };
+            let (log, report) = red_evidence(ports, &files[i]);
             CheckResult {
                 argv: argv.clone(),
                 exit,
                 error,
-                log,
-                failing,
-                unnamed,
+                log: log.filter(|_| exit != Some(0)),
+                report,
                 origin: None,
             }
         })
@@ -1444,9 +1439,13 @@ fn run_listed(
 /// Sets the origin of every red check of `checks`, run on `tip`: the one comparison with the branch point, of
 /// `release check` and of a domain pack's pre-land verify.
 /// A check that could not run is `environment`. The
-/// others are judged at the branch point: a tip that is its own branch point inherits its red; a recorded green run
-/// of the branch point for the same checks and environment makes each red `introduced`; otherwise only the red
-/// checks run once more, narrowed to their failing tests, in a check checkout of the branch point removed on every path. With no branch point, or
+/// others are judged at the branch point: on a tip that is its own branch point every red is `introduced`; a recorded green run
+/// of the branch point for the same checks and environment makes each red `introduced`. A red whose report does not
+/// name its whole failure is `incomplete`. A test that kept results say passed at the branch point makes its check
+/// `introduced`, and a check whose every failing test they say failed there is `inherited`. Otherwise only the red
+/// checks run once more, narrowed to the failing tests nothing is kept of, in a check checkout of the branch point
+/// removed on every path; a red there that does not name its whole failure, or that ends in another exit status than the
+/// tip's when every failing test was asked for, is `incomplete`. With no branch point, or
 /// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
 /// naming why the branch point was not measured, or a checkout that was not removed.
 pub fn mark_origins(
@@ -1483,15 +1482,16 @@ pub fn mark_origins(
             return Some(format!("the branch point was not measured: {why}"));
         }
     };
+    // A tip that is its own branch point has nothing to compare with: every red counts.
     if base == tip {
-        set(checks, Origin::Inherited);
+        set(checks, Origin::Introduced);
         return None;
     }
     let base_green = key
         .filter(|_| !options.no_reuse)
         .and_then(|key| {
             ports.recorded_green(&CheckKey {
-                tip: base.clone(),
+                inputs: inputs_of(ports, &base),
                 ..key.clone()
             })
         })
@@ -1512,6 +1512,35 @@ pub fn mark_origins(
         "a red check names no failing test for all or part of its failure, so it was not compared with the branch point"
             .to_string()
     });
+    // What is already known of the branch point is not run again.
+    let mut again: Vec<Vec<TestIdentity>> = Vec::new();
+    let red: Vec<usize> = red
+        .into_iter()
+        .filter(|&i| {
+            let failing = checks[i].failing();
+            let known = if options.no_reuse {
+                vec![None; failing.len()]
+            } else {
+                ports.stored_red(&base, &failing)
+            };
+            if known.contains(&Some(false)) {
+                checks[i].origin = Some(Origin::Introduced);
+                return false;
+            }
+            let unknown: Vec<TestIdentity> = failing
+                .into_iter()
+                .zip(known)
+                .filter(|(_, known)| known.is_none())
+                .map(|(test, _)| test)
+                .collect();
+            if unknown.is_empty() {
+                checks[i].origin = Some(Origin::Inherited);
+                return false;
+            }
+            again.push(unknown);
+            true
+        })
+        .collect();
     if red.is_empty() {
         return unnamed_note;
     }
@@ -1533,20 +1562,21 @@ pub fn mark_origins(
     };
     let guard = CheckoutGuard::new(ports, checkout.clone(), &base, false);
     let argvs: Vec<Vec<String>> = red.iter().map(|&i| checks[i].argv.clone()).collect();
-    let only: Vec<Vec<String>> = red.iter().map(|&i| checks[i].failing.clone()).collect();
-    let at_base = run_listed(ports, &argvs, guard.path(), parallel, &only);
+    let at_base = run_listed(ports, &argvs, guard.path(), parallel, &again);
     let removal_err = guard.finish();
-    for (&i, at_base) in red.iter().zip(at_base) {
+    for ((&i, at_base), asked) in red.iter().zip(at_base).zip(&again) {
         let check = &mut checks[i];
         check.origin = Some(match at_base.exit {
             Some(0) => Origin::Introduced,
             None => Origin::Incomplete,
-            Some(_)
-                if check
-                    .failing
-                    .iter()
-                    .all(|name| at_base.failing.contains(name)) =>
-            {
+            // A base red that does not name its whole failure may have stopped before what the tip reds on.
+            Some(_) if !at_base.names_whole_failure() => Origin::Incomplete,
+            // Asked for every test the tip reds on, a check red for those alone ends there as it did on the tip. Another
+            // exit status is a red no test name explains. A narrower question proves nothing about the status.
+            Some(exit) if asked.len() == check.failing().len() && Some(exit) != check.exit => {
+                Origin::Incomplete
+            }
+            Some(_) if asked.iter().all(|test| at_base.failing().contains(test)) => {
                 Origin::Inherited
             }
             Some(_) => Origin::Introduced,

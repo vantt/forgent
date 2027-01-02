@@ -45,8 +45,9 @@ If your start carries a `Where the talk stood` section, your first reply says wh
    Authority map. Run `fgos coding authority locate "<one sentence>"` for each new thing. Full mechanics, open it now:
    `references/approach-and-shape.md`.
 3. **Write** `plans/<dir>/plan.md` and its phase files per `../_shared/plan-contract.md`, with `<dir>` from
-   `fgos convention path --kind plan`. Write `host` (an Identity machine id) only when the discussion or the owner names
-   the machine that must run the plan; otherwise leave it out, so any machine may claim it. **Unattended run**: per the
+   `fgos convention path --kind plan`. Do not write `host` in the frontmatter. Only when the discussion or the owner
+   names the machine that must run the plan, pin it with `fgos backlog set plan:<dir> --host <short name or machine id>`;
+   otherwise any machine may claim it. **Unattended run**: per the
    units `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in .fgos/instructions/effective/rules.json) and
    `coding-footprint-tracing` (`domains/coding/instructions/coding-footprint-tracing.md`): trace the footprint and mark
    every criterion as they say.
@@ -107,6 +108,17 @@ One question per artifact, in the five-part form (`../_shared/owner-communicatio
 
 A settled discussion silent on something the plan needs is closed by the repair in
 [A gap found while planning](../fgos-shaping/references/gap-while-planning.md) of `fgos-shaping`.
+
+A settled discussion too large for one plan is split only with the owner's yes: ask, naming the parts. Then:
+
+- Each settled part gets a row of its own (an existing one, or `backlog add` and
+  `fgos backlog link <new row> --discovered-from <source row>`) and a plan, whose `source:` names that row and the old
+  discussion. Write all of these plans in this one turn: one plan naming the discussion counts as answering every row
+  the discussion names, so a plan left for later is never asked for.
+- A part that still needs talk becomes a new discussion. Open its row the same way, say in its `notes` where in the old
+  discussion it stands, leave it out of every plan's `source:` and set no `ceiling`. Do not mint the discussion: the
+  shaper opened on that row makes it. Mail `head:secretary-*` the row id with the owner's words asking for the talk.
+- The old discussion keeps its text and its `settled` status.
 
 A real problem the plan must not absorb (outside its frame, and not such a gap) is a backlog row you open yourself with
 `fgos backlog add --input -`: one JSON object on stdin carrying `title`, `why`, `doneWhen`, `notes`, `area` and

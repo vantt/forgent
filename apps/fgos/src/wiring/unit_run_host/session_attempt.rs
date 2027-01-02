@@ -670,8 +670,16 @@ impl AttemptDriver for HostSessionDriver<'_> {
             .ok_or_else(|| SessionLaunchError::new("error", "the seat has no envelope"))?;
         let endpoint = self.seat_ports.endpoint_env.borrow().clone();
         // The supervisor outlives this call: its child handle is dropped, never waited on or ended.
-        let (binding, _supervisor) =
-            start_and_bind(attempt, envelope, &endpoint, None).map_err(refusal)?;
+        let started = start_and_bind(attempt, envelope, &endpoint, None);
+        // A failure after the handover says nothing of the supervisor: the head may still be starting.
+        let handed_over = attempt.handed_over;
+        let (binding, _supervisor) = started.map_err(|error| {
+            let refused = refusal(error);
+            match handed_over {
+                true => refused.with("launchState", json!("unknown")),
+                false => refused,
+            }
+        })?;
         Ok(match binding {
             Binding::Bound => Bound {
                 state: "bound".into(),

@@ -527,7 +527,7 @@
     "purpose": "Clarify why the system is shaped the way it is, and the tradeoffs behind it.",
     "audience": "A user seeking understanding of the design, not a task to complete.",
     "docPath": "docs/explanation/fgos-preflight-verb.md",
-    "title": "Three checks that already ran fast, but only got read after the slow suite finished",
+    "title": "`fgos preflight` is retired; the three checks stay as repo scripts",
     "sourceCaptureId": null
   },
   {
@@ -1131,17 +1131,6 @@
     "sourceCaptureId": "tsk-2t9c",
     "aliases": [
       "docs/explanation/why-coding-domain-has-a-role-holder-axis-and-task-spec-ontology.md"
-    ]
-  },
-  {
-    "quadrant": "explanation",
-    "purpose": "Clarify why the system is shaped the way it is, and the tradeoffs behind it.",
-    "audience": "A user seeking understanding of the design, not a task to complete.",
-    "docPath": "docs/knowledge/decisions-index/decision-record.md",
-    "title": "Decisions index",
-    "sourceCaptureId": null,
-    "aliases": [
-      "docs/decisions/index.md"
     ]
   },
   {

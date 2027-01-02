@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use super::catalog::{
-    load_workflow, route_table, workflow_catalog, CatalogEntry, RootLabel, ANY_WORK_TYPE,
+    load_workflow, route_table, workflow_catalog, CatalogEntry, RootLabel, ANY_WORK_TYPE, ON_INTENT,
 };
 use super::compile::{hex_sha256, read_compiled, relative, CompiledFile, COMPILE_COMMAND};
 use super::units::{parse_yaml, resolve};
@@ -133,7 +133,8 @@ fn routes(
         })
         .collect();
     let (mut to, mut from) = (Vec::new(), Vec::new());
-    for (work_type, rows) in table.as_object().into_iter().flatten() {
+    let work_types = table.as_object().into_iter().flatten();
+    for (work_type, rows) in work_types.filter(|(name, _)| *name != ON_INTENT) {
         for (key, row) in rows.as_object().into_iter().flatten() {
             let mut found = row.as_object().cloned().unwrap_or_else(Map::new);
             found.insert("workType".into(), json!(work_type));

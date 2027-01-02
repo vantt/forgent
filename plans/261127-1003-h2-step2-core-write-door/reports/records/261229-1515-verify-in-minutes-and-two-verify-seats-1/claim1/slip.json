@@ -1,0 +1,10 @@
+{
+ "captureId": "261229-1515-verify-in-minutes-and-two-verify-seats",
+ "claim": "When `fgos coding verify` finds a red check, it is run again at the branch point only if its failing test names are the whole of its failure; a red check that names no failing test, or has one unnamed part such as a compile error, is `incomplete` and fails the branch.",
+ "decision": "grow",
+ "docPath": "docs/how-to/use-fast-test-feedback-commands.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "corrections": []
+}

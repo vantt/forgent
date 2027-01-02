@@ -38,7 +38,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 ## One wake
 
 1. `fgos supervisor queue` lists the unhandled events (including `coordination-help` raised by any head on the help
-   queue, `coordination-handoff`, `coordination-chore`, `head-gone`, `session-idle`, `plan-no-progress`, `plan-done`,
+   queue, `coordination-handoff`, `coordination-chore`, `head-gone`, `session-gone`, `needs-judgement`, `session-idle`, `plan-no-progress`, `plan-done`,
    `lead-turn-ended`, `park-lifted`, `question-answered`, `question-defaulted` and `coach-due`). The keeper closes what it can prove asks nobody (supervision spec, "Events that ask nobody"), so a
    `discussion-settled`, `plan-drafted`, `session-no-result`, `coach-due` or `lane-freed` still here is one it could not
    prove. For each event, do the action below, and only after the action
@@ -53,7 +53,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    A question whose `ref` is not a plan, whose plan is not `done`, or whose premise this wake did not measure stays open,
    and so does a question whose `stage` is `close` whatever the plan's status, because it asks the owner to accept a
    close and only makes sense once the plan is `done`.
-3. Inspect all running plans, even when the queue is empty; close and restart them as `references/plans-and-releases.md` says. The keeper fills a freed lane from the owner's order with no wake (the standing order). Admission and hard caps
+3. Inspect all running plans, even when the queue is empty; close and restart them as `references/plans-and-releases.md` says. The keeper fills a freed lane from this machine's list with no wake. Admission and hard caps
    belong to the wake door, not this session.
 4. Record what you judged. For every event this wake handled, judge the wake true or false by "Measuring wakes" in
    `core/watcher/README.md` (it names the evidence each trigger reads, for `lead-turn-ended` and `session-idle` your own
@@ -72,8 +72,8 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 | The wake holds | Open |
 |---|---|
 | `plan-became-ready`, `lane-freed`, `pull-jump`, `owner-notice`, `discussion-settled`, `plan-drafted`, a standing-order step, a planner or shaper to start by hand or found idle | [`references/admission-and-planners.md`](references/admission-and-planners.md) |
-| any running plan, `session-no-result`, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `park-lifted`, `plan-done`, `release-failed`, a held-widen warning from the checkpoint | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
-| `question-answered`, `question-defaulted`, `coach-due`, `coordination-help`, `coordination-handoff`, `coordination-chore`, any session to read or type into, a command your confinement refuses | [`references/answers-and-help.md`](references/answers-and-help.md) |
+| any running plan, `session-no-result`, `session-gone`, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `park-lifted`, `plan-done`, `release-failed`, a held-widen warning from the checkpoint | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
+| `question-answered`, `question-defaulted`, `coach-due`, `coordination-help`, `coordination-handoff`, `coordination-chore`, `needs-judgement` about an observer, any session to read or type into, a command your confinement refuses | [`references/answers-and-help.md`](references/answers-and-help.md) |
 
 Open each one the queue or a running plan calls for, before you act on it.
 

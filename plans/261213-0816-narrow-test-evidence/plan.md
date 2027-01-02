@@ -6,9 +6,6 @@ status: done
 priority: P0
 blockedBy:
   - 261213-0816-stop-self-congestion
-lead: head:lead-forgent-261213-0816-narrow-e6cf1
-host: fg-server2-jdp2bv
-base: 46698287b975fe275f0d069ceb894b121c61c6c9
 source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit.md
   - plans/reports/audit-261213-0036-coding-domain-speed-audit/audit-3-tests.md

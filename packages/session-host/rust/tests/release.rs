@@ -3,10 +3,11 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+use fgos_host_runtime::verify_contract::TestIdentity;
 use fgos_session_host::release::{
-    envelope_data, failing_tests, has_unnamed_failure, merge_slot_hold, order, regenerate_files,
-    release_subtree, run, run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Order,
-    Origin, Outcome, Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
+    envelope_data, merge_slot_hold, order, regenerate_files, release_subtree, run, run_checks_in,
+    run_rollback, CheckKey, CheckPorts, CheckoutPorts, FailedRun, InputPorts, Order, Origin,
+    Outcome, Recipe, ReleasePorts, Reused, RunOptions, STAGED_CHECK_ENV,
 };
 use serde_json::{json, Value};
 
@@ -17,6 +18,7 @@ const BASE: &str = "0aaa000000000000000000000000000000000000";
 const BASE_CHECKOUT: &str = "/work/release-check-base";
 
 struct Fixture {
+    record_paths: Vec<String>,
     recipe: Value,
     /// The trunk commit the last release recorded.
     released: RefCell<Option<String>>,
@@ -78,7 +80,30 @@ impl Fixture {
             events: RefCell::default(),
             make_fails: false,
             remove_fails: false,
+            record_paths: Vec::new(),
             envs: RefCell::default(),
+        }
+    }
+}
+
+impl InputPorts for Fixture {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        Ok(self.record_paths.clone())
+    }
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String> {
+        let file = |id: &str, path: &str| format!("100644 blob {id}\t{path}");
+        let tree = |code: &str, note: &str| {
+            Ok(vec![
+                file(note, "notes/a.md"),
+                file(note, "index.md"),
+                file(code, "src/a.rs"),
+            ])
+        };
+        match commit {
+            TIP => tree("1", "2"),
+            "records" => tree("1", "1"),
+            "code" => tree("0", "1"),
+            _ => Err("unknown commit".into()),
         }
     }
 }
@@ -169,14 +194,15 @@ impl ReleasePorts for Fixture {
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        env: &[(String, String)],
+        envs: &[Vec<(String, String)>],
     ) -> Vec<Result<i32, String>> {
         self.events
             .borrow_mut()
             .push(format!("side by side {}", checks.len()));
         checks
             .iter()
-            .map(|argv| self.run_with_env(argv, Some(dir), env))
+            .zip(envs)
+            .map(|(argv, env)| self.run_with_env(argv, Some(dir), env))
             .collect()
     }
     fn make_stage_dir(&self) -> Result<PathBuf, String> {
@@ -255,7 +281,11 @@ fn the_checks_carry_the_commit_the_last_release_recorded_as_their_base_and_none_
             .borrow()
             .iter()
             .find(|(line, _)| line == check)
-            .map(|(_, env)| env.clone())
+            .map(|(_, env)| {
+                let mut env = env.clone();
+                env.retain(|(name, _)| name != "FGOS_VERIFY_REPORT");
+                env
+            })
     };
     let want = vec![("FGOS_RELEASE_BASE".to_string(), "0123abc".to_string())];
 
@@ -274,7 +304,7 @@ fn the_checks_carry_the_commit_the_last_release_recorded_as_their_base_and_none_
         run(&fixture, RunOptions::default()).outcome,
         Outcome::Released
     );
-    assert_eq!(base_of("check one", &fixture), None);
+    assert_eq!(base_of("check one", &fixture), Some(vec![]));
     assert!(fixture.ran.borrow().iter().any(|line| line == "check one"));
 }
 
@@ -753,6 +783,9 @@ fn a_pretty_printed_envelope_is_one_value_and_a_one_line_scrap_is_not_an_answer(
 }
 
 struct CheckFixture {
+    record_paths: Vec<String>,
+    /// The commit the worktree's `HEAD` names.
+    head: &'static str,
     recipe: Value,
     /// Argv lines that exit non-zero.
     failing: Vec<&'static str>,
@@ -770,10 +803,8 @@ struct CheckFixture {
     remove_fails: bool,
     /// The worktree's tip cannot be read.
     tip_fails: bool,
-    /// The text an argv line writes to the shared log when it runs.
+    /// The report line an argv line writes into its report file when it runs.
     writes: Vec<(&'static str, &'static str)>,
-    /// The shared log every check appends to.
-    log: RefCell<String>,
     /// The environment fingerprint the machine reads (`None`: unreadable).
     env: Option<String>,
     /// The green runs on record; a run that ends green adds its key.
@@ -784,15 +815,17 @@ struct CheckFixture {
     base_failing: Vec<&'static str>,
     /// Argv lines that cannot be started at the branch point.
     base_unrunnable: Vec<&'static str>,
-    /// The text an argv line writes to the shared log when it runs at the branch point.
+    /// The report line an argv line writes into its report file when it runs at the branch point.
     base_writes: Vec<(&'static str, &'static str)>,
-    /// Every run that was narrowed to test names: argv, directory, names.
+    /// Every run that was narrowed to tests: argv, directory, their names.
     narrowed: RefCell<Vec<(String, PathBuf, Vec<String>)>>,
 }
 
 impl CheckFixture {
     fn with(recipe: Value) -> CheckFixture {
         CheckFixture {
+            record_paths: vec![],
+            head: TIP,
             recipe,
             failing: vec![],
             unrunnable: vec![],
@@ -803,7 +836,6 @@ impl CheckFixture {
             remove_fails: false,
             tip_fails: false,
             writes: vec![],
-            log: RefCell::default(),
             env: None,
             records: RefCell::default(),
             base: None,
@@ -820,6 +852,20 @@ impl CheckFixture {
             env: Some("linux x86_64".into()),
             ..CheckFixture::with(recipe)
         }
+    }
+}
+
+impl InputPorts for CheckFixture {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        Ok(self.record_paths.clone())
+    }
+    // Every commit has its own note; only the one named `code` has other code than the rest.
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String> {
+        let code = if commit == "code" { "2" } else { "1" };
+        Ok(vec![
+            format!("100644 blob {commit}\tnotes/a.md"),
+            format!("100644 blob {code}\tsrc/a.rs"),
+        ])
     }
 }
 
@@ -847,13 +893,6 @@ impl CheckoutPorts for CheckFixture {
     fn log_path(&self) -> Option<PathBuf> {
         Some(PathBuf::from("/work/run.log"))
     }
-    fn log_len(&self) -> u64 {
-        self.log.borrow().len() as u64
-    }
-    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
-        let tail = self.log.borrow().as_bytes()[from as usize..].to_vec();
-        Some(Box::new(std::io::Cursor::new(tail)))
-    }
 }
 
 impl CheckPorts for CheckFixture {
@@ -864,17 +903,24 @@ impl CheckPorts for CheckFixture {
         if self.tip_fails {
             return Err("no tip".into());
         }
-        Ok(TIP.to_string())
+        Ok(self.head.to_string())
     }
     fn recipe(&self) -> Result<Value, String> {
         Ok(self.recipe.clone())
     }
-    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
+    fn run(
+        &self,
+        argv: &[String],
+        dir: &Path,
+        only: &[TestIdentity],
+        report: &Path,
+    ) -> Result<i32, String> {
         let line = argv.join(" ");
-        if !only_tests.is_empty() {
+        if !only.is_empty() {
+            let names = only.iter().map(|test| test.name.clone()).collect();
             self.narrowed
                 .borrow_mut()
-                .push((line.clone(), dir.to_path_buf(), only_tests.to_vec()));
+                .push((line.clone(), dir.to_path_buf(), names));
         }
         self.ran
             .borrow_mut()
@@ -893,7 +939,7 @@ impl CheckPorts for CheckFixture {
         }
         for (argv, text) in writes {
             if *argv == line {
-                self.log.borrow_mut().push_str(text);
+                std::fs::write(report, text).unwrap();
             }
         }
         Ok(i32::from(failing.contains(&line.as_str())))
@@ -902,14 +948,16 @@ impl CheckPorts for CheckFixture {
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        only_tests: &[String],
+        only: &[TestIdentity],
+        reports: &[PathBuf],
     ) -> Vec<Result<i32, String>> {
         self.events
             .borrow_mut()
             .push(format!("side by side {}", checks.len()));
         checks
             .iter()
-            .map(|argv| self.run(argv, dir, only_tests))
+            .zip(reports)
+            .map(|(argv, report)| self.run(argv, dir, only, report))
             .collect()
     }
     fn environment(&self) -> Option<String> {
@@ -939,6 +987,23 @@ impl CheckPorts for CheckFixture {
             },
         ));
     }
+}
+
+/// A report line naming `failing` in the suite `suite`; `whole` says whether that is all of the red.
+fn report_of(suite: &str, failing: &[&str], whole: bool) -> &'static str {
+    let failing: Vec<Value> = failing
+        .iter()
+        .map(|name| json!({"adapter": "x", "suite": suite, "classname": "", "name": name}))
+        .collect();
+    format!(
+        "{}\n",
+        json!({"testsRun": 1, "failing": failing, "namesAreWholeFailure": whole})
+    )
+    .leak()
+}
+
+fn red(failing: &[&str]) -> &'static str {
+    report_of("s", failing, true)
 }
 
 #[test]
@@ -991,7 +1056,7 @@ fn a_red_run_is_never_recorded_and_a_changed_environment_or_check_list_runs_agai
             ..recorded.clone()
         },
         CheckKey {
-            tip: "ffff".into(),
+            inputs: "ffff".into(),
             ..recorded.clone()
         },
     ] {
@@ -1004,6 +1069,21 @@ fn a_red_run_is_never_recorded_and_a_changed_environment_or_check_list_runs_agai
         unreadable.records.borrow().is_empty(),
         "an unreadable environment records and reuses nothing"
     );
+}
+
+// The record is found by what was checked, so a later commit that only recorded work reuses it.
+#[test]
+fn a_green_is_reused_while_only_record_paths_changed() {
+    let mut fixture = CheckFixture::recording(reversible());
+    fixture.record_paths = vec!["notes/".into()];
+    let check = |fixture: &CheckFixture| {
+        run_checks_in(fixture, Path::new("/work/wt"), RunOptions::default()).unwrap()
+    };
+    assert_eq!(check(&fixture).reused, None);
+    fixture.head = "records";
+    assert!(check(&fixture).reused.is_some());
+    fixture.head = "code";
+    assert_eq!(check(&fixture).reused, None);
 }
 
 #[test]
@@ -1031,19 +1111,16 @@ fn no_reuse_and_a_kept_checkout_run_the_checks_even_when_a_green_run_is_recorded
 }
 
 #[test]
-fn a_red_check_carries_its_log_path_and_the_failing_test_names_of_its_own_output_only() {
+fn a_red_check_carries_its_log_path_and_the_failing_test_names_of_its_own_report_only() {
     let mut fixture = CheckFixture::with(reversible());
     fixture.failing = vec!["check one", "check two"];
     fixture.writes = vec![
-        (
-            "check one",
-            "not ok 3 - parses a frame\ntest a::b ... FAILED\n",
-        ),
-        ("check two", "not ok 1 - closes the lock\n"),
+        ("check one", red(&["parses a frame", "a::b"])),
+        ("check two", red(&["closes the lock"])),
     ];
     let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
-    assert_eq!(report.checks[0].failing, vec!["parses a frame", "a::b"]);
-    assert_eq!(report.checks[1].failing, vec!["closes the lock"]);
+    assert_eq!(report.checks[0].failing_names(), ["parses a frame", "a::b"]);
+    assert_eq!(report.checks[1].failing_names(), ["closes the lock"]);
     let value = report.to_value();
     assert_eq!(value["checks"][0]["log"], json!("/work/run.log"));
     assert_eq!(
@@ -1052,7 +1129,7 @@ fn a_red_check_carries_its_log_path_and_the_failing_test_names_of_its_own_output
     );
 
     let mut green = CheckFixture::with(reversible());
-    green.writes = vec![("check one", "not ok 1 - stale name\n")];
+    green.writes = vec![("check one", red(&["stale name"]))];
     let value = run_checks_in(&green, Path::new("/work/wt"), RunOptions::default())
         .unwrap()
         .to_value();
@@ -1087,15 +1164,15 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     let mut fixture = CheckFixture::with(three());
     fixture.base = Some(BASE);
     fixture.failing = vec!["check one"];
-    fixture.writes = vec![("check one", "not ok 1 - parses a frame\n")];
+    fixture.writes = vec![("check one", red(&["parses a frame"]))];
     fixture.base_failing = vec!["check one"];
-    fixture.base_writes = vec![("check one", "not ok 1 - parses a frame\nnot ok 2 - other\n")];
+    fixture.base_writes = vec![("check one", red(&["parses a frame", "other"]))];
     let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(!report.green && report.no_new_red);
     assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
     assert_eq!(at_base(&fixture), ["check one"], "green checks never rerun");
     assert_eq!(
-        report.checks[0].failing,
+        report.checks[0].failing_names(),
         ["parses a frame"],
         "the tip's own names"
     );
@@ -1129,11 +1206,11 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     fixture.base = Some(BASE);
     fixture.failing = vec!["check one", "check two"];
     fixture.writes = vec![
-        ("check one", "not ok 1 - a\n"),
-        ("check two", "not ok 1 - a\nnot ok 2 - new\n"),
+        ("check one", red(&["a"])),
+        ("check two", red(&["a", "new"])),
     ];
     fixture.base_failing = vec!["check two"];
-    fixture.base_writes = vec![("check two", "not ok 1 - a\n")];
+    fixture.base_writes = vec![("check two", red(&["a"]))];
     let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(!report.no_new_red);
     assert_eq!(
@@ -1156,23 +1233,41 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert!(report.note.unwrap().contains("names no failing test"));
     assert!(!fixture.events.borrow().contains(&format!("make {BASE}")));
 
-    // A list that reached the cap, or holds a name that may be cut, is not known to be the whole failure: a new
-    // failure could hide behind it, so such a red is never the trunk's and nothing runs at the branch point.
-    let many: &'static str = (0..20)
-        .map(|i| format!("not ok {i} - case {i}\n"))
-        .collect::<String>()
-        .leak();
-    let cut: &'static str = format!("not ok 1 - {}\n", "n".repeat(200)).leak();
-    for names in [many, cut] {
+    // The whole list is compared, however long: the branch's one new name among many is seen. A name of another
+    // suite is another test.
+    let many: Vec<String> = (0..25).map(|i| format!("case {i}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    for (at_tip, at_base_report, origin) in [
+        (red(&many), red(&many), Origin::Inherited),
+        (red(&many), red(&many[..24]), Origin::Introduced),
+        (
+            report_of("one", &["same name"], true),
+            report_of("two", &["same name"], true),
+            Origin::Introduced,
+        ),
+    ] {
         let mut fixture = CheckFixture::with(three());
         fixture.base = Some(BASE);
         fixture.failing = vec!["check one"];
-        fixture.writes = vec![("check one", names)];
+        fixture.writes = vec![("check one", at_tip)];
         fixture.base_failing = vec!["check one"];
-        fixture.base_writes = vec![("check one", names)];
+        fixture.base_writes = vec![("check one", at_base_report)];
+        let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+        assert_eq!(
+            origins(&report),
+            [Some(origin), None, None],
+            "{at_base_report}"
+        );
+    }
+
+    // A report that is not the whole failure, or cannot be read, is never compared: nothing runs at the branch point.
+    for at_tip in [report_of("s", &["a"], false), "not a report\n"] {
+        let mut fixture = CheckFixture::with(three());
+        fixture.base = Some(BASE);
+        fixture.failing = vec!["check one"];
+        fixture.writes = vec![("check one", at_tip)];
         let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
         assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
-        assert!(!report.no_new_red);
         assert!(at_base(&fixture).is_empty());
     }
 
@@ -1205,7 +1300,7 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     let mut base_unrunnable = CheckFixture::with(three());
     base_unrunnable.base = Some(BASE);
     base_unrunnable.failing = vec!["check one"];
-    base_unrunnable.writes = vec![("check one", "not ok 1 - a\n")];
+    base_unrunnable.writes = vec![("check one", red(&["a"]))];
     base_unrunnable.base_unrunnable = vec!["check one"];
     let report = run_checks_in(
         &base_unrunnable,
@@ -1214,6 +1309,18 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     )
     .unwrap();
     assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+
+    // Incomplete, never inherited: the base's red names the tip's failing test but not the whole of its own failure,
+    // so it may have failed before reaching what the tip reds on.
+    let mut base_cut = CheckFixture::with(three());
+    base_cut.base = Some(BASE);
+    base_cut.failing = vec!["check one"];
+    base_cut.writes = vec![("check one", red(&["a"]))];
+    base_cut.base_failing = vec!["check one"];
+    base_cut.base_writes = vec![("check one", report_of("s", &["a"], false))];
+    let report = run_checks_in(&base_cut, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+    assert!(!report.no_new_red);
 
     let mut kept = CheckFixture::with(three());
     kept.base = Some(BASE);
@@ -1227,13 +1334,13 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     assert!(at_base(&kept).is_empty());
 
     // A recorded green run of the base for the same checks and environment marks every red introduced, and no
-    // base checkout is made; a tip that is its own branch point inherits its red with no rerun either.
+    // base checkout is made; on a tip that is its own branch point every red counts, with no rerun either.
     let mut recorded = CheckFixture::recording(three());
     recorded.base = Some(BASE);
     recorded.failing = vec!["check one"];
     recorded.records.borrow_mut().push((
         CheckKey {
-            tip: BASE.into(),
+            inputs: BASE.into(),
             checks: json!(three()["checks"]).to_string(),
             env: "linux x86_64".into(),
         },
@@ -1251,8 +1358,8 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     on_trunk.base = Some(TIP);
     on_trunk.failing = vec!["check one"];
     let report = run_checks_in(&on_trunk, Path::new("/work/wt"), RunOptions::default()).unwrap();
-    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
-    assert!(report.no_new_red);
+    assert_eq!(origins(&report), [Some(Origin::Introduced), None, None]);
+    assert!(!report.no_new_red);
     assert_eq!(on_trunk.ran.borrow().len(), 3, "nothing reruns");
 
     // A green run asks for no branch point and answers noNewRed true.
@@ -1264,152 +1371,6 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
         .borrow()
         .iter()
         .any(|e| e.starts_with("branch point")));
-}
-
-#[test]
-fn failing_names_come_from_node_tap_and_cargo_lines_deduplicated_and_capped() {
-    let output = "ok 1 - fine\n  not ok 2 - nested case\nnot ok 2 - nested case\ntest x::y ... ok\ntest x::z ... FAILED\nfailures:\n";
-    assert_eq!(
-        failing_tests(output.as_bytes()),
-        vec!["nested case", "x::z"]
-    );
-    let many: String = (0..50).map(|n| format!("not ok {n} - t{n}\n")).collect();
-    assert_eq!(failing_tests(many.as_bytes()).len(), 20);
-}
-
-#[test]
-fn a_not_ok_line_marked_todo_or_skip_is_not_a_failing_name() {
-    let output = "not ok 1 - wanted later # TODO not yet\nnot ok 2 - env gap # skip no gpu\nnot ok 3 - real # a note\n";
-    assert_eq!(failing_tests(output.as_bytes()), vec!["real"]);
-}
-
-/// A node failure as the runner writes it: the `not ok` line, then its block, indented.
-fn node_failure(name: &str) -> String {
-    format!("not ok 1 - {name}\n  ---\n  duration_ms: 1\n  ...\n")
-}
-
-#[test]
-fn a_bare_not_ok_line_inside_cargo_output_is_not_a_failing_name() {
-    let output = format!(
-        "{}running 2 tests\nnot ok 1 - alpha\n  not ok 2 - beta\ntest x::z ... FAILED\ntest result: FAILED.\n{}",
-        node_failure("before"),
-        node_failure("after")
-    );
-    assert_eq!(
-        failing_tests(output.as_bytes()),
-        vec!["before", "x::z", "after"]
-    );
-    let two_binaries =
-        "running 1 test\nnot ok 1 - alpha\nrunning 3 tests\nnot ok 2 - beta\nnot ok 1 - alpha\n";
-    assert!(failing_tests(two_binaries.as_bytes()).is_empty());
-}
-
-#[test]
-fn a_not_ok_line_with_its_block_is_named_whatever_cargo_output_surrounds_it() {
-    let named = |output: String| failing_tests(output.as_bytes());
-    let (one, two) = (node_failure("one"), node_failure("two"));
-    // A node test's child started a test binary that has not reported yet, or died without reporting.
-    assert_eq!(named(format!("{one}running 1 test\n{two}")), ["one", "two"]);
-    // That binary reported only after the new failure.
-    assert_eq!(
-        named(format!("{one}running 1 test\n{two}test result: ok.\n")),
-        ["one", "two"]
-    );
-    assert_eq!(named(format!("running 1 test\n{two}")), ["two"]);
-    // The cargo line is part of a node failure's own error text.
-    let quoting = "not ok 1 - one\n  ---\n  error: |-\n    running 1 test\n  ...\n";
-    assert_eq!(named(format!("{quoting}{two}")), ["one", "two"]);
-    // With no cargo output, a runner that prints no block is still read.
-    assert_eq!(named("not ok 1 - plain\n".to_owned()), ["plain"]);
-    // Accepted: a whole node run that a passing Rust test expects to fail stays counted. Its lines look like a real
-    // failure, and dropping them by line order would also drop real ones, so the error falls towards a false red.
-    assert_eq!(
-        named(format!("running 1 test\n{two}test result: ok.\n")),
-        ["two"]
-    );
-    // Accepted: after a nested binary's own result line, the outer binary's echo is counted.
-    assert_eq!(
-        named("running 5 tests\nrunning 1 test\ntest result: ok.\nnot ok 1 - alpha\n".to_owned()),
-        ["alpha"]
-    );
-}
-
-#[test]
-fn a_not_ok_line_lost_from_its_block_leaves_the_red_partly_unnamed_by_nodes_own_count() {
-    let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
-    // Node writes the line and its block apart, so a cargo test sharing the stream can print between them.
-    let split = format!(
-        "{}running 1 test\nnot ok 2 - new\nchild progress\n  ---\n  type: 'test'\n  ...\n\
-         test result: ok.\n# fail 2\n# cancelled 0\n",
-        node_failure("known")
-    );
-    assert_eq!(failing_tests(split.as_bytes()), ["known"]);
-    assert!(unnamed(&split));
-    // Node counts neither a suite nor a TODO, counts a cancelled test apart, and each run closes with its own count.
-    let block = |line: &str, kind: &str| format!("{line}\n  ---\n  type: '{kind}'\n  ...\n");
-    let run = [
-        block("    not ok 1 - in suite", "test"),
-        block("not ok 1 - suite", "suite"),
-        block("    not ok 1 - same name", "test"),
-        block("not ok 2 - same name", "test"),
-        block("not ok 3 - timed out", "test"),
-        block("not ok 4 - later # TODO", "test"),
-        block("ok 5 - passing suite", "suite"),
-        "# # fail 9\n# fail 3\n# cancelled 1\n".to_owned(),
-    ]
-    .concat();
-    assert!(!unnamed(&run));
-    assert!(!unnamed(&run.repeat(2)));
-    // A suite's line never stands in for a lost test.
-    assert!(unnamed(&run.replace("# fail 3", "# fail 4")));
-    // A bare echo is neither a failure node counted nor a stand-in for one.
-    let echoed = "running 1 test\nnot ok 1 - alpha\nnot ok 2 - beta\ntest result: ok.\n";
-    assert!(!unnamed(&format!("{run}{echoed}")));
-    assert!(unnamed(&format!(
-        "{echoed}{}",
-        run.replace("# fail 3", "# fail 4")
-    )));
-}
-
-#[test]
-fn a_failure_part_that_names_no_test_is_seen_in_a_checks_output() {
-    let unnamed = |output: &str| has_unnamed_failure(output.as_bytes());
-    // Cargo closes a run that went on past a failing target with the number that failed.
-    let failed = "test a ... FAILED\ntest result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `-p x --lib`\n\
-                  error: 1 target failed:\n    `-p x --lib`\n";
-    assert!(!unnamed(failed));
-    assert!(!unnamed("not ok 1 - alpha\n  ---\n"));
-    // A result line may count more failures than the output names: one name was lost to interleaved output.
-    let lost = "test a ... FAILED\ntest result: FAILED. 3 passed; 1 failed; 0 ignored;\n\
-                test b ... FAILED\ntest result: FAILED. 0 passed; 2 failed; 0 ignored;\n\
-                error: test failed, to rerun pass `--lib`\nerror: test failed, to rerun pass `--test t`\n\
-                error: 2 targets failed:\n";
-    assert!(unnamed(lost));
-    assert!(!unnamed(&lost.replace(
-        "test b ... FAILED",
-        "test b ... FAILED\ntest c ... FAILED"
-    )));
-    // Without that line cargo stopped at the first failing target, so a later one may hide a new failure.
-    let stopped =
-        "test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `--lib`\n";
-    assert!(unnamed(stopped));
-    assert!(unnamed(
-        "test result: FAILED.\nerror: doctest failed, to rerun pass `--doc`\n"
-    ));
-    assert!(unnamed(&format!("{failed}{stopped}")));
-    let both = "test result: FAILED.\nerror: test failed, to rerun pass `--lib`\n\
-                test result: FAILED.\nerror: doctest failed, to rerun pass `--doc`\nerror: 2 targets failed:\n";
-    assert!(!unnamed(both));
-    for output in [
-        "error: could not compile `x` (lib test) due to 1 previous error\n",
-        "error: failed to run custom build command for `x v0.1.0`\n",
-        "  process didn't exit successfully: `x` (signal: 11, SIGSEGV)\n",
-        "check failure without test names: node\n",
-        "running 1 test\nerror: test failed, to rerun pass `-p x --lib`\n",
-    ] {
-        assert!(unnamed(output), "{output}");
-        assert!(unnamed(&format!("{failed}{output}")), "{output}");
-    }
 }
 
 #[test]
@@ -1664,10 +1625,16 @@ fn a_requested_release_starts_only_for_a_new_commit_that_has_not_failed_and_no_l
     };
     let fixture = Fixture::with(reversible());
     assert_eq!(order(&fixture, None), start());
-    assert_eq!(order(&fixture, Some("another")), start());
-    assert_eq!(order(&fixture, Some(TIP)), Order::Later("commit-failed"));
+    let red = |commit| {
+        Some(FailedRun {
+            commit,
+            checks: true,
+        })
+    };
+    assert_eq!(order(&fixture, red("another")), start());
+    assert_eq!(order(&fixture, red(TIP)), Order::Later("commit-failed"));
     *fixture.released.borrow_mut() = Some(TIP.to_string());
-    assert_eq!(order(&fixture, Some(TIP)), Order::NothingNew);
+    assert_eq!(order(&fixture, red(TIP)), Order::NothingNew);
     assert_eq!(order(&Fixture::with(Value::Null), None), Order::NothingNew);
 
     let mut held = Fixture::with(reversible());
@@ -1683,6 +1650,26 @@ fn a_requested_release_starts_only_for_a_new_commit_that_has_not_failed_and_no_l
         }
     ));
     assert!(fixture.ran.borrow().is_empty());
+}
+
+// A verdict stands for the inputs, not the commit: red checks are not started again while only records changed.
+#[test]
+fn red_checks_are_not_rerun_while_the_inputs_are_unchanged() {
+    let mut fixture = Fixture::with(reversible());
+    let start = Order::Start {
+        tip: TIP.to_string(),
+    };
+    let failed = |commit, checks| Some(FailedRun { commit, checks });
+    assert_eq!(order(&fixture, failed("records", true)), start);
+    fixture.record_paths = vec!["notes/".into(), "index.md".into()];
+    assert_eq!(
+        order(&fixture, failed("records", true)),
+        Order::Later("inputs-unchanged")
+    );
+    assert_eq!(order(&fixture, failed("code", true)), start);
+    // A run that died or met a full gate is tried again.
+    assert_eq!(order(&fixture, failed("records", false)), start);
+    assert_eq!(order(&fixture, failed("gone", true)), start);
 }
 
 #[test]

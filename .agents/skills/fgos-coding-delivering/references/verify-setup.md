@@ -29,15 +29,25 @@ per line): use them to check only what changed, and check everything when the li
 | `verify.tests.node.run`, `.files`, `.weights` | no runner; `test/**/*.test.mjs`; no weights | the project has Node tests; weights leave tests that are costly and reached only through a dependency to the full run |
 | `verify.tests.rust.run`, `.results`, `.report` | `cargo test`, `libtest` | the project runs another runner that writes JUnit XML |
 | `verify.tests.rust.artifacts` | `{}` | a test starts, copies or loads a built artifact |
+| `verify.tests.adapters.<name>.list`, `.run` | none | the project has tests of neither Rust nor Node: the two commands give it a result per test |
+| `verify.tests.adapters.<name>.parallel` | three quarters of the machine's limit | one run of the adapter should run more or fewer tests at once |
+
+## When each check runs
+
+`fgos coding verify --moment <name>` runs one moment: `after-unit`, `after-phase`, `before-land` (the default; `land` is
+its old name, still read) or `before-release`. The coding pack has an order for each (Rust: the changed tests, the
+affected tests, check, clippy, build and affected tests, and the same with the whole suite); `verify.moments.<name>`
+replaces it, and a project may write moments of its own. After a unit or a phase `--dirty` verifies the uncommitted
+tree. Write `before-land` only once every machine that shares the project runs a release that reads it.
 
 ## What a red check means
 
-A red check runs again at the merge base. It is trunk red only when it is red there with the same failing tests. Failing
-test names are read from `cargo test` lines and Node TAP lines only. A red that names no failing test for all or part of
-its failure (a compile error, a lint, a shell script, a crashed test process, a list of names long enough to have been
-cut) cannot be compared: it is not run again and counts against the branch. A runner of your own says that a part of its
-failure has no name by printing a line starting `check failure without test names:`. A check of your own that runs
-`cargo test` passes `--no-fail-fast`: without it cargo stops at the first failing target, so its red never compares.
+A red check runs again at the merge base. It is trunk red only when it is red there with the same failing tests; any
+other red is the branch's, and its author fixes it. Failing tests are read from the report each check writes to
+`FGOS_VERIFY_REPORT`, never from its log: `fgos coding test run` writes it; a check of your own that should be compared
+writes one JSON line naming its tests (`packages/host-runtime/rust/src/verify_contract.rs`). A plain `cargo test` writes
+none, so its red counts against the branch. A red that names no failing test for all or part of its failure (a compile
+error, a lint, a shell script, a crashed test process) is not run again and counts against the branch.
 
 ## The run at the merge base
 
@@ -68,7 +78,7 @@ startContext:
   languages: [rust]
 verify:
   moments:
-    land:
+    before-land:
       - [check, clippy]
       - [build]
       - [tests]
@@ -86,7 +96,7 @@ verify:
     - name: tests
       run: [./scripts/test.sh]
   moments:
-    land:
+    before-land:
       - [lint]
       - [tests]
 ```

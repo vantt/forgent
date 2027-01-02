@@ -8,14 +8,19 @@
 //! rules of [`waits`].
 
 mod assign;
+pub mod board;
+pub mod entries;
 pub mod holds;
 mod limits;
+pub mod pause;
 pub mod policy;
 pub mod ports;
 pub mod snapshot;
+pub mod trial;
 pub mod waits;
 
 pub use assign::{decide, digest, PLACE_REQUEST_SECS};
+pub use limits::PLAN_CAP;
 
 use crate::ledger;
 
@@ -42,6 +47,8 @@ pub enum Reason {
     NoRoom,
     PinnedSilent,
     PinnedFull,
+    /// A machine heard from runs an older release, which claims neither discovery nor shaping.
+    OlderMachine,
     /// No phase is named for the item: nothing matches it, or its route leaves the choice to judgement.
     NoPhase,
 }
@@ -63,6 +70,7 @@ impl Reason {
             Reason::NoRoom => "no-room",
             Reason::PinnedSilent => "pinned-silent",
             Reason::PinnedFull => "pinned-full",
+            Reason::OlderMachine => "older-machine",
             Reason::NoPhase => "no-phase",
         }
     }

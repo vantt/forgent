@@ -1,11 +1,8 @@
 ---
 contract: plan-v1
 title: "One allocator per project gives every phase of every item to a machine, from one ledger and one board"
-status: running
+status: done
 blockedBy: []
-lead: head:lead-forgent-261226-1826-alloca-7d03b
-host: fg-server2-jdp2bv
-base: cff11055667bcab462b2d79a478ee8c759667a9f
 footprint:
   - plans/261226-1826-allocator-ledger-and-board/**
   - packages/supervision/**
@@ -59,12 +56,16 @@ footprint:
   - scripts/lib/git-one-door-declarations.v1.json
   - test/distribution/native-addon.test.mjs
   - changelog.d/261226-1826-allocator-ledger-and-board.md
+  - packages/identity/rust/src/pins.rs
+  - packages/identity/rust/tests/signing.rs
 source:
   - plans/discussions/ds-v3czqvjstq-discover-p-6l2wynngvu/DISCUSSION.md
   - p-6l2wynngvu
   - p-cqzv55d2w6
   - p-pfp2bf5vtp
   - p-7mquufufe4
+  - p-g7wnbewlde
+  - p-tq2ceeukbf
 created: 2026-12-26
 ---
 
@@ -229,6 +230,8 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 33. [core] AC33: which item and which machine are two policies chosen by a config key; a hostile policy cannot pass a claim, pin, hold, approval, limit or condition. Core tests, `allocator_policy.rs`.
 34. [core] AC34: a policy runs on recorded snapshots and in shadow with no effect; each decision names policy, version and snapshot; a policy that fails leaves the default in charge and raises one notice. Core tests, `allocator_policy.rs`; host tests, `allocator_shadow.rs`.
 35. [core] `p-7mquufufe4`: both address forms of a discussion resolve to one item for status reads, the wake view and claims, and the latest status wins. Host tests, `backlog_door.rs`; core tests, `portfolio.rs`.
+36. [core] `p-g7wnbewlde` (owner, 2027-01-01): a claim the keeper takes for a shaper or planner whose start then fails is given back, unless a session of it lives or may still be starting; starts that always fail never leave more claims than the cap. Host tests, `supervision_verbs.rs`.
+37. [core] `p-tq2ceeukbf` (owner, 2027-01-01): a running plan whose unfinished phases are all parked takes no place in the planner cap, for the keeper and the allocator alike; it still counts for `supervisor.maxLeads`. Core tests, `allocator_limits.rs` and `wake.rs`; the rule is in the supervision spec.
 
 ## Non-goals
 
@@ -274,8 +277,8 @@ Numbered as in the discussion, whose wording governs; here each has its proof. "
 | 13 | [Hold and release](phase-13-hold-and-release.md) | 12 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | done |
 | 14 | [Trying a policy: replay and shadow](phase-14-replay-and-shadow.md) | 13 | packages/supervision/**, apps/fgos/Cargo.toml, apps/fgos/src/**, apps/fgos/tests/**, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, test/rust-host/** | done |
 | 15 | [Specs, skills and changelog](phase-15-specs-and-skills.md) | 14 | docs/platform/**, docs/decisions/index.md, core/skills/**, domains/coding/skills/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, test/skills/fgos-supervisor-idle-lead.test.mjs, changelog.d/261226-1826-allocator-ledger-and-board.md | done |
-| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, packages/supervision/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md | parked |
-| 17 | [Rehearse, land, close](phase-17-rehearse-and-land.md) | 16 | plans/261226-1826-allocator-ledger-and-board/** | parked |
+| 16 | [Integration](phase-16-integration.md) | 15 | plans/261226-1826-allocator-ledger-and-board/**, packages/supervision/**, apps/fgos/src/wiring/**, apps/fgos/tests/**, docs/platform/supervision/spec.md, `packages/identity/rust/src/pins.rs`, `packages/identity/rust/tests/signing.rs` | done |
+| 17 | [Rehearse, land, close](phase-17-rehearse-and-land.md) | 16 | plans/261226-1826-allocator-ledger-and-board/** | done |
 
 Each phase names one capability in its file. Phases 8 to 14 are serial on purpose: they share the keeper's wiring and the
 verb contracts.
@@ -411,6 +414,7 @@ converted store (stage 1 tries it), and the scratch recipes.
 | 2026-12-29, plan check unit-run-1798501705680-d16dd137: letting entries go by age stops the allocator after one fast clock, loses a pause and depends on order | accepted: the rule is dropped. Forgetting is an event the seat writes, naming the records; checked with a model before the plan check |
 | 2026-12-29, plan check unit-run-1798503699980-8ecd7000: a copied disk gives two events one number, so a forgetting by number removes the wrong record; reopening a done plan could lose its claim | accepted: events name themselves by line and count, the model has copied disks; only a claim older than the closing status is given back |
 | 2026-12-29, the owner asked whether closing work always ends its claim: two ways leave one behind, and 34 old ones stand on origin | accepted: phase 16, round 2, step 8; the keeper gives back every claim of closed work |
+| 2026-12-31, lead: each claim checked on origin writes and flushes the machine's pinned key again, although it is pinned; 50 flushes in one allocator step, which on a busy disk took 13.8 s of the 15 s. `packages/identity/rust/src/pins.rs` was outside the footprint | accepted: the owner chose in the lead's chat on 2026-12-31 to fix it in this plan; only that file and its test `tests/signing.rs` were added |
 
 ## Risks and rollback
 

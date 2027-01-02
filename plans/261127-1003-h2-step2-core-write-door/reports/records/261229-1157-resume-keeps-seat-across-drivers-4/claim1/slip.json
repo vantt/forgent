@@ -1,0 +1,12 @@
+{
+ "captureId": "261229-1157-resume-keeps-seat-across-drivers",
+ "claim": "A kept seat's continuity identity must hold only what the seat was chosen by (executor, model, pool, effort, and an invocation only when pinned by a `prefer` entry or override); an unpinned invocation follows the terminal that drives the run, so comparing it refuses `fgos run --resume` from another terminal with `seat-continuity-unavailable`, which looks like quota but is not.",
+ "decision": "grow",
+ "docPath": "docs/platform/seat-binding/spec.md",
+ "locate": "locate.json",
+ "locateAnswer": "locate-answer.json",
+ "draft": "draft.md",
+ "section": "5.4 point 6 (Liên tục)",
+ "noTextAdded": "docs/platform/seat-binding/spec.md 5.4 point 6 (Liên tục) already states this claim (written by the plan itself); it is a spec, so no evidence line is added.",
+ "corrections": []
+}

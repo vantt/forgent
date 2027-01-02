@@ -5,9 +5,6 @@ lane: fast
 status: done
 priority: P3
 blockedBy: []
-base: 4eef3679c5f97d5ad03ca5e12d958c3aa124798c
-host: fg-server2-jdp2bv
-lead: head:lead-forgent-261218-2258-fast-p-f4ad9
 source:
   - p-e3sxm4rlv5
 footprint:

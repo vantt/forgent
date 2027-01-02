@@ -12,7 +12,8 @@ use fgos_store_core::{
 use serde_json::{json, Value};
 use std::cell::RefCell;
 
-/// A green `release check` some machine recorded for one commit: the committed tip, the exact `release.checks`
+/// A green `release check` some machine recorded: what it checked (`tip`: the committed tip, or the digest of its
+/// inputs), the exact `release.checks`
 /// argv lists (as one JSON text), the environment fingerprint they ran under, the machine that ran them and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckGreen {

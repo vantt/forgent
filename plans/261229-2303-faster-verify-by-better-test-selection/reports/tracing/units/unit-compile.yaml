@@ -1,0 +1,12 @@
+id: p03-trace-compile
+objective: "Append one line with today's date and purpose ('compile workspace Rust test binaries') to plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/batches.md and make no other edits; verify compiles all test binaries outside git."
+capability: code:test
+pattern: solo
+rigor: low
+writes:
+  - "plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/batches.md"
+plan:
+  dir: plans/261229-2303-faster-verify-by-better-test-selection
+  phase: "3"
+timeoutMs: 2100000
+verify: "node plans/261229-2303-faster-verify-by-better-test-selection/reports/tracing/compile.mjs"

@@ -320,7 +320,10 @@ fn serve_config(
                     .lock()
                     .unwrap()
                     .push(format!("save {paths:?} {message:?}"));
-                publish.commit.clone()
+                publish
+                    .commit
+                    .clone()
+                    .map(|commit| json!({"commit": commit, "paths": paths}))
             }
         }),
         log: Box::new(move |line| sink.lock().unwrap().push(line.to_string())),
@@ -1381,10 +1384,13 @@ fn release_run_answers_with_a_ticket_and_the_detached_run_rolls_back_on_a_failed
 
 /// A lead's request socket over a project that is a git repository with one linked worktree beside it.
 fn serve_lead(name: &str, recipe: &Value) -> (Served, PathBuf) {
-    let body = release_host(recipe, "free");
+    serve_lead_hosting(name, &release_host(recipe, "free"))
+}
+
+fn serve_lead_hosting(name: &str, body: &str) -> (Served, PathBuf) {
     let served = serve_config(
         name,
-        &body,
+        body,
         Ok(true),
         Identity::default(),
         &[],
@@ -1520,13 +1526,54 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
 }
 
 #[test]
+fn a_slow_check_checkout_creation_still_reaches_the_checks_while_other_host_calls_keep_the_verb_timeout(
+) {
+    let recipe = json!({"reversible": false, "checks": [["true"]], "apply": ["true"]});
+    // The fixture's verb timeout is 5 s: the creation outlasts it, the removal never answers.
+    let body = format!(
+        "case \"$*\" in \"worktree create\"*) sleep 7;; \"worktree remove\"*) exec sleep 60;; esac\n{}",
+        release_host(&recipe, "free")
+    );
+    let (served, worktree) = serve_lead_hosting("release-check-slow-checkout", &body);
+    check_request(
+        &served.socket,
+        "slow1",
+        &json!({"worktree": worktree.to_string_lossy()}),
+    );
+    let settled = settled_ticket(
+        &served
+            .dir
+            .join(".fgos/runtime/head-tickets/lead-x/slow1.json"),
+    );
+    assert_eq!(settled["state"], "done", "{settled}");
+    assert_eq!(settled["result"]["green"], true, "{settled}");
+    let note = settled["result"]["note"].as_str().unwrap_or_default();
+    assert!(
+        note.contains("fgos worktree remove: the host gave no answer within 5 s"),
+        "{settled}"
+    );
+    assert!(note.contains("run the request again"), "{settled}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+/// A shell command that writes the check's report, naming `failing` as the whole of its red.
+fn report_of(failing: &[&str]) -> String {
+    let failing: Vec<Value> = failing
+        .iter()
+        .map(|name| json!({"adapter": "x", "suite": "s", "classname": "", "name": name}))
+        .collect();
+    let line = json!({"testsRun": 1, "failing": failing, "namesAreWholeFailure": true});
+    format!("printf '%s\\n' '{line}' >> \"$FGOS_VERIFY_REPORT\"")
+}
+
+#[test]
 fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_point_in_the_ticket(
 ) {
     let recipe = json!({
         "reversible": false,
         "checks": [
-            ["sh", "-c", "printf 'not ok 9 - from a green check\\n'"],
-            ["sh", "-c", "echo \"only=$FGOS_TEST_ONLY_NAMES\"; printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
+            ["sh", "-c", report_of(&["from a green check"])],
+            ["sh", "-c", format!("echo \"only=$FGOS_TEST_ONLY_NAMES\"; {}; exit 1", report_of(&["breaks the frame", "m::t"]))]
         ],
         "apply": ["touch", "applied"]
     });
@@ -1555,7 +1602,6 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
             .expect("a red check names its log"),
     );
     let logged = fs::read_to_string(log).unwrap();
-    assert!(logged.contains("breaks the frame"));
     // The tip ran unnarrowed; the branch point got the tip's failing names.
     assert!(logged.contains("only=\n"), "{logged}");
     assert!(
@@ -1573,7 +1619,7 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
 fn a_red_check_inside_release_run_names_its_log_and_failing_tests_in_the_ticket() {
     let recipe = json!({
         "reversible": false,
-        "checks": [["sh", "-c", "printf 'not ok 2 - breaks the frame\\n'; exit 1"]],
+        "checks": [["sh", "-c", format!("{}; exit 1", report_of(&["breaks the frame"]))]],
         "apply": ["touch", "applied"]
     });
     let served = serve_config(
@@ -4083,7 +4129,7 @@ fn a_real_git_status_ticket_read_answers_record_journal_log_tail_and_processes_a
 
         let state = main.join("state");
         fgos_identity::machine::mint_here(&state).unwrap();
-        let mut envelope = session_envelope(&worktree, &host);
+        let mut envelope = session_envelope(&worktree, host);
         envelope["session"]["projectRoot"] = json!(main);
         envelope["session"]["role"] = json!(role);
         envelope["session"]["persona"] = json!(persona);
@@ -4322,7 +4368,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
             }
         }
         // A test reads no file of the store: the host, asked from the project's root, answers what it kept.
-        let asked = std::process::Command::new(&host)
+        let asked = std::process::Command::new(host)
             .args(["supervisor", "queue", "--json"])
             .current_dir(&project)
             .envs([("HOME", &home), ("FGOS_STATE_ROOT", &state)])
@@ -4700,9 +4746,11 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "role-not-held",
             "role-pending-rotation",
             "role-take-failed",
+            "save-conflict-open",
             "save-failed",
             "save-needs-linked-worktree",
             "save-nothing-to-commit",
+            "save-paths-not-committed",
             "session-bind-failed",
             "session-not-registered",
             "ticket-unknown",
@@ -6483,6 +6531,46 @@ fn head_save_of_a_granted_worktree_commits_there_anything_but_its_project_files(
 }
 
 #[test]
+fn a_save_refused_for_a_shapers_open_conflict_names_the_files_and_raises_no_help_event() {
+    let served = serve_config(
+        "save-conflict",
+        RECORDING_HOST,
+        Ok(true),
+        Identity::default(),
+        &[SAVE_VERB],
+        Duration::from_secs(10),
+        |mut cfg| {
+            cfg.persona = "shaper".into();
+            cfg.role = "head:shaper-x".into();
+            cfg.writes = vec!["plans/discussions".into()];
+            cfg.save_commit = Box::new(|_, _, _| {
+                Err(refusal(
+                    "save-conflict-open",
+                    "plans/discussions/d/DISCUSSION.md",
+                ))
+            });
+            cfg
+        },
+    );
+    fs::write(served.dir.join(".git"), "gitdir: /elsewhere/worktrees/w\n").unwrap();
+    let reply = save_request(
+        &served,
+        json!({"paths": ["plans/discussions/d/DISCUSSION.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-conflict-open", "{reply}");
+    assert_eq!(reply["detail"], "plans/discussions/d/DISCUSSION.md");
+    // A later refused door is raised: by then an earlier raise would be in the same record.
+    let refused = request(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "w1", "verb": "release run", "args": {}}),
+    );
+    assert_eq!(refused["code"], "verb-not-granted", "{refused}");
+    let calls = calls_after(&served, "supervisor raise");
+    assert_eq!(calls.matches("ARGV supervisor raise").count(), 1, "{calls}");
+    assert!(!calls.contains("save-conflict-open"), "{calls}");
+}
+
+#[test]
 fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
     let publish = Publish {
         commit: Err(refusal(
@@ -6497,6 +6585,24 @@ fn head_save_that_changes_nothing_is_refused_save_nothing_to_commit() {
         json!({"paths": ["docs/backlog.md"], "message": "m"}),
     );
     assert_eq!(reply["code"], "save-nothing-to-commit", "{reply}");
+}
+
+#[test]
+fn a_save_that_committed_the_merge_and_not_the_paths_is_not_answered_save_failed() {
+    let publish = Publish {
+        commit: Err(refusal(
+            "save-paths-not-committed",
+            "the merge is committed as abc",
+        )),
+        ..Publish::default()
+    };
+    let served = save_served("save-partial", &publish, true);
+    let reply = save_request(
+        &served,
+        json!({"paths": ["docs/backlog.md"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "save-paths-not-committed", "{reply}");
+    assert_eq!(reply["detail"], "the merge is committed as abc");
 }
 
 #[test]
@@ -7791,5 +7897,63 @@ fn a_requested_release_runs_with_no_head_stays_silent_and_a_failed_commit_is_not
         }
     );
     drop(held);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The record paths and the tracked files are read through the real config route and git: a failed release is left
+/// alone while only records changed, and starts again with the code.
+#[test]
+fn a_failed_release_is_not_started_again_while_only_record_paths_changed() {
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-release-records-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let recipe =
+        json!({"reversible": true, "checks": [["false"]], "apply": ["true"], "rollback": ["true"]});
+    let script = dir.join("host.sh");
+    let records = envelope(&json!({"value": ["notes/"]}));
+    fgos_process::test_support::install_script(
+        &script,
+        format!(
+            "#!/bin/sh\nif [ \"$4\" = checks.recordPaths ]; then cat <<'EOF'\n{records}\nEOF\nexit 0; fi\n{}\n",
+            release_host(&recipe, "free")
+        )
+        .as_bytes(),
+    );
+    let serve = || {
+        release_on_request(Unattended {
+            root: dir.clone(),
+            host_bin: script.to_string_lossy().into_owned(),
+            environment: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
+            lock_root: dir.join("gate-state/locks"),
+            log: Box::new(|_| {}),
+        })
+        .unwrap()
+    };
+    let commit_file = |path: &str| {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, path).unwrap();
+        let added = std::process::Command::new("git")
+            .args(["add", "--", path])
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(added.success());
+        commit_in(&dir)
+    };
+
+    commit_in(&dir);
+    commit_file("src/a");
+    assert!(matches!(serve(), ReleaseServed::Failed { .. }));
+    commit_file("notes/wake report.md");
+    assert_eq!(
+        serve(),
+        ReleaseServed::Later {
+            why: "inputs-unchanged"
+        }
+    );
+    commit_file("src/b");
+    assert!(matches!(serve(), ReleaseServed::Failed { .. }));
     let _ = fs::remove_dir_all(&dir);
 }

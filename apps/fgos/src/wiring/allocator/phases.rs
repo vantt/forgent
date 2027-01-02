@@ -75,8 +75,35 @@ fn address(facts: &ItemFacts, item: &str) -> String {
     }
 }
 
+/// A domain's route table and Workflow catalog, as `supervision::domain_routes` answered.
+pub(super) type DomainRoutes = Result<(Value, Vec<CatalogEntry>), String>;
+
+/// The row of one phase of the domain `domain`, read off its routes; a domain or workflow that declares none gives
+/// a row that needs no person.
+pub(super) fn row_of(read: &DomainRoutes, domain: &str, key: PhaseKey) -> Result<Phase, PortError> {
+    let seam = Seam {
+        fed: &[],
+        entries: &[],
+        routes_of: &|_| Ok(None),
+        step_of_role: |role| role,
+        rounds: &|_, _| Ok(0),
+    };
+    let row = match read {
+        Ok((routes, catalog)) => seam.entry_row(
+            &key,
+            &Routes {
+                routes: routes.clone(),
+                catalog: catalog.clone(),
+            },
+        )?,
+        Err(e) if *e == format!("{domain}-registry-missing") => None,
+        Err(e) => return Err(port_error(e.clone())),
+    };
+    Ok(row.unwrap_or_else(|| unrouted_plan(key, false)))
+}
+
 /// The record key and artifact kind an address stands for.
-fn record_of(key: &PhaseKey) -> (&str, &'static str) {
+pub(super) fn record_of(key: &PhaseKey) -> (&str, &'static str) {
     match key.artifact.split_once(':') {
         Some(("plan", dir)) => (dir, "plan"),
         Some((_, name)) if name != key.item => (name, "discussion"),
@@ -137,17 +164,19 @@ impl Seam<'_> {
             return Ok(None);
         };
         let (record, artifact) = record_of(key);
-        let work_type = self
+        let fed = self
             .fed
             .iter()
             .find(|fed| fed.item == key.item && fed.facts.item == record)
-            .map(|fed| fed.facts.work_type.clone());
+            .map(|fed| &fed.facts);
         let input = &entry.workflow["input"];
         let facts = ItemFacts {
             item: record.to_owned(),
-            work_type: work_type.unwrap_or_default(),
+            work_type: fed.map(|f| f.work_type.clone()).unwrap_or_default(),
             artifact: artifact.to_owned(),
             status: input["status"].as_str().unwrap_or_default().to_owned(),
+            intent: fed.and_then(|f| f.intent.clone()),
+            missing_input: fed.and_then(|f| f.missing_input.clone()),
             ceiling: None,
         };
         let mut read = phase_of(&facts, &routes.routes, &routes.catalog);
@@ -261,6 +290,7 @@ mod tests {
             approved: true,
             blocked_by: Vec::new(),
             pin: None,
+            pin_on: None,
             hint: None,
             claims: Vec::new(),
         }

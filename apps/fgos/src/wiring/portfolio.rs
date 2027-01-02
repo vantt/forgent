@@ -563,6 +563,7 @@ fn crate_item(
         value: Default::default(),
         host: None,
         prefer_host: None,
+        intent: None,
     }
 }
 
@@ -954,7 +955,7 @@ pub fn discussion_id(dir: &str) -> Option<String> {
 }
 
 /// The frontmatter of a plan file's text as YAML entries; `None` when it has none or is not a mapping.
-fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
+pub(super) fn yaml_front(text: &str) -> Option<Vec<(String, fgos_yaml_doc::Value)>> {
     let front = fgos_work_item::render::split(text)?.front;
     let doc =
         fgos_yaml_doc::parse(front.as_bytes(), fgos_yaml_doc::Profile::Tool, "plan.md").ok()?;
@@ -1453,7 +1454,7 @@ pub const SECTION_MAX_BYTES: usize = 8 * 1024;
 const FILE_MAX_BYTES: usize = 24 * 1024;
 /// Longest input read: the title and the three sections at their caps, with room for the JSON around them.
 const INPUT_MAX_BYTES: u64 = 64 * 1024;
-/// The persona whose heads may open a P0 row: the owner's own front session, relaying the owner.
+/// The persona of the owner's own front session, relaying the owner.
 const OWNER_PERSONA: &str = "secretary";
 /// Keys of the input that are never read: the door writes them.
 const DOOR_KEYS: &[&str] = &["id", "created", "createdBy"];
@@ -1560,6 +1561,11 @@ pub fn resolve_caller() -> Result<AddCaller, AddRefusal> {
         machine: caller.machine,
         is_agent: caller.is_agent,
     })
+}
+
+/// Whether this caller relays the owner's word: what only the owner says (a `P0` row, an intent) is its to write.
+pub fn relays_owner(caller: &AddCaller) -> bool {
+    caller.persona == OWNER_PERSONA
 }
 
 /// The caller of a read verb: it writes nothing, so no head and no Identity answer is needed.
@@ -2119,7 +2125,7 @@ fn add_row(
 ) -> Result<serde_json::Value, AddRefusal> {
     let row = read_row_text(input)?;
     let caller = caller()?;
-    if row.priority == "P0" && caller.persona != OWNER_PERSONA {
+    if row.priority == "P0" && !relays_owner(&caller) {
         return Err(AddRefusal::new(
             "priority-owner-only",
             "P0 is the owner's: only the secretary, relaying the owner, opens a P0 row",
@@ -2331,6 +2337,8 @@ pub struct DoorCall {
     pub waiting_on: Option<String>,
     /// `set --host|--no-host`: the machine pin; `--prefer-host|--no-prefer-host`: the preference. `Some(None)` clears.
     pub hosts: fgos_work_item::HostFacts,
+    /// `set --intent`: the owner's intent word; an empty value clears it.
+    pub intent: Option<String>,
     /// `set --mission|--tier|--effort|--risk <v> --evidence <text> [--fact-source decide]` and `--done-when-facet`.
     pub value: Option<ValueFacts>,
     /// `query order --lens <codes>`: the criteria of the agent lens, comma-separated; the filters of `query ready|order`.
@@ -2358,6 +2366,16 @@ pub struct DoorCall {
     pub handoff: bool,
     pub to: Option<String>,
     pub take_over: bool,
+    /// What the keeper judged before it gives a claim back, or records it to give it back; no flag sets it.
+    pub judged: Option<Judged>,
+}
+
+/// The claim and the status of an artifact as a caller judged them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    /// The claim's own id (`None` for one recorded before ids) and its epoch.
+    pub claim: (Option<String>, u64),
+    pub status: Option<String>,
 }
 
 /// The relation flags of `link` and the relation each names.
@@ -2539,6 +2557,7 @@ pub fn project_backlog_request(
             call.layer_c = value("layer-c")?;
             call.work_type = value("work-type")?;
             call.ceiling = value("ceiling")?;
+            call.intent = value("intent")?;
             call.goal_rank = number("goal-rank")?;
             call.goal = value("goal")?;
             call.strategic_theme = value("strategic-theme")?;

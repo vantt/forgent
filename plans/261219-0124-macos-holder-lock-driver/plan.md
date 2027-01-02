@@ -25,9 +25,6 @@ footprint:
 source:
   - p-ciwn2xwl4i
 created: 2026-12-19
-lead: head:lead-forgent-261219-0124-macos-55fe6
-host: fg-server2-jdp2bv
-base: e625b444f3a1cb687a2a6e34a47b279e3b16053f
 ---
 
 # macOS lists lock holders, admits borrowed locks and exchanges paths atomically

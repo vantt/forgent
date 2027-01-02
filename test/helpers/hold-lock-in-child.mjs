@@ -44,7 +44,7 @@ export const acquireHere = (name, params = {}) => ({ result: 'acquired', handle:
 /**
  * Starts a child that takes lock `name` (`params` fill its path) and holds it until it is killed, for at most the
  * role's lifetime bound (60 s). Resolves once the lock is held: `{ child, exited }`, where `exited` resolves when the
- * child is gone.
+ * child is gone. A holder that must outlive a command of unknown length is `holdLockUntilKilled`.
  */
 export async function holdLockInChild(name, params, { readyTimeoutMs = 10000 } = {}) {
   const file = lockPath(name, params);
@@ -52,6 +52,26 @@ export async function holdLockInChild(name, params, { readyTimeoutMs = 10000 } =
   const { bin } = resolveActiveHostBin({ cwd: process.cwd() });
   assert.ok(bin, 'holding a lock in a child needs the host binary (FGOS_HOST_BIN)');
   const child = spawn(bin, ['internal', 'holder-lock-helper', 'probe-holder', '--path', file], { stdio: ['ignore', 'pipe', 'pipe'] });
+  return heldChild(name, child, readyTimeoutMs);
+}
+
+/**
+ * `holdLockInChild` with no lifetime bound: a Node child that takes the lock through the addon (`takeLockHere`) and
+ * holds it until it is killed, however long the command under test runs. Its stdin is the leash: it ends with the
+ * process that started it.
+ */
+export async function holdLockUntilKilled(name, params, { readyTimeoutMs = 10000 } = {}) {
+  fs.mkdirSync(path.dirname(lockPath(name, params)), { recursive: true });
+  const script = `const { takeLockHere } = await import(${JSON.stringify(import.meta.url)});
+takeLockHere(${JSON.stringify(name)}, ${JSON.stringify(params)});
+process.stdin.on('end', () => process.exit(0)).resume();
+process.stdout.write('R\\n');`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['pipe', 'pipe', 'pipe'] });
+  return heldChild(name, child, readyTimeoutMs);
+}
+
+/** Waits until a holder child says it holds lock `name`. */
+async function heldChild(name, child, readyTimeoutMs) {
   const exited = new Promise((resolve) => child.once('exit', resolve));
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr += chunk; });

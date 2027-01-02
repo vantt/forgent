@@ -41,9 +41,6 @@ footprint:
 source:
   - p-7qnyzwo3wa
 created: 2026-12-16
-lead: head:lead-forgent-261216-1927-withdr-f454e
-host: fg-server2-jdp2bv
-base: d02558c8edcf88d514ae9fb39fa42c239cb4692b
 ---
 
 # A wrong footprint widen can be withdrawn, and never blocks a checkpoint

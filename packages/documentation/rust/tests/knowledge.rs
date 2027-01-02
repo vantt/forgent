@@ -173,10 +173,15 @@ fn every_registry_event_is_a_type_the_documentation_component_declares() {
     }
 }
 
-/// The resolver over the cases recorded from the Node resolver (`contracts/knowledge-resolver-vectors.v1.json`).
-#[test]
-fn every_recorded_path_resolves_to_the_docs_the_node_resolver_named() {
-    use fgos_documentation::knowledge::resolve::resolve_doc_path;
+fn resolver_cases() -> Vec<Value> {
+    contract("knowledge-resolver-vectors.v1.json")["cases"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The registry a recorded resolver case holds.
+fn resolver_view(case: &Value) -> fgos_documentation::knowledge::view::View {
     use fgos_documentation::knowledge::view::{Doc, Topic, View};
     use indexmap::IndexMap;
 
@@ -187,18 +192,54 @@ fn every_recorded_path_resolves_to_the_docs_the_node_resolver_named() {
         #[serde(default)]
         docs: IndexMap<String, Doc>,
     }
-    let cases = contract("knowledge-resolver-vectors.v1.json")["cases"]
-        .as_array()
-        .unwrap()
-        .clone();
+    let registry: Registry = serde_json::from_value(case["view"].clone()).unwrap();
+    View {
+        topics: registry.topics,
+        docs: registry.docs,
+        ..View::default()
+    }
+}
+
+/// Only a path that is the current path of exactly one live doc is a registered unit: what `knowledge attest`
+/// accepts and `doc locate` marks `registered`.
+#[test]
+fn only_the_current_path_of_one_live_doc_is_a_registered_unit() {
+    use fgos_documentation::knowledge::resolve::registered_unit;
+
+    for (name, registered) in [
+        ("exact currentPath", true),
+        ("alias oldPath", false),
+        ("split topic resolves to all current docs", false),
+        ("a superseded doc's own currentPath", false),
+        ("unresolvable path returns null", false),
+    ] {
+        // Two recorded cases share the superseded name; the one asking for the successor's own path is not about
+        // a superseded path.
+        let cases: Vec<Value> = resolver_cases()
+            .into_iter()
+            .filter(|c| c["name"].as_str().unwrap().contains(name))
+            .filter(|c| c["path"] != "docs/t1/guide-v2.md")
+            .collect();
+        assert!(!cases.is_empty(), "no recorded case named {name}");
+        for case in cases {
+            let view = resolver_view(&case);
+            let got = case["path"]
+                .as_str()
+                .and_then(|path| registered_unit(&view, path));
+            assert_eq!(got.is_some(), registered, "{}", case["name"]);
+        }
+    }
+}
+
+/// The resolver over the cases recorded from the Node resolver (`contracts/knowledge-resolver-vectors.v1.json`).
+#[test]
+fn every_recorded_path_resolves_to_the_docs_the_node_resolver_named() {
+    use fgos_documentation::knowledge::resolve::resolve_doc_path;
+
+    let cases = resolver_cases();
     assert!(cases.len() >= 17);
     for case in cases {
-        let registry: Registry = serde_json::from_value(case["view"].clone()).unwrap();
-        let view = View {
-            topics: registry.topics,
-            docs: registry.docs,
-            ..View::default()
-        };
+        let view = resolver_view(&case);
         let got = case["path"]
             .as_str()
             .and_then(|path| resolve_doc_path(&view, path))

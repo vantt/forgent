@@ -44,9 +44,6 @@ footprint:
   - plans/261215-1038-land-ignored-collision-bounded/plan.md
   - src/cli/command-registry.mjs
   - packages/host-runtime/contracts/command-manifest.json
-lead: head:lead-forgent-261215-2006-plan-c-c405b
-host: fg-server2-jdp2bv
-base: 8afcb2feacfd246d649b9fd114178f6ec1f541c7
 source:
   - p-5lz7q2w5ub
 created: 2026-12-15

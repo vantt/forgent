@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fgos_host_runtime::verify_contract::TestIdentity;
 use fgos_identity::cli_dirs::{claude_config_dir, read_claude_session};
 use fgos_identity::directory::{CliSessionIds, Ids, MailboxIds};
 use fgos_identity::proc_tree::os_process_tree;
@@ -200,10 +201,11 @@ type CatchesUp = Box<dyn Fn(&Path) -> Result<(), CatchUpRefusal> + Send + Sync>;
 type PathOid = Box<dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync>;
 type PathClean = Box<dyn Fn(&Path, &str) -> Result<bool, PublishRefusal> + Send + Sync>;
 type PublishesWrite = Box<dyn Fn(&Path, &str) -> Result<String, PublishRefusal> + Send + Sync>;
+/// `(checkout, paths, message)`, answering the reply data.
 type SavesCommit =
-    Box<dyn Fn(&Path, &[String], &str) -> Result<String, PublishRefusal> + Send + Sync>;
+    Box<dyn Fn(&Path, &[String], &str) -> Result<Value, PublishRefusal> + Send + Sync>;
 
-pub use crate::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
+pub use crate::route::{CatchUpRefusal, PublishRefusal, SaveBy, WritePublisher};
 
 /// How a busy head verb waits on its ticket: the one ceiling, the backoff between attempts and the clock both read.
 /// A parameter of [`Config`] so a test drives expiry and the schedule without waiting; production uses
@@ -438,7 +440,7 @@ impl HeadRequests {
             persona,
             role: role.clone(),
             machine_name,
-            writes,
+            writes: writes.clone(),
             verb_timeout: VERB_TIMEOUT,
             busy_wait: BusyWait::real(),
             holds_role: Box::new({
@@ -497,8 +499,19 @@ impl HeadRequests {
                 move |root, path| publish(root, path, &role, &writer_id)
             }),
             save_commit: Box::new({
-                let (save, writer_id) = (publisher.save.clone(), writer_id.clone());
-                move |checkout, paths, message| save(checkout, paths, message, &writer_id)
+                let (save, role, writer_id) =
+                    (publisher.save.clone(), role.clone(), writer_id.clone());
+                // Only a head that runs in its session's own worktree has its branch kept current; a written worktree
+                // (a lead's plan branch) is left to its owner.
+                let session_writes = session["worktree"].is_null().then(|| writes.clone());
+                move |checkout, paths, message| {
+                    let by = SaveBy {
+                        writer: &writer_id,
+                        role: &role,
+                        session_writes: session_writes.as_deref(),
+                    };
+                    save(checkout, paths, message, &by)
+                }
             }),
             take_role: Box::new({
                 let gate = gate.clone();
@@ -1198,7 +1211,8 @@ fn write_and_publish(
 /// [`SAVE_VERB`] in full, in contract order: the arguments (`bad-args`, `path-invalid`), the working checkout is a
 /// linked worktree (`save-needs-linked-worktree`: its `.git` is a file, the main checkout's a directory), every path
 /// lies inside `writes` (`path-outside-grant`), then one commit of exactly those paths (`save-nothing-to-commit` when
-/// it changes nothing). Every refusal leaves nothing committed.
+/// it changes nothing). Every refusal leaves nothing committed, except `save-paths-not-committed`: the merge the role
+/// had left open was committed and the named paths were not.
 fn save_paths(cfg: &Config, args: &Value) -> Outcome {
     let refuse = |code: &'static str, detail: Option<String>| Outcome::Refused { code, detail };
     let bad = || {
@@ -1248,9 +1262,15 @@ fn save_paths(cfg: &Config, args: &Value) -> Outcome {
         return refuse("path-outside-grant", Some(path.clone()));
     }
     match (cfg.save_commit)(checkout, &paths, message) {
-        Ok(commit) => Outcome::Done(json!({"commit": commit, "paths": paths})),
+        Ok(data) => Outcome::Done(data),
         Err(why) if why.code == "save-nothing-to-commit" => {
             refuse("save-nothing-to-commit", Some(why.detail))
+        }
+        Err(why) if why.code == "save-conflict-open" => {
+            refuse("save-conflict-open", Some(why.detail))
+        }
+        Err(why) if why.code == "save-paths-not-committed" => {
+            refuse("save-paths-not-committed", Some(why.detail))
         }
         Err(why) => refuse("save-failed", Some(format!("{}: {}", why.code, why.detail))),
     }
@@ -1666,6 +1686,7 @@ fn needs_no_judgement(request: &Request) -> bool {
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
 /// form. Both run as the host, after the reply was written. A refusal the shaper is expected to retry (`busy`,
 /// `lock-busy`, `role-pending-rotation`), a question already filed (`asked`) and a ticket read are not incidents.
+/// `save-conflict-open` is the head's own merge to finish, so it is not one either.
 /// A repeat of the same door and refusal is claimed before the raise runs, so it is raised and mailed once; a failed
 /// raise gives the claim back so a later attempt may raise it. A failure of either step is logged;
 /// the reply was already sent.
@@ -1687,7 +1708,7 @@ fn report_refusal(
         Outcome::Refused { code, .. }
             if matches!(
                 *code,
-                "busy" | "lock-busy" | "asked" | "role-pending-rotation"
+                "busy" | "lock-busy" | "asked" | "role-pending-rotation" | "save-conflict-open"
             ) =>
         {
             return
@@ -2724,8 +2745,13 @@ impl HostRelease {
 
     /// The `data` of the one envelope a host verb prints with `--json` (pretty-printed over many lines).
     fn host_json(&self, words: &[&str]) -> Result<Value, String> {
+        self.host_json_within(words, self.cfg.verb_timeout)
+    }
+
+    /// [`Self::host_json`] under a bound of the caller's own, for a call made off the request loop.
+    fn host_json_within(&self, words: &[&str], bound: Duration) -> Result<Value, String> {
         let words: Vec<OsString> = words.iter().map(OsString::from).collect();
-        match run_verb(&self.cfg, &self.request, &words, None, None, None) {
+        match run_verb_within(bound, &self.cfg, &self.request, &words, None, None, None) {
             Ok(BoundedOutcome::Exited(output)) if output.status.success() => {
                 fgos_session_host::release::envelope_data(&String::from_utf8_lossy(&output.stdout))
             }
@@ -2736,7 +2762,11 @@ impl HostRelease {
                     .code()
                     .map_or("by a signal".into(), |c| format!("with exit {c}"))
             )),
-            Ok(BoundedOutcome::TimedOut { .. }) => Err("the host timed out".to_string()),
+            Ok(BoundedOutcome::TimedOut { .. }) => Err(format!(
+                "the host gave no answer within {} s and was stopped, which a loaded machine does; \
+                 run the request again under a new ticket when the load is lower",
+                bound.as_secs()
+            )),
             Err(e) => Err(format!("the host did not run: {e}")),
         }
     }
@@ -4468,6 +4498,26 @@ fn reap_root(
     }
 }
 
+impl fgos_session_host::release::InputPorts for HostRelease {
+    fn record_paths(&self) -> Result<Vec<String>, String> {
+        let answer =
+            self.host_json(&["config", "show", "--path", "checks.recordPaths", "--json"])?;
+        Ok(fgos_session_host::release::string_list(&answer))
+    }
+
+    fn tracked_files(&self, commit: &str) -> Result<Vec<String>, String> {
+        let failed = |e: fgos_git::OperationError| format!("git did not list the tree: {e:?}");
+        let (driver, repo) = fgos_git::GitDriver::open_at(&self.cfg.cwd)
+            .map_err(failed)?
+            .ok_or_else(|| "the project root is not a git repository".to_string())?;
+        let commit = driver
+            .resolve_commit_ref(&repo, commit)
+            .map_err(failed)?
+            .ok_or_else(|| format!("commit {commit} is not there"))?;
+        driver.tree_lines(&repo, &commit).map_err(failed)
+    }
+}
+
 /// The one check checkout both doors use.
 impl fgos_session_host::release::CheckoutPorts for HostRelease {
     /// A detached checkout of `tip` at `<parent of the project root>/<project name>-worktrees/release-check-<id>`
@@ -4490,8 +4540,17 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
         let dir_name = checkout_dir_name(&self.request.verb, &self.request.id)
             .ok_or_else(|| format!("unsupported release verb: {}", self.request.verb))?;
         let path = parent.join(format!("{name}-worktrees")).join(dir_name);
+        // Every caller runs on its own thread or job, never the request loop, so the creation (lock wait, checkout,
+        // install, setup) gets a release step's bound; `git worktree add` inside it keeps the Git port's own limit.
+        // Any other call made here keeps the verb timeout.
         fgos_session_host::check_checkout::make_check_checkout(
-            &|words| self.host_json(words).map(|_| ()),
+            &|words| {
+                let bound = match words {
+                    ["worktree", "create", ..] => RELEASE_STEP_TIMEOUT,
+                    _ => self.cfg.verb_timeout,
+                };
+                self.host_json_within(words, bound).map(|_| ())
+            },
             &path,
             tip,
         )?;
@@ -4510,28 +4569,13 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
     fn log_path(&self) -> Option<PathBuf> {
         Some(self.log_file.clone())
     }
-
-    fn log_len(&self) -> u64 {
-        std::fs::metadata(&self.log_file).map_or(0, |m| m.len())
-    }
-
-    fn log_reader(&self, from: u64) -> Option<Box<dyn std::io::BufRead>> {
-        use std::io::{Seek, SeekFrom};
-        let mut file = std::fs::File::open(&self.log_file).ok()?;
-        file.seek(SeekFrom::Start(from)).ok()?;
-        Some(Box::new(std::io::BufReader::new(file)))
-    }
 }
 
-/// The environment that narrows a check to `names`; empty when there are none.
-fn only_tests_env(names: &[String]) -> Vec<(String, String)> {
-    if names.is_empty() {
-        return Vec::new();
-    }
-    vec![(
-        fgos_host_runtime::child_env::ONLY_TESTS_VAR.to_string(),
-        json!(names).to_string(),
-    )]
+/// What one check of the checks-only door is handed: its report file and, when narrowed, the tests to run.
+fn check_env(only: &[TestIdentity], report: &Path) -> Vec<(String, String)> {
+    let mut env = vec![fgos_session_host::release::report_env(report)];
+    env.extend(fgos_session_host::release::only_tests_env(only));
+    env
 }
 
 /// The checks-only door resolves the worktree's committed tip, then reads the recipe and runs an argv in the check
@@ -4545,12 +4589,18 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         fgos_session_host::release::ReleasePorts::recipe(self)
     }
 
-    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
+    fn run(
+        &self,
+        argv: &[String],
+        dir: &Path,
+        only: &[TestIdentity],
+        report: &Path,
+    ) -> Result<i32, String> {
         fgos_session_host::release::ReleasePorts::run_with_env(
             self,
             argv,
             Some(dir),
-            &only_tests_env(only_tests),
+            &check_env(only, report),
         )
     }
 
@@ -4558,14 +4608,14 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        only_tests: &[String],
+        only: &[TestIdentity],
+        reports: &[PathBuf],
     ) -> Vec<Result<i32, String>> {
-        fgos_session_host::release::ReleasePorts::run_side_by_side(
-            self,
-            checks,
-            dir,
-            &only_tests_env(only_tests),
-        )
+        let envs: Vec<_> = reports
+            .iter()
+            .map(|report| check_env(only, report))
+            .collect();
+        fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &envs)
     }
 
     fn environment(&self) -> Option<String> {
@@ -4598,14 +4648,14 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
     ) -> Option<fgos_session_host::release::Reused> {
         self.cfg
             .check_records
-            .find(&self.cfg.cwd, &key.tip, &key.checks, &key.env)
+            .find(&self.cfg.cwd, &key.inputs, &key.checks, &key.env)
             .map(|(machine, at)| fgos_session_host::release::Reused { machine, at })
     }
 
     fn record_green(&self, key: &fgos_session_host::release::CheckKey) {
         self.cfg
             .check_records
-            .record(&self.cfg.cwd, &key.tip, &key.checks, &key.env);
+            .record(&self.cfg.cwd, &key.inputs, &key.checks, &key.env);
     }
 }
 
@@ -4681,12 +4731,13 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
         &self,
         checks: &[Vec<String>],
         dir: &Path,
-        env: &[(String, String)],
+        envs: &[Vec<(String, String)>],
     ) -> Vec<Result<i32, String>> {
         std::thread::scope(|scope| {
             let running: Vec<_> = checks
                 .iter()
-                .map(|argv| {
+                .zip(envs)
+                .map(|(argv, env)| {
                     scope.spawn(move || {
                         fgos_session_host::release::ReleasePorts::run_with_env(
                             self,
@@ -5844,6 +5895,37 @@ fn run_verb(
     bound_caller: Option<&str>,
     claim_at: Option<&str>,
 ) -> io::Result<BoundedOutcome> {
+    let routed_policy = words.first().is_some_and(|w| w == "internal")
+        && words
+            .get(1)
+            .is_some_and(|w| w == "head-relay" || w == "head-questions");
+    let factor = if routed_policy {
+        1
+    } else {
+        let words: Vec<_> = words.iter().map(|w| w.to_string_lossy()).collect();
+        verb_timeout_factor(&words)
+    };
+    run_verb_within(
+        cfg.verb_timeout * factor,
+        cfg,
+        request,
+        words,
+        body,
+        bound_caller,
+        claim_at,
+    )
+}
+
+/// [`run_verb`] with the child killed after `bound`.
+fn run_verb_within(
+    bound: Duration,
+    cfg: &Config,
+    request: &Request,
+    words: &[OsString],
+    body: Option<&[u8]>,
+    bound_caller: Option<&str>,
+    claim_at: Option<&str>,
+) -> io::Result<BoundedOutcome> {
     let host = request_host(cfg, request);
     // Use the envelope's project authority, not Git's top level:
     // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
@@ -5890,13 +5972,7 @@ fn run_verb(
     unsafe {
         cmd.pre_exec(fgos_process::control::arm_parent_death_signal);
     }
-    let factor = if routed_policy {
-        1
-    } else {
-        let words: Vec<_> = words.iter().map(|w| w.to_string_lossy()).collect();
-        verb_timeout_factor(&words)
-    };
-    run_bounded_command(cmd, body, cfg.verb_timeout * factor, |_| ())
+    run_bounded_command(cmd, body, bound, |_| ())
 }
 
 /// The host route that answers a policy verb: `head-questions` for `questions *`, `head-relay` for every other one

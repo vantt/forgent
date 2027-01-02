@@ -275,8 +275,9 @@ manual step.
 | `invocation-git-write-grants` | No executor or invocation grants workers `git add` or `git commit` | `warning: ... still grant git add/git commit` | you | Remove the grant from `--allowedTools`; the runner commits |
 | `bwrap-available` | `bwrap` resolves and passes a smoke test (`bwrap --ro-bind / / -- true`) | `bwrap is unavailable or failed smoke test: ...` | you | Install bubblewrap; on a restricted kernel allow user namespaces |
 | `curl-available` | `curl` runs (`fgctl init` downloads releases through it) | `warning: curl is not usable on PATH ...` (never a failure: local `--from` paths do not need it) | you | Install curl, or pass a local `--from` path |
-| `compile-cache-tool` | When the opt-in local compile cache is on (`verify.compileCache: sccache` in `~/.fgos/config.yaml`), `sccache` resolves on PATH and prints its version | `warning: verify.compileCache is sccache but sccache is not on PATH ...` (never a failure: `fgos coding test run` builds without the cache and says why) | you | Install sccache 0.21.0 or later, or set `verify.compileCache: off` |
+| `compile-cache-tool` | When the machine allows the local compile cache (`verify.compileCache` in `~/.fgos/config.yaml` is not `off`) and a check of the project asks for it with `--compile-cache`, `sccache` resolves on PATH and prints its version | `warning: a check of this project asks for the compile cache but sccache is not on PATH ...` (never a failure: `fgos coding test run` builds without the cache and says why) | you | Install sccache 0.21.0 or later, or set `verify.compileCache: off` |
 | `test-runner-tool` | A declared cargo plugin test runner (`verify.tests.rust.run`) is installed; it only warns. | `warning: verify.tests.rust.run needs cargo-nextest, which is not installed ...` (never a failure: `fgos coding test run` uses `cargo test`) |
+| `strace-available` | On Linux, `strace` is on PATH, so a recording test run sees what each Rust test binary reads; it only warns. | `warning: strace is not usable on PATH ...` (never a failure: no list of a Rust test is kept) | you | Install `strace` |
 
 ### 4.4. Confinement
 
@@ -339,7 +340,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-127 rows, in the order the doctor runs them.
+129 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -368,8 +369,9 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `agy-sub-homes-configured` | each agy sub-HOME an executor config or a gemini account of runner.llmAccounts names exists as a directory | none registered |
 | `curl-available` | curl resolves on PATH (fgctl init downloads releases through it); a missing curl only blocks the download paths | none registered |
 | `bwrap-available` | bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0 | none registered |
-| `compile-cache-tool` | when the opt-in local compile cache is on (verify.compileCache: sccache, a global-only key), sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why | none registered |
+| `compile-cache-tool` | when the machine allows the local compile cache (verify.compileCache, a global-only key, is not off) and a check of the project asks for it with --compile-cache, sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why | none registered |
 | `test-runner-tool` | when a project declares a cargo plugin as its Rust test runner (verify.tests.rust.run), that plugin is installed; report only, it warns and never fails, since fgos coding test run uses cargo test without it | none registered |
+| `strace-available` | on Linux, strace is on PATH, so a recording test run (--record) sees the files each Rust test binary reads; report only, it warns and never fails, since without it no list of a Rust test is kept and the crate graph chooses it | none registered |
 | `provider-capacity-state` | provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine | none registered |
 | `lock-kernel-semantics` | the holder-lock driver gives kernel lock exclusion on <fgosDir>/locks and <lockRoot>, proven by a two-process probe on each mount | none registered |
 | `lock-borrow-vectors` | a lock description borrowed by a git child never leaks to a background process (fgos internal lock-borrow-vectors) | none registered |
@@ -388,6 +390,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `message-bus` | message bus: with another machine confirmed and messageBus.enabled on, warns when message-bus is not running, when the running bus finds no tailscale, or when a confirmed machine was never reached; passes while no other machine is confirmed; no fix | none registered |
 | `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
+| `allocator-policy` | project supervision: whether an allocation policy did not decide in the last allocator run, its default deciding instead; a pointer to fgos supervisor board that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |
 | `machine-pressure-readable` | project supervision: the machine's pressure files can be read and fgos presence measure sampled it in the last 10 minutes, or the parallel level does not follow the disk (off Linux the machine uses the fixed seats); a pointer to fgos presence measure that warns and never fails | none registered |
 | `workflow-capabilities-configured` | no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes | none registered |

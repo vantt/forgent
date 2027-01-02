@@ -4,7 +4,6 @@ title: "Fast lane and unblocking: a small row runs as a one-phase plan through t
 status: done
 priority: P0
 blockedBy: []
-base: 05af4367a8036875ea7eb8ef16d790ac19cb1f52
 created: 2026-12-13
 source:
   - plans/reports/audit-261213-0036-coding-domain-speed-audit.md
@@ -88,8 +87,6 @@ footprint:
   - docs/platform/architecture-map.md
   - packages/config/contracts/fixtures/repo-differences.v1.json
   - apps/fgos/src/wiring/authority_model_dir.rs
-lead: head:lead-forgent-261213-0816-fast-l-09347
-host: fg-server2-jdp2bv
 ---
 
 # Fast lane and unblocking

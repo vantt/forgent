@@ -1,7 +1,7 @@
 //! What the load does with each changed field: import, refuse with a reason code, or both-sides.
 
 use fgos_work_item::model::event::Links;
-use fgos_work_item::model::event::{Event, FactsSet};
+use fgos_work_item::model::event::{Event, FactsSet, Intent};
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::transition::TransitionCtx;
 use fgos_work_item::model::view::View;
@@ -56,6 +56,7 @@ fn facts_set(title: &str, key: &str) -> Event {
     Event::FactsSet(FactsSet {
         host: None,
         prefer_host: None,
+        intent: None,
         id: "p-a".into(),
         title: Some(title.into()),
         domain: None,
@@ -103,6 +104,29 @@ fn a_hand_written_stage_and_an_invalid_ceiling_are_refused() {
     };
     assert_eq!(refusal("stage"), code::HAND_WRITTEN_STAGE);
     assert_eq!(refusal("ceiling"), code::INVALID_CEILING);
+}
+
+#[test]
+fn a_hand_edit_of_the_owners_intent_is_refused_and_the_store_renders_the_word() {
+    let mut view = item_view_in("todo");
+    let last = render_item(&view, "p-a", "").unwrap().text;
+    let edited = last.replace("created:", "intent: discuss\ncreated:");
+    assert_eq!(
+        refusal_of(&view, &last, &edited, "intent"),
+        Some(code::HAND_WRITTEN_STAGE.to_owned())
+    );
+
+    view.items.get_mut("p-a").unwrap().intent = Some(Intent {
+        word: "discuss".into(),
+        by: "owner".into(),
+    });
+    let rendered = render_item(&view, "p-a", "").unwrap().text;
+    assert!(rendered.contains("intent: discuss\n"), "{rendered}");
+    let edited = rendered.replace("intent: discuss", "intent: plan");
+    assert_eq!(
+        refusal_of(&view, &rendered, &edited, "intent"),
+        Some(code::HAND_WRITTEN_STAGE.to_owned())
+    );
 }
 
 #[test]

@@ -32,12 +32,15 @@ impl HeadRefusal {
         }
     }
 
-    /// The exit category of the code: a malformed argument is validation, a rotation already running is conflict,
-    /// anything else (a refusal, or a request that started nothing) is precondition.
+    /// The exit category of the code: a malformed argument is validation, a rotation or start already running is
+    /// conflict, anything else (a refusal, or a request that started nothing) is precondition.
     pub fn category(&self) -> &'static str {
         if ARGUMENT_CODES.contains(&self.code.as_str()) {
             "validation"
-        } else if self.code == "rotation-in-progress" {
+        } else if matches!(
+            self.code.as_str(),
+            "rotation-in-progress" | "start-in-progress"
+        ) {
             "conflict"
         } else {
             "precondition"
@@ -136,6 +139,14 @@ pub fn check_head_args(
 pub fn lineage_of(root: &Path, persona: &str, name: &str) -> Result<PathBuf, HeadRefusal> {
     handoff::lineage_dir(&root.join(".fgos"), persona, name)
         .map_err(|e| HeadRefusal::new("bad-args", e.to_string()))
+}
+
+/// Whether a head of the lineage may have been placed and not ended: its placement record says so, or cannot be read.
+fn placement_may_be_pending(lineage: &Path) -> bool {
+    match std::fs::read(lineage.join(fgos_session_host::placement::PLACEMENT_FILE)) {
+        Ok(record) => crate::wiring::supervision::placement_pending(&record),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Who holds `role` on this machine: Identity's record of the one live session (with its `ids`), or `None` when no
