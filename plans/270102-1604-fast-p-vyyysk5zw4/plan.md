@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Discovery throws away a clear verdict when the worker's value-facts line disagrees with its size and rigor, then repeats until round-cap"
 lane: fast
-status: ready
+status: done
 blockedBy: []
 base: 8489032198ef7d96a9719b166b1bd9828e28db61
 host: fg-server2-jdp2bv
