@@ -106,7 +106,13 @@ fn guard(ticket: &Path, wait: Wait) -> std::io::Result<Option<File>> {
 /// taking right now is left for the next look.
 pub(crate) fn settle_gone(file: &Path, seen: &Value) -> std::io::Result<Settled> {
     match guard(file, Wait::Try)? {
-        Some(_held) => settle_dead_runner(file, seen),
+        Some(_held) => {
+            let settled = settle_dead_runner(file, seen)?;
+            if matches!(settled, Settled::Stored(_)) {
+                runner::record_closed(file);
+            }
+            Ok(settled)
+        }
         None => Ok(Settled::Changed),
     }
 }

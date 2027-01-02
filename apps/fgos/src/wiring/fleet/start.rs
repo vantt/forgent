@@ -66,8 +66,9 @@ pub(super) fn facts(main: &Path, args: &BTreeMap<String, String>) -> StartFacts 
     let Ok(task) = head_relay::task_of_head(main, persona, name) else {
         return facts;
     };
+    // A start that carries no task still asks the holds on the whole machine and on every head.
     let Some(task) = task else {
-        facts.held = Some(false);
+        facts.held = held(main, "discussion:none", &role);
         return facts;
     };
     let kind = if task.kind == "plan" {

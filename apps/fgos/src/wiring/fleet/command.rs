@@ -67,7 +67,7 @@ pub(super) fn deliver(dir: &Path, item: &Item, emit: &mut dyn FnMut(Reply)) {
         Verdict::Repeat => repeat(&state, &request, emit),
         Verdict::Run => match claims::take(&state, &request.sender, &request.call_id, &main) {
             Ok(true) => match accept(&main, &state, &request) {
-                Ok(()) => taken(&request.call_id, &request.call_id, "accepted", emit),
+                Ok(outcome) => taken(&request.call_id, &request.call_id, outcome, emit),
                 Err(why) => {
                     eprintln!("fgos internal message-bus deliver: fleet command: {why}");
                     claims::give_back(&state, &request.sender, &request.call_id);
@@ -116,8 +116,9 @@ fn refuse(
     emit(line(&item.id, "refused", Some(refusal.word()), None));
 }
 
-/// Records the command and hands it to its detached runner. `Err` only while nothing has run.
-fn accept(main: &Path, state: &Path, request: &Request) -> Result<(), String> {
+/// Records the command and hands it to its detached runner, answering its outcome so far. `Err` only while nothing is
+/// recorded, so the call may be taken again; a command recorded as accepted keeps its claim whatever follows.
+fn accept(main: &Path, state: &Path, request: &Request) -> Result<&'static str, String> {
     let record = CallRecord {
         call_id: request.call_id.clone(),
         sender: request.sender.clone(),
@@ -132,15 +133,18 @@ fn accept(main: &Path, state: &Path, request: &Request) -> Result<(), String> {
         return Err("the checkout has no Store".to_owned());
     }
     // A command recorded as accepted that could not be handed over is recorded as ended too.
-    hand_over(main, request, &record).inspect_err(|_| {
-        let failed = CallRecord {
-            outcome: "failed:no-ticket".to_owned(),
-            ..record.clone()
-        };
-        if let Err(why) = append(main, COMMAND_SETTLED, &failed) {
-            eprintln!("fgos internal message-bus deliver: fleet record: {why}");
-        }
-    })
+    let Err(why) = hand_over(main, request, &record) else {
+        return Ok("accepted");
+    };
+    eprintln!("fgos internal message-bus deliver: fleet command: {why}");
+    let failed = CallRecord {
+        outcome: "failed:no-ticket".to_owned(),
+        ..record
+    };
+    if let Err(why) = append(main, COMMAND_SETTLED, &failed) {
+        eprintln!("fgos internal message-bus deliver: fleet record: {why}");
+    }
+    Ok("failed:no-ticket")
 }
 
 /// The ticket of an accepted command and its detached runner. `Err` only while nothing has run.
@@ -149,6 +153,7 @@ fn hand_over(main: &Path, request: &Request, record: &CallRecord) -> Result<(), 
     let verb = super::start::session_verb(&request.op).ok_or("not a session command")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let argv = super::start::argv(verb, &request.args);
+    claims::drop_old_tickets(main);
     let place = head_ticket::ticket_dir(main, &role)
         .map_err(|r| r.message)?
         .join(format!("{}.json", request.call_id));

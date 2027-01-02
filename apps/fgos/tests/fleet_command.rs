@@ -276,22 +276,60 @@ fn a_command_needs_the_machines_own_switch_and_runs_once_across_clones_and_redel
     let said: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(said["data"]["total"], 5, "{said}");
 
-    // A command recorded as accepted whose ticket cannot be written is recorded as ended, and is not claimed.
+    // A command recorded as accepted whose ticket cannot be written is recorded as ended and keeps its claim.
     world.b.global_config(SWITCH_ON);
     let blocked = ticket_file(&world, &other, "c-block");
     let folder = blocked.parent().unwrap();
     std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
     std::fs::write(folder, "").unwrap();
     let answer = deliver(&world, &other, "c-block", stop(), false);
-    assert_eq!(answer[0]["answer"], "not-ready", "{answer:?}");
+    assert_eq!(taken(&answer)["outcome"], "failed:no-ticket", "{answer:?}");
     assert_eq!(
         record(&world, &other, "command-settled"),
         [("c-block".to_owned(), "failed:no-ticket".to_owned())]
     );
     std::fs::remove_file(folder).unwrap();
-    let retried = taken(&deliver(&world, &other, "c-block", stop(), false));
-    assert_eq!(retried["outcome"], "accepted", "{retried}");
-    settled(&world, &other, "c-block");
+    for dir in [&other, &main] {
+        let again = taken(&deliver(&world, dir, "c-block", stop(), false));
+        assert_eq!(again["outcome"], "unknown", "{again}");
+    }
+    assert_eq!(record(&world, &other, "command-accepted").len(), 1);
+    assert!(!ticket_file(&world, &other, "c-block").exists());
+}
+
+#[test]
+fn the_keeper_records_the_end_it_gives_a_command_and_old_runner_files_stay_bounded() {
+    let world = World::new("fleet-tidy", json!({}));
+    let main = world.b.main();
+    world.b.global_config(SWITCH_ON);
+    let stop = || command_body(STOP, "secretary", "miu");
+    taken(&deliver(&world, &main, "t-1", stop(), false));
+    let mut ticket = settled(&world, &main, "t-1");
+
+    // The ticket as a runner that was killed leaves it: the keeper closes it and records that end.
+    ticket["state"] = json!("running");
+    ticket["runner"] = Value::Null;
+    ticket["startedAt"] = json!("2026-01-01T00:00:00Z");
+    let file = ticket_file(&world, &main, "t-1");
+    std::fs::write(&file, ticket.to_string()).unwrap();
+    world.b.ok(&["keeper", "run", "--json"]);
+    let ends = record(&world, &main, "command-settled");
+    assert!(
+        ends.contains(&("t-1".to_owned(), "failed:runner-gone".to_owned())),
+        "{ends:?}"
+    );
+
+    // The next command removes a settled ticket older than the claims and rolls a full log aside.
+    let old = std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60);
+    let settled_file = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+    settled_file.set_modified(old).unwrap();
+    let log = main.join(".fgos/runtime/fleet/run.log");
+    std::fs::write(&log, vec![b'x'; 300 * 1024]).unwrap();
+    taken(&deliver(&world, &main, "t-2", stop(), false));
+    settled(&world, &main, "t-2");
+    assert!(!file.exists(), "the old settled ticket stayed");
+    assert!(log.with_extension("log.1").exists());
+    assert!(std::fs::metadata(&log).unwrap().len() < 300 * 1024);
 }
 
 #[test]
@@ -337,6 +375,8 @@ fn a_remote_start_passes_no_plan_rule_or_hold_and_each_refusal_is_recorded() {
         ("planner", "demo-talk", "not-a-plan"),
         ("planner", "demo-p-abcdefghij", "not-a-plan"),
         ("planner", "demo-p-zzzzzzzzzz", "fact-unknown"),
+        // `session start` refuses a shaper with no discussion, so the door cannot judge one.
+        ("shaper", "demo-nothing", "fact-unknown"),
     ];
     for (n, (persona, name, word)) in cases.into_iter().enumerate() {
         let got = refused(
@@ -384,12 +424,17 @@ fn a_remote_start_passes_no_plan_rule_or_hold_and_each_refusal_is_recorded() {
         ),
         "held"
     );
+    // No shaper start passes the hold, whether or not it names a discussion.
+    let shaper = command_body(START, "shaper", "demo-talk");
+    assert_eq!(refused(&world, "r-shaper", shaper), "held");
+    let bare = command_body(START, "shaper", "demo-nothing");
+    assert_eq!(refused(&world, "r-bare", bare), "fact-unknown");
     let words: Vec<String> = record(&world, &main, "command-refused")
         .into_iter()
         .map(|(_, word)| word)
         .collect();
-    assert_eq!(words.len(), 10, "{words:?}");
-    assert_eq!(words.last().unwrap(), "held");
+    assert_eq!(words.len(), 13, "{words:?}");
+    assert_eq!(words[10..], ["held", "held", "fact-unknown"]);
 }
 
 /// Puts the plan `dir` on the second machine's list, as its allocator's seat does.

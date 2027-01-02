@@ -28,10 +28,22 @@ pub(super) fn spawn(main: &Path, sender: &str, id: &str) -> Result<(), String> {
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    bound(&log);
     fgos_process::mapped::spawn_detached(&argv, main, &[], &[], Some(&log))
         .map(drop)
         .map_err(|e| e.to_string())
 }
+
+/// Keeps the runners' log to two files of about `LOG_BYTES` each.
+#[cfg(unix)]
+fn bound(log: &Path) {
+    if std::fs::metadata(log).is_ok_and(|m| m.len() > LOG_BYTES) {
+        let _ = std::fs::rename(log, log.with_extension("log.1"));
+    }
+}
+
+#[cfg(unix)]
+const LOG_BYTES: u64 = 256 * 1024;
 
 #[cfg(not(unix))]
 pub(super) fn spawn(_: &Path, _: &str, _: &str) -> Result<(), String> {
@@ -194,6 +206,12 @@ pub(super) fn fail(main: &Path, file: &Path, ticket: &Value, word: &str) {
 }
 
 fn close(main: &Path, file: &Path, done: &Value) -> Result<(), String> {
+    record_end(main, done)?;
+    head_ticket::write(file, done, false).map_err(|e| e.to_string())
+}
+
+/// Records how the command of the ticket `done` ended.
+fn record_end(main: &Path, done: &Value) -> Result<(), String> {
     let mut record: CallRecord =
         serde_json::from_value(done["fleet"].clone()).map_err(|e| e.to_string())?;
     record.outcome = match (done["state"].as_str(), done["code"].as_str()) {
@@ -204,7 +222,24 @@ fn close(main: &Path, file: &Path, done: &Value) -> Result<(), String> {
     if let Err(why) = append(main, COMMAND_SETTLED, &record) {
         eprintln!("fgos internal fleet run: fleet record: {why}");
     }
-    head_ticket::write(file, done, false).map_err(|e| e.to_string())
+    Ok(())
+}
+
+/// Records the end of a command whose ticket the keeper just closed. A ticket that never got its record has none to
+/// give.
+pub(super) fn record_closed(file: &Path) {
+    let Some(ticket) = head_ticket::read_file(file) else {
+        return;
+    };
+    let Some(main) = ticket["cwd"].as_str() else {
+        return;
+    };
+    if ticket["fleet"].is_null() {
+        return;
+    }
+    if let Err(why) = record_end(Path::new(main), &ticket) {
+        eprintln!("fgos keeper: fleet record: {why}");
+    }
 }
 
 #[cfg(all(test, unix))]

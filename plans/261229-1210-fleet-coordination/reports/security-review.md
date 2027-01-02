@@ -73,6 +73,7 @@
 - **Reproduction:** Place an all-heads/machine hold on the receiving project (or corrupt the holds file so `machine_start` returns `held-holds-unreadable:...`), then send `session-host.start` with `persona: "shaper"` and a `name` that has no existing `DISCUSSION.md`. `start::facts` returns `held: Some(false)` and `judge::start` admits the start.
 - **Proposed fix:** In `start::facts`, when `task_of_head` returns `Ok(None)` for `shaper`, still call `held(main, "discussion:none", &role)` (or the general hold scope) instead of hardcoding `Some(false)`.
 - **Disposition:** accepted: fix in phase 7: a shaper start with no discussion still asks the machine holds.
+- **Applied:** the reproduction does not occur as written: for a shaper with no discussion `task_of_head` answers an error, not `Ok(None)`, and the start is refused `fact-unknown` (`session start` refuses it too). The `held = Some(false)` branch now asks the holds, so no path admits a start without asking.
 
 ### F3. `claims::give_back` runs after `COMMAND_ACCEPTED` is appended if `hand_over` fails
 - **Severity:** Low
