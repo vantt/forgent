@@ -47,7 +47,7 @@ Full figures, method and limits: [reports/planner-270102-1618-disk-step-measurem
 
 The disk step repeats the same expensive reads many times in one run, and the price of each read rises with the number
 of processes and the load. On a quiet machine the step takes about 8 s; in working hours of 2027-01-02 its hourly median
-was 27 to 110 s. Two repeats explain it, and a third is on its way:
+was 27 to 110 s. Two repeats were found in the active release, and a third is on its way:
 
 1. **One scan of all processes per build directory.** `in_use_by_process` reads every open file of every process, once
    per probe. One listing of 56 directories makes 93 such scans and 56 process-table scans. Adding 300 idle processes
