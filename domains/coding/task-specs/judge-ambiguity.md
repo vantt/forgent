@@ -16,7 +16,8 @@ domain: coding | stage: discover | role: implementer | requires-skill: fgos-codi
   field of the result claim, in the form the prompt states, and the worker
   writes nothing; the host writes the discussion and records the facts.
   The claim is `done`, with one of these forms; a missing part or an unknown
-  word makes the run unfinished:
+  word makes the run unfinished, except the `effort` and `risk` of
+  `valueFacts`: the host takes both from `size` and `rigor`:
 
 ```json
 {"discovery": {"verdict": "clear", "summary": "...", "decisions": ["..."], "verify": "<command>",

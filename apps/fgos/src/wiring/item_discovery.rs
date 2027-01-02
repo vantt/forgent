@@ -960,8 +960,7 @@ fn instructions_of(
 /// release, outside what a confined worker may read.
 fn prompt(item: &str, request: &str, task_spec: &str, skill: &str) -> String {
     format!(
-        "Do the task spec below for backlog item {item}, following the skill below. Both are given in full; a file \
-         they link to may be out of your reach, and then you go on without it.\n\n\
+        "Do the task spec below for backlog item {item}, following the skill below.\n\n\
          <task-spec>\n{}\n</task-spec>\n\n<skill>\n{}\n</skill>\n\n\
          Put your result in your result JSON, in the field and form the task spec states. It states too when your \
          status is \"done\" and when \"blocked\"; unfinished research is \"blocked\", with what is left in `blocker`.\n\n\
