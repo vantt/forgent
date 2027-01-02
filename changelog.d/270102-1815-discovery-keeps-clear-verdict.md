@@ -1,0 +1,1 @@
+- Fixed: a discovery run keeps a clear verdict when the worker's `value-facts:` line states another effort or risk than its `size` and `rigor`; the host takes both facts from `size` and `rigor`, so the run is no longer repeated until `round-cap`. The worker's prompt now carries the text of its task spec and skill, which a confined worker could not open in the release directory.

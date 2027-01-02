@@ -2756,6 +2756,15 @@ impl Discovery {
 #[test]
 fn a_clear_verdict_lands_a_settled_discussion_records_effort_and_risk_and_closes_the_case() {
     let d = Discovery::new("wf_item_clear");
+    // The judge answers only when its prompt carries the text of its task spec and skill: a confined worker cannot
+    // open the release they ship in.
+    d.judge(
+        r##"case "$prompt" in
+*"# task-spec: judge-ambiguity"*"# fgos-coding-discovering"*) ;;
+*) exit 0 ;;
+esac"##,
+        &clear_claim(),
+    );
     let answer = d.start(&[]).data();
     assert_eq!(answer["verdict"], "clear", "{answer}");
     assert_eq!(answer["closed"], true, "{answer}");
