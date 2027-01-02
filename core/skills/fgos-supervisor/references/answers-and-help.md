@@ -63,6 +63,13 @@ Help reason `fast-lane-escalated <row>: <rule>; worktree <path>`: a fast plan ou
 `withdrawn`. Route the row to the full path (planner input, as the secretary routes a clear row) and name the kept
 worktree in that input so the planner can reuse its work; do not remove the worktree. Mark the event handled.
 
+A help request that needs a head or a fact on another of the owner's machines is answered with `fgos fleet`
+(`docs/platform/fleet-coordination/spec.md`): `fgos fleet ask <machine> <query>` to look, `fgos fleet start|stop
+<machine> --persona <p> --name <n>` to start or stop a head there; `<machine>` is the machine id, not an alias. A start
+or stop answers a `ticket`; follow the reply's `readTicket` to learn how it ended, and send no second order for one
+already taken. A refusal is final: report its word (`commands-off` is the owner's switch on that machine), never work
+around it.
+
 ## On site and the drone
 
 - `fgos session read` reads the recent screen of a session read-only, to see what a stuck or silent session is doing.

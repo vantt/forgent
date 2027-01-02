@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// No call lives this long, so an older claim guards nothing.
-const KEPT: Duration = Duration::from_secs(24 * 60 * 60);
+pub(super) const KEPT: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub(super) struct Claim {
     pub checkout: PathBuf,
@@ -46,18 +46,42 @@ pub(super) fn give_back(state: &Path, sender: &str, id: &str) {
     let _ = std::fs::remove_file(file(state, sender, id));
 }
 
+/// Removes the settled command tickets of the checkout `main` that are older than the claims: no sender's call lives
+/// that long, and with the claim gone nothing answers from them again.
+pub(super) fn drop_old_tickets(main: &Path) {
+    let heads = std::fs::read_dir(main.join(".fgos/runtime/head-tickets"))
+        .into_iter()
+        .flatten();
+    for head in heads.flatten() {
+        if !head.file_name().to_string_lossy().starts_with("fleet-") {
+            continue;
+        }
+        let files = std::fs::read_dir(head.path()).into_iter().flatten();
+        for file in files.flatten() {
+            let path = file.path();
+            let settled = old(&file)
+                && head_ticket::read_file(&path).is_some_and(|ticket| ticket["state"] != "running");
+            if settled {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+
+fn old(file: &std::fs::DirEntry) -> bool {
+    file.metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|age| age > KEPT)
+}
+
 fn drop_old(state: &Path) {
     let senders = std::fs::read_dir(claims(state)).into_iter().flatten();
     for sender in senders.flatten() {
         let held = std::fs::read_dir(sender.path()).into_iter().flatten();
         for claim in held.flatten() {
-            let old = claim
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|at| at.elapsed().ok())
-                .is_some_and(|age| age > KEPT);
-            if old {
+            if old(&claim) {
                 let _ = std::fs::remove_file(claim.path());
             }
         }

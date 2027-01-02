@@ -28,10 +28,22 @@ pub(super) fn spawn(main: &Path, sender: &str, id: &str) -> Result<(), String> {
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    bound(&log);
     fgos_process::mapped::spawn_detached(&argv, main, &[], &[], Some(&log))
         .map(drop)
         .map_err(|e| e.to_string())
 }
+
+/// Keeps the runners' log to two files of about `LOG_BYTES` each.
+#[cfg(unix)]
+fn bound(log: &Path) {
+    if std::fs::metadata(log).is_ok_and(|m| m.len() > LOG_BYTES) {
+        let _ = std::fs::rename(log, log.with_extension("log.1"));
+    }
+}
+
+#[cfg(unix)]
+const LOG_BYTES: u64 = 256 * 1024;
 
 #[cfg(not(unix))]
 pub(super) fn spawn(_: &Path, _: &str, _: &str) -> Result<(), String> {
@@ -194,6 +206,14 @@ pub(super) fn fail(main: &Path, file: &Path, ticket: &Value, word: &str) {
 }
 
 fn close(main: &Path, file: &Path, done: &Value) -> Result<(), String> {
+    if let Err(why) = record_end(main, done) {
+        eprintln!("fgos internal fleet run: fleet record: {why}");
+    }
+    head_ticket::write(file, done, false).map_err(|e| e.to_string())
+}
+
+/// Records how the command of the ticket `done` ended.
+fn record_end(main: &Path, done: &Value) -> Result<(), String> {
     let mut record: CallRecord =
         serde_json::from_value(done["fleet"].clone()).map_err(|e| e.to_string())?;
     record.outcome = match (done["state"].as_str(), done["code"].as_str()) {
@@ -201,10 +221,19 @@ fn close(main: &Path, file: &Path, done: &Value) -> Result<(), String> {
         (_, Some(code)) => format!("failed:{code}"),
         _ => "failed".to_owned(),
     };
-    if let Err(why) = append(main, COMMAND_SETTLED, &record) {
-        eprintln!("fgos internal fleet run: fleet record: {why}");
+    append(main, COMMAND_SETTLED, &record).map(|_| ())
+}
+
+/// Records the end of a command whose ticket `closed` the keeper is about to write. A ticket that never got its
+/// command record has none to give.
+pub(super) fn record_closed(closed: &Value) -> Result<(), String> {
+    let Some(main) = closed["cwd"].as_str() else {
+        return Ok(());
+    };
+    if closed["fleet"].is_null() {
+        return Ok(());
     }
-    head_ticket::write(file, done, false).map_err(|e| e.to_string())
+    record_end(Path::new(main), closed)
 }
 
 #[cfg(all(test, unix))]
@@ -260,5 +289,28 @@ mod tests {
         for file in [first, second] {
             let _ = std::fs::remove_dir_all(file.parent().unwrap());
         }
+    }
+
+    // No other test makes the record fail while the keeper closes a ticket.
+    #[test]
+    fn a_ticket_whose_end_cannot_be_recorded_stays_running_for_the_next_look() {
+        let file = command_ticket("unrecorded");
+        let ticket = aged(&file);
+        let closing = |record: &dyn Fn(&Value) -> Result<(), String>| {
+            super::super::settle_gone_recording(&file, &ticket, record)
+        };
+        assert!(closing(&|_| Err("store unwritable".to_owned())).is_err());
+        assert_eq!(head_ticket::read_file(&file).unwrap()["state"], "running");
+        // The next look records the end the ticket is about to get, and only then closes it.
+        let recorded = std::cell::RefCell::new(Value::Null);
+        let settled = closing(&|closed| {
+            assert_eq!(head_ticket::read_file(&file).unwrap()["state"], "running");
+            *recorded.borrow_mut() = closed.clone();
+            Ok(())
+        });
+        assert!(matches!(settled.unwrap(), Settled::Stored(None)));
+        assert_eq!(recorded.into_inner()["code"], head_ticket::RUNNER_GONE);
+        assert_eq!(head_ticket::read_file(&file).unwrap()["state"], "failed");
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 }

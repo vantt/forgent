@@ -105,6 +105,11 @@ a refusal, run the command it names for each row, then set `done` again.
 not `done`, naming who ordered it, and say what lets the work resume (`--lifts`). An order that lives only in the
 talk is lost at the next rotation or restart, and the successor goes on working.
 
+**Another of the owner's machines:** you may ask it a listed question (`fgos fleet ask <machine> <query>`), but not
+start or stop anything there. When the plan needs a head on that machine, raise
+`fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "needs <persona> <name> <start|stop> on <machine>: <why>"`
+and the supervisor does it.
+
 When parking a phase on another party (an owner answer, another plan or an outside run), run
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event. When no phase of the plan can run until the party answers,

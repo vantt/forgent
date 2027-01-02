@@ -105,8 +105,31 @@ fn guard(ticket: &Path, wait: Wait) -> std::io::Result<Option<File>> {
 /// The keeper's close of a command's ticket whose runner is gone or never came. A ticket someone is handing over or
 /// taking right now is left for the next look.
 pub(crate) fn settle_gone(file: &Path, seen: &Value) -> std::io::Result<Settled> {
+    settle_gone_recording(file, seen, &runner::record_closed)
+}
+
+/// [`settle_gone`] over the record `record` writes into.
+fn settle_gone_recording(
+    file: &Path,
+    seen: &Value,
+    record: &dyn Fn(&Value) -> Result<(), String>,
+) -> std::io::Result<Settled> {
     match guard(file, Wait::Try)? {
-        Some(_held) => settle_dead_runner(file, seen),
+        Some(_held) => {
+            // Recorded before the ticket is closed: a keeper that dies or cannot write between the two finds the
+            // ticket still running and records it at its next look.
+            let open = fgos_run_supervisor::head_ticket::read_file(file).filter(|ticket| {
+                ticket["state"] == "running" && ticket.get("runner") == seen.get("runner")
+            });
+            if let Some(ticket) = open {
+                let closed = fgos_run_supervisor::head_ticket::close_runner_gone(
+                    &ticket,
+                    &fgos_identity::text::iso_utc_now(),
+                );
+                record(&closed).map_err(std::io::Error::other)?;
+            }
+            settle_dead_runner(file, seen)
+        }
         None => Ok(Settled::Changed),
     }
 }

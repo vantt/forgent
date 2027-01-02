@@ -91,10 +91,6 @@ What an exchange is, is the channel's type:
 either. `fleet-query` and `fleet-command` are simply the two channels `fleet-coordination` uses. How a channel behaves
 follows its row (type, flow, runs, what it is told about links), never its name.
 
-`query` and `command` are standard message types of `message-bus`: any component may open a channel of its own with
-either. `fleet-query` and `fleet-command` are simply the two channels `fleet-coordination` uses. How a channel behaves
-follows its row (type, flow, runs, what it is told about links), never its name.
-
 A channel without a type (`mail`, `store-sync`) carries another component's own goods. The `store-sync` channel copies the
 Store's events between machines; it is not the type `event`.
 
@@ -107,9 +103,6 @@ A call not finished by its deadline ends `expired`. A part over its size, or mor
 has not confirmed, ends the reply (`too-large`, `queue-full`): a receiver paces itself. A machine whose bus does not
 know the channel is not sent the call, and the caller is answered `unknown-channel` at once. As with every call, nothing
 outlives a restart of the bus that holds it.
-
-The bus remembers the calls it has taken only while it runs. A query or command not yet confirmed may reach the
-receiver again, with the same id, after the receiving bus restarts: at-most-once is the receiver's job, by call id.
 
 The bus remembers the calls it has taken only while it runs. A query or command not yet confirmed may reach the
 receiver again, with the same id, after the receiving bus restarts: at-most-once is the receiver's job, by call id.
