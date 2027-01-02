@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The doc verbs run from a linked worktree: guard the landed fix against the real route table and close the row"
-status: draft
+status: ready
 blockedBy: []
 base: d00a5e58964923f9bd1568ddd76b64ba71dd4d59
 footprint:
