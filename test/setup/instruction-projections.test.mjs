@@ -370,6 +370,12 @@ test('inspectInstructionProjection is read-only and reports an unmaterialized pr
   assert.match(inspected.computed.effectiveSetContent, /projection-law/, 'and still judges a fresh compile');
   assert.equal(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8'), before, 'inspection must not write');
   assert.equal(fs.existsSync(path.join(root, PROJECTION_LEDGER_RELATIVE_PATH)), false, 'inspection must not write the ledger');
+
+  // A linked worktree starts without the compiled set: the one the inspection had written stays for its other readers.
+  for (const file of compiled) fs.rmSync(file);
+  const fresh = inspectInstructionProjection(root).computed.effectiveSetContent;
+  assert.equal(fs.readFileSync(compiled[0], 'utf8'), fresh, 'inspection must not delete a compiled set that was absent before it');
+  assert.equal(fs.existsSync(compiled[1]), true, 'nor the shipped set');
 });
 
 test('inspectInstructionProjection accepts a tracked managed AGENTS projection before workspace materialization, and still finds it stale', () => {

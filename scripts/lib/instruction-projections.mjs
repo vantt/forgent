@@ -480,16 +480,18 @@ function upsertLedgerEntry(ledger, entry) {
   return next;
 }
 
-/** Remembers each file's bytes, or that it is absent; the returned call puts back whatever changed. */
+/**
+ * Remembers the bytes of each file that exists; the returned call puts back whatever changed. A file that was absent
+ * is left as the compile wrote it: it is derived state, and removing it would take it from another reader.
+ */
 function keepBytes(projectRoot, relativePaths) {
-  const kept = relativePaths.map((relative) => {
-    const file = path.join(projectRoot, relative);
-    return { file, bytes: fs.existsSync(file) ? fs.readFileSync(file) : null };
-  });
+  const kept = relativePaths
+    .map((relative) => path.join(projectRoot, relative))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => ({ file, bytes: fs.readFileSync(file) }));
   return () => {
     for (const { file, bytes } of kept) {
-      if (bytes === null) fs.rmSync(file, { force: true });
-      else if (!fs.existsSync(file) || !fs.readFileSync(file).equals(bytes)) {
+      if (!fs.existsSync(file) || !fs.readFileSync(file).equals(bytes)) {
         replaceDurably(path.dirname(file), path.basename(file), bytes, 0o644);
       }
     }
