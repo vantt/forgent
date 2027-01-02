@@ -1,0 +1,12 @@
+{
+  "request": "Phase 1 of plans/270102-1313-sync-and-commit-hidden-state-files: a sync takes the trunk's version of a hidden .fgos file, keeps the hidden flag and names what it replaced.",
+  "slices": [
+    {
+      "id": "p01-sync",
+      "objective": "Implement phase 1 exactly as plans/270102-1313-sync-and-commit-hidden-state-files/phase-01-sync-takes-trunk-version.md says (decisions D1 to D5, criteria 1, 2, 3 and the Sync part of 6 of plan.md). See each new failing case red on the code before the change.",
+      "writes": ["packages/git/rust/src/sync.rs", "packages/git/rust/src/worktree.rs", "packages/git/rust/tests/scoped_commit_sync.rs", "apps/fgos/src/wiring/branch_refresh.rs", "apps/fgos/tests/session_write_publish.rs", "docs/platform/git/spec.md"],
+      "verify": "cargo test -p fgos-git --test all scoped_commit_sync && cargo test -p fgos --test session_write_publish",
+      "inputs": ["plans/270102-1313-sync-and-commit-hidden-state-files/plan.md", "plans/270102-1313-sync-and-commit-hidden-state-files/phase-01-sync-takes-trunk-version.md"]
+    }
+  ]
+}
