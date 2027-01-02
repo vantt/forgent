@@ -998,8 +998,8 @@ impl Door<'_> {
         // A plan handed to `ready` by the holder of its claim, a plan or discussion that goes `done` or
         // `withdrawn`, and a shaper's discussion that goes `settled` or `paused`, ends its claim in the same write,
         // so admission can take a fresh one. The ref goes first: a refusal there writes no status. A closing claim
-        // whose ref is already gone is still released in the record; a door with no claim refs (a checkpoint's dry
-        // run) leaves a closing claim alone. A shaper's release that origin cannot take now is left to the keeper.
+        // whose ref is already gone is still released in the record; a door with no claim refs leaves a closing
+        // claim alone. A shaper's release that origin cannot take now is left to the keeper.
         let who = self.writer()?;
         let claimed = view.claim_address(address).unwrap_or(address).to_owned();
         let mut released_apart = None;
